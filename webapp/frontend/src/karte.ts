@@ -11,6 +11,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { NAEHE_MAX, NAEHE_MIN, naehere, schaetzeBedeckung, zielHelligkeit, zielRingHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { Objekt, Planet, SternFeld } from "./api";
@@ -80,7 +81,7 @@ const STERN_VERTEX = /* glsl */ `
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     float abstand = max(-mv.z, 1e-6);
-    float kern = max(aHell * uGroesse * clamp(uRef / abstand, 0.12, 6.0), 1.1);
+    float kern = max(aHell * uGroesse * clamp(uRef / abstand, ${NAEHE_MIN.toFixed(2)}, ${NAEHE_MAX.toFixed(2)}), 1.1);
     float gesamt = kern * 2.4;
     if (aMarker >= 0.0) gesamt = max(gesamt, 15.0);
     vKern = kern / gesamt;
@@ -91,7 +92,8 @@ const STERN_VERTEX = /* glsl */ `
 
 const STERN_FRAGMENT = /* glsl */ `
   uniform vec3 uMarkerFarben[6];
-  uniform float uHell;        // Gesamthelligkeit: bei sehr vielen Sternen kleiner, sonst alles weiß
+  uniform float uHell;        // Helligkeit der Sterne (Belichtungsautomatik, siehe belichtung.ts)
+  uniform float uRingHell;    // Helligkeit der Detektor-Ringe (eigene Belichtung)
   varying vec3 vFarbe;
   varying float vMarker;
   varying float vKern;
@@ -106,7 +108,7 @@ const STERN_FRAGMENT = /* glsl */ `
     float alpha = clamp(kern * 0.85 + glow, 0.0, 1.0) * uHell;
     if (vMarker >= 0.0) {
       vec3 m = uMarkerFarben[int(vMarker + 0.5)];
-      float ring = smoothstep(0.09, 0.0, abs(r - 0.80));
+      float ring = smoothstep(0.09, 0.0, abs(r - 0.80)) * uRingHell;
       farbe += m * ring * 1.15;
       alpha = max(alpha, ring * 0.85);
     }
@@ -294,6 +296,11 @@ export class SternKarte {
   private rasterFolgtSonne = true;
   private sicht = new Float32Array(0);
   private marker = new Float32Array(0);
+  private hell: Float32Array = new Float32Array(0);
+  // Belichtungsautomatik: Ziel wird ab und zu geschätzt, die Helligkeit folgt weich
+  private belichtungZiel = 1;
+  private ringZiel = 1;
+  private belichtungZeit = 0;
   private anzahl = 0;
   private radius = 60;
   private objekte: Objekt[] = [];
@@ -360,7 +367,7 @@ export class SternKarte {
       vertexShader: STERN_VERTEX, fragmentShader: STERN_FRAGMENT,
       uniforms: {
         uZeit: { value: 0 }, uPixelRatio: { value: this.renderer.getPixelRatio() },
-        uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 },
+        uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 }, uRingHell: { value: 1.0 },
         uModus: { value: 0 }, uZeitMyr: { value: 0 }, uSgra: { value: new THREE.Vector3(8178, -8, -6.6) },
         uMarkerFarben: { value: Array.from({ length: 6 }, () => new THREE.Color()) },
       },
@@ -520,6 +527,7 @@ export class SternKarte {
     }
     this.sicht = new Float32Array(d.anzahl).fill(1);
     this.marker = new Float32Array(d.anzahl).fill(-1);
+    this.hell = hell;
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
@@ -538,8 +546,8 @@ export class SternKarte {
     this.punkte.frustumCulled = false;
     this.szene.add(this.punkte);
     this.steuerung.maxDistance = Math.max(radius * 8, 60000);
-    // Viele Sterne addieren ihr Licht -> pro Stern dunkler, damit das Bild nicht "ausbrennt"
-    this.material.uniforms.uHell.value = Math.min(1, Math.max(0.2, Math.sqrt(30000 / Math.max(1, d.anzahl))));
+    // Helligkeit regelt ab jetzt die Belichtungsautomatik (siehe belichtung.ts) – sofort neu schätzen
+    this.belichtungZeit = 0;
     // Kamera folgt keinem (alten) Index mehr; Auswahl stellt main.ts wieder her
     this.folgeIndex = -1;
     if (this.flug) this.flug.folgen = -1;
@@ -934,6 +942,27 @@ export class SternKarte {
     this.objektMaterial.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
   }
 
+  /**
+   * Dynamische Helligkeit: Alle ~0,25 s schätzen, wie viel vom Bild mit Sternlicht bedeckt
+   * ist, und die Helligkeit pro Stern weich nachführen – wie die Belichtung einer Kamera.
+   */
+  private regleBelichtung(jetzt: number, dt: number): void {
+    const u = this.material.uniforms;
+    if (jetzt - this.belichtungZeit > 250 && this.anzahl) {
+      this.belichtungZeit = jetzt;
+      this.kamera.updateMatrixWorld();
+      const bedeckung = schaetzeBedeckung({
+        pos: this.pos, hell: this.hell, sicht: this.sicht, marker: this.marker, anzahl: this.anzahl, kamera: this.kamera,
+        uRef: u.uRef.value, uGroesse: u.uGroesse.value, pixelRatio: u.uPixelRatio.value,
+        breite: this.behaelter.clientWidth, hoehe: this.behaelter.clientHeight,
+      });
+      this.belichtungZiel = zielHelligkeit(bedeckung.sterne);
+      this.ringZiel = zielRingHelligkeit(bedeckung.ringe);
+    }
+    u.uHell.value = naehere(u.uHell.value, this.belichtungZiel, dt);
+    u.uRingHell.value = naehere(u.uRingHell.value, this.ringZiel, dt);
+  }
+
   private zeichne(): void {
     const dt = Math.min(this.uhr.getDelta(), 0.1);
     const jetzt = performance.now();
@@ -962,6 +991,7 @@ export class SternKarte {
     this.material.uniforms.uRef.value = Math.max(abstand * 0.2, 0.05);
     this.objektMaterial.uniforms.uRef.value = Math.max(abstand * 0.2, 0.05);
     this.himmel.position.copy(this.kamera.position);
+    this.regleBelichtung(jetzt, dt);
 
     // Kosmische Zeitachse: Sonne wandert um das Zentrum; Objektkataloge haben keine
     // Geschwindigkeiten -> ab 1 Mio. Jahren ausblenden (sie würden sonst falsch stehen bleiben)

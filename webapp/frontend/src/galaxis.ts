@@ -189,13 +189,16 @@ export class GalaxisModus {
       this.k.meldung("Demo-Galaxis erzeugt.");
       await this.laden(true);
     }
-    // Ein Download (DR3 oder DR4) hat gerade aufgehört -> melden und Ansicht auffrischen
+    // Ein Download (DR3 oder DR4) hat gerade aufgehört -> melden und Ansicht auffrischen.
+    // Neue Detektor-Auswertung (Zwischenstand) -> ebenfalls auffrischen, damit die
+    // gerade geladenen Sterne ihre Markierungen bekommen.
     for (const r of ["dr3", "dr4"] as const) {
       const alt = vorher?.downloads[r], neu = st.downloads[r];
-      if (alt?.status === "laeuft" && neu.status !== "laeuft") {
-        this.k.meldung(`${r.toUpperCase()}: ${neu.meldung}`, neu.status === "fehler" || neu.status === "pausiert");
-        if (this.quelle === r && this.k.aktiv() && st.kataloge[r].sterne) await this.laden(false);
-      }
+      const aufgehoert = alt?.status === "laeuft" && neu.status !== "laeuft";
+      const neueAuswertung = vorher?.kataloge[r]?.auswertung?.ausgewertet_am !== st.kataloge[r]?.auswertung?.ausgewertet_am
+        && !!st.kataloge[r]?.auswertung;
+      if (aufgehoert) this.k.meldung(`${r.toUpperCase()}: ${neu.meldung}`, neu.status === "fehler" || neu.status === "pausiert");
+      if ((aufgehoert || neueAuswertung) && this.quelle === r && this.k.aktiv() && st.kataloge[r].sterne) await this.laden(false);
     }
   }
 
@@ -214,7 +217,15 @@ export class GalaxisModus {
         <div class="mono">${ganz(info.sterne ?? 0)} Sterne · ${mb(info.bytes)} · Entfernung: ${s.entfernung === "parallaxe" ? "Parallaxe" : "Bailer-Jones"}</div>
         <div class="balken-hg"><div style="width:${Math.round(anteil * 100)}%"></div></div></div>`;
     }).join("");
-    $("#g-katalog").innerHTML = zeilen + `<div class="kleingedruckt">Insgesamt <b>${ganz(kat.sterne)}</b> Sterne im `
+    const a = kat.auswertung;
+    const auswertung = !kat.sterne ? "" : a
+      ? `<div class="kleingedruckt"><b>Detektoren:</b> ${ganz(a.sterne)} Sterne mit WISE ausgewertet · `
+        + `${ganz(Object.values(a.treffer).reduce((s, n) => s + n, 0))} Markierungen · `
+        + `${esc(a.ausgewertet_am.replace("T", " ").replace("+00:00", " UTC"))}`
+        + (a.vollstaendig === false ? ` · <span style="color:var(--gelb)">Zwischenstand</span> (Schwellen hängen von der Stichprobe ab – kann sich mit mehr Kacheln noch ändern)` : "")
+        + `</div>`
+      : `<div class="kleingedruckt"><b>Detektoren:</b> <span style="color:var(--gelb)">noch nicht ausgewertet</span> – Sterne haben noch keine Markierungen.</div>`;
+    $("#g-katalog").innerHTML = zeilen + auswertung + `<div class="kleingedruckt">Insgesamt <b>${ganz(kat.sterne)}</b> Sterne im `
       + `${this.quelle === "demo" ? "Demo-Katalog" : `${this.quelle.toUpperCase()}-Katalog (<code>${esc(d.tabelle)}</code>)`}.</div>`
       + (this.quelle === "dr4" ? `<p class="hinweis">DR4: Infrarot (WISE) und geschätzte Entfernungen gibt es nur für DR3-Nummern – sie kommen über die Brückentabelle
           <code>gaiadr4.dr3_neighbourhood</code>. Nur Sterne mit eigener, zuverlässiger DR4-Astrometrie (siehe <code>config_dr4.toml</code>).</p>` : "");
@@ -228,7 +239,8 @@ export class GalaxisModus {
         : laeuft
         ? `<button id="g-stopp" class="knopf geist">Anhalten</button>`
         : `<button id="g-start" class="knopf haupt" ${fertig ? "disabled" : ""}>${kat.sterne ? `${this.quelle.toUpperCase()} fortsetzen` : `${this.quelle.toUpperCase()} Stufe S laden`}</button>`;
-      if (kat.sterne) knoepfe += `<button id="g-neu" class="knopf geist" title="Ansicht mit dem aktuellen Stand neu laden">↻ Ansicht</button>`;
+      if (kat.sterne) knoepfe += `<button id="g-neu" class="knopf geist" title="Ansicht mit dem aktuellen Stand neu laden">↻ Ansicht</button>`
+        + `<button id="g-auswerten" class="knopf geist" title="Detektoren (IR, RUWE, Geschwindigkeit, HR) jetzt über alle geladenen Sterne laufen lassen">Auswerten</button>`;
       const rest = d.restzeit_s ? ` · noch ca. ${Math.ceil(d.restzeit_s / 60)} min` : "";
       text = (d.meldung ? esc(d.meldung).replace(/\n/g, "<br>") : "Lädt die Kacheln nacheinander vom Gaia-Archiv. Abbrechen jederzeit möglich – bereits geladene Kacheln bleiben gespeichert.") + rest;
       if (d.status === "pausiert") text = `<span style="color:var(--gelb)">⏸ Pausiert:</span> ${text}`;
@@ -258,6 +270,20 @@ export class GalaxisModus {
       this.aktualisiereStatus();
     });
     $("#g-neu")?.addEventListener("click", () => this.laden(false));
+    $("#g-auswerten")?.addEventListener("click", async (e) => {
+      const knopf = e.currentTarget as HTMLButtonElement;
+      knopf.disabled = true;
+      knopf.textContent = "Werte aus …";
+      try {
+        await galaxisApi.auswerten(this.quelle);
+        this.k.meldung("Detektoren ausgewertet – Markierungen aktualisiert.");
+        await this.aktualisiereStatus();
+        await this.laden(false);
+      } catch (err) {
+        this.k.meldung(`Auswertung: ${(err as Error).message}`, true);
+        await this.aktualisiereStatus();
+      }
+    });
     $("#g-demo")?.addEventListener("click", async () => { await galaxisApi.demo(); this.aktualisiereStatus(); });
   }
 

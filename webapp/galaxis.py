@@ -75,6 +75,7 @@ class GalaxisDienst:
         self._objekte_zeit = 0.0      # wann zuletzt (ggf. unvollständig) geladen
         self._planeten: pd.DataFrame | None = None
         self._sperre = threading.Lock()
+        self._auswerte_sperre = threading.Lock()   # nie zwei Auswertungen gleichzeitig
         self._arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="galaxis")
 
     @staticmethod
@@ -91,6 +92,14 @@ class GalaxisDienst:
         """Für Demo gelten die DR3-Regeln."""
         quelle = self._quelle(quelle)
         return quelle if quelle in self.abfrage else "dr3"
+
+    def ist_vollstaendig(self, quelle: str) -> bool:
+        """Sind alle Kacheln aller Schichten da? (Demo: immer vollständig)"""
+        quelle = self._quelle(quelle)
+        if quelle == "demo":
+            return True
+        gesamt = anzahl_kacheln(int(self.g["kachel_stufe"]))
+        return all(len(self.kataloge[quelle].vorhandene_kacheln(s["name"])) >= gesamt for s in self.g["schichten"])
 
     # ---------------------------------------------------------------- Status
     def _download_status(self, release: str) -> dict:
@@ -153,50 +162,65 @@ class GalaxisDienst:
         d.meldung = "Wird angehalten – breche den laufenden Archiv-Auftrag ab …"
 
     def _lade_kacheln(self, release: str = "dr3") -> None:
-        d, katalog = self.downloads[release], self.kataloge[release]
-        konfig_abfrage = self.abfrage[release]
+        d = self.downloads[release]
         d.status, d.gestartet = "laeuft", time.time()
-        stufe = int(self.g["kachel_stufe"])
-        fehler_in_folge = 0
+        self._neu_seit_auswertung = 0
         try:
-            for schicht in self.g["schichten"]:
-                d.schicht = schicht["name"]
-                fertig = katalog.vorhandene_kacheln(schicht["name"])
-                for kachel in range(anzahl_kacheln(stufe)):
-                    if kachel in fertig:
-                        continue                       # Fortsetzen: schon da -> überspringen
-                    if d.stopp:
-                        d.status, d.meldung = "angehalten", "Angehalten – 'Fortsetzen' lädt den Rest."
-                        return
-                    von, bis = kachel_bereich(stufe, kachel)
-                    adql = archiv.baue_kachel_abfrage(schicht, konfig_abfrage, self.g, von, bis)
-                    d.meldung = f"{schicht['titel']}: Kachel {kachel + 1}/{anzahl_kacheln(stufe)}"
-                    try:
-                        roh = archiv.lade_kachel(adql, abbrechen=lambda: d.stopp)
-                        fehler_in_folge = 0
-                    except archiv.DownloadAbgebrochen:
-                        d.status, d.meldung = "angehalten", "Angehalten – 'Fortsetzen' lädt den Rest (fertige Kacheln bleiben)."
-                        return
-                    except archiv.ArchivUeberlastet as fehler:
-                        # NICHT erneut versuchen – das würde die Warteschlange nur verlängern
-                        d.status, d.meldung = "pausiert", str(fehler)
-                        return
-                    except Exception as fehler:       # noqa: BLE001
-                        fehler_in_folge += 1
-                        log.warning("Kachel %s/%d fehlgeschlagen: %s", schicht["name"], kachel, fehler)
-                        if fehler_in_folge >= 3:
-                            d.status, d.meldung = "fehler", f"3 Fehler in Folge, angehalten. Letzter: {fehler}"
-                            return
-                        continue
-                    katalog.speichere_kachel(schicht["name"], kachel,
-                                             bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"])))
-                    d.kacheln_diese_sitzung += 1
-            d.meldung = "Alle Kacheln geladen – werte Detektoren aus …"
-            self.werte_detektoren_aus(release)
-            d.status, d.meldung = "fertig", "Katalog vollständig."
+            status, meldung = self._lade_schleife(release)
         except Exception as fehler:                   # noqa: BLE001
             log.exception("Download abgebrochen")
-            d.status, d.meldung = "fehler", str(fehler)
+            status, meldung = "fehler", str(fehler)
+        # Angehalten / pausiert / Fehler: was schon geladen ist, trotzdem auswerten –
+        # VOR dem Setzen des Endstatus, damit die Oberfläche danach gleich die Markierungen sieht
+        if self._neu_seit_auswertung > 0:
+            d.meldung = "Werte die geladenen Sterne aus …"
+            self._werte_sicher_aus(release, vollstaendig=False)
+        d.status, d.meldung = status, meldung
+
+    def _lade_schleife(self, release: str) -> tuple[str, str]:
+        """Lädt alle fehlenden Kacheln. Gibt (Endstatus, Meldung) zurück."""
+        d, katalog = self.downloads[release], self.kataloge[release]
+        konfig_abfrage = self.abfrage[release]
+        stufe = int(self.g["kachel_stufe"])
+        alle_n = max(1, int(self.g["auswerten_alle_kacheln"]))
+        fehler_in_folge = 0
+        for schicht in self.g["schichten"]:
+            d.schicht = schicht["name"]
+            fertig = katalog.vorhandene_kacheln(schicht["name"])
+            for kachel in range(anzahl_kacheln(stufe)):
+                if kachel in fertig:
+                    continue                           # Fortsetzen: schon da -> überspringen
+                if d.stopp:
+                    return "angehalten", "Angehalten – 'Fortsetzen' lädt den Rest."
+                von, bis = kachel_bereich(stufe, kachel)
+                adql = archiv.baue_kachel_abfrage(schicht, konfig_abfrage, self.g, von, bis)
+                d.meldung = f"{schicht['titel']}: Kachel {kachel + 1}/{anzahl_kacheln(stufe)}"
+                try:
+                    roh = archiv.lade_kachel(adql, abbrechen=lambda: d.stopp)
+                    fehler_in_folge = 0
+                except archiv.DownloadAbgebrochen:
+                    return "angehalten", "Angehalten – 'Fortsetzen' lädt den Rest (fertige Kacheln bleiben)."
+                except archiv.ArchivUeberlastet as fehler:
+                    # NICHT erneut versuchen – das würde die Warteschlange nur verlängern
+                    return "pausiert", str(fehler)
+                except Exception as fehler:           # noqa: BLE001
+                    fehler_in_folge += 1
+                    log.warning("Kachel %s/%d fehlgeschlagen: %s", schicht["name"], kachel, fehler)
+                    if fehler_in_folge >= 3:
+                        return "fehler", f"3 Fehler in Folge, angehalten. Letzter: {fehler}"
+                    continue
+                katalog.speichere_kachel(schicht["name"], kachel,
+                                         bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"])))
+                d.kacheln_diese_sitzung += 1
+                self._neu_seit_auswertung += 1
+                if self._neu_seit_auswertung >= alle_n:
+                    # Zwischenstand: neue Sterne bekommen gleich ihre Markierungen
+                    self._werte_sicher_aus(release, vollstaendig=False)
+                    self._neu_seit_auswertung = 0
+        d.meldung = "Alle Kacheln geladen – werte Detektoren aus …"
+        self._werte_sicher_aus(release, vollstaendig=True)
+        self._neu_seit_auswertung = 0
+        return "fertig", "Katalog vollständig."
 
     # ---------------------------------------------------------------- Demo-Galaxis
     def erzeuge_demo(self) -> None:
@@ -230,8 +254,24 @@ class GalaxisDienst:
             self.demo_status = "fehler"
 
     # ---------------------------------------------------------------- Detektoren
-    def werte_detektoren_aus(self, quelle: str) -> int:
-        """Lässt die vier Detektoren über die genau gemessenen Sterne (mit WISE) laufen."""
+    def _werte_sicher_aus(self, release: str, vollstaendig: bool) -> None:
+        """Auswertung während des Downloads: ein Fehler darf den Download NICHT stoppen."""
+        try:
+            self.werte_detektoren_aus(release, vollstaendig=vollstaendig)
+        except Exception:                             # noqa: BLE001
+            log.exception("Zwischen-Auswertung der Detektoren fehlgeschlagen (%s)", release)
+
+    def werte_detektoren_aus(self, quelle: str, vollstaendig: bool = True) -> int:
+        """Lässt die vier Detektoren über die genau gemessenen Sterne (mit WISE) laufen.
+
+        vollstaendig=False heißt: Zwischenstand während des Downloads. Die Schwellen der
+        Detektoren (z. B. "auffällig im Vergleich zu ähnlichen Sternen") hängen von der
+        Stichprobe ab – mit mehr Kacheln können sich Treffer also noch ändern.
+        """
+        with self._auswerte_sperre:
+            return self._werte_aus(quelle, vollstaendig)
+
+    def _werte_aus(self, quelle: str, vollstaendig: bool) -> int:
         katalog = self.katalog(quelle)
         roh = katalog.daten_fuer_detektoren()
         if roh.empty:
@@ -258,6 +298,7 @@ class GalaxisDienst:
         katalog.speichere_flags(ergebnis, {
             "ausgewertet_am": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "sterne": int(len(daten)),
+            "vollstaendig": bool(vollstaendig),
             "treffer": {n: int(len(t)) for n, t in ergebnisse.items()},
         })
         return int((flags["flags"] > 0).sum())

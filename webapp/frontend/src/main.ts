@@ -103,7 +103,9 @@ function zeigeReiter(name: string): void {
 // ------------------------------------------------------------------ Ansicht anzeigen (beide Modi)
 function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   const altId = !opt.kamera && zustand.auswahl >= 0 && zustand.ansicht ? zustand.ansicht.feld.id[zustand.auswahl] : null;
+  const herkunftNeu = zustand.ansicht?.demo !== a.demo || zustand.ansicht?.release !== a.release;
   zustand.ansicht = a;
+  if (herkunftNeu) pruef.ansichtGewechselt();       // Prüfliste passend zur Datenquelle filtern
   const d = a.feld;
   zustand.idZuIndex = new Map(d.id.map((id, i) => [id, i]));
   zustand.planetenJeStern = new Map();
@@ -165,6 +167,7 @@ const galaxis = new GalaxisModus({
 
 // Kandidaten-Prüfung (Reiter "Prüfung" + Abschnitt in der Infotafel)
 const pruef = new PruefUI({
+  herkunft: () => zustand.ansicht ? { demo: zustand.ansicht.demo, release: zustand.ansicht.release } : null,
   irTreffer: () => {
     const a = zustand.ansicht;
     if (!a) return null;
@@ -219,6 +222,7 @@ function wechsleModus(modus: "scan" | "galaxis"): Promise<void> | void {
       setzePlakette("kein Scan geladen – links „Scan starten“", false, true);
       document.body.classList.add("ohne-daten");
       zustand.ansicht = null;
+      pruef.ansichtGewechselt();
       $("#hr-karte").classList.add("versteckt");
       $("#zeitleiste").classList.add("versteckt");
     }

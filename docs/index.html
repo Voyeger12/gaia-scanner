@@ -62,7 +62,7 @@
 <header>
   <div class="breite leiste">
     <span class="marke"><span class="zeichen"></span>GAIA<b>/</b>SCANNER</span>
-    <nav><a href="#funktionen">Funktionen</a><a href="#bilder">Bilder</a><a href="#installation">Installation</a><a href="https://github.com/Voyeger12/gaia-scanner">GitHub</a></nav>
+    <nav><a href="#funktionen">Funktionen</a> <a href="#technik">Technik</a><a href="#bilder">Bilder</a><a href="#installation">Installation</a><a href="https://github.com/Voyeger12/gaia-scanner">GitHub</a></nav>
   </div>
 </header>
 
@@ -94,7 +94,17 @@
     <div class="zelle"><b>Reproduzierbar</b><span>Exporte mit exakter ADQL-Abfrage, Zeitpunkt, Parametern und Zitierhinweisen; teilbare Ansichten per Link.</span></div>
   </div>
 
-  <h2 id="bilder"><i>02</i>Bilder</h2>
+  <h2 id="technik"><i>02</i>Technik</h2>
+  <div class="raster">
+    <div class="zelle"><b>Python-Backend</b><span>FastAPI, Pydantic, Thread-Pool für Hintergrund-Downloads. Netzwerk nur in <code>archiv.py</code>, Physik nur in <code>physik.py</code>, alle Schwellen in <code>config.toml</code>.</span></div>
+    <div class="zelle"><b>Gaia-Archiv (TAP/ADQL)</b><span>astroquery, asynchrone UWS-Aufträge mit eigenem Abbruch; HEALPix-Kachelung über die <code>source_id</code> → unterbrechbar und fortsetzbar.</span></div>
+    <div class="zelle"><b>Datenhaltung</b><span>Parquet + DuckDB (SQL direkt auf den Dateien, deterministische Stichprobe, Level of Detail), SQLite für die Prüfliste, atomares Schreiben.</span></div>
+    <div class="zelle"><b>WebGL-Visualisierung</b><span>TypeScript + Three.js mit eigenen GLSL-Shadern: Bahnmodell pro Stern auf der GPU, Bloom, Belichtungsautomatik gegen Überstrahlung.</span></div>
+    <div class="zelle"><b>Binärer Datentransport</b><span>Spalten als typisierte Arrays; 19-stellige Gaia-IDs verlustfrei als <code>BigInt64Array</code>.</span></div>
+    <div class="zelle"><b>Qualität</b><span>111 pytest-Tests (Physik-Invarianten, API, simuliertes Archiv), GitHub Actions, Ein-Klick-Start ohne Node.js.</span></div>
+  </div>
+
+  <h2 id="bilder"><i>03</i>Bilder</h2>
   <div class="galerie">
     <figure><img class="bild" src="bilder/04_kosmische_zeitachse.png" alt="Kosmische Zeitachse nach 250 Millionen Jahren" loading="lazy" /><figcaption>Kosmische Zeitachse: +250 Mio. Jahre – Sterngruppen werden durch die differentielle Rotation zu Bögen.</figcaption></figure>
     <figure><img class="bild" src="bilder/06_kandidaten_pruefung.png" alt="Kandidaten-Prüfung" loading="lazy" /><figcaption>Kandidaten-Prüfung: Treffer, natürliche Erklärung, Einzelprüfungen, Entscheidung.</figcaption></figure>
@@ -104,7 +114,7 @@
     <figure><img class="bild" src="bilder/01_start.png" alt="Startbildschirm" loading="lazy" /><figcaption>Startbildschirm.</figcaption></figure>
   </div>
 
-  <h2 id="installation"><i>03</i>Installation</h2>
+  <h2 id="installation"><i>04</i>Installation</h2>
   <ol class="schritte">
     <li><b>Python 3.10+ installieren</b> – <a href="https://www.python.org/downloads/">python.org</a> (Windows: „Add python.exe to PATH“ anhaken). Node.js ist nicht nötig.</li>
     <li><b>Herunterladen</b> – <a href="https://github.com/Voyeger12/gaia-scanner/archive/refs/heads/main.zip">ZIP</a> entpacken oder
@@ -117,7 +127,7 @@
   <p class="einleitung" style="font-size:15px;margin-top:16px">Die App läuft lokal auf deinem Rechner und lädt die Daten direkt von den Archiven.
     Diese Seite ist nur die Projektbeschreibung – eine Online-Version gibt es nicht, weil die Archiv-Abfragen einen lokalen Python-Server brauchen.</p>
 
-  <h2><i>04</i>Quellen</h2>
+  <h2><i>05</i>Quellen</h2>
   <p style="color:var(--text-2);font-size:14px">Daten: ESA Gaia (DPAC), NASA WISE/AllWISE, Bailer-Jones et al. 2021, Hunt &amp; Reffert 2023, Harris (2010),
     Reid et al. 2019, ATNF-Pulsarkatalog, NASA Exoplanet Archive, SIMBAD/VizieR (CDS Strasbourg). Methode angelehnt an Project Hephaistos
     (Suazo et al. 2024). Vollständige Zitierhinweise im <a href="https://github.com/Voyeger12/gaia-scanner#quellen-und-zitierhinweise">README</a>.</p>

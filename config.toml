@@ -113,6 +113,9 @@ kachel_stufe       = 2
 # So viele Sterne schickt der Server höchstens auf einmal an den Browser:
 max_punkte_global  = 400000      # Übersicht (gleichmäßige Zufalls-Stichprobe)
 max_punkte_detail  = 300000      # Nachladen beim Hineinzoomen
+# Detektoren schon WÄHREND des Downloads auswerten (Zwischenstand), damit echte Sterne
+# nicht erst nach allen Kacheln markiert werden: alle N neu geladenen Kacheln.
+auswerten_alle_kacheln = 10
 # Lage der Sonne in der Milchstraße
 r0_pc              = 8178        # Abstand Sonne – Zentrum (GRAVITY Collaboration 2019)
 z_sonne_pc         = 20.8        # Höhe der Sonne über der Ebene (Bennett & Bovy 2019)

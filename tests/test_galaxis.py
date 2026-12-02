@@ -237,11 +237,17 @@ def test_download_pausiert_bei_429_und_setzt_fort(tmp_path, monkeypatch):
     warte(lambda: d.status not in ("laeuft", "wartet"))
     assert d.status == "pausiert" and "überlastet" in d.meldung
     assert len(g.kataloge["dr3"].vorhandene_kacheln("nah")) == 5       # 5 geschafft, dann Pause
+    # Auch beim Pausieren werden die geladenen Sterne schon ausgewertet (Highlighting!)
+    zwischen = g.kataloge["dr3"].auswertung()
+    assert zwischen is not None and zwischen["vollstaendig"] is False and zwischen["sterne"] > 0
+    assert g.status()["kataloge"]["dr3"]["auswertung"]["vollstaendig"] is False
 
     g.starte_download()                                                # später fortsetzen
     warte(lambda: d.status not in ("laeuft", "wartet"))
     assert d.status == "fertig"
     assert len(g.kataloge["dr3"].vorhandene_kacheln("nah")) == 12
+    assert g.kataloge["dr3"].auswertung()["vollstaendig"] is True       # Endauswertung
+    assert g.ist_vollstaendig("dr3") and not g.ist_vollstaendig("dr4")
     assert g.kataloge["dr4"].vorhandene_kacheln("nah") == set()       # DR4 bleibt unberührt
     assert aufrufe["n"] == 6 + 7                                       # keine Kachel doppelt geladen
 
@@ -434,3 +440,56 @@ def test_anhalten_mitten_in_einer_kachel(tmp_path, monkeypatch):
     g.starte_download("dr3")
     warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"), max_s=30)
     assert g.downloads["dr3"].status == "fertig"
+
+
+def test_auswertung_alle_n_kacheln_waehrend_des_downloads(tmp_path, monkeypatch):
+    """Echte Sterne sollen schon während des Downloads markiert werden – nicht erst am Ende."""
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]
+    k["galaxis"]["auswerten_alle_kacheln"] = 4
+    g = GalaxisDienst(k)
+    aufrufe = []
+    original = g.werte_detektoren_aus
+    monkeypatch.setattr(g, "werte_detektoren_aus",
+                        lambda q, vollstaendig=True: (aufrufe.append(vollstaendig), original(q, vollstaendig))[1])
+    zaehler = {"n": 0}
+
+    def kachel(adql, **kw):
+        zaehler["n"] += 1
+        df = bj_kachel(20, seed=zaehler["n"])
+        df["source_id"] += zaehler["n"] * 10**9
+        return df
+
+    monkeypatch.setattr(archiv, "lade_kachel", kachel)
+    g.starte_download("dr3")
+    warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"))
+    assert g.downloads["dr3"].status == "fertig"
+    # 12 Kacheln, alle 4 ein Zwischenstand (nach 4, 8, 12) + Endauswertung
+    assert aufrufe == [False, False, False, True]
+
+
+def test_auswertung_fehler_stoppt_download_nicht(tmp_path, monkeypatch):
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]
+    k["galaxis"]["auswerten_alle_kacheln"] = 1
+    g = GalaxisDienst(k)
+
+    def kaputt(*a, **kw):
+        raise RuntimeError("Detektor kaputt (Test)")
+
+    monkeypatch.setattr(g, "_werte_aus", kaputt)
+    monkeypatch.setattr(archiv, "lade_kachel", lambda adql, **kw: bj_kachel(5))
+    g.starte_download("dr3")
+    warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"))
+    assert g.downloads["dr3"].status == "fertig"
+
+
+def test_api_auswerten(tmp_path):
+    from fastapi.testclient import TestClient
+    from webapp.server import erstelle_app
+    client = TestClient(erstelle_app(str(konfig_mit_tmp(tmp_path))))
+    assert client.post("/api/galaxis/auswerten?quelle=dr3").status_code == 409   # leer
+    assert client.post("/api/galaxis/auswerten?quelle=quatsch").status_code == 422
+    assert client.get("/api/galaxis/status").json()["kataloge"]["dr3"]["auswertung"] is None

@@ -170,7 +170,7 @@ class Katalog:
             dateien = list((self.ordner / s["name"]).glob("kachel_*.parquet"))
             schichten[s["name"]] = {"kacheln": len(dateien),
                                     "bytes": int(sum(p.stat().st_size for p in dateien))}
-        info = {"schichten": schichten, "sterne": 0}
+        info = {"schichten": schichten, "sterne": 0, "auswertung": self.auswertung()}
         if self.hat_daten():
             # Das Zählen (mit Entfernen der Doppelten) ist bei vielen Sternen teuer und der
             # Status wird alle 2 s abgefragt -> nur neu zählen, wenn sich Dateien geändert haben.
@@ -343,6 +343,16 @@ class Katalog:
             return pd.DataFrame()
         platz = ", ".join("?" for _ in namen)
         return self._df(f"SELECT * EXCLUDE (flags) FROM sterne WHERE schicht IN ({platz})", namen)
+
+    def auswertung(self) -> dict | None:
+        """Wann und mit welchem Ergebnis die Detektoren zuletzt liefen (None = noch nie)."""
+        datei = self.ordner / "flags.json"
+        if not (datei.is_file() and (self.ordner / "flags.parquet").is_file()):
+            return None
+        try:
+            return json.loads(datei.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
 
     def speichere_flags(self, flags: pd.DataFrame, meta: dict) -> None:
         self.ordner.mkdir(parents=True, exist_ok=True)

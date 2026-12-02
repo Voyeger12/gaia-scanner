@@ -18,6 +18,7 @@ Galaxis-Modus (quelle = "echt" oder "demo"):
   GET  /galaxis/status               Katalog- und Download-Stand
   POST /galaxis/download             {"aktion": "start" | "stopp"}
   POST /galaxis/demo                 künstliche Galaxis erzeugen
+  POST /galaxis/auswerten?quelle=…   Detektoren jetzt über den geladenen Katalog laufen lassen
   POST /galaxis/sterne?quelle=…      gefilterte Sterne (BINÄR, siehe binaer.py)
   GET  /galaxis/objekte              Sternhaufen, Pulsare, Maser, Planetensysteme …
   GET  /galaxis/planeten?quelle=…    Planeten von Sternen im Katalog
@@ -196,6 +197,17 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         except ValueError as fehler:
             raise HTTPException(422, str(fehler))
         return galaxis.status()["downloads"]
+
+    @app.post("/api/galaxis/auswerten")
+    def galaxis_auswerten(quelle: str = "dr3"):
+        try:
+            katalog = galaxis.katalog(quelle)
+        except (KeyError, ValueError) as fehler:
+            raise HTTPException(422, str(fehler))
+        if not katalog.hat_daten():
+            raise HTTPException(409, "Der Katalog ist noch leer.")
+        galaxis.werte_detektoren_aus(quelle, vollstaendig=galaxis.ist_vollstaendig(quelle))
+        return {"auswertung": katalog.auswertung()}
 
     @app.post("/api/galaxis/demo")
     def galaxis_demo():

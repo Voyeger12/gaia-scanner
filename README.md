@@ -11,6 +11,7 @@
 ## Inhalt
 
 - [Was kann die App?](#was-kann-die-app)
+- [Technik im Überblick](#technik-im-überblick) · [English summary](#english-summary)
 - [Installation (3 Schritte)](#installation-3-schritte)
 - [Erste Schritte](#erste-schritte)
 - [Screenshots](#screenshots)
@@ -37,6 +38,82 @@
 | **Zeitachse** | *Nah:* ±300 000 Jahre geradlinig. *Kosmisch:* bis ±1 Mrd. Jahre mit einem Bahnmodell (Epizykel-Näherung) – man sieht die differentielle Rotation der Milchstraße. |
 | **Filter & Suche** | Entfernung, Abstand zum Zentrum, Höhe, Helligkeit, Farbe, Geschwindigkeit, RUWE … Vorlagen wie „Sonnen-Zwillinge“. Suche nach Namen (über SIMBAD), Gaia-ID oder Planet. |
 | **Forschungstauglich** | Jeder Export enthält die exakte ADQL-Abfrage, Zeitpunkt, Parameter und Zitierhinweise. Teilbare Ansichten über die Adresse. |
+
+---
+
+## Technik im Überblick
+
+Gaia Scanner ist eine vollständige Anwendung – von der Archiv-Abfrage über eine eigene Datenhaltung bis zur GPU-Darstellung im Browser. Rund **4 400 Zeilen Python**, **3 700 Zeilen TypeScript** (inkl. GLSL-Shader) und **1 500 Zeilen Tests** (111 automatische Tests, CI auf GitHub Actions).
+
+```mermaid
+flowchart LR
+  subgraph Quellen["Öffentliche Datenquellen"]
+    GA["ESA Gaia-Archiv<br/>(TAP / ADQL, DR3 + DR4)"]
+    VZ["VizieR · NASA Exoplanet Archive<br/>SIMBAD / Sesame"]
+  end
+  subgraph Server["Python-Backend (FastAPI)"]
+    AR["archiv.py<br/>einziger Netzwerkzugriff"]
+    PH["physik.py<br/>Koordinaten, Bahnmodell"]
+    DE["Detektoren<br/>robuste Statistik"]
+    KA["Kachel-Katalog<br/>Parquet + DuckDB"]
+    PL["Prüfliste<br/>SQLite"]
+  end
+  subgraph Browser["Browser (TypeScript)"]
+    TH["Three.js / WebGL<br/>eigene GLSL-Shader"]
+    UI["Bedienoberfläche<br/>ohne UI-Framework"]
+  end
+  GA --> AR
+  VZ --> AR
+  AR --> KA --> DE --> KA
+  PH --> KA
+  KA -- "Binärformat (64-bit IDs)" --> TH
+  PL <--> UI
+```
+
+### Backend & Datenverarbeitung
+| Technik | Wofür | Bemerkenswertes Detail |
+|---|---|---|
+| **Python 3.10+**, strikt modular | Kernlogik | Netzwerk nur in `archiv.py`, Rechnungen nur in `physik.py`, alle Schwellen in `config.toml` – nichts fest im Code. Ein fehlerhafter Detektor stoppt die anderen nicht. |
+| **FastAPI + Uvicorn + Pydantic** | REST-Schnittstelle | Validierte Eingaben, Hintergrund-Aufträge in einem Thread-Pool, Status-Polling, CSV/ZIP-Export mit Herkunftsangaben. |
+| **astroquery / TAP / ADQL** | Gaia-Archiv | Asynchrone UWS-Aufträge mit eigenem Abbruch (`PHASE=ABORT`) – der „Anhalten“-Knopf wirkt in Sekunden, auch mitten in einer 30-Minuten-Abfrage. Lastschutz: bei HTTP 429 *keine* Wiederholungsschleifen. |
+| **HEALPix-Kachelung** | Download des ganzen Himmels | In jeder Gaia-`source_id` steckt die Himmelsposition – eine Kachel ist ein Zahlenbereich (`source_id >> 35`). Ergebnis: kleine, unterbrechbare, fortsetzbare Abfragen ohne Doppelungen. |
+| **Parquet + DuckDB** | Lokaler Sternkatalog | Spaltenorientiert, SQL-Filter direkt auf den Dateien, deterministische Zufalls-Stichprobe (SplitMix64-Hash in SQL) für die Übersicht + Nachladen beim Zoomen (Level of Detail). Atomares Schreiben gegen halb geschriebene Dateien. |
+| **pandas · NumPy · Astropy** | Wissenschaftliche Rechnungen | Galaktozentrische Koordinaten (R₀ = 8 178 pc), Raumgeschwindigkeiten, Epizykel-Bahnmodell, Bailer-Jones-Entfernungen. |
+| **SQLite** | Prüfliste | Dauerhafte Kandidatenliste mit Status, Notizen und gespeichertem Prüfergebnis. |
+
+### Frontend & Visualisierung
+| Technik | Wofür | Bemerkenswertes Detail |
+|---|---|---|
+| **TypeScript (strict) + Vite** | Oberfläche | Bewusst **ohne UI-Framework** – kleine, klar getrennte Module (Karte, Infotafel, Prüfung, Filter, API). |
+| **Three.js / WebGL** | 3D-Karte mit Hunderttausenden Punkten | **Eigene GLSL-Shader**: Das Bahnmodell (Epizykel-Näherung) läuft pro Stern auf der Grafikkarte – dieselben Formeln wie in `physik.py`, mit Tests abgesichert. Zeitreise über ±1 Mrd. Jahre ohne CPU-Last. |
+| **Post-Processing & Belichtung** | Optik | UnrealBloom, CSS2D-Beschriftungen, Markierungs-Ringe je Detektor; dynamische Helligkeit nach Sterndichte auf dem Bildschirm. |
+| **Eigenes Binärformat** | Server → Browser | Spalten als typisierte Arrays; 19-stellige Gaia-IDs als `BigInt64Array`, weil JavaScript-Zahlen sie sonst verfälschen würden. |
+| **Design-System in CSS** | Leitstand-Optik | CSS-Grid-Docks, IBM Plex, feste Farb-Bedeutungen (Signal / Daten / Alarm), teilbare Ansichten über URL-Parameter. |
+
+### Wissenschaftliche Methodik
+- **Robuste Statistik** (Median + MAD je Farbklasse) statt Mittelwert/Standardabweichung – Ausreißer verfälschen die Referenz nicht.
+- **Kreuzidentifikation** Gaia ↔ AllWISE über die offizielle Zuordnungstabelle; für **DR4** über eine Brückentabelle zu DR3. Die DR4-Qualitätsbedingung wurde empirisch geprüft (137 397 → 266 Sterne in 10 pc; DR3: 315).
+- **Skepsis eingebaut:** Jeder Treffer bekommt die wahrscheinlichste natürliche Erklärung und eine automatische Prüfung (SIMBAD-Typ, ausgedehnte WISE-Quelle, Nachbarn im WISE-Strahl, Signal/Rauschen …) mit fester Rangfolge *Artefakt > natürlich > ungeklärt*.
+- **Reproduzierbarkeit:** Jeder Export enthält ADQL, Zeitstempel, Parameter und Zitierhinweise.
+
+### Qualität & Betrieb
+- **111 pytest-Tests**: Physik-Invarianten (Kreisbahn bleibt Kreis, Sonnenumlauf ≈ 225 Mio. Jahre), verlustfreie 64-bit-IDs, API-Tests mit `TestClient`, simuliertes Archiv (Überlastung, Abbruch mitten in der Kachel, Fortsetzen).
+- **GitHub Actions** führt die Tests bei jedem Push aus; die Installation wurde in einem frischen Klon mit leerer Umgebung getestet.
+- **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), keine Nutzerdaten im Repository.
+- **Ein-Klick-Start** (`start.bat` / `start.sh`): legt die virtuelle Umgebung an, installiert Abhängigkeiten, prüft die Python-Version und öffnet den Browser. Die gebaute Oberfläche liegt bei – Node.js ist für Nutzer nicht nötig.
+
+### Herausforderungen und Lösungen (Auswahl)
+| Problem | Lösung |
+|---|---|
+| 19-stellige IDs wurden beim Einlesen gerundet → falsche Sterne | Ganzzahl-Pfad durch die ganze Kette (pandas → Parquet → Binärformat → `BigInt64Array`), mit Regressionstest |
+| „Anhalten“ wirkte erst nach der laufenden Kachel (bis 30 min) | Archiv-Aufträge im Hintergrund starten, regelmäßig abfragen, bei Bedarf per UWS abbrechen |
+| Archiv an Release-Tagen überlastet (429) | Pausieren statt erneut versuchen; Anmeldung für eigene Warteschlange; Fortsetzen ohne Doppel-Downloads |
+| Markierungen erst nach dem kompletten Download | Detektoren laufen als **Zwischenstand** alle *N* Kacheln und beim Anhalten (388 750 Sterne in ~1,5 s) |
+| Dichte Gegenden wurden beim Hineinzoomen weiß (additive Überlagerung) | **Belichtungsautomatik** wie bei einer Kamera: Bildschirm-Raster, Leuchtfläche je Zelle aus einer Stichprobe, 90-%-Quantil → Helligkeit pro Stern; eigene Regelung für Detektor-Ringe; weiche Nachführung (`belichtung.ts`) |
+
+### English summary
+**Gaia Scanner** is a full-stack research tool for exploring ESA Gaia DR3/DR4 data in an interactive 3D map of the Milky Way and for screening stars for unusual signatures (infrared excess as a possible waste-heat signature, hidden companions, high-velocity stars, HR-diagram outliers) — with a built-in skeptic: every hit is shown with its most likely natural explanation and automatically vetted against archive data.
+*Stack:* Python (FastAPI, pandas/NumPy/Astropy, astroquery/ADQL, DuckDB on Parquet, SQLite) · TypeScript + Vite · Three.js/WebGL with custom GLSL shaders (GPU-side orbit model over ±1 Gyr) · custom binary transport with lossless 64-bit IDs · HEALPix-tiled, resumable, abortable downloads · 111 pytest tests + GitHub Actions CI.
 
 ---
 
@@ -114,6 +191,8 @@ In jeder Gaia-`source_id` steckt die Himmelsposition (HEALPix). Eine Himmelskach
 ### Detektoren
 Für jede Farbklasse (BP−RP) werden **Median und robuste Streuung (MAD)** bestimmt; ein Stern ist auffällig, wenn er mehr als *n σ* abweicht. Robuste Statistik wird von einzelnen Ausreißern kaum verfälscht – wichtig, weil wir ja gerade Ausreißer suchen.
 
+In der Galaxis laufen die Detektoren schon **während des Downloads** (alle `auswerten_alle_kacheln` Kacheln und beim Anhalten), damit geladene Sterne sofort markiert sind. Solange nicht alle Kacheln da sind, steht im Reiter *Daten* „Zwischenstand“: Die Vergleichswerte hängen von der Stichprobe ab, einzelne Treffer können sich mit mehr Daten noch ändern. Der Knopf **Auswerten** startet die Auswertung von Hand.
+
 | Detektor | Kriterium | Wahrscheinlichste natürliche Erklärung |
 |---|---|---|
 | Infrarot-Überschuss | W1−W3 / W1−W4 > 5 σ über Sternen gleicher Farbe (ähnlich *Project Hephaistos*, Suazo et al. 2024) | Staub-/Trümmerscheibe, junger Stern, Hintergrundgalaxie im unscharfen WISE-Bild |
@@ -123,7 +202,7 @@ Für jede Farbklasse (BP−RP) werden **Median und robuste Streuung (MAD)** best
 
 ### Kandidaten-Prüfung
 Lokal: Lage zur Milchstraßen-Ebene, Entwicklungsstand, Doppelstern, WISE-Qualität. Im Archiv (**zwei Abfragen für alle Kandidaten zusammen**): ausgedehnte WISE-Quelle, eindeutige Zuordnung, Signal/Rauschen W3/W4, helle Gaia-Nachbarn innerhalb der WISE-Auflösung (15″), Gaia-Klassifikation (Galaxie/Quasar), Veränderlichkeit. SIMBAD: bekannte natürliche Infrarotquelle (junger Stern, AGB-Stern, Be-Stern …)?
-Gesamteinschätzung in fester Rangfolge: **Artefakt** > **natürlich erklärbar** > **ungeklärt**. Fehlen Daten, steht dort ehrlich **„unvollständig“**. Die automatische Einschätzung und deine Entscheidung werden getrennt gespeichert.
+Gesamteinschätzung in fester Rangfolge: **Artefakt** > **natürlich erklärbar** > **ungeklärt**. Fehlen Daten, steht dort ehrlich **„unvollständig“**. Die automatische Einschätzung und deine Entscheidung werden getrennt gespeichert. Die Prüfliste zeigt standardmäßig nur Kandidaten **passend zur Ansicht** – Demo-Kandidaten erscheinen also nicht, während man echte DR3/DR4-Daten ansieht (umschaltbar über „Herkunft“).
 
 ### Kosmische Zeitachse
 Über Millionen Jahre laufen Sterne auf Bahnen um das Zentrum. Modell: **Epizykel-Näherung** (Binney & Tremaine, *Galactic Dynamics*, Kap. 3.2.3) – Kreisbahn um das Zentrum + radiale und vertikale Schwingung, flache Rotationskurve 230 km/s. Die Formeln stehen in `scanner/physik.py` (mit Tests: Position heute exakt, Kreisbahnen bleiben Kreise, Sonnenumlauf ~225 Mio. Jahre, vertikale Periode ~85 Mio. Jahre) und laufen identisch auf der Grafikkarte.

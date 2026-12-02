@@ -26,6 +26,8 @@ export interface PruefKontext {
   zeigeOrt: (k: Kandidat) => void;
   meldung: (text: string, fehler?: boolean) => void;
   detektorTitel: (name: string) => string;
+  /** Woher die aktuelle Ansicht stammt (Demo oder echt + Release); null = keine Ansicht */
+  herkunft: () => { demo: boolean; release: string } | null;
 }
 
 export class PruefUI {
@@ -41,10 +43,33 @@ export class PruefUI {
     $("#pr-uebernehmen").addEventListener("click", () => this.uebernehmen());
     $("#pr-pruefen").addEventListener("click", () => this.pruefen());
     $<HTMLSelectElement>("#pr-filter").addEventListener("change", () => this.zeigeListe());
+    $<HTMLSelectElement>("#pr-herkunft").addEventListener("change", () => this.ansichtGewechselt());
     await this.laden();
   }
 
   hat(id: string): boolean { return this.kandidaten.has(id); }
+
+  /** Die Karte zeigt jetzt andere Daten (Demo ↔ DR3 ↔ DR4) -> Liste neu filtern. */
+  ansichtGewechselt(): void {
+    this.zeigeUebersicht();
+    this.zeigeListe();
+  }
+
+  /**
+   * Gehört ein Kandidat zur gewählten Herkunft? Standard: passend zur Ansicht –
+   * Demo-Kandidaten erscheinen also NICHT, während man echte DR3/DR4-Daten ansieht.
+   */
+  private passtHerkunft(k: Kandidat): boolean {
+    const wahl = $<HTMLSelectElement>("#pr-herkunft").value;
+    if (wahl === "alle") return true;
+    if (wahl === "echt") return !k.demo;
+    if (wahl === "demo") return k.demo;
+    const h = this.k.herkunft();
+    if (!h) return true;
+    return h.demo ? k.demo : !k.demo && k.release === h.release;
+  }
+
+  private sichtbare(): Kandidat[] { return [...this.kandidaten.values()].filter((k) => this.passtHerkunft(k)); }
 
   async laden(): Promise<void> {
     try {
@@ -66,7 +91,8 @@ export class PruefUI {
 
   // ---------------------------------------------------------------- Reiter "Prüfung"
   private zeigeUebersicht(): void {
-    const alle = [...this.kandidaten.values()];
+    const alle = this.sichtbare();
+    const ausgeblendet = this.kandidaten.size - alle.length;
     const zahlVon = (kat: string) => alle.filter((k) => k.pruefung?.urteil.kategorie === kat).length;
     const ungeprueft = alle.filter((k) => !k.pruefung).length;
     const zellen: [string, number, string][] = [
@@ -79,13 +105,14 @@ export class PruefUI {
       `<div class="pr-zelle" style="border-top-color:${f}"><b>${ganz(n)}</b><span>${t}</span></div>`).join("");
     $("#pr-meldung").innerHTML = this.zustand.laeuft
       ? `<span class="lade-text">${esc(this.zustand.meldung)}</span>`
-      : esc(this.zustand.meldung || `${alle.length} Kandidaten in der Liste. Automatische Einschätzung ≠ Entscheidung – den Status setzt du.`);
+      : esc(this.zustand.meldung || `${alle.length} Kandidaten in der Liste. Automatische Einschätzung ≠ Entscheidung – den Status setzt du.`)
+        + (ausgeblendet ? ` <span class="kleingedruckt">(${ausgeblendet} aus anderer Herkunft ausgeblendet – siehe „Herkunft“)</span>` : "");
     $<HTMLButtonElement>("#pr-pruefen").disabled = this.zustand.laeuft;
   }
 
   private zeigeListe(): void {
     const filter = $<HTMLSelectElement>("#pr-filter").value;
-    const liste = [...this.kandidaten.values()].filter((k) =>
+    const liste = this.sichtbare().filter((k) =>
       filter === "alle" ? true : filter === "ungeprueft" ? !k.pruefung : filter.startsWith("u:") ? k.pruefung?.urteil.kategorie === filter.slice(2) : k.status === filter);
     $("#pr-liste").innerHTML = liste.map((k) => {
       const u = k.pruefung?.urteil;

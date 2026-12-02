@@ -187,9 +187,17 @@ export interface GalaxisFilter {
   ab_zufall?: number | null;
 }
 
+export interface Auswertung {
+  ausgewertet_am: string;
+  sterne: number;
+  vollstaendig?: boolean;          // false = Zwischenstand während des Downloads
+  treffer: Record<string, number>;
+}
+
 export interface KatalogStatistik {
   sterne: number;
   schichten: Record<string, { kacheln: number; bytes: number; sterne?: number }>;
+  auswertung: Auswertung | null;
 }
 
 export interface DownloadStatus {
@@ -230,6 +238,7 @@ export const galaxisApi = {
   download: (aktion: "start" | "stopp", release: "dr3" | "dr4") => hole("/api/galaxis/download", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aktion, release }) }),
   demo: () => hole("/api/galaxis/demo", { method: "POST" }),
+  auswerten: (q: Quelle) => hole<{ auswertung: Auswertung | null }>(`/api/galaxis/auswerten?quelle=${q}`, { method: "POST" }),
   objekte: () => hole<{ objekte: Objekt[]; fehler: Record<string, string> }>("/api/galaxis/objekte"),
   planeten: (q: Quelle) => hole<Planet[]>(`/api/galaxis/planeten?quelle=${q}`),
   stern: (q: Quelle, id: string) => hole<SternDetails>(`/api/galaxis/stern/${id}?quelle=${q}`),

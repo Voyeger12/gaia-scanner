@@ -76,3 +76,14 @@ def objekttyp_text(code: str | None) -> str | None:
     if not code:
         return None
     return OBJEKTTYPEN.get(code, code)
+
+
+# Status eines TESS-Kandidaten (Spalte tfopwg_disp im NASA Exoplanet Archive)
+TOI_STATUS = {
+    "PC": "Planetenkandidat (noch nicht bestätigt)",
+    "APC": "mehrdeutiger Planetenkandidat",
+    "CP": "bestätigter Planet",
+    "KP": "bereits bekannter Planet",
+    "FP": "kein Planet (False Positive, z. B. Doppelstern)",
+    "FA": "Fehlalarm (Messartefakt)",
+}

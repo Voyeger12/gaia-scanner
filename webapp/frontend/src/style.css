@@ -75,14 +75,6 @@ body.rechts-zu #app { --rechts-breite: 0px; }
 .marke-zeichen.gross { width: 18px; height: 18px; }
 .marke-text { font-family: var(--mono); font-weight: 600; font-size: 13px; letter-spacing: 0.18em; }
 .marke-text b { color: var(--signal); font-weight: 600; }
-.modus { padding: 0; gap: 0; flex: none; }
-.modus button {
-  height: 100%; padding: 0 16px; border: none; background: none; cursor: pointer; color: var(--text-3);
-  text-transform: uppercase; letter-spacing: 0.1em; font-size: 12px; font-weight: 500; position: relative;
-}
-.modus button:hover { color: var(--text); }
-.modus button.aktiv { color: var(--text); }
-.modus button.aktiv::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--signal); }
 .plakette {
   flex: 1 1 auto; min-width: 0; font-family: var(--mono); font-size: 11.5px; color: var(--text-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block !important; line-height: var(--kopf-hoehe);
@@ -102,9 +94,6 @@ body.rechts-zu #app { --rechts-breite: 0px; }
 .suche:focus-within { background: var(--flaeche-2); box-shadow: inset 0 -2px 0 var(--signal); }
 .suche input:disabled { opacity: 0.4; }
 .kopf-knoepfe { gap: 6px; flex: none; border-right: none !important; }
-#fortschritt-balken { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; opacity: 0; transition: opacity .3s; padding: 0; border: none; }
-#fortschritt-balken.an { opacity: 1; }
-#fortschritt-balken div { width: 25%; height: 100%; background: var(--signal); animation: laufen 1.2s linear infinite; }
 @keyframes laufen { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
 
 /* ---------- Knöpfe ---------- */
@@ -129,7 +118,7 @@ body.rechts-zu #app { --rechts-breite: 0px; }
 .knopf .led { width: 6px; height: 6px; background: var(--text-3); }
 #anmelde-knopf.angemeldet { color: var(--ok); border-color: rgba(79, 209, 139, 0.45); }
 #anmelde-knopf.angemeldet .led { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
-.knopf-reihe { display: flex; gap: 8px; margin-top: 16px; }
+.knopf-reihe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .knopf-reihe .haupt { flex: 1; }
 .mini {
   border: 1px solid var(--linie-hell); background: none; border-radius: 2px; padding: 2px 7px; font-size: 11px; cursor: pointer;
@@ -198,8 +187,6 @@ input:focus, select:focus { border-color: var(--signal); }
 .erweitert summary { cursor: pointer; padding: 9px 0; font-size: 11px; color: var(--text-2); list-style: none; text-transform: uppercase; letter-spacing: 0.12em; }
 .erweitert summary::before { content: "+"; font-family: var(--mono); color: var(--signal); margin-right: 8px; }
 .erweitert[open] summary::before { content: "−"; }
-.raster-felder { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.raster-felder label { font-size: 11.5px; color: var(--text-3); display: flex; flex-direction: column; gap: 4px; }
 .erweitert .kleingedruckt { margin-bottom: 10px; }
 
 /* Schalter: quadratisches Kästchen */
@@ -211,21 +198,9 @@ input:focus, select:focus { border-color: var(--signal); }
 .schalter:hover span { border-color: var(--text-2); }
 
 /* Fortschritt eines Scans */
-.schritte { margin-top: 16px; display: flex; flex-direction: column; gap: 5px; font-family: var(--mono); }
-.schritt { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: start; font-size: 11.5px; color: var(--text-2); }
-.schritt .zeit { color: var(--text-3); }
-.schritt .symbol { width: 8px; height: 8px; margin-top: 4px; background: var(--text-3); }
-.schritt.laeuft .symbol { background: var(--signal); animation: blinken 0.9s steps(2) infinite; }
-.schritt.fehler .symbol { background: var(--alarm); }
-.schritt.fertig .symbol { background: var(--ok); }
 @keyframes blinken { 50% { opacity: 0.2; } }
 .fehlerbox { margin-top: 14px; padding: 10px 12px; border: 1px solid rgba(255, 91, 91, 0.4); border-left: 3px solid var(--alarm);
   background: rgba(255, 91, 91, 0.05); font-size: 12px; white-space: pre-wrap; line-height: 1.5; color: #ffcfcf; font-family: var(--mono); }
-.scan-info { margin-top: 18px; font-size: 12px; border-top: 1px solid var(--linie); padding-top: 12px; }
-.scan-info dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
-.scan-info dt { color: var(--text-3); text-transform: uppercase; letter-spacing: 0.08em; font-size: 10.5px; }
-.scan-info dd { margin: 0; font-family: var(--mono); font-size: 11.5px; text-align: right; }
-.scan-info pre { white-space: pre-wrap; font-size: 10.5px; background: var(--bg); padding: 10px; color: var(--text-2); max-height: 220px; overflow: auto; }
 
 /* Ebenen-Listen */
 .ebenen { display: flex; flex-direction: column; gap: 3px; }
@@ -421,8 +396,6 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border: 1px s
 .start-option.haupt { border-color: var(--signal); }
 .start-option.haupt i, .start-option.haupt b { color: var(--signal); }
 
-/* ---------- Modi ---------- */
-body.modus-scan .nur-galaxis, body.modus-galaxis .nur-scan { display: none !important; }
 
 /* ---------- Schmalere Fenster ---------- */
 @media (max-width: 1440px) { .status-zellen { display: none !important; } }

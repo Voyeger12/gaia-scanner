@@ -11,9 +11,19 @@
 gaia_tabelle      = "gaiadr4.gaia_source"                # DR4
 wise_crossmatch   = "gaiadr3.allwise_best_neighbour"
 wise_katalog      = "gaiadr1.allwise_original_valid"
+# 2MASS (Nahinfrarot J/H/Ks) über die offizielle Gaia-Zuordnung. Weg (live geprüft 02.12.2026):
+#   gaia -> tmass_psc_xsc_best_neighbour (clean_tmass_psc_xsc_oid) -> tmass_psc_xsc_join
+#        -> tmass_original_valid (designation = original_psc_source_id)
+# Leer lassen ("") schaltet 2MASS ab.
+tmass_crossmatch  = "gaiadr3.tmass_psc_xsc_best_neighbour"
+tmass_join        = "gaiadr3.tmass_psc_xsc_join"
+tmass_katalog     = "gaiadr1.tmass_original_valid"
 # Brückentabelle von einer neueren Gaia-Version nach DR3. Für DR3 selbst leer lassen.
 # (Für DR4 siehe config_dr4.toml: dort steht "gaiadr4.dr3_neighbourhood".)
 dr3_bruecke       = "gaiadr4.dr3_neighbourhood"          # DR4: DR4 hat keine eigene AllWISE-Tabelle
+
+# Bezugszeitpunkt der Gaia-Positionen (Jahr). DR4: 2017.5.                    # DR4
+referenzepoche    = 2017.5
 
 # Suchradius um die Sonne in Parsec (1 pc = 3,26 Lichtjahre).
 # 50 pc  -> ca. 40 000 Sterne, Download ~1 Minute

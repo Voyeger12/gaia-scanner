@@ -94,7 +94,31 @@ def lokale_pruefungen(w: dict, k: dict) -> list[dict]:
                                    f"Qualität W3/W4 = {w3}/{w4} (B = Signal/Rauschen nur 3–10) – Messung eher unsicher."))
         else:
             ergebnis.append(_check("wise_qualitaet", "WISE-Messqualität", "artefakt", "ok", f"Qualität W3/W4 = {w3}/{w4}."))
+    ergebnis.append(pruefe_ks_gegenprobe(w, k))
     return ergebnis
+
+
+def pruefe_ks_gegenprobe(w: dict, k: dict) -> dict:
+    """2MASS-Gegenprobe: Zeigt sich der Überschuss auch gegenüber dem Ks-Band?
+
+    Der Detektor vergleicht W1 − W3. Ist W1 selbst falsch (gesättigt, verschmiert), sieht das
+    wie ein Überschuss aus. Ks (2MASS, 2,2 µm) ist eine unabhängige Messung der Sternoberfläche:
+    Bei echten Staubscheiben ist auch Ks − W3 deutlich größer als bei einer reinen Oberfläche.
+    """
+    titel = "2MASS-Gegenprobe (Ks − W3)"
+    ks, w3, qual = w.get("ks_m"), w.get("w3mpro"), w.get("tmass_ph_qual")
+    if ks is None or w3 is None:
+        return _check("ks_gegenprobe", titel, "artefakt", "unbekannt", "Kein 2MASS-Ks oder kein W3-Wert vorhanden.")
+    if isinstance(qual, str) and len(qual) == 3 and qual[2] not in k["tmass_erlaubte_qualitaet"]:
+        return _check("ks_gegenprobe", titel, "artefakt", "unbekannt",
+                      f"2MASS-Ks-Qualität „{qual[2]}“ zu unsicher für die Gegenprobe.")
+    farbe = float(ks) - float(w3)
+    if farbe < float(k["ks_w3_ueberschuss_mag"]):
+        return _check("ks_gegenprobe", titel, "artefakt", "hinweis",
+                      f"Ks − W3 = {farbe:.2f} mag – wie bei einer reinen Sternoberfläche. Der Überschuss zeigt "
+                      "sich nur gegenüber W1; eher ein Problem der W1-Messung als echtes Infrarot-Licht.")
+    return _check("ks_gegenprobe", titel, "artefakt", "ok",
+                  f"Ks − W3 = {farbe:.2f} mag – Überschuss auch gegenüber 2MASS bestätigt (unabhängige Messung).")
 
 
 # ---------------------------------------------------------------- Prüfungen mit Archivdaten

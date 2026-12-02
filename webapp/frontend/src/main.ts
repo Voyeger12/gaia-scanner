@@ -1,22 +1,22 @@
-// Einstiegspunkt der Oberfläche: verbindet Karte, Paneele, beide Modi und die Bedienung.
+// Einstiegspunkt der Oberfläche: verbindet Karte, Paneele, Galaxis und die Bedienung.
 //
 // Zentrale Idee: eine "Ansicht" = ein Satz Sterne + woher Details kommen.
-// Der Nachbarschafts-Scan und die Galaxis liefern je eine Ansicht; Karte, HR-Diagramm,
-// Infotafel, Zeitreise und Auswahl funktionieren für beide gleich.
+// Die Galaxis liefert sie für DR3, DR4 und Demo gleich; Karte, HR-Diagramm,
+// Infotafel, Zeitreise und Auswahl funktionieren für alle Quellen identisch.
 
 import "./style.css";
 import * as THREE from "three";
 import {
-  api, ausScan, type Kandidat, type KandidatQuelle, type Konfig, type KandidatenListe, type LiveDaten, type Objekt, type Planet,
-  type ScanParameter, type ScanStatus, type SternDetails, type SternFeld,
+  api, type Kandidat, type KandidatQuelle, type Konfig, type LiveDaten, type Objekt, type Planet,
+  type SternDetails, type SternFeld,
 } from "./api";
 import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe, sternFarbe } from "./farben";
-import { esc, ganz, jahrText, LICHTJAHRE_PRO_PC, zahl } from "./format";
+import { esc, ganz, jahrText, zahl } from "./format";
 import { richteAnmeldungEin } from "./anmeldung";
 import { GalaxisModus } from "./galaxis";
 import { HrDiagramm } from "./hr";
-import { SternKarte } from "./karte";
-import { OBJEKT_TITEL, schoenerName, zeigeObjekt, zeigePlanet, zeigeStern } from "./panel";
+import { SternKarte, type KameraAnker } from "./karte";
+import { OBJEKT_TITEL, zeigeObjekt, zeigePlanet, zeigeStern } from "./panel";
 import { PruefUI } from "./pruefung";
 
 // ------------------------------------------------------------------ Kurzwahl für DOM-Elemente
@@ -26,11 +26,10 @@ const $$ = <T extends HTMLElement = HTMLElement>(sel: string) => [...document.qu
 // Reihenfolge = Index der Ringfarbe im Shader
 export const DETEKTOR_REIHE = ["infrarot_ueberschuss", "unsichtbare_begleiter", "schnelllaeufer", "hr_sonderlinge"];
 const MARKER_MEHRFACH = 4, MARKER_PLANET = 5;
-const SPEICHER_SCAN = "gaia-scanner:letzter-scan";
-const SPEICHER_MODUS = "gaia-scanner:modus";
+const SPEICHER_GESTARTET = "gaia-scanner:gestartet";   // Startbildschirm nur beim ersten Besuch
 
 export interface Ansicht {
-  art: "scan" | "galaxis";
+  art: "galaxis";
   feld: SternFeld;
   planeten: Planet[];
   radius: number;               // Ausdehnung in pc (für Farbskalen)
@@ -51,12 +50,7 @@ export interface AnsichtOptionen {
 // ------------------------------------------------------------------ Zustand
 const zustand = {
   konfig: null as Konfig | null,
-  modus: "scan" as "scan" | "galaxis",
-  release: "dr3",
   ansicht: null as Ansicht | null,
-  scanAnsicht: null as Ansicht | null,          // gemerkt beim Moduswechsel
-  scan: null as ScanStatus | null,
-  kandidaten: {} as Record<string, KandidatenListe>,
   idZuIndex: new Map<string, number>(),
   planetenJeStern: new Map<string, Planet[]>(),
   // RUWE ist standardmäßig AUS: ~8 % aller Sterne sind Doppelsterne -> zu viele Ringe,
@@ -100,7 +94,7 @@ function zeigeReiter(name: string): void {
   $$("[data-inhalt]").forEach((k) => k.classList.toggle("aktiv", k.dataset.inhalt === name));
 }
 
-// ------------------------------------------------------------------ Ansicht anzeigen (beide Modi)
+// ------------------------------------------------------------------ Ansicht anzeigen
 function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   const altId = !opt.kamera && zustand.auswahl >= 0 && zustand.ansicht ? zustand.ansicht.feld.id[zustand.auswahl] : null;
   const herkunftNeu = zustand.ansicht?.demo !== a.demo || zustand.ansicht?.release !== a.release;
@@ -153,7 +147,7 @@ function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   baueEbenen();
 }
 
-// ------------------------------------------------------------------ Modus wechseln
+// ------------------------------------------------------------------ Galaxis
 const galaxis = new GalaxisModus({
   karte,
   zeigeAnsicht,
@@ -162,7 +156,7 @@ const galaxis = new GalaxisModus({
   indexVon: (id) => zustand.idZuIndex.get(id),
   meldung,
   plakette: (html, demo) => setzePlakette(html, demo),
-  aktiv: () => zustand.modus === "galaxis",
+  aktiv: () => true,
 });
 
 // Kandidaten-Prüfung (Reiter "Prüfung" + Abschnitt in der Infotafel)
@@ -188,54 +182,26 @@ const pruef = new PruefUI({
       karte.zeigeOrt(pos, k.name ?? k.source_id);
       karte.fliegeZuPunkt(pos, Math.max(pos.length() * 0.05, 5));
     }
-    meldung("Dieser Kandidat ist in der aktuellen Ansicht nicht geladen (anderer Scan oder Katalog) – zeige seine Position.");
+    meldung("Dieser Kandidat ist in der aktuellen Ansicht nicht geladen (anderer Katalog oder Filter) – zeige seine Position.");
   },
   meldung,
   detektorTitel: (n) => zustand.konfig?.detektoren[n]?.titel ?? n,
 });
 
-function wechsleModus(modus: "scan" | "galaxis"): Promise<void> | void {
-  if (zustand.modus === "scan" && zustand.ansicht?.art === "scan") zustand.scanAnsicht = zustand.ansicht;
-  zustand.modus = modus;
-  try { localStorage.setItem(SPEICHER_MODUS, modus); } catch { /* egal */ }
-  document.body.classList.toggle("modus-galaxis", modus === "galaxis");
-  document.body.classList.toggle("modus-scan", modus === "scan");
-  $$("[data-modus]").forEach((b) => b.classList.toggle("aktiv", b.dataset.modus === modus));
+function starteGalaxis(): Promise<void> {
+  try { localStorage.setItem(SPEICHER_GESTARTET, "1"); } catch { /* privates Fenster */ }
+  $("#willkommen").classList.add("versteckt");
   spielen(false);
   schliessePanel();
-  if (modus === "galaxis") {
-    zeigeReiter("g-daten");
-    karte.zeigeSgrA(true, galaxis.sgraPosition);
-    const laden = galaxis.aktivieren();
-    aktualisiereExport();
-    return laden;
-  } else {
-    zeigeReiter("scan");
-    karte.zeigeSgrA(false);
-    karte.zeigeModell(false);
-    karte.entferneObjekte();
-    karte.zeigeOrt(null);
-    if (zustand.scanAnsicht && zustand.scan) {
-      zeigeAnsicht(zustand.scanAnsicht, { kamera: true, rasterRadius: zustand.scanAnsicht.radius });
-      zeigeScanPlakette(zustand.scan);
-    } else {
-      setzePlakette("kein Scan geladen – links „Scan starten“", false, true);
-      document.body.classList.add("ohne-daten");
-      zustand.ansicht = null;
-      pruef.ansichtGewechselt();
-      $("#hr-karte").classList.add("versteckt");
-      $("#zeitleiste").classList.add("versteckt");
-    }
-  }
+  zeigeReiter("g-daten");
+  karte.zeigeSgrA(true, galaxis.sgraPosition);
+  const laden = galaxis.aktivieren();
   aktualisiereExport();
+  return laden;
 }
-$$("[data-modus]").forEach((b) => b.addEventListener("click", () => {
-  $("#willkommen").classList.add("versteckt");
-  wechsleModus(b.dataset.modus as "scan" | "galaxis");
-}));
 
 function setzePlakette(html: string, demo: boolean, leer = false): void {
-  const p = $("#scan-plakette");
+  const p = $("#status-plakette");
   p.classList.toggle("leer", leer);
   p.classList.toggle("demo", demo);
   p.innerHTML = html;
@@ -243,159 +209,13 @@ function setzePlakette(html: string, demo: boolean, leer = false): void {
 
 function aktualisiereExport(): void {
   const exp = $<HTMLAnchorElement>("#export-knopf");
-  if (zustand.modus === "scan" && zustand.scan && zustand.ansicht?.art === "scan") {
-    exp.href = api.exportUrl(zustand.scan.id);
-    exp.onclick = null;
-    exp.classList.remove("deaktiviert");
-  } else if (zustand.modus === "galaxis" && zustand.ansicht?.art === "galaxis") {
+  if (zustand.ansicht) {
     exp.removeAttribute("href");
     exp.onclick = (e) => { e.preventDefault(); galaxis.exportieren(); };
     exp.classList.remove("deaktiviert");
   } else {
     exp.classList.add("deaktiviert");
   }
-}
-
-// ------------------------------------------------------------------ Scan-Formular
-function radiusInfo(): void {
-  const r = Number($<HTMLInputElement>("#radius").value);
-  $("#radius-wert").textContent = `${r} pc`;
-  // Grobe Schätzung: ~0,08 gut gemessene Sterne pro Kubik-Parsec in der Sonnenumgebung
-  const schaetzung = 0.08 * (4 / 3) * Math.PI * r ** 3;
-  $("#radius-info").innerHTML = `≈ ${ganz(r * LICHTJAHRE_PRO_PC)} Lichtjahre · ca. ${ganz(Math.round(schaetzung / 1000) * 1000 || schaetzung)} Sterne`
-    + (r > 100 ? `<br><span style="color:var(--gelb)">Großer Radius: Download und Darstellung können langsam werden.</span>` : "");
-}
-
-function formularWerte(demo: boolean): ScanParameter {
-  const n = (id: string) => Number($<HTMLInputElement>(id).value);
-  return {
-    release: zustand.release, demo,
-    radius_pc: n("#radius"), min_parallaxe_snr: n("#p-snr"), ir_sigma: n("#p-ir"),
-    ruwe_schwelle: n("#p-ruwe"), halo_kms: n("#p-halo"), hr_sigma: n("#p-hr"),
-    neu_laden: $<HTMLInputElement>("#p-neu").checked,
-  };
-}
-
-function baueFormular(k: Konfig): void {
-  const s = k.standard;
-  const radius = $<HTMLInputElement>("#radius");
-  radius.max = String(k.max_radius_pc);
-  radius.value = String(s.radius_pc);
-  reglerFuellung(radius);
-  radius.addEventListener("input", radiusInfo);
-  radiusInfo();
-  $<HTMLInputElement>("#p-snr").value = String(s.min_parallaxe_snr);
-  $<HTMLInputElement>("#p-ir").value = String(s.ir_sigma);
-  $<HTMLInputElement>("#p-ruwe").value = String(s.ruwe_schwelle);
-  $<HTMLInputElement>("#p-halo").value = String(s.halo_kms);
-  $<HTMLInputElement>("#p-hr").value = String(s.hr_sigma);
-
-  const beschreibung: Record<string, string> = { dr3: "2022 · 1,8 Mrd.", dr4: "2026 · neu!" };
-  $("#release-wahl").innerHTML = k.releases.map((r) =>
-    `<button data-release="${r}" class="${r === zustand.release ? "aktiv" : ""}">${r.toUpperCase()}<small>${beschreibung[r] ?? ""}</small></button>`).join("");
-  $$("[data-release]").forEach((b) => b.addEventListener("click", () => {
-    zustand.release = b.dataset.release!;
-    $$("[data-release]").forEach((x) => x.classList.toggle("aktiv", x === b));
-  }));
-  $("#w-echt-info").textContent = `Anomalie-Suche · ${s.radius_pc} pc`;
-  $("#zitierhinweis").textContent = k.zitierhinweis;
-}
-
-// ------------------------------------------------------------------ Scan-Ablauf
-let abfrageTimer = 0;
-
-async function starteScan(demo: boolean): Promise<void> {
-  $("#willkommen").classList.add("versteckt");
-  if (zustand.modus !== "scan") wechsleModus("scan");
-  zeigeReiter("scan");
-  setzeLaeuft(true);
-  $("#scan-fehler").classList.add("versteckt");
-  $("#schritte").innerHTML = "";
-  try {
-    const status = await api.starte(formularWerte(demo));
-    verfolgeScan(status.id);
-  } catch (e) {
-    setzeLaeuft(false);
-    zeigeFehler((e as Error).message);
-  }
-}
-
-function verfolgeScan(id: string): void {
-  clearTimeout(abfrageTimer);
-  const schritt = async () => {
-    let s: ScanStatus;
-    try { s = await api.status(id); } catch (e) {
-      setzeLaeuft(false); zeigeFehler((e as Error).message); return;
-    }
-    zeigeSchritte(s);
-    if (s.status === "fertig") { await ladeScan(s); setzeLaeuft(false); return; }
-    if (s.status === "fehler") { setzeLaeuft(false); zeigeFehler(s.fehler ?? "Unbekannter Fehler"); return; }
-    abfrageTimer = window.setTimeout(schritt, 700);
-  };
-  schritt();
-}
-
-function setzeLaeuft(an: boolean): void {
-  $<HTMLButtonElement>("#scan-start").disabled = an;
-  $<HTMLButtonElement>("#demo-start").disabled = an;
-  $("#fortschritt-balken").classList.toggle("an", an);
-}
-
-function zeigeSchritte(s: ScanStatus): void {
-  const fertig = s.status === "fertig", fehler = s.status === "fehler";
-  $("#schritte").innerHTML = s.schritte.map((x, i) => {
-    const letzter = i === s.schritte.length - 1;
-    const klasse = letzter ? (fehler ? "fehler" : fertig ? "fertig" : "laeuft") : "";
-    return `<div class="schritt ${klasse}"><span class="symbol"></span><span>${esc(x.text)}</span><span class="zeit">${esc(x.zeit)}</span></div>`;
-  }).join("");
-}
-
-function zeigeFehler(text: string): void {
-  const box = $("#scan-fehler");
-  box.textContent = text;
-  box.classList.remove("versteckt");
-  meldung("Scan fehlgeschlagen – Details in der Seitenleiste.", true);
-}
-
-async function ladeScan(s: ScanStatus): Promise<void> {
-  const [sterne, planeten, kandidaten] = await Promise.all([api.sterne(s.id), api.planeten(s.id), api.kandidaten(s.id)]);
-  zustand.scan = s; zustand.kandidaten = kandidaten;
-  try { localStorage.setItem(SPEICHER_SCAN, s.id); } catch { /* privates Fenster */ }
-  const ansicht: Ansicht = {
-    art: "scan", feld: ausScan(sterne), planeten, radius: s.parameter.radius_pc,
-    demo: s.parameter.demo, release: s.parameter.release,
-    stern: (id) => api.stern(s.id, id), live: (id) => api.live(s.id, id),
-    kandidatQuelle: { quelle: "scan", scan_id: s.id },
-  };
-  zustand.scanAnsicht = ansicht;
-  if (zustand.modus !== "scan") return;               // Nutzer ist inzwischen in der Galaxis
-  zeigeAnsicht(ansicht, { kamera: true, rasterRadius: s.parameter.radius_pc, mitRichtungen: true });
-  zeigeScanPlakette(s);
-  zeigeScanInfo(s);
-  baueKandidatenAuswahl();
-  aktualisiereExport();
-  meldung(`${ganz(sterne.anzahl)} Sterne geladen${s.parameter.demo ? " (DEMO)" : ""}.`);
-}
-
-function zeigeScanPlakette(s: ScanStatus): void {
-  setzePlakette(s.parameter.demo
-    ? `<span class="punkt" style="background:var(--gelb);box-shadow:0 0 8px var(--gelb)"></span>DEMO · künstliche Daten · <b>${ganz(s.anzahl_sterne)}</b> Sterne`
-    : `<span class="punkt"></span>${esc(s.parameter.release.toUpperCase())} · ${esc(s.parameter.radius_pc)} pc · <b>${ganz(s.anzahl_sterne)}</b> Sterne · <b>${ganz(s.anzahl_planeten)}</b> Planeten`,
-  s.parameter.demo);
-}
-
-function zeigeScanInfo(s: ScanStatus): void {
-  const m = s.meta;
-  const el = $("#scan-info");
-  el.classList.remove("versteckt");
-  el.innerHTML = `<dl>
-      <dt>Quelle</dt><dd>${esc(m.gaia_tabelle ?? "–")}</dd>
-      <dt>Abgefragt</dt><dd>${esc(m.abgefragt_am ? new Date(m.abgefragt_am).toLocaleString("de-DE") : "–")}</dd>
-      <dt>Aus Cache</dt><dd>${m.demo ? "–" : m.aus_cache ? "ja" : "nein"}</dd>
-      <dt>Sterne</dt><dd>${ganz(s.anzahl_sterne)}</dd>
-      <dt>Mehrfach auffällig</dt><dd>${ganz(s.mehrfach)}</dd>
-    </dl>
-    ${m.adql ? `<details class="erweitert" style="margin-top:12px"><summary>ADQL-Abfrage (reproduzierbar)</summary><pre>${esc(m.adql)}</pre></details>` : ""}`;
 }
 
 // ------------------------------------------------------------------ Farben & Markierungen
@@ -485,7 +305,7 @@ function baueEbenen(): void {
     </div>`).join("")
     + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:${MEHRFACH_FARBE}"></span><span>Mehrfach auffällig</span><span class="anzahl">${ganz(mehrfach)}</span><span></span>
        <div class="ebene-info">Weißer Ring: mehrere eingeschaltete Detektoren gleichzeitig.</div></div>`
-    + (zustand.ansicht?.art === "galaxis" ? `<p class="kleingedruckt">Zahlen = Treffer unter den gerade geladenen Sternen. Detektoren laufen nur in der Schicht „Nachbarschaft“ (genaue Entfernungen + Infrarot) – alle Treffer zeigt Filter → „Nur Auffällige“.</p>` : "");
+    + `<p class="kleingedruckt">Zahlen = Treffer unter den gerade geladenen Sternen. Detektoren laufen nur in der Schicht „Sonnenumgebung“ (genaue Entfernungen + Infrarot) – alle Treffer zeigt Filter → „Nur Auffällige“.</p>`;
   $$("[data-ebene]").forEach((el) => el.addEventListener("click", (ev) => {
     ev.preventDefault();
     const id = el.dataset.ebene!;
@@ -493,48 +313,6 @@ function baueEbenen(): void {
     el.classList.toggle("aus", !zustand.ebenen.has(id));
     el.querySelector<HTMLInputElement>("input")!.checked = zustand.ebenen.has(id);
     aktualisiereMarker();
-  }));
-}
-
-// ------------------------------------------------------------------ Kandidaten-Reiter (Scan)
-function baueKandidatenAuswahl(): void {
-  const wahl = $<HTMLSelectElement>("#kandidaten-wahl");
-  const k = zustand.kandidaten;
-  wahl.innerHTML = DETEKTOR_REIHE.map((n) => `<option value="${n}">${esc(k[n]?.titel ?? n)} (${ganz(k[n]?.gesamt ?? 0)})</option>`).join("")
-    + `<option value="planeten">Planetensysteme (${ganz(zustand.planetenJeStern.size)})</option>`;
-  wahl.onchange = zeigeKandidaten;
-  zeigeKandidaten();
-}
-
-function zeigeKandidaten(): void {
-  const name = $<HTMLSelectElement>("#kandidaten-wahl").value;
-  const liste = $("#kandidaten-liste");
-  const d = zustand.ansicht!.feld;
-  if (name === "planeten") {
-    $("#kandidaten-text").textContent = "Sterne mit bekannten Exoplaneten, nach Entfernung sortiert.";
-    const zeilen = [...zustand.planetenJeStern.entries()]
-      .map(([id, ps]) => ({ id, ps, i: zustand.idZuIndex.get(id) ?? -1 }))
-      .filter((z) => z.i >= 0).sort((a, b) => d.dist[a.i] - d.dist[b.i]);
-    liste.innerHTML = zeilen.map((z) => `
-      <div class="zeile" data-id="${z.id}"><span>${esc(z.ps[0].hostname)}</span><span class="wert">${z.ps.length} PL</span>
-      <span class="neben">${zahl(d.dist[z.i], 2)} pc · ${z.ps.map((p) => esc(p.pl_name.replace(z.ps[0].hostname, "").trim())).join(", ")}</span></div>`).join("");
-  } else {
-    const k = zustand.kandidaten[name];
-    $("#kandidaten-text").innerHTML = `${esc(k.bedeutung)}<br><b style="color:var(--text-2)">Natürlich meist:</b> ${esc(k.natuerlich)}`
-      + (k.gesamt > k.zeilen.length ? `<br>Top ${k.zeilen.length} von ${ganz(k.gesamt)} (alle im Export).` : "");
-    liste.innerHTML = k.zeilen.map((z) => {
-      const wert = name === "infrarot_ueberschuss" ? `${zahl(z.staerke_sigma, 1)} σ`
-        : name === "unsichtbare_begleiter" ? `RUWE ${zahl(z.ruwe, 2)}`
-        : name === "schnelllaeufer" ? `${ganz(z.v_tan_kms)} km/s` : `${zahl(z.hr_z, 1)} σ`;
-      const neben = name === "infrarot_ueberschuss" ? (z.auf_hauptreihe ? "Hauptreihe" : "nicht Hauptreihe")
-        : name === "schnelllaeufer" ? String(z.kategorie) : name === "hr_sonderlinge" ? String(z.richtung) : "";
-      return `<div class="zeile" data-id="${z.source_id}"><span class="id">${esc(z.source_id)}</span><span class="wert">${wert}</span>
-        <span class="neben">${zahl(z.distanz_pc, 2)} pc${neben ? " · " + esc(neben) : ""}</span></div>`;
-    }).join("") || `<p class="kleingedruckt">Keine Treffer.</p>`;
-  }
-  liste.querySelectorAll<HTMLElement>(".zeile").forEach((z) => z.addEventListener("click", () => {
-    const i = zustand.idZuIndex.get(z.dataset.id!);
-    if (i !== undefined) waehleStern(i, true);
   }));
 }
 
@@ -677,7 +455,7 @@ karte.onInteraktion = () => {
     karte.setzeAutoRotation(false);
   }
 };
-karte.onKameraRuhe = () => { if (zustand.modus === "galaxis") galaxis.kameraRuhe(); };
+karte.onKameraRuhe = () => { galaxis.kameraRuhe(); };
 hr.onWaehle = (i) => waehleStern(i, true);
 hr.onBereich = (menge) => {
   zustand.hrBereich = menge && menge.size ? menge : null;
@@ -776,6 +554,8 @@ function spielen(an: boolean): void {
 }
 $("#zeit-play").addEventListener("click", () => spielen(!zustand.zeitSpielt));
 $("#zeit-null").addEventListener("click", () => { spielen(false); setzeZeit(0); });
+$<HTMLSelectElement>("#zeit-kamera").addEventListener("change", (e) =>
+  karte.setzeKameraAnker((e.target as HTMLSelectElement).value as KameraAnker));
 let letzteZeit = performance.now();
 function zeitSchleife(t: number): void {
   // höchstens 0,5 s pro Bild: schützt vor Sprüngen (z. B. nach einem Tab-Wechsel), lässt die
@@ -809,18 +589,7 @@ $<HTMLInputElement>("#suchfeld").addEventListener("keydown", async (e) => {
 
 async function suche(text: string): Promise<void> {
   try {
-    if (zustand.modus === "galaxis") {
-      await galaxis.suche(text);
-    } else if (zustand.scan) {
-      const r = await api.suche(zustand.scan.id, text);
-      const i = r.gefunden && r.source_id ? zustand.idZuIndex.get(r.source_id) : undefined;
-      if (i !== undefined) {
-        await waehleStern(i, true, r.planet ?? undefined);
-        if (r.name) meldung(`Gefunden: ${schoenerName(r.name)}`);
-      } else {
-        meldung(r.meldung ?? "Nichts gefunden.", true);
-      }
-    }
+    await galaxis.suche(text);
   } catch (err) {
     meldung((err as Error).message, true);
   }
@@ -844,10 +613,7 @@ document.addEventListener("keydown", (e) => {
   if (imFeld) return;
   if (e.key === "/") { e.preventDefault(); $<HTMLInputElement>("#suchfeld").focus(); }
   else if (e.key === " " && zustand.ansicht) { e.preventDefault(); spielen(!zustand.zeitSpielt); }
-  else if (e.key.toLowerCase() === "r" && zustand.ansicht) {
-    if (zustand.modus === "galaxis") galaxis.startansicht();
-    else karte.setzeZentrum(new THREE.Vector3(), zustand.ansicht.radius, true);
-  }
+  else if (e.key.toLowerCase() === "r" && zustand.ansicht) galaxis.startansicht();
   else if (e.key.toLowerCase() === "h") hilfe.classList.toggle("versteckt");
 });
 
@@ -875,7 +641,7 @@ function hudSchleife(): void {
   const d = ziel.length();
   const sgra = galaxis.sgraPosition;
   if (d < 1e-3) hud.ziel.textContent = "SONNE";
-  else if (zustand.modus === "galaxis" && ziel.distanceTo(sgra) < 1) hud.ziel.textContent = "SGR A*";
+  else if (ziel.distanceTo(sgra) < 1) hud.ziel.textContent = "SGR A*";
   else { const [l, b] = richtungLB(ziel); hud.ziel.textContent = `l ${zahl(l, 2)}° b ${zahl(b, 2)}° · ${entfernungText(d)}`; }
   hud.abstand.textContent = entfernungText(abstand);
   const [bl, bb] = richtungLB(ziel.clone().sub(karte.kamera.position));
@@ -901,12 +667,9 @@ setInterval(() => {
 }, 250);
 
 // ------------------------------------------------------------------ Start
-$("#scan-start").addEventListener("click", () => starteScan(false));
-$("#demo-start").addEventListener("click", () => starteScan(true));
-$("#w-echt").addEventListener("click", () => starteScan(false));
-$("#w-demo").addEventListener("click", () => starteScan(true));
-$("#w-galaxis").addEventListener("click", () => { $("#willkommen").classList.add("versteckt"); wechsleModus("galaxis"); });
-document.body.classList.add("rechts-zu", "modus-scan", "ohne-daten");
+$("#w-galaxis").addEventListener("click", () => starteGalaxis());
+$("#w-demo").addEventListener("click", () => { galaxis.setzeQuelle("demo"); starteGalaxis(); });
+document.body.classList.add("rechts-zu", "modus-galaxis", "ohne-daten");
 
 (async () => {
   try {
@@ -915,7 +678,7 @@ document.body.classList.add("rechts-zu", "modus-scan", "ohne-daten");
     meldung(`Server nicht erreichbar: ${(e as Error).message}`, true);
     return;
   }
-  baueFormular(zustand.konfig);
+  $("#zitierhinweis").textContent = zustand.konfig.zitierhinweis;
   await galaxis.init(zustand.konfig.detektoren);
   const bahnmodell = galaxis.bahnmodell;
   if (bahnmodell) karte.setzeBahnmodell(bahnmodell);
@@ -925,55 +688,28 @@ document.body.classList.add("rechts-zu", "modus-scan", "ohne-daten");
   richteAnmeldungEin(() => { galaxis.statusAuffrischen(); }, meldung);
   await pruef.init();
 
-  let gespeicherterModus: string | null = null, letzterScan: string | null = null;
-  try { gespeicherterModus = localStorage.getItem(SPEICHER_MODUS); letzterScan = localStorage.getItem(SPEICHER_SCAN); } catch { /* egal */ }
-
-  // Letzten Scan im Hintergrund wiederherstellen (falls der Server ihn noch hat)
-  if (letzterScan) {
-    try {
-      const s = await api.status(letzterScan);
-      if (s.status === "fertig") await ladeScan(s);
-    } catch { /* Scan existiert nicht mehr */ }
-  }
-  // Teilbare Ansicht über die Adresse, z. B.  ?modus=galaxis&quelle=demo&zentrum=sgra&suche=Hyades
+  // Teilbare Ansicht über die Adresse, z. B.  ?quelle=demo&zentrum=sgra&suche=Hyades
   const url = new URLSearchParams(location.search);
-  if (url.has("modus")) {
+  if (["modus", "quelle", "zentrum", "suche", "reiter", "zeit", "zeitmodus", "demo"].some((n) => url.has(n))) {
     await ansichtAusAdresse(url);
     return;
   }
-  if (gespeicherterModus === "galaxis") { $("#willkommen").classList.add("versteckt"); wechsleModus("galaxis"); }
-  else if (zustand.scanAnsicht) $("#willkommen").classList.add("versteckt");
+  let gestartet: string | null = null;
+  try { gestartet = localStorage.getItem(SPEICHER_GESTARTET); } catch { /* egal */ }
+  if (gestartet) starteGalaxis();          // Startbildschirm nur beim allerersten Besuch
 })();
-
-/** Wartet, bis eine Bedingung erfüllt ist (höchstens 'max_ms'). */
-async function warteBis(bedingung: () => boolean, max_ms = 60000): Promise<boolean> {
-  const ende = Date.now() + max_ms;
-  while (Date.now() < ende) {
-    if (bedingung()) return true;
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  return false;
-}
 
 /**
  * Stellt eine Ansicht aus Adress-Parametern her (für Links und Screenshots).
- *   modus=galaxis|scan   quelle=dr3|dr4|demo   zentrum=sonne|sgra   demo=1 (Scan mit Demo-Daten)
+ *   quelle=dr3|dr4|demo   zentrum=sonne|sgra   demo=1 (= quelle=demo)
  *   suche=TEXT   reiter=NAME   zeitmodus=nah|kosmisch   zeit=JAHRE   panel=0 (Infotafel schließen)
+ *   (modus=… aus älteren Links wird ignoriert – es gibt nur noch die Galaxis)
  */
 async function ansichtAusAdresse(url: URLSearchParams): Promise<void> {
-  $("#willkommen").classList.add("versteckt");
-  const modus = url.get("modus") === "galaxis" ? "galaxis" : "scan";
-  if (modus === "galaxis") {
-    if (url.get("quelle")) galaxis.setzeQuelle(url.get("quelle") as "dr3" | "dr4" | "demo");
-    if (url.get("zentrum")) galaxis.setzeZentrum(url.get("zentrum") as "sonne" | "sgra");
-    await wechsleModus("galaxis");
-  } else {
-    wechsleModus("scan");
-    if (url.get("demo") === "1") {
-      await starteScan(true);
-      await warteBis(() => zustand.ansicht?.art === "scan");
-    }
-  }
+  const quelle = url.get("demo") === "1" ? "demo" : url.get("quelle");
+  if (quelle) galaxis.setzeQuelle(quelle as "dr3" | "dr4" | "demo");
+  if (url.get("zentrum")) galaxis.setzeZentrum(url.get("zentrum") as "sonne" | "sgra");
+  await starteGalaxis();
   if (url.get("zeitmodus") === "kosmisch" || url.get("zeitmodus") === "nah") setzeZeitModus(url.get("zeitmodus") as "nah" | "kosmisch");
   if (url.get("zeit")) setzeZeit(Number(url.get("zeit")));
   if (url.get("suche") && zustand.ansicht) await suche(url.get("suche")!);

@@ -37,7 +37,8 @@ STATUS = {
 # Diese Messwerte werden beim Hinzufügen festgehalten (Momentaufnahme)
 SNAPSHOT_FELDER = ["ra", "dec", "l", "b", "x", "y", "z", "distanz_pc", "distanz_quelle", "phot_g_mean_mag",
                    "bp_rp", "abs_g", "ruwe", "hr_z", "ph_qual", "cc_flags", "w1mpro", "w2mpro", "w3mpro",
-                   "w4mpro", "v_tan_kms", "parallax", "parallax_over_error"]
+                   "w4mpro", "v_tan_kms", "parallax", "parallax_over_error",
+                   "j_m", "h_m", "ks_m", "tmass_ph_qual", "tess"]
 
 
 def _jetzt() -> str:

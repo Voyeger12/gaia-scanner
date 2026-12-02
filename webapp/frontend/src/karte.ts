@@ -11,7 +11,9 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { NAEHE_MAX, NAEHE_MIN, naehere, schaetzeBedeckung, zielHelligkeit, zielRingHelligkeit } from "./belichtung";
+import { GpuPicker, PICK_FRAGMENT } from "./picking";
+import { fuehreNach, winkelUm } from "./kamera";
+import { NAEHE_MAX, NAEHE_MIN, naehere, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { Objekt, Planet, SternFeld } from "./api";
@@ -31,6 +33,14 @@ export interface Bahnmodell {
   skalenlaenge: number;                // pc
 }
 export type ZeitModus = "nah" | "kosmisch";
+/**
+ * Was die Kamera bei laufender Zeit tut:
+ *  mitfliegen – bewegt sich mit dem Anker (ausgewählter Stern, sonst die Sonne) mit
+ *  mitdrehen  – zusätzlich mit dem Umlauf um das Zentrum gedreht: der Anker steht still im Bild,
+ *               die Milchstraße dreht sich vorbei (ruhige Aufnahmen für Videos)
+ *  fest       – Kamera bleibt im Raum stehen (Ruhesystem der Milchstraße)
+ */
+export type KameraAnker = "mitfliegen" | "mitdrehen" | "fest";
 
 export type PickErgebnis =
   | { typ: "stern"; index: number }
@@ -46,6 +56,7 @@ export const OBJEKT_FORMEN: Record<string, number> = {
 // ------------------------------------------------------------------ Shader
 const STERN_VERTEX = /* glsl */ `
   uniform float uZeit;        // Jahre relativ zur Gaia-Epoche 2016
+  uniform float uRingPx;      // Mindestgröße markierter Sterne (Ring), siehe belichtung.ringDarstellung
   uniform float uPixelRatio;
   uniform float uGroesse;     // Regler "Sterngröße"
   uniform float uRef;         // Bezugsabstand (wächst mit dem Kamera-Abstand)
@@ -83,17 +94,23 @@ const STERN_VERTEX = /* glsl */ `
     float abstand = max(-mv.z, 1e-6);
     float kern = max(aHell * uGroesse * clamp(uRef / abstand, ${NAEHE_MIN.toFixed(2)}, ${NAEHE_MAX.toFixed(2)}), 1.1);
     float gesamt = kern * 2.4;
-    if (aMarker >= 0.0) gesamt = max(gesamt, 15.0);
+    if (aMarker >= 0.0) gesamt = max(gesamt, uRingPx);
     vKern = kern / gesamt;
     vFarbe = aFarbe; vMarker = aMarker; vSicht = aSicht;
     gl_PointSize = gesamt * uPixelRatio;
     if (aSicht <= 0.0) { gl_PointSize = 0.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
   }`;
 
+// Für das GPU-Picking (picking.ts): exakt dieselbe Position wie beim Zeichnen, dazu die
+// Stern-Nummer (gl_VertexID + 1). Fangbereich: mindestens 4 px, markierte Sterne 8 px.
+// Abgedunkelte (gefilterte) Sterne sind nicht anklickbar – wie bisher.
+const PICK_VERTEX = STERN_VERTEX
+  .replace("void main() {", "varying float vPickId;\n  void main() {")
+  .replace("if (aSicht <= 0.0) {",
+    "vPickId = float(gl_VertexID) + 1.0;\n    gl_PointSize = max(kern, aMarker >= 0.0 ? 8.0 : 4.0) * uPixelRatio;\n    if (aSicht < 0.5) {");
+
 const STERN_FRAGMENT = /* glsl */ `
-  uniform vec3 uMarkerFarben[6];
   uniform float uHell;        // Helligkeit der Sterne (Belichtungsautomatik, siehe belichtung.ts)
-  uniform float uRingHell;    // Helligkeit der Detektor-Ringe (eigene Belichtung)
   varying vec3 vFarbe;
   varying float vMarker;
   varying float vKern;
@@ -106,13 +123,24 @@ const STERN_FRAGMENT = /* glsl */ `
     float glow = exp(-r * r * 10.0) * 0.10;            // kleiner Schein (sonst Nebel bei vielen Sternen)
     vec3 farbe = (vFarbe * (kern * 1.1 + glow) + vec3(pow(kern, 4.0) * 0.3)) * uHell;
     float alpha = clamp(kern * 0.85 + glow, 0.0, 1.0) * uHell;
-    if (vMarker >= 0.0) {
-      vec3 m = uMarkerFarben[int(vMarker + 0.5)];
-      float ring = smoothstep(0.09, 0.0, abs(r - 0.80)) * uRingHell;
-      farbe += m * ring * 1.15;
-      alpha = max(alpha, ring * 0.85);
-    }
     gl_FragColor = vec4(farbe * vSicht, alpha * vSicht);
+  }`;
+
+// Detektor-Ringe: eigener Zeichendurchgang mit NORMALER Transparenz (nicht additiv).
+// Ringe sind Markierungen, kein Licht: Überlappen sie, liegen sie übereinander statt sich zu
+// einem weißen Fleck zu addieren. Darum brauchen sie keine Abdunklung und bleiben immer gut sichtbar.
+// Positionen/Größen kommen aus demselben Vertex-Shader wie die Sterne (gleiche Geometrie-Daten).
+const RING_FRAGMENT = /* glsl */ `
+  uniform vec3 uMarkerFarben[6];
+  uniform float uRingDeckkraft;
+  varying float vMarker;
+  varying float vSicht;
+  void main() {
+    if (vMarker < 0.0) discard;
+    float r = length(gl_PointCoord - 0.5) * 2.0;
+    float ring = smoothstep(0.10, 0.0, abs(r - 0.80));
+    if (ring < 0.02) discard;
+    gl_FragColor = vec4(uMarkerFarben[int(vMarker + 0.5)], ring * uRingDeckkraft * vSicht);
   }`;
 
 // Objekte: Symbol je Typ (Ring, Doppelring, Kreuz, Raute, Ring mit Punkt)
@@ -169,7 +197,10 @@ const MODELL_FRAGMENT = /* glsl */ `
     // Balken (−27° zur Linie Sonne–Zentrum; das nahe Ende zeigt zu positivem l)
     float w = radians(-27.0);
     vec2 b = vec2(cos(w) * vP.x + sin(w) * vP.y, -sin(w) * vP.x + cos(w) * vP.y);
-    float balken = exp(-pow(b.x / 2300.0, 2.0) - pow(b.y / 700.0, 2.0));
+    // Quadrat als Multiplikation: pow(x, 2.0) ist in GLSL für negative x UNDEFINIERT (je nach
+    // Grafikkarte NaN -> schwarze Flecken, die der Bloom-Effekt zu Vielecken verschmiert)
+    vec2 bq = b / vec2(2300.0, 700.0);
+    float balken = exp(-dot(bq, bq));
     float kern = exp(-R / 600.0);
     vec3 farbe = vec3(0.35, 0.5, 0.95) * arm * scheibe * 1.4 + vec3(1.0, 0.82, 0.55) * (balken * 0.9 + kern * 1.2);
     float alpha = clamp((arm * scheibe * 0.8 + balken * 0.7 + kern + scheibe * 0.12) * uStaerke, 0.0, 1.0);
@@ -182,7 +213,11 @@ const HIMMEL_VERTEX = /* glsl */ `
   varying vec3 vRichtung;
   void main() {
     vRichtung = normalize(position);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    // Tiefe fest in die Mitte legen: Beim Hineinzoomen ist near/far bis 1 : 25 Mio. – dann rundet
+    // die Tiefe der Himmelskugel auf die ferne Grenze, und die GPU schneidet ganze Dreiecke weg
+    // (schwarze Vielecke). Der Himmel wird ohne Tiefentest gezeichnet, die Tiefe ist also egal.
+    gl_Position = vec4(p.xy, 0.0, p.w);
   }`;
 
 const HIMMEL_FRAGMENT = /* glsl */ `
@@ -199,10 +234,12 @@ const HIMMEL_FRAGMENT = /* glsl */ `
     vec3 d = normalize(vRichtung);
     float b = asin(clamp(d.z, -1.0, 1.0));
     float l = atan(d.y, d.x);
-    float band = exp(-pow(b / 0.17, 2.0));
+    float bb = b / 0.17;                        // nicht pow(b/0.17, 2.0): b ist unter der Ebene negativ
+    float band = exp(-bb * bb);
     float zentrum = 0.45 + 0.55 * pow(0.5 + 0.5 * cos(l), 2.0);
     float wolken = fbm(d * 5.0);
-    float staub = smoothstep(0.48, 0.78, fbm(d * 13.0 + 4.0)) * exp(-pow(b / 0.05, 2.0));
+    float bs = b / 0.05;
+    float staub = smoothstep(0.48, 0.78, fbm(d * 13.0 + 4.0)) * exp(-bs * bs);
     float hell = band * zentrum * (0.45 + 0.75 * wolken) * (1.0 - 0.7 * staub);
     vec3 kalt = vec3(0.22, 0.27, 0.48), warm = vec3(0.95, 0.80, 0.62);
     vec3 farbe = mix(kalt, warm, clamp(zentrum * band * 1.2, 0.0, 1.0));
@@ -274,9 +311,12 @@ export class SternKarte {
   private sgra = new THREE.Group();
   private modell: THREE.Mesh;
   private punkte: THREE.Points | null = null;
+  private ringe: THREE.Points | null = null;          // nur die markierten Sterne (eigener Durchgang)
+  private ringMaterial!: THREE.ShaderMaterial;
   private material: THREE.ShaderMaterial;
   private objektPunkte: THREE.Points | null = null;
   private objektMaterial: THREE.ShaderMaterial;
+  private picker: GpuPicker | null = null;     // null -> Rückfall auf die CPU-Suche
   private auswahlRing: THREE.Sprite;
   private hoverRing: THREE.Sprite;
   private ortMarke = new THREE.Group();
@@ -299,8 +339,9 @@ export class SternKarte {
   private hell: Float32Array = new Float32Array(0);
   // Belichtungsautomatik: Ziel wird ab und zu geschätzt, die Helligkeit folgt weich
   private belichtungZiel = 1;
-  private ringZiel = 1;
   private belichtungZeit = 0;
+  private belichtungSofort = true;
+  private ringZiel = { pixel: 15, deckkraft: 0.9 };     // nach dem Laden: Zielwert direkt setzen (kein weißes Aufblitzen)
   private anzahl = 0;
   private radius = 60;
   private objekte: Objekt[] = [];
@@ -312,6 +353,9 @@ export class SternKarte {
   private hover = -1;
   private flug: { von: THREE.Vector3; nach: THREE.Vector3; zielVon: THREE.Vector3; zielNach: THREE.Vector3; t0: number; dauer: number; folgen: number } | null = null;
   private folgeIndex = -1;          // Kamera folgt diesem Stern (bei Zeitreise)
+  private ids: string[] = [];       // Gaia-Nummern der geladenen Sterne (Folgen über Neuladen hinweg)
+  private kameraAnker: KameraAnker = "mitfliegen";
+  private ankerAlt: { schluessel: string; pos: THREE.Vector3; winkel: number } | null = null;
   private uhr = new THREE.Clock();
   private systemZeit = 0;
 
@@ -325,8 +369,11 @@ export class SternKarte {
   constructor(private behaelter: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    // Tonwert-Abbildung (wie bei HDR-Fotos): Sehr helle, dichte Gegenden werden weich
+    // zusammengedrückt statt weiß abgeschnitten. "Neutral" (Khronos PBR Neutral) erhält dabei
+    // die Farbe – ACES würde helle Stellen absichtlich ins Weiße ziehen.
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
     behaelter.appendChild(this.renderer.domElement);
 
     this.beschriftungen = new CSS2DRenderer();
@@ -367,12 +414,36 @@ export class SternKarte {
       vertexShader: STERN_VERTEX, fragmentShader: STERN_FRAGMENT,
       uniforms: {
         uZeit: { value: 0 }, uPixelRatio: { value: this.renderer.getPixelRatio() },
-        uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 }, uRingHell: { value: 1.0 },
+        uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 }, uRingPx: { value: 15 }, uRingDeckkraft: { value: 0.9 },
         uModus: { value: 0 }, uZeitMyr: { value: 0 }, uSgra: { value: new THREE.Vector3(8178, -8, -6.6) },
         uMarkerFarben: { value: Array.from({ length: 6 }, () => new THREE.Color()) },
       },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
+    // Ringe: gleiche Uniform-Objekte wie die Sterne (Zeit, Modus, Größe, Farben) -> immer synchron
+    {
+      const u = this.material.uniforms;
+      this.ringMaterial = new THREE.ShaderMaterial({
+        vertexShader: STERN_VERTEX, fragmentShader: RING_FRAGMENT,
+        uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
+          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uMarkerFarben: u.uMarkerFarben,
+          uRingPx: u.uRingPx, uRingDeckkraft: u.uRingDeckkraft },
+        transparent: true, depthWrite: false, depthTest: false, blending: THREE.NormalBlending,
+      });
+    }
+    // GPU-Picking: teilt die Uniform-Objekte mit dem Stern-Material (Zeit, Modus, Größe …)
+    try {
+      const u = this.material.uniforms;
+      this.picker = new GpuPicker(this.renderer, new THREE.ShaderMaterial({
+        vertexShader: PICK_VERTEX, fragmentShader: PICK_FRAGMENT,
+        uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
+          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uRingPx: u.uRingPx },
+        depthTest: true, depthWrite: true, blending: THREE.NoBlending,
+      }));
+    } catch (fehler) {
+      console.warn("GPU-Picking nicht verfügbar, nutze CPU-Suche:", fehler);
+      this.picker = null;
+    }
     this.objektMaterial = new THREE.ShaderMaterial({
       vertexShader: OBJEKT_VERTEX, fragmentShader: OBJEKT_FRAGMENT,
       uniforms: { uPixelRatio: { value: this.renderer.getPixelRatio() }, uRef: { value: 25 } },
@@ -517,6 +588,9 @@ export class SternKarte {
   /** Sterne laden. kameraZuruecksetzen=false beim Nachladen (Ansicht bleibt, Auswahl bleibt per ID). */
   ladeSterne(d: SternFeld, radius: number, farben: Float32Array, hell: Float32Array, kameraZuruecksetzen = true): void {
     this.radius = radius;
+    // Folgte die Kamera einem Stern, nach dem Neuladen demselben Stern (gleiche Gaia-Nummer) weiter folgen
+    const folgeId = !kameraZuruecksetzen && this.folgeIndex >= 0 ? this.ids[this.folgeIndex] : null;
+    this.ids = d.id;
     this.anzahl = d.anzahl;
     this.pos = new Float32Array(d.anzahl * 3);
     this.vel = new Float32Array(d.anzahl * 3);
@@ -543,13 +617,25 @@ export class SternKarte {
 
     if (this.punkte) { this.szene.remove(this.punkte); this.punkte.geometry.dispose(); }
     this.punkte = new THREE.Points(geo, this.material);
+    this.picker?.setzeGeometrie(geo);
     this.punkte.frustumCulled = false;
     this.szene.add(this.punkte);
+    // Ring-Geometrie: TEILT alle Datenpuffer mit den Sternen, zeichnet aber über eine
+    // Index-Liste nur die markierten (kein doppelter Speicher, Änderungen wirken sofort).
+    if (this.ringe) { this.szene.remove(this.ringe); this.ringe.geometry.dispose(); }
+    const ringGeo = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(geo.attributes)) ringGeo.setAttribute(name, attr);
+    ringGeo.setIndex([]);
+    this.ringe = new THREE.Points(ringGeo, this.ringMaterial);
+    this.ringe.frustumCulled = false;
+    this.ringe.renderOrder = 5;                       // nach den Sternen
+    this.szene.add(this.ringe);
     this.steuerung.maxDistance = Math.max(radius * 8, 60000);
     // Helligkeit regelt ab jetzt die Belichtungsautomatik (siehe belichtung.ts) – sofort neu schätzen
     this.belichtungZeit = 0;
-    // Kamera folgt keinem (alten) Index mehr; Auswahl stellt main.ts wieder her
-    this.folgeIndex = -1;
+    this.belichtungSofort = true;
+    // Alte Indizes gelten nicht mehr; einem gefolgten Stern über seine Nummer weiter folgen
+    this.folgeIndex = folgeId !== null ? d.id.indexOf(folgeId) : -1;
     if (this.flug) this.flug.folgen = -1;
     this.hover = -1; this.hoverRing.visible = false;
     this.auswahl = -1; this.auswahlRing.visible = false;
@@ -628,6 +714,41 @@ export class SternKarte {
     return ziel.set(R * Math.cos(phi) + sgra.x, R * Math.sin(phi) + sgra.y, B[ia + 2] * Math.cos(nt) + B[ia + 3] * Math.sin(nt) + sgra.z);
   }
 
+  setzeKameraAnker(anker: KameraAnker): void {
+    // Anker-Zustand NICHT zurücksetzen: sonst würde ein Zeitsprung direkt nach dem Umschalten
+    // (z. B. "Heute") nicht mehr mitgeführt. Von "fest" kommend rastet er von selbst neu ein.
+    this.kameraAnker = anker;
+  }
+
+  /**
+   * Kamera mit dem Anker mitführen. Es wird nur die ÄNDERUNG des Ankers seit dem letzten Bild
+   * angewendet – eigene Drehungen/Zooms mit der Maus bleiben also als Versatz erhalten.
+   * Anker: ausgewählter (gefolgter) Stern, sonst die Sonne, wenn sie der Bezugspunkt ist.
+   */
+  private fuehreKameraNach(): void {
+    if (this.kameraAnker === "fest") { this.ankerAlt = null; return; }
+    const a = new THREE.Vector3();
+    let schluessel: string;
+    if (this.folgeIndex >= 0) {
+      schluessel = `stern:${this.ids[this.folgeIndex]}`;
+      this.positionVon(this.folgeIndex, a);
+    } else if (this.rasterFolgtSonne) {
+      schluessel = "sonne";
+      this.sonnePosition(a);
+    } else {
+      this.ankerAlt = null;
+      return;
+    }
+    const zentrum = this.bahnmodell?.sgra ?? new THREE.Vector3();
+    const winkel = winkelUm(a, zentrum);
+    const alt = this.ankerAlt;
+    if (alt && alt.schluessel === schluessel) {
+      fuehreNach(this.steuerung.target, this.kamera.position, alt, a, winkel, zentrum,
+        this.kameraAnker === "mitdrehen" && this.kosmisch);
+    }
+    this.ankerAlt = { schluessel, pos: a, winkel };
+  }
+
   setzeZeitModus(modus: ZeitModus): void {
     this.zeitModus = modus;
     this.material.uniforms.uModus.value = modus === "kosmisch" && this.bahnmodell ? 1 : 0;
@@ -653,6 +774,12 @@ export class SternKarte {
     this.marker.set(marker); this.sicht.set(sicht);
     (this.punkte.geometry.getAttribute("aMarker") as THREE.BufferAttribute).needsUpdate = true;
     (this.punkte.geometry.getAttribute("aSicht") as THREE.BufferAttribute).needsUpdate = true;
+    // Nur sichtbare, markierte Sterne kommen in den Ring-Durchgang
+    if (this.ringe) {
+      const idx: number[] = [];
+      for (let i = 0; i < marker.length; i++) if (marker[i] >= 0 && sicht[i] > 0) idx.push(i);
+      this.ringe.geometry.setIndex(new THREE.BufferAttribute(Uint32Array.from(idx), 1));
+    }
   }
 
   setzeMarkerFarben(hex: string[]): void {
@@ -910,6 +1037,32 @@ export class SternKarte {
       if (d2 < objektWert) { objektWert = d2; besteObjekt = i; }
     }
 
+    const stern = this.findeStern(mx, my, rect.width, rect.height, bildschirm);
+    const beste = stern ? stern.index : -1, besteWert = stern ? stern.abstand2 : Infinity;
+    // Objekt gewinnt, wenn es mindestens so nah am Zeiger liegt wie der beste Stern
+    if (besteObjekt >= 0 && (beste < 0 || objektWert <= besteWert)) return { typ: "objekt", objekt: this.objekte[besteObjekt] };
+    return beste >= 0 ? { typ: "stern", index: beste } : null;
+  }
+
+  /** Stern unter dem Zeiger: auf der GPU (schnell, pixelgenau), sonst CPU-Rückfall. */
+  private findeStern(mx: number, my: number, breite: number, hoehe: number,
+    bildschirm: (x: number, y: number, z: number) => [number, number, number] | null): { index: number; abstand2: number } | null {
+    if (this.picker && this.punkte) {
+      try {
+        const t = this.picker.finde(this.kamera, mx, my, breite, hoehe);
+        if (t && t.index < this.anzahl) return t;
+        return null;
+      } catch (fehler) {
+        console.warn("GPU-Picking fehlgeschlagen, wechsle auf CPU-Suche:", fehler);
+        this.picker = null;
+      }
+    }
+    return this.findeSternCpu(mx, my, bildschirm);
+  }
+
+  /** Alte Methode: alle Sterne auf den Bildschirm projizieren (Aufwand wächst mit der Sternzahl). */
+  findeSternCpu(mx: number, my: number,
+    bildschirm: (x: number, y: number, z: number) => [number, number, number] | null): { index: number; abstand2: number } | null {
     const hilfe = new THREE.Vector3();
     let beste = -1, besteWert = Infinity;
     for (let i = 0; i < this.anzahl; i++) {
@@ -924,9 +1077,7 @@ export class SternKarte {
         if (wert < besteWert) { besteWert = wert; beste = i; }
       }
     }
-    // Objekt gewinnt, wenn es mindestens so nah am Zeiger liegt wie der beste Stern
-    if (besteObjekt >= 0 && (beste < 0 || objektWert <= besteWert)) return { typ: "objekt", objekt: this.objekte[besteObjekt] };
-    return beste >= 0 ? { typ: "stern", index: beste } : null;
+    return beste >= 0 ? { index: beste, abstand2: besteWert } : null;
   }
 
   // ---------------------------------------------------------------- Zeichnen
@@ -957,10 +1108,16 @@ export class SternKarte {
         breite: this.behaelter.clientWidth, hoehe: this.behaelter.clientHeight,
       });
       this.belichtungZiel = zielHelligkeit(bedeckung.sterne);
-      this.ringZiel = zielRingHelligkeit(bedeckung.ringe);
+      this.ringZiel = ringDarstellung(bedeckung.ringe);
+      if (this.belichtungSofort) {
+        u.uHell.value = this.belichtungZiel;
+        u.uRingPx.value = this.ringZiel.pixel; u.uRingDeckkraft.value = this.ringZiel.deckkraft;
+        this.belichtungSofort = false;
+      }
     }
     u.uHell.value = naehere(u.uHell.value, this.belichtungZiel, dt);
-    u.uRingHell.value = naehere(u.uRingHell.value, this.ringZiel, dt);
+    u.uRingPx.value = naehere(u.uRingPx.value, this.ringZiel.pixel, dt);
+    u.uRingDeckkraft.value = naehere(u.uRingDeckkraft.value, this.ringZiel.deckkraft, dt);
   }
 
   private zeichne(): void {
@@ -975,11 +1132,8 @@ export class SternKarte {
       this.steuerung.target.lerpVectors(this.flug.zielVon, zielNach, g);
       this.kamera.position.lerpVectors(this.flug.von, zielNach.clone().add(versatz), g);
       if (f >= 1) { this.folgeIndex = this.flug.folgen; this.flug = null; this.onKameraRuhe(); }
-    } else if (this.folgeIndex >= 0) {
-      const neu = this.positionVon(this.folgeIndex);
-      const delta = neu.clone().sub(this.steuerung.target);
-      this.steuerung.target.add(delta);
-      this.kamera.position.add(delta);
+    } else {
+      this.fuehreKameraNach();
     }
     this.steuerung.update();
 

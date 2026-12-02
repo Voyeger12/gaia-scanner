@@ -263,6 +263,7 @@ def api(tmp_path_factory):
     assert client.post("/api/galaxis/demo").status_code == 200
     warte(lambda: client.get("/api/galaxis/status").json()["demo_status"] != "laeuft", 180)
     assert client.get("/api/galaxis/status").json()["demo_status"] == "fertig"
+    client.tmp = tmp                                     # für Tests, die Dateien im Katalog brauchen
     return client
 
 
@@ -493,3 +494,45 @@ def test_api_auswerten(tmp_path):
     assert client.post("/api/galaxis/auswerten?quelle=dr3").status_code == 409   # leer
     assert client.post("/api/galaxis/auswerten?quelle=quatsch").status_code == 422
     assert client.get("/api/galaxis/status").json()["kataloge"]["dr3"]["auswertung"] is None
+
+
+# ---------------------------------------------------------------- Gleiches Verhalten: Demo wie echt
+TESS_FELDER = {"toi", "tic", "demo", "status", "status_text", "periode_tage", "radius_erde",
+               "temperatur_k", "abstand_bogensek"}
+
+
+def test_demo_galaxis_hat_tess_und_2mass_wie_echte_daten(api):
+    import pandas as pd
+    from scanner import physik
+    from scanner.demo_daten import DEMO_TOI_STATUS
+    api.get("/api/galaxis/stern/1007?quelle=demo")                         # erzeugt toi_demo.csv
+    toi = pd.read_csv(api.tmp / "katalog_demo" / "toi_demo.csv", dtype={"toi": str})
+    assert len(toi) == 20 and set(toi["tfopwg_disp"]) <= set(DEMO_TOI_STATUS)
+    # Wirtsstern des ersten TOI über die Sternliste finden (Position auf 2000 zurückgerechnet)
+    _, s = hole_sterne(api, {"bereiche": {"distanz_pc": [None, 40]}})
+    ids = [int(i) for i in s["id"]]
+    gefunden = None
+    for sid in ids:
+        d = api.get(f"/api/galaxis/stern/{sid}?quelle=demo").json()
+        w = d["werte"]
+        if w["tess"]:
+            gefunden = d
+            break
+    assert gefunden is not None, "kein Demo-Stern mit TESS-Kandidat gefunden"
+    t0 = gefunden["werte"]["tess"][0]
+    assert set(t0) == TESS_FELDER and t0["demo"] is True and t0["toi"].startswith("DEMO-")
+    assert t0["abstand_bogensek"] < 0.05                               # Eigenbewegung korrekt berücksichtigt
+    assert gefunden["werte"]["ks_m"] is not None                       # 2MASS auch in der Demo
+    w = gefunden["werte"]
+    ra0, dec0 = physik.position_zur_epoche(w["ra"], w["dec"], w["pmra"], w["pmdec"], -16.0)
+    assert physik.winkelabstand_bogensek(ra0, dec0, toi["ra"], toi["dec"]).min() < 0.05
+
+
+def test_alte_kacheln_ohne_2mass_spalten(tmp_path, konfig):
+    """Kacheln aus der Zeit vor 2MASS: Spalten fehlen ganz -> als leere Werte ergänzen."""
+    k = Katalog(tmp_path / "k", konfig["galaxis"]["schichten"])
+    alt = bereite_kachel_auf(bj_kachel(10), schicht(konfig, "nah"), 8178.0).drop(
+        columns=["j_m", "h_m", "ks_m", "tmass_ph_qual"])
+    k.speichere_kachel("nah", 0, alt)
+    zeile = k.stern(int(alt["source_id"].iloc[0]))
+    assert "ks_m" in zeile and (zeile["ks_m"] is None or pd.isna(zeile["ks_m"]))

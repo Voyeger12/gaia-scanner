@@ -23,3 +23,21 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Tests
         run: python -m pytest -q
+
+  oberflaeche:
+    # Oberfläche: Typprüfung, Vitest-Tests (Picking, Belichtung) und Bauen
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: webapp/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: webapp/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npx vite build --outDir /tmp/build-pruefung

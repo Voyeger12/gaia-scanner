@@ -632,3 +632,108 @@ def test_laufender_auftrag_wird_sofort_abgebrochen(monkeypatch):
         archiv.lade_kachel("SELECT 1", abbrechen=abbrechen, pruef_intervall_s=0.01)
     assert time.time() - t0 < 1.0
     assert gesendet == [("async/job7/phase", "PHASE=ABORT")]   # Abbruch wirklich ans Archiv geschickt
+
+
+def test_2mass_join_in_abfragen():
+    """2MASS hängt über die offizielle Zuordnung an – bei DR4 über die DR3-Nummer."""
+    k3 = lade_konfiguration(PROJEKT / "config.toml")
+    k4 = lade_konfiguration(PROJEKT / "config_dr4.toml")
+    scan = archiv.baue_adql_abfrage(k3["abfrage"])
+    assert "t.ks_m" in scan and "tmass_ph_qual" in scan
+    assert "ON g.source_id = tx.source_id" in scan
+    assert "tj.original_psc_source_id = t.designation" in scan
+    nah = next(s for s in k3["galaxis"]["schichten"] if s.get("mit_wise"))
+    kachel = archiv.baue_kachel_abfrage(nah, k4["abfrage"], k3["galaxis"], 0, 10)
+    assert "ON n.dr3_source_id = tx.source_id" in kachel                # DR4 -> Brücke -> 2MASS
+    ohne_wise = next(s for s in k3["galaxis"]["schichten"] if not s.get("mit_wise"))
+    assert "tmass" not in archiv.baue_kachel_abfrage(ohne_wise, k3["abfrage"], k3["galaxis"], 0, 10)
+    aus = {**k3["abfrage"], "tmass_crossmatch": ""}                    # abschaltbar
+    assert "tmass" not in archiv.baue_adql_abfrage(aus)
+
+
+# ---------------------------------------------------------------- Positionsabgleich (TESS)
+def test_winkelabstand_und_epoche():
+    assert physik.winkelabstand_bogensek(10.0, 20.0, 10.0, 20.0) == pytest.approx(0.0, abs=1e-9)
+    assert physik.winkelabstand_bogensek(0.0, 0.0, 0.0, 1.0) == pytest.approx(3600.0)
+    # Über den Nullmeridian hinweg (359,9° <-> 0,1° liegen nah beieinander)
+    assert physik.winkelabstand_bogensek(359.9, 0.0, 0.1, 0.0) == pytest.approx(720.0, rel=1e-6)
+    # 1000 mas/Jahr nach Norden, 16 Jahre zurück -> 16" weiter südlich
+    ra, dec = physik.position_zur_epoche(50.0, 10.0, 0.0, 1000.0, -16.0)
+    assert physik.winkelabstand_bogensek(50.0, 10.0, ra, dec) == pytest.approx(16.0, rel=1e-6)
+    assert dec < 10.0
+    # pmra ist μα* (schon mal cos δ): auch bei δ = 60° ergibt 1000 mas/Jahr genau 1"/Jahr
+    ra, dec = physik.position_zur_epoche(50.0, 60.0, 1000.0, 0.0, 10.0)
+    assert physik.winkelabstand_bogensek(50.0, 60.0, ra, dec) == pytest.approx(10.0, rel=1e-4)
+    # fehlende Eigenbewegung -> Position bleibt
+    assert physik.position_zur_epoche(1.0, 2.0, np.nan, np.nan, -16.0) == pytest.approx((1.0, 2.0))
+
+
+def test_partner_im_umkreis_sortiert_nach_abstand():
+    idx, abstand = physik.partner_im_umkreis(100.0, -30.0, [100.0, 100.0, 100.0005, 120.0],
+                                             [-30.0003, -30.0, -30.0, -30.0], 2.0)
+    # Abstände: Index 1 = 0", Index 0 = 1,08", Index 2 = 0,0005° · cos(30°) = 1,56", Index 3 weit weg
+    assert list(idx) == [1, 0, 2]
+    assert list(abstand) == sorted(abstand) and abstand[-1] <= 2.0
+
+
+def test_tess_zuordnung_braucht_die_eigenbewegung():
+    """Schneller Nachbarstern: Ohne Rückrechnung auf 2000 läge der TOI 16" daneben."""
+    from webapp.dienst import TessKatalog
+    k = lade_konfiguration(PROJEKT / "config.toml")
+    tess = TessKatalog(k, "unbenutzt")
+    # TOI-Position (Epoche 2000) = Gaia-Position (2016) minus 16 Jahre Bewegung
+    ra0, dec0 = physik.position_zur_epoche(200.0, 15.0, 0.0, -1000.0, -16.0)
+    tess.tabelle = pd.DataFrame({"toi": ["700.01"], "tid": [150428135], "tfopwg_disp": ["CP"],
+                                 "ra": [float(ra0)], "dec": [float(dec0)], "st_pmra": [0.0], "st_pmdec": [-1000.0],
+                                 "st_dist": [31.0], "pl_orbper": [37.4], "pl_rade": [1.1], "pl_eqt": [270.0]})
+    stern = {"ra": 200.0, "dec": 15.0, "pmra": 0.0, "pmdec": -1000.0}
+    treffer = tess.fuer_stern(stern, referenzepoche=2016.0)
+    assert len(treffer) == 1 and treffer[0]["toi"] == "700.01" and treffer[0]["abstand_bogensek"] < 0.01
+    assert treffer[0]["status_text"] == "bestätigter Planet"
+    # Ohne Eigenbewegung würde der Abgleich scheitern (16" > 2")
+    assert tess.fuer_stern({**stern, "pmdec": 0.0}, referenzepoche=2016.0) == []
+    # Katalog noch nicht geladen -> None (nicht blockieren)
+    leer = TessKatalog(k, "unbenutzt")
+    leer.starte_laden = lambda: None
+    assert leer.fuer_stern(stern, 2016.0) is None
+
+
+def test_abgelaufene_sitzung_wird_genau_einmal_erneuert(monkeypatch):
+    """401 'Credentials expiration' -> Cookie weg, neu anmelden, EIN neuer Versuch (keine Schleife)."""
+    class ErsatzGaia:
+        abmeldungen = 0
+
+        def logout(self):
+            ErsatzGaia.abmeldungen += 1
+
+    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: ErsatzGaia())
+    abgelaufen = RuntimeError("Error 401: HTTP Status 401 – Unauthorized. Message: Credentials expiration")
+    versuche = []
+
+    def erst_401_dann_ok(Gaia):
+        versuche.append(1)
+        if len(versuche) == 1:
+            raise abgelaufen
+        return "daten"
+
+    assert archiv.mit_sitzungs_erneuerung(erst_401_dann_ok) == "daten"
+    assert len(versuche) == 2 and ErsatzGaia.abmeldungen == 1
+
+    def immer_401(Gaia):
+        versuche.append(1)
+        raise abgelaufen
+
+    versuche.clear()
+    with pytest.raises(RuntimeError):
+        archiv.mit_sitzungs_erneuerung(immer_401)
+    assert len(versuche) == 2                                  # genau ein Wiederholungsversuch
+
+    def anderer_fehler(Gaia):
+        versuche.append(1)
+        raise RuntimeError("Error 500")
+
+    versuche.clear()
+    with pytest.raises(RuntimeError):
+        archiv.mit_sitzungs_erneuerung(anderer_fehler)
+    assert len(versuche) == 1                                  # andere Fehler: kein neuer Versuch
+    assert archiv.ist_sitzung_abgelaufen(abgelaufen) and not archiv.ist_sitzung_abgelaufen(RuntimeError("401 falsches Passwort x"))

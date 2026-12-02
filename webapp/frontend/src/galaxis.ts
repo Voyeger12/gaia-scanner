@@ -255,6 +255,9 @@ export class GalaxisModus {
       knoepfe = st.demo_status === "laeuft"
         ? `<button class="knopf haupt" disabled>Erzeuge Demo …</button>`
         : `<button id="g-demo" class="knopf ${kat.sterne ? "geist" : "haupt"}">${kat.sterne ? "Demo neu erzeugen" : "Demo-Galaxis erzeugen"}</button>`;
+      // Gleiche Bedienung wie bei DR3/DR4
+      if (kat.sterne && st.demo_status !== "laeuft") knoepfe += `<button id="g-neu" class="knopf geist" title="Ansicht mit dem aktuellen Stand neu laden">↻ Ansicht</button>`
+        + `<button id="g-auswerten" class="knopf geist" title="Detektoren (IR, RUWE, Geschwindigkeit, HR) jetzt über alle geladenen Sterne laufen lassen">Auswerten</button>`;
       text = "Künstliche Milchstraße (Scheibe, Spiralarme, Balken), „beobachtet“ wie von Gaia: mit Helligkeitsgrenze und Staub. Die Objekte (Sternhaufen, Pulsare …) sind trotzdem echt.";
     }
     $("#g-aktionen").innerHTML = knoepfe;
@@ -378,7 +381,11 @@ export class GalaxisModus {
       + (detail ? ` + <b>${ganz(detail)}</b> beim Hineinzoomen nachgeladen.` : stichprobe ? " – beim Hineinzoomen werden mehr nachgeladen." : ".");
     // Kurz halten: die wichtigen Zahlen müssen auch in schmalen Fenstern sichtbar bleiben
     const quelle = this.quelle.toUpperCase();
-    this.k.plakette(`<span class="punkt"${this.quelle === "demo" ? ' style="background:var(--signal)"' : ""}></span>${quelle} · <b>${ganz(n + detail)}</b> / ${ganz(this.gesamt)} Sterne · <b>${ganz(this.objekte.length)}</b> Objekte`, this.quelle === "demo");
+    // Alle gezeigt -> nur die Zahl; sonst ausdrücklich "Stichprobe", damit niemand einen Fehler vermutet
+    const sterne = n + detail >= this.gesamt
+      ? `<b>${ganz(this.gesamt)}</b> Sterne`
+      : `<b>${ganz(n + detail)}</b> von ${ganz(this.gesamt)} Sternen <span title="Gleichmäßige Stichprobe – beim Hineinzoomen werden weitere nachgeladen">(Stichprobe)</span>`;
+    this.k.plakette(`<span class="punkt"${this.quelle === "demo" ? ' style="background:var(--signal)"' : ""}></span>${quelle} · ${sterne} · <b>${ganz(this.objekte.length)}</b> Objekte`, this.quelle === "demo");
   }
 
   /** Kamera steht still: beim Hineinzoomen fehlende Sterne in der Umgebung nachladen. */

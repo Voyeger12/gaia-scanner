@@ -4,17 +4,8 @@ Diese Datei enthält absichtlich KEINE Logik – nur "Übersetzung" zwischen
 HTTP (URLs, JSON, Statuscodes) und der Dienst-Schicht.
 
 Übersicht der Adressen (alle unter /api):
-  GET  /konfig                       Standardwerte + Beschreibungen
-  POST /scans                        neuen Scan starten
-  GET  /scans/{id}                   Status (für die Fortschrittsanzeige)
-  GET  /scans/{id}/sterne            alle Sterne (für die 3D-Karte)
-  GET  /scans/{id}/planeten          zugeordnete Exoplaneten
-  GET  /scans/{id}/kandidaten        Trefferlisten je Detektor
-  GET  /scans/{id}/stern/{sid}       Details zu einem Stern (sofort)
-  GET  /scans/{id}/stern/{sid}/live  Live-Daten aus Gaia-Archiv + SIMBAD (langsamer)
-  GET  /scans/{id}/suche?q=…         Suche nach Nummer oder Namen
-  GET  /scans/{id}/export            ZIP mit allen Ergebnissen + Metadaten
-Galaxis-Modus (quelle = "echt" oder "demo"):
+  GET  /konfig                       Releases, Detektor-Beschreibungen, Zitierhinweis
+Galaxis (quelle = "dr3", "dr4" oder "demo"):
   GET  /galaxis/status               Katalog- und Download-Stand
   POST /galaxis/download             {"aktion": "start" | "stopp"}
   POST /galaxis/demo                 künstliche Galaxis erzeugen
@@ -41,24 +32,13 @@ from pydantic import BaseModel, Field
 
 from scanner import archiv
 
-from .dienst import Scan, ScanParameter, ScanVerwaltung
+from scanner.konfiguration import lade_konfiguration
+
+from .dienst import konfig_fuer_oberflaeche
 from .galaxis import GalaxisDienst
 from .pruefliste import STATUS, PruefDienst, Pruefliste, snapshot_aus_details
 
 STATISCH = Path(__file__).resolve().parent / "static"
-
-
-class ScanAnfrage(BaseModel):
-    """Was die Oberfläche beim Start eines Scans schickt (wird automatisch geprüft)."""
-    release: str = "dr3"
-    demo: bool = False
-    radius_pc: float = Field(60.0, gt=0)
-    min_parallaxe_snr: float = Field(10.0, ge=1)
-    ir_sigma: float = Field(5.0, gt=0)
-    ruwe_schwelle: float = Field(1.4, gt=0)
-    halo_kms: float = Field(200.0, gt=0)
-    hr_sigma: float = Field(5.0, gt=0)
-    neu_laden: bool = False
 
 
 class GalaxisFilter(BaseModel):
@@ -78,11 +58,10 @@ class DownloadAktion(BaseModel):
 
 
 class KandidatQuelle(BaseModel):
-    """Woher der Stern stammt: aus einem Scan (scan_id) oder aus dem Galaxis-Katalog (katalog)."""
+    """Woher der Stern stammt: Galaxis-Katalog (dr3, dr4 oder demo)."""
     source_id: str = Field(..., pattern=r"^\d{1,20}$")
-    quelle: str                       # "scan" oder "galaxis"
-    scan_id: str | None = None
-    katalog: str | None = None        # "echt" oder "demo"
+    quelle: str = "galaxis"
+    katalog: str | None = None        # "dr3", "dr4" oder "demo"
 
 
 class KandidatenNeu(BaseModel):
@@ -104,77 +83,19 @@ class Anmeldung(BaseModel):
 
 
 def erstelle_app(konfig_pfad: str) -> FastAPI:
-    verwaltung = ScanVerwaltung(konfig_pfad)
-    galaxis = GalaxisDienst(verwaltung.basis_konfig)
-    app = FastAPI(title="Gaia-Scanner", version="2.0")
+    konfig = lade_konfiguration(konfig_pfad)
+    # Zugangsdaten (falls vorhanden) – die Anmeldung selbst passiert beim ersten Archivzugriff
+    archiv.setze_zugangsdaten(konfig["abfrage"].get("zugangsdaten_datei"))
+    galaxis = GalaxisDienst(konfig)
+    app = FastAPI(title="Gaia-Scanner", version="3.0")
     # Antworten komprimieren: die Sternliste schrumpft dadurch auf ~1/4
     app.add_middleware(GZipMiddleware, minimum_size=2000)
 
-    def fertiger_scan(scan_id: str) -> Scan:
-        try:
-            scan = verwaltung.hole(scan_id)
-        except KeyError:
-            raise HTTPException(404, "Scan nicht gefunden (evtl. zu alt und schon gelöscht).")
-        if scan.status != "fertig":
-            raise HTTPException(409, f"Scan ist noch nicht fertig (Status: {scan.status}).")
-        return scan
-
     @app.get("/api/konfig")
-    def konfig():
-        return verwaltung.standardwerte()
+    def konfig_api():
+        return konfig_fuer_oberflaeche(konfig)
 
-    @app.post("/api/scans")
-    def starte_scan(anfrage: ScanAnfrage):
-        try:
-            scan = verwaltung.starte(ScanParameter(**anfrage.model_dump()))
-        except ValueError as fehler:
-            raise HTTPException(422, str(fehler))
-        return scan.zusammenfassung()
-
-    @app.get("/api/scans/{scan_id}")
-    def status(scan_id: str):
-        try:
-            return verwaltung.hole(scan_id).zusammenfassung()
-        except KeyError:
-            raise HTTPException(404, "Scan nicht gefunden.")
-
-    @app.get("/api/scans/{scan_id}/sterne")
-    def sterne(scan_id: str):
-        return fertiger_scan(scan_id).sterne_json
-
-    @app.get("/api/scans/{scan_id}/planeten")
-    def planeten(scan_id: str):
-        return verwaltung.planeten_json(fertiger_scan(scan_id))
-
-    @app.get("/api/scans/{scan_id}/kandidaten")
-    def kandidaten(scan_id: str):
-        return verwaltung.kandidaten_json(fertiger_scan(scan_id))
-
-    @app.get("/api/scans/{scan_id}/stern/{source_id}")
-    def stern(scan_id: str, source_id: int):
-        try:
-            return verwaltung.stern_json(fertiger_scan(scan_id), source_id)
-        except KeyError:
-            raise HTTPException(404, "Stern ist nicht in diesem Scan.")
-
-    @app.get("/api/scans/{scan_id}/stern/{source_id}/live")
-    async def stern_live(scan_id: str, source_id: int):
-        scan = fertiger_scan(scan_id)
-        # Netzwerk dauert -> in einem Hilfs-Thread, damit der Server nicht blockiert
-        return await run_in_threadpool(verwaltung.live_json, scan, source_id)
-
-    @app.get("/api/scans/{scan_id}/suche")
-    async def suche(scan_id: str, q: str):
-        return await run_in_threadpool(verwaltung.suche, fertiger_scan(scan_id), q)
-
-    @app.get("/api/scans/{scan_id}/export")
-    def export(scan_id: str):
-        scan = fertiger_scan(scan_id)
-        name = f"gaia_scan_{scan.parameter.release}_{scan.parameter.radius_pc:g}pc_{scan.id}.zip"
-        return Response(verwaltung.export_zip(scan), media_type="application/zip",
-                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
-
-    # ---- Galaxis-Modus
+    # ---- Galaxis
     def pruefe(funktion, *args):
         """Fehler aus der Dienst-Schicht in passende HTTP-Antworten übersetzen."""
         try:
@@ -248,7 +169,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     # ---- Anmeldung beim Gaia-Archiv (Anmeldefenster der Oberfläche)
     # Das Passwort kommt nur im Inhalt der Anfrage (nie in der Adresse), wird nicht
     # protokolliert und nur lokal in der Zugangsdaten-Datei gespeichert.
-    zugangsdatei = verwaltung.basis_konfig["abfrage"]["zugangsdaten_datei"]
+    zugangsdatei = konfig["abfrage"]["zugangsdaten_datei"]
 
     @app.get("/api/anmeldung")
     def anmeldung_status():
@@ -267,8 +188,8 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         return archiv.anmelde_status()
 
     # ---- Prüfliste (Kandidaten-Prüfung)
-    pruefliste = Pruefliste(verwaltung.basis_konfig["pruefung"]["datenbank"])
-    pruefdienst = PruefDienst(verwaltung.basis_konfig, pruefliste)
+    pruefliste = Pruefliste(konfig["pruefung"]["datenbank"])
+    pruefdienst = PruefDienst(konfig, pruefliste)
 
     @app.get("/api/kandidaten")
     def kandidaten_liste():
@@ -280,12 +201,9 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
             ergebnis = {"neu": 0, "vorhanden": 0, "fehler": []}
             for e in neu.eintraege:
                 try:
-                    if e.quelle == "scan":
-                        details = verwaltung.stern_json(verwaltung.hole(e.scan_id or ""), int(e.source_id))
-                    elif e.quelle == "galaxis":
-                        details = galaxis.stern_json(e.katalog or "echt", int(e.source_id))
-                    else:
-                        raise ValueError("quelle muss 'scan' oder 'galaxis' sein")
+                    if e.quelle != "galaxis":
+                        raise ValueError("quelle muss 'galaxis' sein")
+                    details = galaxis.stern_json(e.katalog or "dr3", int(e.source_id))
                 except (KeyError, ValueError) as fehler:
                     ergebnis["fehler"].append(f"{e.source_id}: {fehler}")
                     continue

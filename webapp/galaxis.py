@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 
 from scanner import archiv, detektoren
-from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis
+from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
 from scanner.kacheln import anzahl_kacheln, kachel_bereich
 from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf
 from scanner.konfiguration import lade_konfiguration
@@ -32,7 +32,8 @@ from scanner.objekte import planetensysteme, vereinheitliche
 from scanner.objekttypen import DETEKTOR_INFO
 
 from . import binaer
-from .dienst import DETEKTOR_BITS, ZITIERHINWEIS, ScanVerwaltung, json_wert, live_daten, planeten_als_json
+from .dienst import (DETEKTOR_BITS, ZITIERHINWEIS, TessKatalog, json_wert, links, live_daten,
+                     planeten_als_json)
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ class GalaxisDienst:
         self._objekte: dict | None = None
         self._objekte_zeit = 0.0      # wann zuletzt (ggf. unvollständig) geladen
         self._planeten: pd.DataFrame | None = None
+        self.tess = TessKatalog(konfig, konfig["webapp"]["cache_ordner"])
         self._sperre = threading.Lock()
         self._auswerte_sperre = threading.Lock()   # nie zwei Auswertungen gleichzeitig
         self._arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="galaxis")
@@ -233,7 +235,7 @@ class GalaxisDienst:
         try:
             katalog, r0 = self.kataloge["demo"], float(self.g["r0_pc"])
             schichten = {s["name"]: s for s in self.g["schichten"]}
-            # Nachbarschaft: wie der Scan-Demo, nur größer und dünner besetzt
+            # Sonnenumgebung: künstliche Sterne bis 250 pc (dünner besetzt als in echt)
             nah = erzeuge_demo_daten(250.0, dichte_pro_pc3=0.004, seed=21)
             nah["parallax_error"] = nah["parallax"] / nah["parallax_over_error"]
             fern = erzeuge_demo_galaxis(r0, float(self.g["z_sonne_pc"]))
@@ -247,6 +249,8 @@ class GalaxisDienst:
                 # Tabelle liefert in neuen numpy-Versionen nackte Arrays ohne Spaltennamen)
                 for k, zeilen in enumerate(np.array_split(np.arange(len(df)), 12)):
                     katalog.speichere_kachel(name, k, bereite_kachel_auf(df.iloc[zeilen], schichten[name], r0))
+            (katalog.ordner / "toi_demo.csv").unlink(missing_ok=True)
+            self._demo_toi_tabelle = None
             self.werte_detektoren_aus("demo")
             self.demo_status = "fertig"
         except Exception:                             # noqa: BLE001
@@ -416,8 +420,27 @@ class GalaxisDienst:
                    for n, bit in DETEKTOR_BITS.items() if int(werte.get("flags") or 0) & bit]
         planeten = [p for p in self.planeten_im_katalog(quelle) if p["stern_id"] == str(source_id)]
         quelle = self._quelle(quelle)
+        epoche = self.abfrage[self.release_von(quelle)]["referenzepoche"]
+        werte["tess"] = self.tess.fuer_stern(werte, epoche, tabelle=self._demo_toi() if quelle == "demo" else None)
         return {"werte": werte, "treffer": treffer, "planeten": planeten, "release": self.release_von(quelle),
-                "demo": quelle == "demo", "links": ScanVerwaltung.links(werte, werte["dr3_source_id"] if quelle != "demo" else None)}
+                "demo": quelle == "demo", "links": links(werte, werte["dr3_source_id"] if quelle != "demo" else None)}
+
+    def _demo_toi(self) -> pd.DataFrame:
+        """Künstliche TESS-Kandidaten zur Demo-Galaxis (einmal erzeugt, als Datei gespeichert)."""
+        datei = self.kataloge["demo"].ordner / "toi_demo.csv"
+        if getattr(self, "_demo_toi_tabelle", None) is not None and datei.is_file():
+            return self._demo_toi_tabelle
+        if datei.is_file():
+            tabelle = pd.read_csv(datei, dtype={"toi": str})
+        else:
+            sterne = self.kataloge["demo"]._df(
+                "SELECT source_id, ra, dec, pmra, pmdec, parallax FROM sterne WHERE schicht = 'nah' AND distanz_pc < 40")
+            tabelle = erzeuge_demo_toi(sterne, gaia_epoche=float(self.abfrage["dr3"]["referenzepoche"]),
+                                       toi_epoche=float(self.konfig["tess"]["epoche"]))
+            datei.parent.mkdir(parents=True, exist_ok=True)
+            tabelle.to_csv(datei, index=False)
+        self._demo_toi_tabelle = tabelle
+        return tabelle
 
     def _detektor_werte(self, quelle: str, source_id: int) -> dict:
         datei = self.katalog(quelle).ordner / "flags.parquet"

@@ -245,3 +245,49 @@ def epizykel_position(p: dict, t_myr: float, sgra) -> tuple:
     phi = p["phig0"] + p["s_omega"] * t_myr + np.sign(p["s_omega"]) * yr / p["rg"]
     z = p["z0"] * np.cos(p["nu"] * t_myr) + p["zv"] * np.sin(p["nu"] * t_myr)
     return R * np.cos(phi) + sgra[0], R * np.sin(phi) + sgra[1], z + sgra[2]
+
+
+# ---------------------------------------------------------------- Positionsabgleich
+MAS_PRO_GRAD = 3.6e6
+
+
+def position_zur_epoche(ra_grad, dec_grad, pmra_mas, pmdec_mas, dt_jahre):
+    """Himmelsposition dt Jahre später (negativ = früher), geradlinig mit der Eigenbewegung.
+
+    pmra ist bei Gaia schon mit cos(dec) multipliziert (μα*) – darum hier wieder teilen.
+    Für Zeiträume von Jahrzehnten ist die geradlinige Näherung weit genauer als 0,1".
+    Fehlende Eigenbewegung (NaN) -> Position bleibt unverändert.
+    """
+    ra = np.asarray(ra_grad, float)
+    dec = np.asarray(dec_grad, float)
+    pmra = np.nan_to_num(np.asarray(pmra_mas, float))
+    pmdec = np.nan_to_num(np.asarray(pmdec_mas, float))
+    cos_dec = np.maximum(np.cos(np.radians(dec)), 1e-9)
+    neu_dec = dec + pmdec * dt_jahre / MAS_PRO_GRAD
+    neu_ra = (ra + pmra * dt_jahre / (MAS_PRO_GRAD * cos_dec)) % 360.0
+    return neu_ra, neu_dec
+
+
+def winkelabstand_bogensek(ra1, dec1, ra2, dec2):
+    """Winkelabstand zweier Himmelspositionen in Bogensekunden (Haversine, numerisch stabil)."""
+    ra1, dec1, ra2, dec2 = (np.radians(np.asarray(v, float)) for v in (ra1, dec1, ra2, dec2))
+    s = (np.sin((dec2 - dec1) / 2) ** 2
+         + np.cos(dec1) * np.cos(dec2) * np.sin((ra2 - ra1) / 2) ** 2)
+    return np.degrees(2 * np.arcsin(np.sqrt(np.clip(s, 0.0, 1.0)))) * 3600.0
+
+
+def partner_im_umkreis(ra, dec, kat_ra, kat_dec, radius_bogensek: float) -> tuple[np.ndarray, np.ndarray]:
+    """Alle Katalogeinträge innerhalb radius um EINE Position – (Indizes, Abstände), nach Abstand sortiert.
+
+    Vorfilter über die Deklination (billig), dann der genaue Abstand nur für die wenigen übrigen.
+    """
+    kat_ra = np.asarray(kat_ra, float)
+    kat_dec = np.asarray(kat_dec, float)
+    band = np.abs(kat_dec - dec) <= radius_bogensek / 3600.0
+    kandidaten = np.flatnonzero(band)
+    if not len(kandidaten):
+        return kandidaten, np.array([])
+    abstand = winkelabstand_bogensek(ra, dec, kat_ra[kandidaten], kat_dec[kandidaten])
+    drin = abstand <= radius_bogensek
+    reihenfolge = np.argsort(abstand[drin])
+    return kandidaten[drin][reihenfolge], abstand[drin][reihenfolge]

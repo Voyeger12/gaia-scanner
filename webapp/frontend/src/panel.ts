@@ -51,13 +51,34 @@ function trefferDetails(t: Treffer): string {
   return "";
 }
 
+/** TESS-Planetenkandidat am Ort des Sterns (Positionsabgleich auf dem Server). */
+interface TessTreffer {
+  toi: string; tic: number | null; demo?: boolean; status: string; status_text: string;
+  periode_tage: number | null; radius_erde: number | null; temperatur_k: number | null; abstand_bogensek: number;
+}
+
+/** Abschnitt "TESS": null = Katalog lädt noch / nicht erreichbar, [] = kein Kandidat. */
+function tessAbschnitt(tess: TessTreffer[] | null | undefined): string {
+  if (tess === undefined) return "";
+  if (tess === null) return `<div class="abschnitt"><h3>TESS-Kandidaten</h3><p class="kleingedruckt">TESS-Katalog wird geladen oder ist gerade nicht erreichbar – beim nächsten Öffnen erneut.</p></div>`;
+  if (!tess.length) return "";
+  return `<div class="abschnitt"><h3>TESS-Kandidaten</h3>${tess.map((t) => `
+    <div class="treffer-karte" style="color:${t.status === "FP" || t.status === "FA" ? "var(--text-3)" : PLANETEN_FARBE}">
+      <div class="t">TOI-${esc(t.toi)}<span class="mono">${esc(t.status || "?")}</span></div>
+      <p>${t.demo ? "<b>Künstlich (Demo)</b> · " : ""}${esc(t.status_text)}${t.periode_tage !== null ? ` · Umlauf ${zahl(t.periode_tage, 2)} Tage` : ""}${t.radius_erde !== null ? ` · ${zahl(t.radius_erde, 1)} Erdradien` : ""}${t.temperatur_k !== null ? ` · ~${ganz(t.temperatur_k)} K` : ""}</p>
+      <p class="mono" style="font-size:11.5px">Positionsabgleich: ${zahl(t.abstand_bogensek, 2)}″ (Gaia-Position mit Eigenbewegung auf 2000 zurückgerechnet)${t.tic ? ` · <a href="https://exofop.ipac.caltech.edu/tess/target.php?id=${t.tic}" target="_blank" rel="noopener">ExoFOP TIC ${t.tic}</a>` : ""}</p>
+    </div>`).join("")}</div>`;
+}
+
 export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: PanelAktionen): (live: LiveDaten | "laedt" | Error) => void {
   const w = d.werte;
+  const tess = (w as Record<string, unknown>).tess as TessTreffer[] | null | undefined;
   const dist = w.distanz_pc as number;
   const chips = [
     ...d.treffer.map((t) => `<span style="color:${DETEKTOR_FARBEN[t.detektor]}">${esc(t.titel)}</span>`),
     d.planeten.length ? `<span style="color:${PLANETEN_FARBE}">${d.planeten.length} Planet${d.planeten.length > 1 ? "en" : ""}</span>` : "",
     w.ist_weisser_zwerg ? `<span style="color:#cfd8ff">Weißer Zwerg</span>` : "",
+    tess?.some((t) => t.status !== "FP" && t.status !== "FA") ? `<span style="color:${PLANETEN_FARBE}">TESS-Kandidat</span>` : "",
   ].join("");
 
   const vRad = w.radial_velocity as number | null;
@@ -88,6 +109,8 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
           <span class="neben">${p.pl_orbsmax !== null ? `${zahl(p.pl_orbsmax, 3)} AE` : ""}</span>
         </div>`).join("")}</div>` : ""}
 
+      ${tessAbschnitt(tess)}
+
       <div class="abschnitt"><h3>Position & Bewegung</h3><div class="werte">
         ${w.distanz_quelle === "bailer_jones"
           ? kachel("Entfernung (geschätzt*)", ganz(dist), `pc · ${ganz(w.distanz_lo)}–${ganz(w.distanz_hi)}`)
@@ -108,6 +131,8 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
         ${kachel("WISE W1 / W2", `${zahl(w.w1mpro, 2)} / ${zahl(w.w2mpro, 2)}`)}
         ${kachel("WISE W3 / W4", `${zahl(w.w3mpro, 2)} / ${zahl(w.w4mpro, 2)}`)}
         ${kachel("WISE-Qualität", esc(w.ph_qual ?? "–"), esc(w.cc_flags ?? ""))}
+        ${kachel("2MASS J / H", `${zahl(w.j_m, 2)} / ${zahl(w.h_m, 2)}`, "mag")}
+        ${kachel("2MASS Ks", zahl(w.ks_m, 2), w.ks_m !== null && w.ks_m !== undefined && w.w3mpro !== null ? `Ks−W3 = ${zahl((w.ks_m as number) - (w.w3mpro as number), 2)}` : "mag")}
       </div></div>
 
       ${w.distanz_quelle === "bailer_jones" ? `<div class="hinweis">* Parallaxe zu ungenau für eine direkte Entfernung.

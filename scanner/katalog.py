@@ -31,12 +31,16 @@ KATALOG_SPALTEN = {
     "radial_velocity": "float64", "phot_g_mean_mag": "float64", "bp_rp": "float64",
     "ruwe": "float64", "w1mpro": "float64", "w2mpro": "float64", "w3mpro": "float64",
     "w4mpro": "float64", "ph_qual": "string", "cc_flags": "string",
+    "j_m": "float64", "h_m": "float64", "ks_m": "float64", "tmass_ph_qual": "string",   # 2MASS
     "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
     "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",
     "vx": "float32", "vy": "float32", "vz": "float32", "abs_g": "float32",
     "v_tan_kms": "float32", "r_gc_pc": "float32", "zufall": "float64",
     "dr3_source_id": "Int64",       # bei DR3 = source_id, bei DR4 der Partner aus der Brückentabelle
 }
+
+# pandas-Typ -> SQL-Typ (für leere Ergänzungsspalten alter Kacheln)
+_SQL_TYP = {"int64": "BIGINT", "Int64": "BIGINT", "float64": "DOUBLE", "float32": "FLOAT", "string": "VARCHAR"}
 
 # Diese Spalten dürfen in Filtern vorkommen (Schutz: nur bekannte Namen gelangen ins SQL)
 FILTER_SPALTEN = {
@@ -223,6 +227,12 @@ class Katalog:
                   f"FROM read_parquet('{muster}', union_by_name = true)"
                   if "dr3_source_id" in spalten else
                   f"SELECT *, source_id::BIGINT AS dr3_source_id FROM read_parquet('{muster}', union_by_name = true)")
+        # Spalten, die es erst seit einer späteren Version gibt (z. B. 2MASS), fehlen in alten
+        # Kacheln ganz. Als leere Werte (NULL) ergänzen -> jede Abfrage sieht dieselben Spalten.
+        fehlend = [s for s in KATALOG_SPALTEN if s not in spalten and s != "dr3_source_id"]
+        if fehlend:
+            leer = ", ".join(f"NULL::{_SQL_TYP[KATALOG_SPALTEN[s]]} AS {s}" for s in fehlend)
+            quelle = f"SELECT *, {leer} FROM ({quelle})"
         con.execute(f"""
             CREATE VIEW sterne AS
             SELECT k.*, {flags_spalte}::INTEGER AS flags

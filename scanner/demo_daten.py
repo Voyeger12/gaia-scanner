@@ -69,6 +69,10 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
     w2 = w1 + rng.normal(0, 0.03, n)
     w3 = w1 - (0.03 + 0.04 * bp_rp) + rng.normal(0, 0.05, n)
     w4 = w1 - (0.05 + 0.04 * bp_rp) + rng.normal(0, 0.10, n)
+    # 2MASS (Nahinfrarot): Ks liegt bei Sternoberflächen knapp über W1, J/H etwas heller im Blauen
+    ks = w1 + 0.05 + 0.03 * bp_rp + rng.normal(0, 0.03, n)
+    h = ks + 0.08 + 0.06 * bp_rp + rng.normal(0, 0.03, n)
+    j = h + 0.25 + 0.15 * bp_rp + rng.normal(0, 0.03, n)
 
     # ---- Eingebaute Anomalien (Indizes hinter dem Haufen, keine Weißen Zwerge)
     frei = np.where(~wd)[0]
@@ -86,6 +90,7 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
     g[i_dunkel] += 3.0              # Sternlicht teilweise verdeckt
     w1[i_dunkel] += 3.0
     w2[i_dunkel] += 3.0
+    j[i_dunkel] += 3.0; h[i_dunkel] += 3.0; ks[i_dunkel] += 3.0
     i_schnell = frei[-ANZAHL_SCHNELLE:]
     pmra[i_schnell] = 600.0 * parallax[i_schnell] / 4.74047
 
@@ -116,6 +121,9 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
         "phot_g_mean_mag": g, "bp_rp": bp_rp, "ruwe": ruwe,
         "w1mpro": w1, "w2mpro": w2, "w3mpro": w3, "w4mpro": w4,
         "ph_qual": ph_qual.astype(object), "cc_flags": cc_flags.astype(object),
+        "j_m": j, "h_m": h, "ks_m": ks,
+        # 2MASS-Qualität: A bis ~14,3 mag (Ks), darüber nur noch Obergrenzen (U)
+        "tmass_ph_qual": np.where(ks < 14.3, "AAA", "AAU").astype(object),
     })
 
 
@@ -260,4 +268,37 @@ def erzeuge_demo_galaxis(r0_pc: float = 8178.0, z_sonne_pc: float = 20.8,
         "pmra": pmra, "pmdec": pmdec, "radial_velocity": np.where(G < 14, rv, np.nan),
         "phot_g_mean_mag": G, "bp_rp": bp_rp, "ruwe": rng.lognormal(0, 0.1, len(sel)),
         "r_med_geo": r_med, "r_lo_geo": r_med * 0.85, "r_hi_geo": r_med * 1.15,
+    })
+
+
+# Status-Mischung der Demo-TOIs (etwa wie im echten Katalog: viele Kandidaten, einige Fehlalarme)
+DEMO_TOI_STATUS = ["PC", "PC", "PC", "PC", "CP", "KP", "APC", "FP", "FP", "FA"]
+
+
+def erzeuge_demo_toi(sterne: pd.DataFrame, anzahl: int = 20, gaia_epoche: float = 2016.0,
+                     toi_epoche: float = 2000.0, seed: int = 11) -> pd.DataFrame:
+    """Künstliche TESS-Kandidaten für den Demo-Modus – gleiche Spalten wie die echte TOI-Tabelle.
+
+    Die Positionen werden wie in echt auf die TOI-Epoche (2000) zurückgerechnet, damit der
+    Positionsabgleich (mit Eigenbewegung) im Demo-Modus exakt so läuft wie bei echten Daten.
+    sterne: braucht ra, dec, pmra, pmdec, parallax.
+    """
+    from .physik import position_zur_epoche
+
+    rng = np.random.default_rng(seed)
+    nah = sterne[(1000.0 / sterne["parallax"]) < 40].dropna(subset=["ra", "dec"])
+    wirte = nah.sample(min(anzahl, len(nah)), random_state=seed)
+    ra0, dec0 = position_zur_epoche(wirte["ra"], wirte["dec"], wirte["pmra"], wirte["pmdec"],
+                                    toi_epoche - gaia_epoche)
+    periode = 10 ** rng.uniform(-0.3, 2.0, len(wirte))                    # 0,5 bis 100 Tage
+    return pd.DataFrame({
+        "toi": [f"DEMO-{nr}.01" for nr in range(1, len(wirte) + 1)],
+        "tid": pd.array([pd.NA] * len(wirte), dtype="Int64"),           # keine echte TIC-Nummer
+        "tfopwg_disp": [DEMO_TOI_STATUS[i % len(DEMO_TOI_STATUS)] for i in range(len(wirte))],
+        "ra": np.asarray(ra0), "dec": np.asarray(dec0),
+        "st_pmra": wirte["pmra"].to_numpy(), "st_pmdec": wirte["pmdec"].to_numpy(),
+        "st_dist": (1000.0 / wirte["parallax"]).to_numpy(),
+        "pl_orbper": periode,
+        "pl_rade": 10 ** rng.uniform(-0.1, 1.2, len(wirte)),              # 0,8 bis 16 Erdradien
+        "pl_eqt": 278.0 * (periode / 365.25) ** (-1 / 3),                  # grob, Sonne als Stern
     })

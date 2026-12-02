@@ -9,54 +9,10 @@ export interface DetektorInfo {
   bit: number;
 }
 
-export interface ScanParameter {
-  release: string;
-  demo: boolean;
-  radius_pc: number;
-  min_parallaxe_snr: number;
-  ir_sigma: number;
-  ruwe_schwelle: number;
-  halo_kms: number;
-  hr_sigma: number;
-  neu_laden: boolean;
-}
-
 export interface Konfig {
   releases: string[];
-  max_radius_pc: number;
-  standard: ScanParameter;
   detektoren: Record<string, DetektorInfo>;
   zitierhinweis: string;
-}
-
-export interface ScanStatus {
-  id: string;
-  status: "wartet" | "archiv" | "planeten" | "analyse" | "fertig" | "fehler";
-  schritte: { status: string; text: string; zeit: string }[];
-  fehler: string | null;
-  parameter: ScanParameter;
-  meta: { adql?: string | null; gaia_tabelle?: string; abgefragt_am?: string; aus_cache?: boolean; demo?: boolean };
-  anzahl_sterne?: number;
-  treffer?: Record<string, number>;
-  mehrfach?: number;
-  anzahl_planeten?: number;
-}
-
-// Spaltenweise Sterndaten (eine Liste pro Größe -> kompakt und schnell)
-export interface SternDaten {
-  anzahl: number;
-  id: string[]; // als Text: Gaia-IDs haben 19 Stellen, JavaScript-Zahlen nur ~16 exakte
-  x: number[]; y: number[]; z: number[];          // Position in pc (galaktisch)
-  vx: (number | null)[]; vy: (number | null)[]; vz: (number | null)[]; // km/s
-  rv_bekannt: number[];
-  bp_rp: (number | null)[];
-  abs_g: (number | null)[];
-  g: (number | null)[];
-  dist: number[];
-  ruwe: (number | null)[];
-  wz: number[];
-  flags: number[];
-  planeten: number[];
 }
 
 export interface Planet {
@@ -101,15 +57,6 @@ export interface LiveDaten {
   fehler?: Record<string, string>;
 }
 
-export interface KandidatenListe {
-  titel: string; bedeutung: string; natuerlich: string; gesamt: number;
-  zeilen: Record<string, number | string | boolean | null>[];
-}
-
-export interface SuchErgebnis {
-  gefunden: boolean; source_id?: string; planet?: string | null; name?: string; meldung?: string;
-}
-
 async function hole<T>(url: string, optionen?: RequestInit): Promise<T> {
   const antwort = await fetch(url, optionen);
   if (!antwort.ok) {
@@ -122,21 +69,10 @@ async function hole<T>(url: string, optionen?: RequestInit): Promise<T> {
 
 export const api = {
   konfig: () => hole<Konfig>("/api/konfig"),
-  starte: (p: ScanParameter) => hole<ScanStatus>("/api/scans", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p),
-  }),
-  status: (id: string) => hole<ScanStatus>(`/api/scans/${id}`),
-  sterne: (id: string) => hole<SternDaten>(`/api/scans/${id}/sterne`),
-  planeten: (id: string) => hole<Planet[]>(`/api/scans/${id}/planeten`),
-  kandidaten: (id: string) => hole<Record<string, KandidatenListe>>(`/api/scans/${id}/kandidaten`),
-  stern: (id: string, sid: string) => hole<SternDetails>(`/api/scans/${id}/stern/${sid}`),
-  live: (id: string, sid: string) => hole<LiveDaten>(`/api/scans/${id}/stern/${sid}/live`),
-  suche: (id: string, q: string) => hole<SuchErgebnis>(`/api/scans/${id}/suche?q=${encodeURIComponent(q)}`),
-  exportUrl: (id: string) => `/api/scans/${id}/export`,
 };
 
 // ====================================================================== Einheitliches Sternformat
-// Scan-Modus (JSON) und Galaxis-Modus (binär) werden in DIESES Format übersetzt.
+// Die Galaxis-Antwort (binär, siehe binaer.ts) wird in DIESES Format übersetzt.
 // Fehlende Werte sind NaN (statt null) – so passen sie in schnelle Float32Arrays.
 export interface SternFeld {
   anzahl: number;
@@ -145,17 +81,6 @@ export interface SternFeld {
   vx: Float32Array; vy: Float32Array; vz: Float32Array;
   bp_rp: Float32Array; abs_g: Float32Array; dist: Float32Array; ruwe: Float32Array;
   flags: Uint8Array; planeten: Uint8Array; rv_bekannt: Uint8Array;
-}
-
-const f32 = (a: (number | null)[]) => Float32Array.from(a, (v) => (v === null ? NaN : v));
-
-export function ausScan(d: SternDaten): SternFeld {
-  return {
-    anzahl: d.anzahl, id: d.id,
-    x: f32(d.x), y: f32(d.y), z: f32(d.z), vx: f32(d.vx), vy: f32(d.vy), vz: f32(d.vz),
-    bp_rp: f32(d.bp_rp), abs_g: f32(d.abs_g), dist: f32(d.dist), ruwe: f32(d.ruwe),
-    flags: Uint8Array.from(d.flags), planeten: Uint8Array.from(d.planeten), rv_bekannt: Uint8Array.from(d.rv_bekannt),
-  };
 }
 
 /** Zwei Sternfelder zusammenfügen; doppelte IDs werden nur einmal übernommen. */
@@ -291,7 +216,7 @@ export interface Kandidat {
   pruefung: { checks: Pruefcheck[]; urteil: { kategorie: string; titel: string; text: string; gruende: string[] }; hinweis: string | null } | null;
 }
 export interface PruefZustand { laeuft: boolean; meldung: string; fertig: number; gesamt: number }
-export type KandidatQuelle = { quelle: "scan"; scan_id: string } | { quelle: "galaxis"; katalog: Quelle };
+export type KandidatQuelle = { quelle: "galaxis"; katalog: Quelle };
 
 export const kandidatenApi = {
   liste: () => hole<{ kandidaten: Kandidat[]; pruefung: PruefZustand; status_werte: Record<string, string> }>("/api/kandidaten"),

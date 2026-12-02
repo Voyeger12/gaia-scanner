@@ -29,7 +29,7 @@ export interface BelichtungsEingabe {
 /**
  * Schätzt die "Bedeckung" der HELLEN Bildteile: Das Bild wird in ein Raster aus Zellen
  * geteilt; je Zelle: Summe der Leuchtflächen / Zellfläche (1.0 = dort liegt im Schnitt
- * überall ein Stern). Zurück kommt das 90-%-Quantil der Zellen, in denen überhaupt Sterne
+ * überall ein Stern). Zurück kommt das 97-%-Quantil der Zellen, in denen überhaupt Sterne
  * liegen. Warum nicht der Mittelwert über das ganze Bild? Sterne ballen sich (z. B. in der
  * Scheibe): Der Mittelwert wäre klein, obwohl ein Teil des Bildes längst weiß ist.
  * Für Geschwindigkeit wird nur eine Stichprobe (höchstens 'stichprobe' Sterne) projiziert.
@@ -63,18 +63,27 @@ export function schaetzeBedeckung(e: BelichtungsEingabe, stichprobe = 8000, rast
   }
   if (!gezaehlt) return { sterne: 0, ringe: 0 };
   const faktor = (e.anzahl / gezaehlt) / (e.breite * e.hoehe / (rx * ry));   // hochrechnen, je Zellfläche
-  const q80 = (z: Float32Array) => quantil(Array.from(z).filter((v) => v > 0).map((v) => v * faktor).sort((a, b) => a - b), 0.9);
-  return { sterne: q80(zellen), ringe: q80(ringZellen) };
+  // die dichtesten Stellen bestimmen die Belichtung
+  const q = (z: Float32Array) => quantil(Array.from(z).filter((v) => v > 0).map((v) => v * faktor).sort((a, b) => a - b), 0.97);
+  return { sterne: q(zellen), ringe: q(ringZellen) };
 }
 
-/**
- * Leuchtfläche eines Detektor-Rings in Pixeln² (Ring mit ~15 px Durchmesser, Linie ~1,4 px):
- * 2π · 0,8 · 7,5 px · 1,4 px ≈ 50 px² – also etwa 40-mal so viel wie ein ferner Stern.
- * Darum brauchen die Ringe eine eigene Belichtung, sonst werden dichte Gegenden weiß.
- */
+export interface Bedeckung { sterne: number; ringe: number }
+
+/** Linienfläche eines Detektor-Rings in voller Größe (15 px Durchmesser, ~1,4 px Linie): 2π·6·1,4 ≈ 50 px². */
 export const RING_FLAECHE = 50;
 
-export interface Bedeckung { sterne: number; ringe: number }
+/**
+ * Ringe sind Markierungen (normale Transparenz, kein Licht) – sie werden nicht weiß, können aber
+ * dichte Gegenden zudecken. Darum dort kleiner und durchsichtiger, beim Hineinzoomen wieder voll.
+ * Ergebnis: Mindestgröße in Pixeln (7–15) und Deckkraft (0,25–0,9).
+ */
+export function ringDarstellung(ringBedeckung: number): { pixel: number; deckkraft: number } {
+  if (ringBedeckung <= 0.3) return { pixel: 15, deckkraft: 0.9 };
+  const f = 0.3 / ringBedeckung;                               // < 1: zu viele Ringe auf der Fläche
+  return { pixel: Math.max(7, 15 * Math.sqrt(f)), deckkraft: Math.max(0.25, 0.9 * f) };
+}
+
 
 /** q-Quantil einer aufsteigend sortierten Liste (0 bei leerer Liste). */
 export function quantil(sortiert: number[], q: number): number {
@@ -86,17 +95,9 @@ export function quantil(sortiert: number[], q: number): number {
  * Ziel-Helligkeit pro Stern aus der Bedeckung. Unterhalb von 'ziel' bleibt alles bei 1
  * (wenige Sterne: volle Helligkeit), darüber wird proportional abgedunkelt.
  */
-export function zielHelligkeit(bedeckung: number, ziel = 0.5, minimum = 0.03): number {
+export function zielHelligkeit(bedeckung: number, ziel = 0.5, minimum = 0.004): number {
   if (bedeckung <= ziel) return 1;
   return Math.max(minimum, ziel / bedeckung);
-}
-
-/**
- * Ringe werden nie ganz ausgeblendet (Mindestwert), sonst wären Auffälligkeiten in dichten
- * Gegenden unsichtbar – sie sollen dort nur nicht mehr das Bild überstrahlen.
- */
-export function zielRingHelligkeit(ringBedeckung: number): number {
-  return zielHelligkeit(ringBedeckung, 0.6, 0.12);
 }
 
 /** Weiche Annäherung an den Zielwert (dt in Sekunden, 'traegheit' = Zeitkonstante). */

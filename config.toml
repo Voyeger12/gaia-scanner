@@ -9,6 +9,13 @@
 gaia_tabelle      = "gaiadr3.gaia_source"
 wise_crossmatch   = "gaiadr3.allwise_best_neighbour"
 wise_katalog      = "gaiadr1.allwise_original_valid"
+# 2MASS (Nahinfrarot J/H/Ks) über die offizielle Gaia-Zuordnung. Weg (live geprüft 02.12.2026):
+#   gaia -> tmass_psc_xsc_best_neighbour (clean_tmass_psc_xsc_oid) -> tmass_psc_xsc_join
+#        -> tmass_original_valid (designation = original_psc_source_id)
+# Leer lassen ("") schaltet 2MASS ab.
+tmass_crossmatch  = "gaiadr3.tmass_psc_xsc_best_neighbour"
+tmass_join        = "gaiadr3.tmass_psc_xsc_join"
+tmass_katalog     = "gaiadr1.tmass_original_valid"
 # Brückentabelle von einer neueren Gaia-Version nach DR3. Für DR3 selbst leer lassen.
 # (Für DR4 siehe config_dr4.toml: dort steht "gaiadr4.dr3_neighbourhood".)
 dr3_bruecke       = ""
@@ -20,6 +27,10 @@ max_distanz_pc    = 60   # 60 statt 50, damit die Hyaden (~47 pc) vollständig d
 
 # Zusätzliche ADQL-Bedingung (g = gaia_source). Für DR3 nicht nötig.
 zusatz_bedingung  = ""
+
+# Bezugszeitpunkt der Gaia-Positionen (Jahr). DR3: 2016.0 – wichtig für Positionsabgleiche
+# mit anderen Katalogen (Sterne bewegen sich; siehe [tess]).
+referenzepoche    = 2016.0
 
 # Nur Sterne mit gut gemessener Entfernung (Parallaxe / Fehler).
 min_parallaxe_snr = 10
@@ -75,6 +86,17 @@ wd_achsenabschnitt = 9.5
 [ausgabe]
 ordner = "ergebnisse"
 
+[tess]
+# TESS-Planetenkandidaten (TOI = "TESS Object of Interest") aus dem NASA Exoplanet Archive.
+# Die TOI-Tabelle hat KEINE Gaia-Nummer -> Zuordnung über die Himmelsposition.
+# Die TOI-Positionen gelten für das Jahr 2000 (aus dem TESS Input Catalog), die Gaia-
+# Positionen für die Referenzepoche -> Gaia-Position mit der Eigenbewegung zurückrechnen.
+tap_url              = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
+tabelle              = "toi"
+epoche               = 2000.0
+radius_bogensek      = 2.0       # so nah müssen Gaia- und TOI-Position beieinander liegen
+cache_max_alter_tage = 7
+
 [exoplaneten]
 # Bekannte Planeten kommen live aus dem NASA Exoplanet Archive (ebenfalls ADQL/TAP).
 # Zuordnung zum Stern exakt über die Gaia-DR3-Nummer (Spalte gaia_dr3_id).
@@ -111,7 +133,7 @@ katalog_ordner     = "daten/katalog"
 # Vorteil: kleine Abfragen, Abbruch jederzeit möglich, Fortsetzen ohne Neuladen.
 kachel_stufe       = 2
 # So viele Sterne schickt der Server höchstens auf einmal an den Browser:
-max_punkte_global  = 400000      # Übersicht (gleichmäßige Zufalls-Stichprobe)
+max_punkte_global  = 600000      # Übersicht; erst darüber gleichmäßige Zufalls-Stichprobe
 max_punkte_detail  = 300000      # Nachladen beim Hineinzoomen
 # Detektoren schon WÄHREND des Downloads auswerten (Zwischenstand), damit echte Sterne
 # nicht erst nach allen Kacheln markiert werden: alle N neu geladenen Kacheln.
@@ -137,8 +159,9 @@ objekt_cache_tage  = 30
 # 'entfernung': "parallaxe" (1000/Parallaxe) oder "bailer_jones" (statistisch geschätzt).
 [[galaxis.schichten]]
 name        = "nah"
-anteil_uebersicht = 0.1   # in der Übersicht nur 10 % (sonst weißer Fleck um die Sonne); Rest beim Hineinzoomen
-titel       = "Nachbarschaft (< 250 pc, genau gemessen)"
+anteil_uebersicht = 1.0   # alle Sterne zeigen (die Belichtungsautomatik verhindert das Überstrahlen);
+                          # kleiner als 1 nur, wenn ein Rechner zu langsam ist (Rest kommt beim Hineinzoomen)
+titel       = "Sonnenumgebung (< 250 pc, genau gemessen)"
 bedingung   = "g.parallax > 4.0 AND g.parallax_over_error > 10"
 entfernung  = "parallaxe"
 mit_wise    = true               # nur hier laufen auch die Anomalie-Detektoren
@@ -210,3 +233,7 @@ snr_min               = 5.0      # Mindest-Signal/Rausch der W3/W4-Messung
 ebene_b_grad          = 10.0     # |b| darunter: dichte Milchstraßen-Ebene, mehr Verwechslungen/Staub
 galaxie_wahrscheinlichkeit = 0.5 # Gaia-Klassifikation: ab hier "eher Galaxie/Quasar als Stern"
 max_kandidaten_pro_lauf = 50     # so viele werden pro automatischem Prüflauf abgefragt
+# 2MASS-Gegenprobe: Sternoberflächen haben Ks − W3 ≈ 0–0,4 mag (kühle Zwerge am oberen Ende).
+# Liegt Ks − W3 darunter, ist der "Überschuss" vermutlich ein W1-Problem, kein echtes Infrarot-Licht.
+ks_w3_ueberschuss_mag = 0.5
+tmass_erlaubte_qualitaet = ["A", "B"]   # 2MASS ph_qual des Ks-Bandes (3. Zeichen)

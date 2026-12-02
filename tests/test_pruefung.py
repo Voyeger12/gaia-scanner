@@ -20,7 +20,8 @@ def k():
     return lade_konfiguration(PROJEKT / "config.toml")["pruefung"]
 
 
-SAUBERER_STERN = {"b": 40.0, "hr_z": 0.3, "auf_hauptreihe": True, "ruwe": 1.0, "ph_qual": "AAAA"}
+SAUBERER_STERN = {"b": 40.0, "hr_z": 0.3, "auf_hauptreihe": True, "ruwe": 1.0, "ph_qual": "AAAA",
+                  "ks_m": 7.2, "w3mpro": 6.1, "tmass_ph_qual": "AAA"}   # Ks - W3 = 1,1 mag: echter Überschuss
 SAUBERE_INFO = {"ext_flag": 0, "number_of_neighbours": 1, "angular_distance": 0.2,
                 "w3mpro_error": 0.03, "w4mpro_error": 0.08, "helle_nachbarn": [],
                 "classprob_dsc_combmod_galaxy": 0.0, "classprob_dsc_combmod_quasar": 0.0,
@@ -184,30 +185,43 @@ def test_prueflauf_archiv_ausfall(tmp_path, monkeypatch):
     assert "nicht erreichbar" in dienst.zustand["meldung"]
 
 
-def test_kandidaten_api_mit_demo_scan(tmp_path):
+def test_kandidaten_api_mit_demo_galaxis(tmp_path):
     from fastapi.testclient import TestClient
+
+    from tests.test_galaxis import hole_sterne, konfig_mit_tmp
     from webapp.server import erstelle_app
-    text = (PROJEKT / "config.toml").read_text(encoding="utf-8")
-    text = text.replace('datenbank             = "daten/pruefliste.sqlite"', f'datenbank = "{(tmp_path / "p.sqlite").as_posix()}"')
-    text = text.replace('releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }',
-                        f'releases = {{ dr3 = "{(PROJEKT / "config.toml").as_posix()}", dr4 = "{(PROJEKT / "config_dr4.toml").as_posix()}" }}')
-    (tmp_path / "config.toml").write_text(text, encoding="utf-8")
-    client = TestClient(erstelle_app(str(tmp_path / "config.toml")))
-    scan = client.post("/api/scans", json={"demo": True, "radius_pc": 30}).json()
-    warte(lambda: client.get(f"/api/scans/{scan['id']}").json()["status"] == "fertig")
-    ir = client.get(f"/api/scans/{scan['id']}/kandidaten").json()["infrarot_ueberschuss"]["zeilen"]
-    ids = [z["source_id"] for z in ir[:3]]
+    datei = konfig_mit_tmp(tmp_path)
+    text = datei.read_text(encoding="utf-8").replace(
+        'datenbank             = "daten/pruefliste.sqlite"', f'datenbank = "{(tmp_path / "p.sqlite").as_posix()}"')
+    datei.write_text(text, encoding="utf-8")
+    client = TestClient(erstelle_app(str(datei)))
+    client.post("/api/galaxis/demo")
+    warte(lambda: client.get("/api/galaxis/status").json()["demo_status"] != "laeuft", 180)
+    _, s = hole_sterne(client, {"flags_maske": 1})                # Infrarot-Treffer der Demo-Galaxis
+    ids = [str(int(i)) for i in s["id"][:3]]
     antwort = client.post("/api/kandidaten", json={"eintraege": [
-        {"source_id": i, "quelle": "scan", "scan_id": scan["id"]} for i in ids]}).json()
+        {"source_id": i, "quelle": "galaxis", "katalog": "demo"} for i in ids]}).json()
     assert antwort["neu"] == 3 and not antwort["fehler"]
     k = client.get("/api/kandidaten").json()["kandidaten"]
     assert {x["source_id"] for x in k} == set(ids) and all(x["demo"] for x in k)
     assert all("infrarot_ueberschuss" in x["detektoren"] for x in k)
     assert client.patch(f"/api/kandidaten/{ids[0]}", json={"status": "artefakt", "notiz": "Test"}).json()["status"] == "artefakt"
     assert client.patch(f"/api/kandidaten/{ids[0]}", json={"status": "quatsch"}).status_code == 422
-    assert client.post("/api/kandidaten", json={"eintraege": [{"source_id": "1; DROP", "quelle": "scan"}]}).status_code == 422
+    assert client.post("/api/kandidaten", json={"eintraege": [{"source_id": "1; DROP", "quelle": "galaxis"}]}).status_code == 422
     client.post("/api/kandidaten/pruefen", json={})
     warte(lambda: not client.get("/api/kandidaten").json()["pruefung"]["laeuft"])
     k = client.get("/api/kandidaten").json()["kandidaten"]
     assert all(x["pruefung"]["urteil"]["kategorie"] == "unvollstaendig" for x in k)   # Demo: kein Archiv
     assert "Test" in client.get("/api/kandidaten/export").text
+
+
+def test_ks_gegenprobe(k):
+    """2MASS: Überschuss nur gegenüber W1, nicht gegenüber Ks -> Hinweis auf W1-Problem."""
+    _, c = urteil(w={**SAUBERER_STERN, "ks_m": 6.3, "w3mpro": 6.1}, k_=k)          # Ks - W3 = 0,2
+    assert c["ks_gegenprobe"]["stufe"] == "hinweis" and "W1" in c["ks_gegenprobe"]["text"]
+    _, c = urteil(k_=k)
+    assert c["ks_gegenprobe"]["stufe"] == "ok" and "bestätigt" in c["ks_gegenprobe"]["text"]
+    _, c = urteil(w={**SAUBERER_STERN, "tmass_ph_qual": "AAU"}, k_=k)             # Ks nur Obergrenze
+    assert c["ks_gegenprobe"]["stufe"] == "unbekannt"
+    _, c = urteil(w={k_: v for k_, v in SAUBERER_STERN.items() if k_ != "ks_m"}, k_=k)
+    assert c["ks_gegenprobe"]["stufe"] == "unbekannt"

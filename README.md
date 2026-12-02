@@ -11,7 +11,7 @@
 ## Inhalt
 
 - [Was kann die App?](#was-kann-die-app)
-- [Technik im Überblick](#technik-im-überblick) · [English summary](#english-summary)
+- [Technischer Deep Dive](#technischer-deep-dive) · [English summary](#english-summary)
 - [Installation (3 Schritte)](#installation-3-schritte)
 - [Erste Schritte](#erste-schritte)
 - [Screenshots](#screenshots)
@@ -30,90 +30,108 @@
 
 | Bereich | Was du damit machst |
 |---|---|
-| **Galaxis-Karte** | Die ganze Milchstraße in 3D: Sterne aus Gaia DR3 oder **DR4**, Mittelpunkt wahlweise Sonne oder das Schwarze Loch **Sgr A\***. Millionen Sterne durch Stichprobe + Nachladen beim Hineinzoomen. |
+| **Galaxis-Karte** | Die ganze Milchstraße in 3D: Sterne aus Gaia DR3 oder **DR4** (oder eine Demo-Galaxis mit identischen Funktionen), Mittelpunkt wahlweise Sonne oder das Schwarze Loch **Sgr A\***. Bis 600 000 Sterne gleichzeitig, darüber Stichprobe + Nachladen beim Hineinzoomen. |
 | **Echte Objektkataloge** | ~7 000 Sternhaufen (Hunt & Reffert 2023), Kugelsternhaufen, Maser in den Spiralarmen, ~2 500 Pulsare, ~4 800 Planetensysteme – alles anklickbar. |
-| **Nachbarschafts-Scan** | Gezielte Suche im Umkreis der Sonne (5–150 pc) mit vier Detektoren. |
+| **Mehr Wellenlängen** | Infrarot aus **AllWISE** (W1–W4) und **2MASS** (J/H/Ks), Entfernungen nach Bailer-Jones, **TESS-Planetenkandidaten** am Ort jedes Sterns. |
 | **Vier Detektoren** | **Infrarot-Überschuss** (Abwärme wie bei einer Dyson-Sphäre, WISE W3/W4), **unsichtbare Begleiter** (RUWE), **Schnellläufer**, **HR-Diagramm-Sonderlinge**. |
-| **Kandidaten-Prüfung** | Jeder Treffer wird automatisch geprüft: SIMBAD-Objekttyp, ausgedehnte WISE-Quelle (Galaxie?), mehrdeutige Zuordnung, Signalstärke, helle Nachbarn, Gaia-Klassifikation, Veränderlichkeit. Dazu Status + Notizen in einer dauerhaften Prüfliste. |
-| **Zeitachse** | *Nah:* ±300 000 Jahre geradlinig. *Kosmisch:* bis ±1 Mrd. Jahre mit einem Bahnmodell (Epizykel-Näherung) – man sieht die differentielle Rotation der Milchstraße. |
+| **Kandidaten-Prüfung** | Jeder Treffer wird automatisch geprüft: SIMBAD-Objekttyp, ausgedehnte WISE-Quelle (Galaxie?), mehrdeutige Zuordnung, Signalstärke, helle Nachbarn, Gaia-Klassifikation, Veränderlichkeit, 2MASS-Gegenprobe. Dazu Status + Notizen in einer dauerhaften Prüfliste. |
+| **Zeitachse** | *Nah:* ±300 000 Jahre geradlinig. *Kosmisch:* bis ±1 Mrd. Jahre mit einem Bahnmodell (Epizykel-Näherung) – man sieht die differentielle Rotation der Milchstraße. Kamera wahlweise *mitfliegen*, *mitdrehen* (ruhige Videos) oder *fest*. |
 | **Filter & Suche** | Entfernung, Abstand zum Zentrum, Höhe, Helligkeit, Farbe, Geschwindigkeit, RUWE … Vorlagen wie „Sonnen-Zwillinge“. Suche nach Namen (über SIMBAD), Gaia-ID oder Planet. |
 | **Forschungstauglich** | Jeder Export enthält die exakte ADQL-Abfrage, Zeitpunkt, Parameter und Zitierhinweise. Teilbare Ansichten über die Adresse. |
 
 ---
 
-## Technik im Überblick
+## Technischer Deep Dive
 
-Gaia Scanner ist eine vollständige Anwendung – von der Archiv-Abfrage über eine eigene Datenhaltung bis zur GPU-Darstellung im Browser. Rund **4 400 Zeilen Python**, **3 700 Zeilen TypeScript** (inkl. GLSL-Shader) und **1 500 Zeilen Tests** (111 automatische Tests, CI auf GitHub Actions).
+Gaia Scanner ist eine entkoppelte Full-Stack-Plattform für die räumliche, kinematische und photometrische Exploration der ESA-Gaia-Kataloge (DR3/DR4) – mit eigener Daten-Pipeline, Multi-Katalog-Crossmatch, statistischer Anomalie-Detektion, automatisierter Falsch-Positiv-Prüfung und einer WebGL-Visualisierung, die Hunderttausende Sterne in Echtzeit auf der GPU bewegt.
+
+**Umfang:** ~4 300 Zeilen Python · ~3 600 Zeilen TypeScript inkl. GLSL · ~1 700 Zeilen Tests (111 pytest + 8 Vitest) · CI auf Ubuntu und Windows.
 
 ```mermaid
 flowchart LR
   subgraph Quellen["Öffentliche Datenquellen"]
-    GA["ESA Gaia-Archiv<br/>(TAP / ADQL, DR3 + DR4)"]
-    VZ["VizieR · NASA Exoplanet Archive<br/>SIMBAD / Sesame"]
+    GA["ESA Gaia-Archiv · TAP/ADQL<br/>DR3, DR4, AllWISE, 2MASS, Bailer-Jones"]
+    EX["NASA Exoplanet Archive<br/>Planeten + TESS-TOIs"]
+    VZ["VizieR · SIMBAD/Sesame"]
   end
-  subgraph Server["Python-Backend (FastAPI)"]
+  subgraph Domaene["scanner/ – Domäne"]
     AR["archiv.py<br/>einziger Netzwerkzugriff"]
-    PH["physik.py<br/>Koordinaten, Bahnmodell"]
-    DE["Detektoren<br/>robuste Statistik"]
-    KA["Kachel-Katalog<br/>Parquet + DuckDB"]
-    PL["Prüfliste<br/>SQLite"]
+    KA["kacheln.py + katalog.py<br/>HEALPix · Parquet · DuckDB"]
+    PH["physik.py<br/>Koordinaten · Epizykel · Crossmatch"]
+    DE["detektoren.py · pruefung.py<br/>robuste Statistik · Vetting"]
   end
-  subgraph Browser["Browser (TypeScript)"]
-    TH["Three.js / WebGL<br/>eigene GLSL-Shader"]
-    UI["Bedienoberfläche<br/>ohne UI-Framework"]
+  subgraph Web["webapp/ – FastAPI"]
+    GD["galaxis.py<br/>Download · Auswertung · TESS"]
+    BI["binaer.py<br/>spaltenweises Binärformat"]
+    PL["pruefliste.py<br/>SQLite"]
   end
-  GA --> AR
-  VZ --> AR
-  AR --> KA --> DE --> KA
+  subgraph Browser["Browser – TypeScript/WebGL"]
+    GL["karte.ts · GLSL<br/>Bahnmodell auf der GPU"]
+    PK["picking.ts · belichtung.ts · kamera.ts"]
+  end
+  GA & EX & VZ --> AR --> KA --> DE --> KA
   PH --> KA
-  KA -- "Binärformat (64-bit IDs)" --> TH
-  PL <--> UI
+  KA --> GD --> BI -- "BigInt64/Float32" --> GL
+  GD --> PL
+  GL <--> PK
 ```
 
-### Backend & Datenverarbeitung
-| Technik | Wofür | Bemerkenswertes Detail |
-|---|---|---|
-| **Python 3.10+**, strikt modular | Kernlogik | Netzwerk nur in `archiv.py`, Rechnungen nur in `physik.py`, alle Schwellen in `config.toml` – nichts fest im Code. Ein fehlerhafter Detektor stoppt die anderen nicht. |
-| **FastAPI + Uvicorn + Pydantic** | REST-Schnittstelle | Validierte Eingaben, Hintergrund-Aufträge in einem Thread-Pool, Status-Polling, CSV/ZIP-Export mit Herkunftsangaben. |
-| **astroquery / TAP / ADQL** | Gaia-Archiv | Asynchrone UWS-Aufträge mit eigenem Abbruch (`PHASE=ABORT`) – der „Anhalten“-Knopf wirkt in Sekunden, auch mitten in einer 30-Minuten-Abfrage. Lastschutz: bei HTTP 429 *keine* Wiederholungsschleifen. |
-| **HEALPix-Kachelung** | Download des ganzen Himmels | In jeder Gaia-`source_id` steckt die Himmelsposition – eine Kachel ist ein Zahlenbereich (`source_id >> 35`). Ergebnis: kleine, unterbrechbare, fortsetzbare Abfragen ohne Doppelungen. |
-| **Parquet + DuckDB** | Lokaler Sternkatalog | Spaltenorientiert, SQL-Filter direkt auf den Dateien, deterministische Zufalls-Stichprobe (SplitMix64-Hash in SQL) für die Übersicht + Nachladen beim Zoomen (Level of Detail). Atomares Schreiben gegen halb geschriebene Dateien. |
-| **pandas · NumPy · Astropy** | Wissenschaftliche Rechnungen | Galaktozentrische Koordinaten (R₀ = 8 178 pc), Raumgeschwindigkeiten, Epizykel-Bahnmodell, Bailer-Jones-Entfernungen. |
-| **SQLite** | Prüfliste | Dauerhafte Kandidatenliste mit Status, Notizen und gespeichertem Prüfergebnis. |
+### 1 · Systemarchitektur & Daten-Pipeline
 
-### Frontend & Visualisierung
-| Technik | Wofür | Bemerkenswertes Detail |
-|---|---|---|
-| **TypeScript (strict) + Vite** | Oberfläche | Bewusst **ohne UI-Framework** – kleine, klar getrennte Module (Karte, Infotafel, Prüfung, Filter, API). |
-| **Three.js / WebGL** | 3D-Karte mit Hunderttausenden Punkten | **Eigene GLSL-Shader**: Das Bahnmodell (Epizykel-Näherung) läuft pro Stern auf der Grafikkarte – dieselben Formeln wie in `physik.py`, mit Tests abgesichert. Zeitreise über ±1 Mrd. Jahre ohne CPU-Last. |
-| **Post-Processing & Belichtung** | Optik | UnrealBloom, CSS2D-Beschriftungen, Markierungs-Ringe je Detektor; dynamische Helligkeit nach Sterndichte auf dem Bildschirm. |
-| **Eigenes Binärformat** | Server → Browser | Spalten als typisierte Arrays; 19-stellige Gaia-IDs als `BigInt64Array`, weil JavaScript-Zahlen sie sonst verfälschen würden. |
-| **Design-System in CSS** | Leitstand-Optik | CSS-Grid-Docks, IBM Plex, feste Farb-Bedeutungen (Signal / Daten / Alarm), teilbare Ansichten über URL-Parameter. |
+- **Strikte Trennung der Zuständigkeiten.** `scanner/` enthält die reine Domänenlogik (kein HTTP), `webapp/server.py` übersetzt nur zwischen HTTP und Dienst-Schicht (keine Logik), das Frontend spricht ausschließlich über `api.ts` mit dem Server. Netzwerkzugriffe laufen **nur** über `scanner/archiv.py`, Rechnungen **nur** über `scanner/physik.py`; alle Schwellen, Tabellennamen und Modellparameter stehen in `config.toml` (DR4 als eigene `config_dr4.toml`). Fällt ein Detektor oder ein Katalog aus, laufen die anderen weiter.
+- **Asynchrone TAP/ADQL-Aufträge mit echtem Abbruch.** Kacheln werden als UWS-Hintergrundaufträge gestartet (`launch_job_async(background=True)`) und alle 5 s abgefragt; „Anhalten“ schickt `PHASE=ABORT` an das Archiv – der Download stoppt in Sekunden statt nach bis zu 30 Minuten. Bei HTTP 429 (Warteschlange voll) wird **pausiert statt wiederholt**, um die gemeinsame Warteschlange nicht zu verstopfen. Eine abgelaufene Sitzung (HTTP 401 „Credentials expiration“) wird erkannt, das Sitzungs-Cookie verworfen und **genau ein** neuer Versuch gemacht.
+- **Multi-Katalog-Crossmatch in einer Abfrage.** `gaia_source` wird per `LEFT OUTER JOIN` (Sterne ohne Gegenstück bleiben erhalten) mit den offiziellen Gaia-Zuordnungstabellen verbunden:
+  - **AllWISE** (W1–W4, `ph_qual`, `cc_flags`): `allwise_best_neighbour` → `allwise_original_valid`
+  - **2MASS** (J/H/Ks): `tmass_psc_xsc_best_neighbour` → `tmass_psc_xsc_join` (über `clean_tmass_psc_xsc_oid`) → `tmass_original_valid` (über `designation`) – Pfad und Spaltennamen live gegen das Archiv geprüft
+  - **Bailer-Jones-Entfernungen** (`external.gaiaedr3_distance`) als `INNER JOIN` für die fernen Schichten
+  - **DR4** hat noch keine eigenen Crossmatch-Tabellen: Die Abfrage geht über die Brücke `gaiadr4.dr3_neighbourhood` (`probable_match = 'True'`) zum selben Stern in DR3 und von dort zu AllWISE/2MASS/Bailer-Jones. Eine Qualitätsbedingung (`unreliable_astrometry = 'False' AND winning_source_id_astro = source_id`) wurde empirisch bestimmt: ohne sie lieferte DR4 **137 397** „Sterne“ innerhalb 10 pc, mit ihr **266** (DR3: 315).
+- **HEALPix-Partitionierung über die `source_id`.** Gaia kodiert die Himmelsposition in der ID: `source_id // 2^35` ist der HEALPix-Index auf Stufe 12. Eine Kachel auf Stufe 2 (192 = 12·4² Kacheln) ist deshalb ein reiner Ganzzahlbereich `source_id BETWEEN k·4¹⁰·2³⁵ AND (k+1)·4¹⁰·2³⁵ − 1` – keine sphärischen Polygon-Abfragen, keine Überlappung, beliebig unterbrech- und fortsetzbar (`scanner/kacheln.py`, getestet auf lückenlose Abdeckung).
+- **Lokaler Katalog: Parquet + DuckDB.** Jede Kachel ist eine Parquet-Datei; DuckDB fragt sie direkt per `read_parquet(..., union_by_name = true)` ab. Sterne, die in mehreren Schichten vorkommen, werden mit `QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY <Schicht-Priorität>) = 1` dedupliziert. **Schema-Evolution:** Spalten, die alte Kacheln noch nicht haben (z. B. 2MASS), werden in der View als typisierte `NULL` ergänzt – kein Neu-Download nötig. Schreiben ist atomar (temporäre Datei + `replace`), Statistiken werden über einen Datei-Fingerabdruck (Pfad + mtime) gecacht.
+- **Deterministische Stichprobe & Level of Detail.** Beim Einlesen bekommt jeder Stern einen festen Pseudo-Zufallswert aus seiner ID (**SplitMix64**, vektorisiert in NumPy). Übersicht = `ORDER BY zufall LIMIT N` (gleichmäßig, bei jeder Abfrage identisch); beim Hineinzoomen werden in einer Box um das Blickziel genau die Sterne mit `zufall > Grenze` nachgeladen – ohne Duplikate, ohne Lücken. Bis 600 000 Sterne zeigt die Übersicht vollständig.
+- **Binärer Transport.** `binaer.py` schreibt `[u32 Kopf-Länge][JSON-Kopf][Spalten, 8-Byte-ausgerichtet]` mit den Typen `f4/i8/u1/i4`; der Browser legt direkt `Float32Array`/`BigInt64Array`/`Uint8Array`-Sichten auf den Puffer, ohne JSON-Parsing der Daten. 400 000 Sterne: ~15 MB statt ~40 MB JSON, zusätzlich GZip. 19-stellige Gaia-IDs bleiben als 64-Bit-Ganzzahlen **verlustfrei** (JavaScript-Zahlen wären ab 2⁵³ ungenau) – mit Regressionstest über die ganze Kette pandas → Parquet → Binär → `BigInt64Array`.
+- **Inkrementelle Auswertung.** Die Detektoren laufen nicht erst nach 576 Kacheln, sondern alle *N* neuen Kacheln und beim Anhalten/Pausieren (388 750 Sterne in ~1,5 s); die Oberfläche kennzeichnet das als „Zwischenstand“, weil sich die Vergleichsstatistik mit mehr Daten noch verschiebt.
 
-### Wissenschaftliche Methodik
-- **Robuste Statistik** (Median + MAD je Farbklasse) statt Mittelwert/Standardabweichung – Ausreißer verfälschen die Referenz nicht.
-- **Kreuzidentifikation** Gaia ↔ AllWISE über die offizielle Zuordnungstabelle; für **DR4** über eine Brückentabelle zu DR3. Die DR4-Qualitätsbedingung wurde empirisch geprüft (137 397 → 266 Sterne in 10 pc; DR3: 315).
-- **Skepsis eingebaut:** Jeder Treffer bekommt die wahrscheinlichste natürliche Erklärung und eine automatische Prüfung (SIMBAD-Typ, ausgedehnte WISE-Quelle, Nachbarn im WISE-Strahl, Signal/Rauschen …) mit fester Rangfolge *Artefakt > natürlich > ungeklärt*.
-- **Reproduzierbarkeit:** Jeder Export enthält ADQL, Zeitstempel, Parameter und Zitierhinweise.
+### 2 · Astrometrische & kinematische Engine (`scanner/physik.py`)
 
-### Qualität & Betrieb
-- **111 pytest-Tests**: Physik-Invarianten (Kreisbahn bleibt Kreis, Sonnenumlauf ≈ 225 Mio. Jahre), verlustfreie 64-bit-IDs, API-Tests mit `TestClient`, simuliertes Archiv (Überlastung, Abbruch mitten in der Kachel, Fortsetzen).
-- **GitHub Actions** führt die Tests bei jedem Push aus; die Installation wurde in einem frischen Klon mit leerer Umgebung getestet.
-- **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), keine Nutzerdaten im Repository.
-- **Ein-Klick-Start** (`start.bat` / `start.sh`): legt die virtuelle Umgebung an, installiert Abhängigkeiten, prüft die Python-Version und öffnet den Browser. Die gebaute Oberfläche liegt bei – Node.js ist für Nutzer nicht nötig.
+- **Vektorisierte Koordinatentransformation** (NumPy): ICRS-Position (α, δ), Parallaxe ϖ, Eigenbewegung (μα*, μδ) und Radialgeschwindigkeit → heliozentrische kartesische Koordinaten (X, Y, Z) und Raumgeschwindigkeit (U, V, W) über die ICRS→galaktisch-Rotationsmatrix; Tangentialgeschwindigkeit v_tan = 4,74047 · μ · d. Galaktozentrischer Rahmen mit R₀ = 8 178 pc (GRAVITY 2019), z⊙ = 20,8 pc (Bennett & Bovy 2019), Sgr A* bei l = 359,944°, b = −0,046°.
+- **Analytisches Bahnmodell (Epizykel-Näherung, Binney & Tremaine).** Für jeden Stern: Drehimpuls L_z, Führungszentrum R_g = |L_z| / v_c, Winkelgeschwindigkeit Ω = v_c / R_g, Epizykelfrequenz κ = √2 · Ω (flache Rotationskurve, v_c = 230 km/s), radiale Amplituden a = R − R_g und b = v_R / κ, vertikale Frequenz ν(R) = ν⊙ · exp(−(R_g − R₀) / 2h_R). Stabilitäts-Rückfall: Bei großen Amplituden oder R_g < 1 kpc (Bulge) wird auf eine reine Kreisbahn umgeschaltet. Tests prüfen physikalische Invarianten: Position bei t = 0 exakt, Kreisbahnen bleiben Kreise, Sonnenumlauf ≈ 225 Mio. Jahre, vertikale Periode ≈ 85 Mio. Jahre.
+- **Dieselben Formeln auf drei Ebenen:** Python (Referenz + Tests), TypeScript (Bahnparameter je Stern beim Laden) und **GLSL** (Position je Stern und Bild im Vertex-Shader) – Zeitreisen über ±1 Mrd. Jahre ohne CPU-Last.
+- **Crossmatch mit Epochen-Korrektur (TESS).** Die TOI-Tabelle hat keine Gaia-ID. Die Gaia-Position (Epoche 2016,0; DR4: 2017,5) wird deshalb mit der Eigenbewegung auf die TOI-Epoche J2000 zurückgerechnet (μα* wird dabei korrekt durch cos δ geteilt) und per Haversine-Abstand (numerisch stabil, mit Deklinations-Vorfilter) innerhalb 2″ zugeordnet. Ohne Korrektur läge z. B. ein Stern mit 1″/Jahr nach 16 Jahren 16″ daneben – das ist als Test festgehalten.
 
-### Herausforderungen und Lösungen (Auswahl)
-| Problem | Lösung |
-|---|---|
-| 19-stellige IDs wurden beim Einlesen gerundet → falsche Sterne | Ganzzahl-Pfad durch die ganze Kette (pandas → Parquet → Binärformat → `BigInt64Array`), mit Regressionstest |
-| „Anhalten“ wirkte erst nach der laufenden Kachel (bis 30 min) | Archiv-Aufträge im Hintergrund starten, regelmäßig abfragen, bei Bedarf per UWS abbrechen |
-| Archiv an Release-Tagen überlastet (429) | Pausieren statt erneut versuchen; Anmeldung für eigene Warteschlange; Fortsetzen ohne Doppel-Downloads |
-| Markierungen erst nach dem kompletten Download | Detektoren laufen als **Zwischenstand** alle *N* Kacheln und beim Anhalten (388 750 Sterne in ~1,5 s) |
-| Dichte Gegenden wurden beim Hineinzoomen weiß (additive Überlagerung) | **Belichtungsautomatik** wie bei einer Kamera: Bildschirm-Raster, Leuchtfläche je Zelle aus einer Stichprobe, 90-%-Quantil → Helligkeit pro Stern; eigene Regelung für Detektor-Ringe; weiche Nachführung (`belichtung.ts`) |
+### 3 · Statistische Anomalie-Detektion & Verifikation
+
+- **Vier unabhängige Detektoren** (`scanner/detektoren.py`), Ergebnis als Bitmaske je Stern (1/2/4/8), Mehrfachtreffer separat:
+  - **Infrarot-Überschuss** (W1−W3, W1−W4; angelehnt an *Project Hephaistos*, Suazo et al. 2024): robuster z-Wert innerhalb von BP−RP-Farbklassen (Breite 0,25 mag, mindestens 20 Sterne je Klasse), Schwelle 5σ; nur saubere WISE-Messungen (`ph_qual` A/B, `cc_flags` = 0, W1 nicht gesättigt).
+  - **Astrometrische Auffälligkeit:** RUWE > 1,4 (unaufgelöste Doppelsterne, substellare Begleiter).
+  - **Kinematik:** v_tan > 200 km/s (Halo), > 500 km/s (extrem).
+  - **HR-Diagramm:** robuster z-Wert der absoluten Helligkeit M_G je Farbklasse, Weiße Zwerge über eine Trennlinie abgegrenzt.
+  - **Robuste Statistik** überall: z = (x − Median) / (1,4826 · MAD) – Ausreißer verschieben die Referenz nicht, obwohl genau sie gesucht werden.
+- **Automatisierte Falsch-Positiv-Prüfung** (`scanner/pruefung.py`), getrennt von der menschlichen Entscheidung gespeichert (SQLite):
+  - **Lokal:** Lage zur Milchstraßen-Ebene (|b| < 10°), Entwicklungsstand (über/auf der Hauptreihe, Riese, Weißer Zwerg), Doppelstern (RUWE), WISE-Qualität und die **2MASS-Gegenprobe**: Ist der Überschuss auch in Ks − W3 sichtbar (≥ 0,5 mag), oder nur gegenüber W1 – dann ist eher die W1-Messung das Problem.
+  - **Archiv – zwei gebündelte ADQL-Abfragen für alle Kandidaten:** (1) Gaia-Klassifikation (DSC-Wahrscheinlichkeit Galaxie/Quasar, `in_galaxy_candidates`), Veränderlichkeit, AllWISE-Zuordnung (Abstand, Nachbarn, Mehrfachpartner), ausgedehnte Quelle (`ext_flag`), Signal/Rauschen W3/W4; (2) helle Gaia-Nachbarn innerhalb der WISE-Auflösung per `CONTAINS(POINT, CIRCLE(…, 15″))`.
+  - **SIMBAD** über Sesame: bekannte natürliche Infrarotquellen (junge Sterne, AGB-Sterne, Be-Sterne …).
+  - **Gesamturteil in fester Rangfolge:** Artefakt > natürlich erklärbar > unvollständig > ungeklärt. Fehlen Daten, steht dort ehrlich „unvollständig“ – nie „ungeklärt“.
+
+### 4 · Echtzeit-3D-Rendering (Three.js / WebGL2)
+
+- **Eigene Shader-Pipeline.** Positionen (geradlinig über ±300 000 Jahre oder Epizykelbahn), Punktgröße (aus M_G und Entfernung) und Farbe (BP−RP → Temperatur → Schwarzkörperfarbe) werden im Vertex-Shader berechnet; additive Mischung in Float-Rendertargets, UnrealBloom und **Khronos-PBR-Neutral-Tone-Mapping** (helle, dichte Gebiete werden komprimiert statt weiß abgeschnitten, die Farbe bleibt erhalten).
+- **Belichtungsautomatik** (`belichtung.ts`): Alle 250 ms werden höchstens 8 000 Sterne auf den Bildschirm projiziert und je Zelle eines Rasters ihre Leuchtfläche summiert; das 97-%-Quantil der belegten Zellen bestimmt die Helligkeit pro Stern (weich nachgeführt, τ = 0,35 s). So bleiben dichte Felder lesbar, ohne dünne Gegenden abzudunkeln.
+- **Detektor-Ringe als eigener Zeichendurchgang:** Eine zweite `Points`-Geometrie **teilt sich alle GPU-Puffer** mit den Sternen und zeichnet über einen Index-Puffer nur die markierten – kein doppelter Speicher. Normale Transparenz statt additiv (Ringe sind Markierungen, kein Licht); Größe (7–15 px) und Deckkraft passen sich der Ringdichte auf dem Bildschirm an.
+- **GPU-Color-Picking** (`picking.ts`): Statt alle Sterne auf der CPU zu projizieren, wird nur ein 21 × 21-Pixel-Ausschnitt um den Zeiger (per `camera.setViewOffset`) in ein Offscreen-`WebGLRenderTarget` gezeichnet – jeder Stern mit `gl_VertexID + 1` als 24-Bit-RGB-Farbe, ohne Mischung, mit Tiefentest. Ein `readRenderTargetPixels` liefert den Stern, der der Mitte am nächsten ist. **Gemessen** bei 226 000 Sternen: 0,34 ms statt 2,89 ms pro Mausbewegung; der Aufwand auf dem Hauptthread bleibt mit wachsender Sternzahl nahezu konstant. Da derselbe Vertex-Shader benutzt wird, trifft das Picking auch auf der kosmischen Zeitachse exakt (30/30 Stichproben bei +250 Mio. Jahren).
+- **Kamera-Anker für die Zeitachse** (`kamera.ts`): *mitfliegen* (mit Stern oder Sonne), *mitdrehen* (zusätzlich mit dem Umlauf um das Zentrum – der Anker steht im Bild still, die Galaxis dreht sich vorbei; für ruhige Videos) oder *fest*. Angewendet wird nur die Änderung je Bild, eigene Kamerabewegungen bleiben als Versatz erhalten; einem Stern wird über seine Gaia-Nummer auch über das Nachladen hinweg gefolgt.
+- **Gekoppelte 2D/3D-Ansicht:** Ein Rechteck im HR-Diagramm (M_G gegen BP−RP, Canvas 2D) blendet in der 3D-Karte alle anderen Sterne ab; ein Klick wählt den Stern in beiden Ansichten.
+- **Gefundene und behobene Rendering-Fehler** (mit Ursache): `pow(x, 2.0)` ist in GLSL für negative x undefiniert (→ NaN, schwarze Flecken) – ersetzt durch Multiplikation; bei einem near/far-Verhältnis bis 1 : 25 Mio. schnitt die GPU Dreiecke der Himmelskugel weg – deren Tiefe wird nun fest gesetzt.
+
+### 5 · Qualitätssicherung, Sicherheit & Betrieb
+
+- **Tests:** 111 pytest-Tests (Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv mit 429-Pause/Fortsetzen, Abbruch mitten in einer Kachel, abgelaufener Sitzung, API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten bei TESS/2MASS) und 8 Vitest-Tests (Picking-Kodierung, Belichtung, Kamera-Anker).
+- **CI** (GitHub Actions): Matrix Ubuntu/Windows × Python 3.10/3.12, dazu ein Frontend-Job mit TypeScript-Typprüfung, Vitest und Produktions-Build.
+- **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen); das Passwort wird weder protokolliert noch zurückgegeben (per Test geprüft). Filter-Werte gehen als Parameter ins SQL, Spaltennamen nur aus einer Positivliste; Eingaben werden mit Pydantic validiert (z. B. `source_id` nur Ziffern).
+- **Betrieb:** Ein-Klick-Start (`start.bat`/`start.sh`) legt die virtuelle Umgebung an, prüft die Python-Version und öffnet den Browser; die gebaute Oberfläche liegt bei, Node.js ist für Nutzer nicht nötig. Eine Demo-Galaxis mit eingebauten Anomalien, künstlichen TESS-Kandidaten und 2MASS-Werten verhält sich in allen Funktionen wie echte Daten.
 
 ### English summary
-**Gaia Scanner** is a full-stack research tool for exploring ESA Gaia DR3/DR4 data in an interactive 3D map of the Milky Way and for screening stars for unusual signatures (infrared excess as a possible waste-heat signature, hidden companions, high-velocity stars, HR-diagram outliers) — with a built-in skeptic: every hit is shown with its most likely natural explanation and automatically vetted against archive data.
-*Stack:* Python (FastAPI, pandas/NumPy/Astropy, astroquery/ADQL, DuckDB on Parquet, SQLite) · TypeScript + Vite · Three.js/WebGL with custom GLSL shaders (GPU-side orbit model over ±1 Gyr) · custom binary transport with lossless 64-bit IDs · HEALPix-tiled, resumable, abortable downloads · 111 pytest tests + GitHub Actions CI.
+**Gaia Scanner** is a decoupled full-stack platform for exploring ESA Gaia DR3/DR4 in an interactive 3D Milky Way and screening stars for anomalies (infrared excess as a possible waste-heat signature, hidden companions, high-velocity and HR-diagram outliers) — with automated false-positive vetting (Gaia/AllWISE/2MASS/SIMBAD) and the most likely natural explanation for every hit.
+*Highlights:* HEALPix tiling via `source_id` bit ranges · async TAP/UWS jobs with server-side abort · multi-catalog crossmatch (AllWISE, 2MASS, Bailer-Jones, DR4→DR3 bridge) · TESS TOI matching with proper-motion epoch propagation · Parquet + DuckDB with deterministic SplitMix64 sampling and schema evolution · lossless 64-bit binary transport · epicycle orbit model mirrored in Python, TypeScript and GLSL (±1 Gyr) · GPU color picking (8.5× faster than CPU at 226k stars, constant cost) · density-based auto-exposure with neutral tone mapping · 111 pytest + 8 Vitest tests, CI on Ubuntu/Windows.
 
 ---
 
@@ -151,17 +169,17 @@ Alle Daten (Caches, Kataloge, Prüfliste, Zugangsdaten) landen lokal im Ordner `
 
 ## Erste Schritte
 
-1. **Ausprobieren ohne Archiv:** Startbildschirm → **Demo**. Künstliche Daten mit eingebauten Anomalien, sofort verfügbar.
-2. **Galaxis erkunden:** **Galaxis** → Reiter *Daten* → **Demo** → *Demo-Galaxis erzeugen*. Die Objektkataloge (Sternhaufen, Pulsare …) sind dabei **echt**.
-3. **Echte Gaia-Daten:** Reiter *Daten* → **DR3** oder **DR4** → *Stufe S laden*. Der Himmel wird in 192 Kacheln geladen; Anhalten und Fortsetzen jederzeit möglich.
+1. **Ausprobieren ohne Archiv:** Startbildschirm → **Demo**. Eine künstliche Galaxis mit eingebauten Anomalien, Demo-TESS-Kandidaten und 2MASS-Werten – alle Funktionen verhalten sich wie mit echten Daten. Die Objektkataloge (Sternhaufen, Pulsare …) sind dabei **echt**.
+2. **Echte Gaia-Daten:** Startbildschirm → **Galaxis** → Reiter *Daten* → **DR3** oder **DR4** → *Stufe S laden*. Der Himmel wird in 192 Kacheln geladen; Anhalten und Fortsetzen jederzeit möglich, die Detektoren werten schon während des Downloads aus.
+3. **Kosmische Zeitachse:** unten *Kosmisch* → ▶. Für Videos die Kamera auf **Mitdrehen** stellen – der gewählte Stern (oder die Sonne) bleibt dann ruhig im Bild.
 4. **Empfohlen: Archiv-Konto.** Ohne Anmeldung teilen sich alle Nutzer eine Warteschlange, die an Release-Tagen voll ist (Fehler „429“). Kostenloses Konto: [ESA Cosmos – Gaia user account](https://www.cosmos.esa.int/web/gaia-users/register). Dann oben rechts **Anmelden** – die App prüft die Daten sofort beim Archiv und speichert sie nur lokal.
 5. **Kandidaten prüfen:** Treffer anklicken → *Zur Prüfliste hinzufügen* oder im Reiter **Prüfung** → *IR übernehmen* → *Prüfen*.
 
 **Bedienung der Karte:** linke Maustaste drehen · rechte verschieben · Mausrad zoomen · Klick = Details · Doppelklick = hinfliegen · `/` Suche · `Leertaste` Zeitachse · `R` Ansicht zurücksetzen · `Esc` Auswahl aufheben.
 
 **Teilbare Ansichten:** Parameter in der Adresse, z. B.
-`http://127.0.0.1:8000/?modus=galaxis&quelle=demo&zentrum=sgra&zeitmodus=kosmisch&zeit=250000000`
-(möglich: `modus`, `quelle`, `zentrum`, `demo=1`, `suche`, `reiter`, `zeitmodus`, `zeit`, `drehen=0`, `panel=0`).
+`http://127.0.0.1:8000/?quelle=demo&zentrum=sgra&zeitmodus=kosmisch&zeit=250000000`
+(möglich: `quelle`, `zentrum`, `demo=1`, `suche`, `reiter`, `zeitmodus`, `zeit`, `drehen=0`, `panel=0`).
 
 ---
 
@@ -171,7 +189,8 @@ Alle Daten (Caches, Kataloge, Prüfliste, Zugangsdaten) landen lokal im Ordner `
 |---|---|
 | ![Startbildschirm](docs/bilder/01_start.png) **Start** | ![Plejaden](docs/bilder/03_plejaden.png) **Objekt-Infotafel** – die Plejaden (Melotte 22) aus dem Katalog von Hunt & Reffert: 134,8 pc, 122 Mio. Jahre |
 | ![Kosmische Zeitachse](docs/bilder/04_kosmische_zeitachse.png) **Kosmische Zeitachse** – nach +250 Mio. Jahren: Die Sonne hat das Zentrum fast einmal umrundet, Sterngruppen werden zu Bögen auseinandergezogen | ![Planetensystem](docs/bilder/05_planetensystem.png) **Planetensystem** – Planeten sind anklickbar (Bahnen schematisch) |
-| ![Kandidaten-Prüfung](docs/bilder/06_kandidaten_pruefung.png) **Kandidaten-Prüfung** – Detektor-Treffer mit natürlicher Erklärung, automatische Einschätzung, Einzelprüfungen, Status und Notizen | ![Filter](docs/bilder/07_filter.png) **Filter** – Vorlagen, Schichten, Wertebereiche, Detektor-Treffer |
+| ![Kandidaten-Prüfung](docs/bilder/06_kandidaten_pruefung.png) **Kandidaten-Prüfung** – Detektor-Treffer mit natürlicher Erklärung, automatische Einschätzung, Einzelprüfungen (inkl. 2MASS-Gegenprobe), Status und Notizen | ![Filter](docs/bilder/07_filter.png) **Filter** – Vorlagen, Schichten, Wertebereiche, Detektor-Treffer |
+| ![TESS und 2MASS](docs/bilder/08_tess_2mass.png) **TESS + 2MASS** – Planetenkandidat am Ort des Sterns (Positionsabgleich mit Eigenbewegung), Nahinfrarot J/H/Ks | ![Galaxis](docs/bilder/02_galaxis_zentrum.png) **Galaxis** – Belichtungsautomatik und Tone Mapping halten auch dichte Gebiete lesbar |
 
 *Alle Screenshots zeigen Demo-Daten (künstlich) und echte, öffentliche Objektkataloge.*
 
@@ -223,7 +242,7 @@ Gesamteinschätzung in fester Rangfolge: **Artefakt** > **natürlich erklärbar*
 
 ```bash
 python main.py --demo          # Probelauf mit künstlichen Daten -> ergebnisse_demo/bericht.md
-python main.py                 # echter Nachbarschafts-Scan (Einstellungen: config.toml)
+python main.py                 # Auswertung der Sonnenumgebung als Bericht (Einstellungen: config.toml)
 python main.py --config config_dr4.toml   # dasselbe mit Gaia DR4
 python main.py --spalten       # Spalten der Archiv-Tabellen anzeigen (Fehlersuche)
 python main.py --anmelden      # Zugangsdaten fürs Archiv im Terminal eingeben
@@ -253,13 +272,14 @@ gaia-scanner/
 │   └── …                    sektoren, bericht, demo_daten, konfiguration, objekttypen
 ├── webapp/
 │   ├── server.py            HTTP-Schnittstelle (FastAPI, Doku unter /docs)
-│   ├── dienst.py            Nachbarschafts-Scans
-│   ├── galaxis.py           Galaxis-Katalog, Download, Objekte
+│   ├── dienst.py            gemeinsame Bausteine (TESS-Abgleich, Live-Daten, Links)
+│   ├── galaxis.py           Galaxis-Katalog, Download, Auswertung, Objekte
 │   ├── pruefliste.py        Prüfliste (SQLite) + Prüfläufe
 │   ├── binaer.py            kompaktes Binärformat für Millionen Sterne
 │   ├── static/              gebaute Oberfläche (wird mitgeliefert)
-│   └── frontend/            Quellcode der Oberfläche (TypeScript + Three.js)
-├── tests/                   über 100 automatische Tests (laufen ohne Internet)
+│   └── frontend/            Quellcode der Oberfläche (TypeScript + Three.js + GLSL)
+│       └── src/             karte.ts (Shader) · picking.ts (GPU-Picking) · belichtung.ts · kamera.ts …
+├── tests/                   111 automatische Tests (laufen ohne Internet) + 8 Vitest-Tests im Frontend
 └── docs/                    Screenshots + Projektseite (GitHub Pages)
 ```
 

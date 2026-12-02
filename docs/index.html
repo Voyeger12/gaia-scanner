@@ -86,23 +86,30 @@
 
   <h2 id="funktionen"><i>01</i>Funktionen</h2>
   <div class="raster">
-    <div class="zelle"><b>Galaxis-Karte</b><span>Gaia DR3 oder DR4, Mittelpunkt Sonne oder Sgr A*, Millionen Sterne durch Stichprobe + Nachladen beim Zoomen.</span></div>
+    <div class="zelle"><b>Galaxis-Karte</b><span>Gaia DR3 oder DR4 (oder Demo mit identischen Funktionen), Mittelpunkt Sonne oder Sgr A*, bis 600 000 Sterne gleichzeitig + Nachladen beim Zoomen.</span></div>
+    <div class="zelle"><b>Mehr Wellenlängen</b><span>AllWISE W1–W4, 2MASS J/H/Ks, Bailer-Jones-Entfernungen und TESS-Planetenkandidaten am Ort jedes Sterns.</span></div>
+    <div class="zelle"><b>Vier Detektoren</b><span>Infrarot-Überschuss (WISE), unsichtbare Begleiter (RUWE), Schnellläufer, HR-Diagramm-Sonderlinge – jeweils mit natürlicher Erklärung.</span></div>
+    <div class="zelle"><b>Kandidaten-Prüfung</b><span>SIMBAD-Typ, ausgedehnte WISE-Quelle, mehrdeutige Zuordnung, Signalstärke, helle Nachbarn, Gaia-Klassifikation, 2MASS-Gegenprobe – plus Status und Notizen.</span></div>
+    <div class="zelle"><b>Kosmische Zeitachse</b><span>±300 000 Jahre geradlinig oder ±1 Mrd. Jahre im Bahnmodell; Kamera mitfliegen, mitdrehen (Video) oder fest.</span></div>
     <div class="zelle"><b>Echte Objektkataloge</b><span>~7 000 Sternhaufen, Kugelsternhaufen, Spiralarm-Maser, ~2 500 Pulsare, ~4 800 Planetensysteme – anklickbar.</span></div>
-    <div class="zelle"><b>Vier Detektoren</b><span>Infrarot-Überschuss (WISE), unsichtbare Begleiter (RUWE), Schnellläufer, HR-Diagramm-Sonderlinge.</span></div>
-    <div class="zelle"><b>Kandidaten-Prüfung</b><span>SIMBAD-Typ, ausgedehnte WISE-Quelle, mehrdeutige Zuordnung, Signalstärke, helle Nachbarn, Gaia-Klassifikation – plus Status und Notizen.</span></div>
-    <div class="zelle"><b>Kosmische Zeitachse</b><span>±300 000 Jahre geradlinig oder bis ±1 Mrd. Jahre im Bahnmodell (Epizykel-Näherung).</span></div>
-    <div class="zelle"><b>Reproduzierbar</b><span>Exporte mit exakter ADQL-Abfrage, Zeitpunkt, Parametern und Zitierhinweisen; teilbare Ansichten per Link.</span></div>
   </div>
 
-  <h2 id="technik"><i>02</i>Technik</h2>
+  <h2 id="technik"><i>02</i>Technik im Detail</h2>
   <div class="raster">
-    <div class="zelle"><b>Python-Backend</b><span>FastAPI, Pydantic, Thread-Pool für Hintergrund-Downloads. Netzwerk nur in <code>archiv.py</code>, Physik nur in <code>physik.py</code>, alle Schwellen in <code>config.toml</code>.</span></div>
-    <div class="zelle"><b>Gaia-Archiv (TAP/ADQL)</b><span>astroquery, asynchrone UWS-Aufträge mit eigenem Abbruch; HEALPix-Kachelung über die <code>source_id</code> → unterbrechbar und fortsetzbar.</span></div>
-    <div class="zelle"><b>Datenhaltung</b><span>Parquet + DuckDB (SQL direkt auf den Dateien, deterministische Stichprobe, Level of Detail), SQLite für die Prüfliste, atomares Schreiben.</span></div>
-    <div class="zelle"><b>WebGL-Visualisierung</b><span>TypeScript + Three.js mit eigenen GLSL-Shadern: Bahnmodell pro Stern auf der GPU, Bloom, Belichtungsautomatik gegen Überstrahlung.</span></div>
-    <div class="zelle"><b>Binärer Datentransport</b><span>Spalten als typisierte Arrays; 19-stellige Gaia-IDs verlustfrei als <code>BigInt64Array</code>.</span></div>
-    <div class="zelle"><b>Qualität</b><span>111 pytest-Tests (Physik-Invarianten, API, simuliertes Archiv), GitHub Actions, Ein-Klick-Start ohne Node.js.</span></div>
+    <div class="zelle"><b>Daten-Pipeline</b><span>Asynchrone TAP/UWS-Aufträge (astroquery) mit serverseitigem Abbruch (<code>PHASE=ABORT</code>), Pause statt Wiederholung bei HTTP 429, einmalige Sitzungs-Erneuerung bei 401.</span></div>
+    <div class="zelle"><b>HEALPix über die ID</b><span>Gaia kodiert die Position in der <code>source_id</code>: 192 Kacheln sind reine Ganzzahlbereiche <code>k·4¹⁰·2³⁵ … (k+1)·4¹⁰·2³⁵−1</code> – unterbrech- und fortsetzbar, ohne Überlappung.</span></div>
+    <div class="zelle"><b>Multi-Katalog-Crossmatch</b><span>AllWISE und 2MASS über die offiziellen Gaia-Zuordnungen, Bailer-Jones-Entfernungen, DR4 über die Brücke <code>dr3_neighbourhood</code> (Qualitätsbedingung empirisch: 137 397 → 266 Sterne in 10 pc).</span></div>
+    <div class="zelle"><b>Parquet + DuckDB</b><span>SQL direkt auf den Kacheln, Deduplizierung per <code>QUALIFY row_number()</code>, Schema-Evolution über typisierte NULL-Spalten, atomares Schreiben, deterministische SplitMix64-Stichprobe für Level of Detail.</span></div>
+    <div class="zelle"><b>Binärer Transport</b><span>Spaltenweise, 8-Byte-ausgerichtet; der Browser legt <code>Float32Array</code>/<code>BigInt64Array</code> direkt auf den Puffer. 19-stellige IDs verlustfrei – mit Regressionstest über die ganze Kette.</span></div>
+    <div class="zelle"><b>Bahnmodell auf der GPU</b><span>Epizykel-Näherung (L<sub>z</sub>, R<sub>g</sub>, κ = √2·Ω, vertikale Schwingung) identisch in Python, TypeScript und GLSL – Zeitreise über ±1 Mrd. Jahre ohne CPU-Last.</span></div>
+    <div class="zelle"><b>TESS mit Epochen-Korrektur</b><span>Gaia-Position mit der Eigenbewegung auf J2000 zurückgerechnet, Haversine-Abgleich innerhalb 2″ – ohne Korrektur läge ein schneller Stern nach 16 Jahren 16″ daneben.</span></div>
+    <div class="zelle"><b>Robuste Statistik &amp; Vetting</b><span>z = (x − Median)/(1,4826·MAD) je Farbklasse; Prüfung mit zwei gebündelten ADQL-Abfragen (u. a. <code>CONTAINS(POINT, CIRCLE)</code>-Nachbarsuche) und SIMBAD, Rangfolge Artefakt &gt; natürlich &gt; unvollständig &gt; ungeklärt.</span></div>
+    <div class="zelle"><b>GPU-Color-Picking</b><span>21×21-Pixel-Ausschnitt per <code>setViewOffset</code>, ID = <code>gl_VertexID</code> als 24-Bit-Farbe, ein <code>readPixels</code>. Gemessen: 0,34 ms statt 2,89 ms bei 226 000 Sternen, Aufwand nahezu konstant.</span></div>
+    <div class="zelle"><b>Belichtung &amp; Tone Mapping</b><span>Bildschirm-Raster, Leuchtfläche je Zelle aus einer Stichprobe, 97-%-Quantil → Helligkeit pro Stern; Khronos-PBR-Neutral erhält die Farbe in dichten Gebieten. Detektor-Ringe als eigener Durchgang auf denselben GPU-Puffern.</span></div>
+    <div class="zelle"><b>Kamera-Anker</b><span>Für Videos: Die Kamera dreht mit dem Umlauf um das Zentrum mit, der Anker steht still im Bild; eigene Kamerabewegungen bleiben als Versatz erhalten.</span></div>
+    <div class="zelle"><b>Qualität</b><span>111 pytest- + 8 Vitest-Tests (Physik-Invarianten, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
   </div>
+  <p class="hinweis" style="margin-top:12px">Ausführlich mit Architektur-Diagramm: <a href="https://github.com/Voyeger12/gaia-scanner#technischer-deep-dive">Technischer Deep Dive im README</a>.</p>
 
   <h2 id="bilder"><i>03</i>Bilder</h2>
   <div class="galerie">
@@ -111,6 +118,8 @@
     <figure><img class="bild" src="bilder/03_plejaden.png" alt="Infotafel der Plejaden" loading="lazy" /><figcaption>Objekt-Infotafel: die Plejaden aus dem Katalog von Hunt &amp; Reffert (2023).</figcaption></figure>
     <figure><img class="bild" src="bilder/05_planetensystem.png" alt="Planetensystem" loading="lazy" /><figcaption>Planetensysteme mit anklickbaren Planeten (Bahnen schematisch).</figcaption></figure>
     <figure><img class="bild" src="bilder/07_filter.png" alt="Filter" loading="lazy" /><figcaption>Filter mit Vorlagen, Schichten und Wertebereichen.</figcaption></figure>
+    <figure><img class="bild" src="bilder/08_tess_2mass.png" alt="TESS-Kandidat und 2MASS in der Infotafel" loading="lazy" /><figcaption>TESS-Planetenkandidat (Positionsabgleich mit Eigenbewegung) und 2MASS J/H/Ks in der Infotafel.</figcaption></figure>
+    <figure><img class="bild" src="bilder/02_galaxis_zentrum.png" alt="Galaxis mit Sgr A* im Zentrum" loading="lazy" /><figcaption>Galaxis: Belichtungsautomatik und Tone Mapping halten dichte Gebiete lesbar.</figcaption></figure>
     <figure><img class="bild" src="bilder/01_start.png" alt="Startbildschirm" loading="lazy" /><figcaption>Startbildschirm.</figcaption></figure>
   </div>
 

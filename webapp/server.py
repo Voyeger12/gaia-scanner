@@ -313,7 +313,10 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
 
         @app.get("/")
         def startseite():
-            return FileResponse(STATISCH / "index.html")
+            # no-cache: Browser fragt jedes Mal nach, ob es eine neue Version gibt (sonst sieht man
+            # nach einem Update die alte Oberfläche). Die Dateien in /assets haben Fingerabdrücke
+            # im Namen und dürfen deshalb dauerhaft zwischengespeichert werden.
+            return FileResponse(STATISCH / "index.html", headers={"Cache-Control": "no-cache"})
     else:
         @app.get("/", response_class=HTMLResponse)
         def nicht_gebaut():

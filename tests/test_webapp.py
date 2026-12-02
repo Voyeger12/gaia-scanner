@@ -182,3 +182,9 @@ def test_anmeldefenster_api(tmp_path, monkeypatch):
         assert client.post("/api/anmeldung", json={"benutzer": "", "passwort": "x"}).status_code == 401
     finally:
         archiv.setze_zugangsdaten(None)
+
+
+def test_startseite_wird_nicht_veraltet_zwischengespeichert(client):
+    # Nach einem Update muss der Browser die neue Oberfläche bekommen
+    antwort = client.get("/")
+    assert antwort.status_code == 200 and antwort.headers.get("cache-control") == "no-cache"

@@ -707,7 +707,10 @@ zeigeLegende();
 // Zwei Modi:
 //   "nah"      ±300 000 Jahre, jeder Stern geradlinig (genau; Ruhesystem der Sonne)
 //   "kosmisch" ±1 Mrd. Jahre, Bahnen um das galaktische Zentrum (Epizykel-Modell, siehe physik.py)
-// Im kosmischen Modus ist der Regler logarithmisch: 1 000 Jahre … 1 Mrd. Jahre in beide Richtungen.
+// Beide Regler sind LINEAR: gleiche Strecke = gleiche Zeit. (Früher war der kosmische Regler
+// logarithmisch – beim Abspielen sprang der Knopf in der ersten Sekunde auf die halbe Strecke
+// und kroch dann; das sah nach "viel zu schnell vorspulen" aus, obwohl die Zeit gleichmäßig lief.)
+// Kosmisch: Reglerwert = Millionen Jahre (−1000 … +1000). Kurze Zeiten deckt der Modus "nah" ab.
 const ZEIT_MODI = {
   nah: {
     max: 3e5, standard: 1e4,
@@ -718,25 +721,16 @@ const ZEIT_MODI = {
   kosmisch: {
     max: 1e9, standard: 1e7,
     tempi: [[1e6, "1 Mio. J/s"], [1e7, "10 Mio. J/s"], [5e7, "50 Mio. J/s"]] as [number, string][],
-    skala: ["−1 Mrd.", "−1 Mio.", "0", "+1 Mio.", "+1 Mrd."],
+    skala: ["−1 Mrd.", "−500 Mio.", "0", "+500 Mio.", "+1 Mrd."],
     bezug: "Ruhesystem der Milchstraße · Bahnmodell",
   },
 };
 let zeitModus: "nah" | "kosmisch" = "nah";
 const zeitRegler = $<HTMLInputElement>("#zeit");
-const LOG_UNTEN = 3, LOG_OBEN = 9;          // 10^3 … 10^9 Jahre
+const JAHRE_PRO_SCHRITT = { nah: 1, kosmisch: 1e6 };   // Regler "kosmisch" zählt in Mio. Jahren
 
-function jahreAusRegler(s: number): number {
-  if (zeitModus === "nah") return s;
-  if (Math.abs(s) < 15) return 0;          // Mitte = heute
-  return Math.sign(s) * Math.pow(10, LOG_UNTEN + ((LOG_OBEN - LOG_UNTEN) * Math.abs(s)) / 1000);
-}
-function reglerAusJahre(j: number): number {
-  if (zeitModus === "nah") return j;
-  if (Math.abs(j) < 1) return 0;
-  const s = ((Math.log10(Math.abs(j)) - LOG_UNTEN) / (LOG_OBEN - LOG_UNTEN)) * 1000;
-  return Math.sign(j) * Math.min(1000, Math.max(15, s));
-}
+function jahreAusRegler(s: number): number { return s * JAHRE_PRO_SCHRITT[zeitModus]; }
+function reglerAusJahre(j: number): number { return j / JAHRE_PRO_SCHRITT[zeitModus]; }
 
 function setzeZeit(jahre: number): void {
   const max = ZEIT_MODI[zeitModus].max;
@@ -780,7 +774,9 @@ $("#zeit-play").addEventListener("click", () => spielen(!zustand.zeitSpielt));
 $("#zeit-null").addEventListener("click", () => { spielen(false); setzeZeit(0); });
 let letzteZeit = performance.now();
 function zeitSchleife(t: number): void {
-  const dt = Math.min((t - letzteZeit) / 1000, 0.1);
+  // höchstens 0,5 s pro Bild: schützt vor Sprüngen (z. B. nach einem Tab-Wechsel), lässt die
+  // Zeit aber auch bei langsamen Grafikkarten (unter 10 Bildern/s) im gewählten Tempo laufen
+  const dt = Math.min((t - letzteZeit) / 1000, 0.5);
   letzteZeit = t;
   if (zustand.zeitSpielt) {
     const tempo = Number($<HTMLSelectElement>("#zeit-tempo").value);

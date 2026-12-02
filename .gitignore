@@ -1,0 +1,33 @@
+# ============================================================
+#  Was NICHT ins Repository gehört
+# ============================================================
+
+# NIEMALS hochladen: Zugangsdaten fürs Gaia-Archiv (enthält das Passwort im Klartext)
+zugang_gaia.txt
+
+# Lokale Daten: Caches, heruntergeladene Kataloge, Prüfliste (mit persönlichen Notizen)
+daten/
+*.sqlite
+*.parquet
+
+# Ergebnisse von Läufen (werden lokal erzeugt)
+ergebnisse/
+ergebnisse_*/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Frontend-Werkzeuge (das gebaute Frontend in webapp/static wird mit hochgeladen,
+# damit Nutzer kein Node.js brauchen)
+webapp/frontend/node_modules/
+
+# Editor / System
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db

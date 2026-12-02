@@ -1,0 +1,634 @@
+"""Automatische Tests. Ausführen im Projektordner mit:  python -m pytest -v"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+PROJEKT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJEKT))
+
+from scanner import archiv, detektoren, physik, sektoren  # noqa: E402
+from scanner.demo_daten import (ANZAHL_IR_ANOMALIEN, ANZAHL_SCHNELLE,  # noqa: E402
+                                ANZAHL_VERDUNKELTE, erzeuge_demo_daten)
+from scanner.konfiguration import KonfigurationsFehler, lade_konfiguration  # noqa: E402
+
+KONFIG_PFAD = PROJEKT / "config.toml"
+
+
+@pytest.fixture(scope="module")
+def konfig():
+    return lade_konfiguration(KONFIG_PFAD)
+
+
+@pytest.fixture(scope="module")
+def demo(konfig):
+    roh = archiv.normalisiere(erzeuge_demo_daten(konfig["abfrage"]["max_distanz_pc"]))
+    daten = detektoren.bereite_vor(roh, konfig["hr_diagramm"])
+    return sektoren.ordne_sektoren_zu(daten, konfig["sektoren"])
+
+
+# ---------------------------------------------------------------- Physik
+def test_distanz():
+    assert physik.distanz_pc([100.0])[0] == pytest.approx(10.0)
+    assert np.isnan(physik.distanz_pc([0.0])[0])      # keine Division durch 0
+    assert np.isnan(physik.distanz_pc([-1.0])[0])     # negative Parallaxe ungültig
+
+
+def test_absolute_helligkeit_in_10pc_gleich_scheinbar():
+    # In 10 pc (Parallaxe 100 mas) sind scheinbare und absolute Helligkeit gleich
+    assert physik.absolute_helligkeit([5.0], [100.0])[0] == pytest.approx(5.0)
+    # 10x weiter weg -> 5 mag lichtschwächer erscheinend
+    assert physik.absolute_helligkeit([10.0], [10.0])[0] == pytest.approx(5.0)
+
+
+def test_tangentialgeschwindigkeit():
+    # 1 Bogensekunde/Jahr in 1 pc Entfernung = 4.74 km/s
+    assert physik.tangentialgeschwindigkeit([1000.0], [0.0], [1000.0])[0] == pytest.approx(4.74047)
+
+
+def test_robuste_statistik_ignoriert_ausreisser():
+    werte = np.r_[np.random.default_rng(0).normal(0, 1, 10_000), [1e6] * 10]
+    median, sigma = physik.robuste_statistik(werte)
+    assert abs(median) < 0.05
+    assert sigma == pytest.approx(1.0, abs=0.05)
+
+
+def test_sektorvolumen_ergibt_kugel():
+    r = 50.0
+    gesamt = sum(physik.sektor_volumen(45.0, b1, b2, 0, r)
+                 for _ in range(8) for b1, b2 in [(-90, -30), (-30, 30), (30, 90)])
+    assert gesamt == pytest.approx(4 / 3 * np.pi * r ** 3)
+
+
+def test_z_werte_findet_eingebauten_ausreisser():
+    rng = np.random.default_rng(1)
+    farbe = pd.Series(rng.uniform(0, 2, 2000))
+    wert = pd.Series(rng.normal(0, 0.1, 2000))
+    wert.iloc[5] = 5.0
+    z = physik.z_werte_in_farbklassen(farbe, wert, 0.25, 20)
+    assert z.iloc[5] > 20
+    assert (z.drop(5).abs() < 6).all()
+
+
+def test_galaktisch_kartesisch_achsen():
+    # Galaktisches Zentrum (l=0, b=0) liegt auf der x-Achse
+    x, y, z = physik.galaktisch_kartesisch([0.0, 90.0, 0.0], [0.0, 0.0, 90.0], [10.0, 10.0, 10.0])
+    assert (x[0], y[0], z[0]) == pytest.approx((10, 0, 0), abs=1e-9)
+    assert (x[1], y[1], z[1]) == pytest.approx((0, 10, 0), abs=1e-9)   # l=90° -> y
+    assert (x[2], y[2], z[2]) == pytest.approx((0, 0, 10), abs=1e-9)   # Nordpol -> z
+
+
+def test_drehmatrix_passt_zu_astropy():
+    # Die Demo-Daten rechnen l,b -> ra,dec mit astropy um. Unsere Drehmatrix muss
+    # die Richtung (ra,dec) wieder exakt auf (l,b) abbilden.
+    df = erzeuge_demo_daten(15, seed=8).head(200)
+    a, d = np.radians(df["ra"]), np.radians(df["dec"])
+    r_icrs = np.array([np.cos(d) * np.cos(a), np.cos(d) * np.sin(a), np.sin(d)])
+    gx, gy, gz = physik.ICRS_ZU_GALAKTISCH @ r_icrs
+    ex, ey, ez = physik.galaktisch_kartesisch(df["l"], df["b"], 1.0)
+    assert np.allclose([gx, gy, gz], [ex, ey, ez], atol=1e-6)
+
+
+def test_raumgeschwindigkeit():
+    # Nur Radialgeschwindigkeit: Betrag bleibt erhalten, Richtung = Sichtlinie
+    vx, vy, vz = physik.raumgeschwindigkeit_galaktisch([30.0], [20.0], [0.0], [0.0], [50.0], [100.0])
+    assert np.hypot(np.hypot(vx, vy), vz)[0] == pytest.approx(50.0)
+    # Nur Eigenbewegung: Betrag = Tangentialgeschwindigkeit
+    vx, vy, vz = physik.raumgeschwindigkeit_galaktisch([30.0], [20.0], [300.0], [400.0], [np.nan], [50.0])
+    v_tan = physik.tangentialgeschwindigkeit([300.0], [400.0], [50.0])[0]
+    assert np.hypot(np.hypot(vx, vy), vz)[0] == pytest.approx(v_tan)
+    # 1 km/s für 1 Mio. Jahre ≈ 1 pc
+    assert physik.PC_PRO_JAHR_PRO_KMS * 1e6 == pytest.approx(1.0227)
+
+
+def test_z_werte_ungueltige_binbreite():
+    with pytest.raises(ValueError):
+        physik.z_werte_in_farbklassen(pd.Series([1.0]), pd.Series([1.0]), 0, 1)
+
+
+# ---------------------------------------------------------------- Konfiguration
+def test_konfiguration_fehlende_datei():
+    with pytest.raises(KonfigurationsFehler):
+        lade_konfiguration("gibt_es_nicht.toml")
+
+
+def test_konfiguration_falsche_schalen(tmp_path):
+    # Zeile mit den Schalen suchen (egal welche Werte gerade eingestellt sind)
+    # und durch eine absichtlich falsch sortierte Liste ersetzen.
+    import re
+    original = KONFIG_PFAD.read_text(encoding="utf-8")
+    text = re.sub(r"^distanz_schalen_pc\s*=.*$", "distanz_schalen_pc = [0, 30, 20]",
+                  original, flags=re.MULTILINE)
+    assert text != original                     # Ersetzung hat wirklich stattgefunden
+    datei = tmp_path / "config.toml"
+    datei.write_text(text, encoding="utf-8")
+    with pytest.raises(KonfigurationsFehler):
+        lade_konfiguration(datei)
+
+
+# ---------------------------------------------------------------- Archiv
+def test_adql_abfrage(konfig):
+    abfrage = archiv.baue_adql_abfrage(konfig["abfrage"])
+    grenze = 1000.0 / konfig["abfrage"]["max_distanz_pc"]   # z. B. 1000 / 50 pc = 20 mas
+    assert f"parallax > {grenze:.6f}" in abfrage
+    assert "LEFT OUTER JOIN" in abfrage
+    assert "x.allwise_oid = w.allwise_oid" in abfrage
+
+
+def test_adql_waehlt_alle_erwarteten_spalten(konfig):
+    # Jede Spalte, die das Programm später braucht, muss auch abgefragt werden.
+    # (Am 02.12.2026 gegen das echte Archiv geprüft: alle Namen existieren.)
+    abfrage = archiv.baue_adql_abfrage(konfig["abfrage"])
+    select_teil = abfrage.split("FROM")[0]
+    for spalte in archiv.ERWARTETE_SPALTEN:
+        assert f".{spalte}" in select_teil, spalte
+
+
+def test_adql_dr3_ohne_bruecke(konfig):
+    # In der DR3-Konfiguration ist keine Brückentabelle eingetragen
+    abfrage = archiv.baue_adql_abfrage(konfig["abfrage"])
+    assert "dr3_neighbourhood" not in abfrage
+    assert "g.source_id = x.source_id" in abfrage
+
+
+def test_adql_dr4_mit_bruecke():
+    # DR4 hat keine eigene AllWISE-Tabelle -> Umweg über den DR3-Partner
+    konfig_dr4 = lade_konfiguration(PROJEKT / "config_dr4.toml")
+    abfrage = archiv.baue_adql_abfrage(konfig_dr4["abfrage"])
+    assert "FROM gaiadr4.gaia_source AS g" in abfrage
+    assert "gaiadr4.dr3_neighbourhood AS n" in abfrage
+    assert "n.probable_match = 'True'" in abfrage
+    assert "n.dr3_source_id = x.source_id" in abfrage
+    assert "g.source_id = x.source_id" not in abfrage     # direkter Weg wäre falsch
+    # Cache und Ergebnisse dürfen die DR3-Dateien nicht überschreiben
+    assert konfig_dr4["abfrage"]["cache_datei"].endswith("gaia_dr4_cache.csv")
+    assert konfig_dr4["ausgabe"]["ordner"].endswith("ergebnisse_dr4")
+
+
+def test_normalisiere_behaelt_naechsten_dr3_partner():
+    # Ein DR4-Stern mit zwei DR3-Partnern: der nähere (kleinerer Abstand) gewinnt
+    df = erzeuge_demo_daten(10, seed=4).head(2).copy()
+    df["source_id"] = [111, 111]
+    df["w1mpro"] = [9.0, 12.0]
+    df["dr3_source_id"] = [1, 2]
+    df["dr3_abstand"] = [0.8, 0.1]
+    norm = archiv.normalisiere(df)
+    assert len(norm) == 1
+    assert norm.loc[0, "dr3_source_id"] == 2
+    assert norm.loc[0, "w1mpro"] == 12.0
+
+
+def test_archivfehler_429_wird_erklaert():
+    # So sah die echte Meldung am DR4-Release-Tag aus
+    fehler = Exception("Error 429:\nUser (anonymous) has reached the maximum number "
+                       "of jobs allowed per user in the queue (50).")
+    meldung = archiv.erklaere_archivfehler(fehler)
+    assert "überlastet" in meldung
+    assert "--spalten" not in meldung          # falscher Tipp bei Überlastung
+    assert "--spalten" in archiv.erklaere_archivfehler(Exception("Table not found"))
+
+
+def test_normalisiere_dekodiert_bytes_und_prueft_spalten():
+    df = erzeuge_demo_daten(10, seed=3).head(3)
+    df.columns = [c.upper() for c in df.columns]
+    df["PH_QUAL"] = [b"AAAA", b"AAUU", None]
+    norm = archiv.normalisiere(df)
+    assert norm["ph_qual"].tolist()[:2] == ["AAAA", "AAUU"]
+    with pytest.raises(ValueError):
+        archiv.normalisiere(norm.drop(columns=["ruwe"]))
+
+
+# ---------------------------------------------------------------- Sektoren
+def test_sektoren_alle_sterne_gezaehlt(demo, konfig):
+    tab = sektoren.dichte_tabelle(demo, konfig["sektoren"])
+    im_bereich = demo["schale"].notna().sum()
+    assert tab["anzahl"].sum() == im_bereich
+    assert tab["erwartet"].sum() == pytest.approx(im_bereich)
+
+
+def test_sternhaufen_wird_als_ueberdichte_erkannt(demo, konfig):
+    tab = sektoren.dichte_tabelle(demo, konfig["sektoren"])
+    staerkste = tab.loc[tab["poisson_z"].idxmax()]
+    # Haufen liegt bei l≈100°, b≈45°, d≈25 pc
+    assert staerkste["l_von_grad"] <= 100 < staerkste["l_bis_grad"]
+    assert staerkste["b_von_grad"] <= 45 < staerkste["b_bis_grad"]
+    assert staerkste["r_von_pc"] <= 25 < staerkste["r_bis_pc"]
+    assert staerkste["poisson_z"] > 5
+
+
+def test_l_genau_360_grad():
+    df = pd.DataFrame({"l": [360.0, 0.0], "b": [0.0, 0.0], "distanz_pc": [5.0, 5.0]})
+    k = {"anzahl_laengen_sektoren": 8, "breiten_grenzen_grad": [-90, 90],
+         "distanz_schalen_pc": [0, 10]}
+    assert sektoren.ordne_sektoren_zu(df, k)["l_sektor"].tolist() == [0, 0]
+
+
+# ---------------------------------------------------------------- Detektoren
+def test_detektoren_finden_eingebaute_anomalien(demo, konfig):
+    erg = detektoren.fuehre_alle_aus(demo, konfig)
+    # Infrarot: 5 Abwärme-Sterne + 3 verdunkelte (deren Optik ist schwächer -> W1-W3 größer)
+    assert len(erg["infrarot_ueberschuss"]) >= ANZAHL_IR_ANOMALIEN
+    assert erg["infrarot_ueberschuss"]["auf_hauptreihe"].sum() == ANZAHL_IR_ANOMALIEN
+    assert len(erg["schnelllaeufer"]) == ANZAHL_SCHNELLE
+    assert (erg["schnelllaeufer"]["kategorie"] == "extrem schnell").all()
+    assert len(erg["hr_sonderlinge"]) == ANZAHL_VERDUNKELTE
+    assert (erg["hr_sonderlinge"]["richtung"] == "zu lichtschwach").all()
+    assert (erg["unsichtbare_begleiter"]["ruwe"] > konfig["ruwe"]["schwelle"]).all()
+
+    mehrfach = detektoren.mehrfach_auffaellige(erg, demo)
+    assert len(mehrfach) >= ANZAHL_VERDUNKELTE
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_eingebaute_ir_anomalien_haben_saubere_flags(seed):
+    # Früher bekam zufällig auch mal ein eingebauter Infrarot-Stern ein
+    # Artefakt-Flag ("D000") und wurde dann nicht gefunden. Mehrere Seeds prüfen.
+    df = erzeuge_demo_daten(30, seed=seed)
+    ir_sterne = df[(df["w1mpro"] - df["w3mpro"]) > 1.0]
+    assert len(ir_sterne) >= ANZAHL_IR_ANOMALIEN
+    assert (ir_sterne["cc_flags"] == "0000").all()
+
+
+def test_detektor_ohne_wise_daten_stuerzt_nicht_ab(demo, konfig):
+    ohne_wise = demo.copy()
+    ohne_wise[["w1mpro", "w2mpro", "w3mpro", "w4mpro"]] = np.nan
+    ohne_wise["ph_qual"] = None
+    ohne_wise["cc_flags"] = None
+    erg = detektoren.fuehre_alle_aus(ohne_wise, konfig)
+    assert erg["infrarot_ueberschuss"].empty
+    assert not erg["schnelllaeufer"].empty     # andere Detektoren laufen weiter
+
+
+def test_wise_qualitaet_wird_beachtet():
+    df = pd.DataFrame({"ph_qual": ["AAAA", "AAUA", "AAAA", None, "AA"],
+                       "cc_flags": ["0000", "0000", "00D0", "0000", "00"],
+                       "w3mpro": [5.0, 5.0, 5.0, 5.0, 5.0]})
+    assert detektoren.wise_band_sauber(df, "w3", ["A", "B"]).tolist() == [True, False, False, False, False]
+
+
+# ---------------------------------------------------------------- Gesamtlauf
+def test_kompletter_demo_lauf(tmp_path):
+    text = KONFIG_PFAD.read_text(encoding="utf-8").replace(
+        'ordner = "ergebnisse"', f'ordner = "{(tmp_path / "ergebnisse").as_posix()}"')
+    datei = tmp_path / "config.toml"
+    datei.write_text(text, encoding="utf-8")
+
+    import main
+    assert main.main(["--config", str(datei), "--demo"]) == 0
+    ausgabe = tmp_path / "ergebnisse_demo"
+    for name in ("bericht.md", "hr_diagramm.png", "himmelskarte.png", "infrarot.png",
+                 "sektor_dichte.png", "infrarot_ueberschuss.csv", "sektor_dichte.csv"):
+        assert (ausgabe / name).is_file(), name
+
+
+def test_cache_wird_gelesen_ohne_internet(tmp_path):
+    df = erzeuge_demo_daten(20, seed=5)
+    df.loc[:10, "ph_qual"] = None                      # fehlende WISE-Daten simulieren
+    cache = tmp_path / "cache.csv"
+    df.to_csv(cache, index=False)
+    geladen = archiv.lade_daten({"cache_datei": str(cache)})
+    assert len(geladen) == len(df)
+    assert geladen["source_id"].dtype == "int64"       # IDs dürfen nicht zu Kommazahlen werden
+
+
+# ---------------------------------------------------------------- Archiv (Web-App-Erweiterungen)
+SESAME_PROXIMA = """# Gaia DR3 5853498713190525696\t#Q1046352
+#=Sca=Simbad (CfA, via client/server):    1    94ms
+%C.0 PM*
+%J 217.42894222 -62.67949019 = 14 29 42.946  -62 40 46.16
+%S M5.5Ve C 1991AJ....101..662B =0.00028F00
+%I.0 NAME Proxima Centauri
+%I NAME Proxima Cen
+%I Gaia DR3 5853498713190525696
+%I Gaia DR2 5853498713160606720
+#====Done===="""
+
+
+def test_sesame_antwort_wird_zerlegt():
+    info = archiv.parse_sesame(SESAME_PROXIMA)
+    assert info["hauptname"] == "NAME Proxima Centauri"
+    assert info["objekttyp"] == "PM*"
+    assert info["spektraltyp"] == "M5.5Ve"
+    assert info["dr3_source_id"] == 5853498713190525696      # exakt, ohne Rundung!
+    assert info["ra"] == pytest.approx(217.42894222)
+    assert archiv.parse_sesame("# xyz\n#! *** Nothing found ***\n") is None
+
+
+def test_dr3_nummer_aus_text():
+    df = pd.DataFrame({"gaia_dr3_id": ["Gaia DR3 4810594479418041856", None, "kaputt"]})
+    nummern = archiv.ergaenze_dr3_nummer(df)["dr3_source_id"]
+    assert nummern[0] == 4810594479418041856
+    assert pd.isna(nummern[1]) and pd.isna(nummern[2])
+
+
+def test_cache_je_abfrage(tmp_path, konfig, monkeypatch):
+    aufrufe = []
+
+    def falsches_archiv(k):                       # ersetzt den echten Internetzugriff
+        aufrufe.append(k["max_distanz_pc"])
+        return archiv.normalisiere(erzeuge_demo_daten(12, seed=1))
+
+    monkeypatch.setattr(archiv, "_frage_archiv_ab", falsches_archiv)
+    k = dict(konfig["abfrage"])
+    df1, meta1 = archiv.lade_daten_gecacht(k, tmp_path)
+    df2, meta2 = archiv.lade_daten_gecacht(k, tmp_path)          # gleiche Abfrage -> Cache
+    assert aufrufe == [k["max_distanz_pc"]]
+    assert meta2["aus_cache"] and not meta1["aus_cache"]
+    assert meta1["adql"] == archiv.baue_adql_abfrage(k)          # Reproduzierbarkeit
+    assert len(df1) == len(df2)
+    k["max_distanz_pc"] = 7                                       # andere Abfrage -> neu
+    archiv.lade_daten_gecacht(k, tmp_path)
+    assert len(aufrufe) == 2
+
+
+def test_exoplaneten_ausfall_bricht_nicht_ab(tmp_path, konfig, monkeypatch):
+    import requests
+
+    def kaputt(*a, **kw):
+        raise requests.ConnectionError("kein Netz")
+
+    monkeypatch.setattr(requests, "get", kaputt)
+    planeten = archiv.lade_exoplaneten(20, konfig["exoplaneten"], tmp_path)
+    assert planeten.empty and "dr3_source_id" in planeten.columns
+
+
+def test_demo_planeten_gehoeren_zu_demo_sternen():
+    from scanner.demo_daten import erzeuge_demo_planeten
+    sterne = erzeuge_demo_daten(30, seed=2)
+    planeten = archiv.ergaenze_dr3_nummer(erzeuge_demo_planeten(sterne))
+    assert len(planeten) > 0
+    assert planeten["dr3_source_id"].isin(sterne["source_id"]).all()
+    assert planeten["pl_name"].str.startswith("DEMO").all()
+
+
+def test_pipeline_wie_main(konfig):
+    from scanner.pipeline import analysiere
+    a = analysiere(archiv.normalisiere(erzeuge_demo_daten(20, seed=3)), konfig)
+    assert set(a.ergebnisse) == set(detektoren.DETEKTOREN)
+    assert "hr_z" in a.daten.columns and not a.dichte.empty
+
+
+def test_dr3_nummern_mit_luecken_ueberleben_den_cache(tmp_path, konfig, monkeypatch):
+    # DR4-Fall: manche Sterne haben keinen DR3-Partner -> Lücken in dr3_source_id.
+    grosse_id = 6412595290592307840                      # 19 Stellen
+    roh = erzeuge_demo_daten(12, seed=1)
+    roh["dr3_source_id"] = pd.array([grosse_id] + [pd.NA] * (len(roh) - 1), dtype="Int64")
+    roh["dr3_abstand"] = 0.1
+    monkeypatch.setattr(archiv, "_frage_archiv_ab", lambda k: archiv.normalisiere(roh))
+    archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)        # schreibt CSV
+    aus_cache, _ = archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)
+    assert aus_cache["dr3_source_id"].dropna().tolist() == [grosse_id]  # exakt gleich
+
+
+def test_als_ganzzahl_lehnt_kommazahlen_ab():
+    with pytest.raises(ValueError):
+        archiv.als_ganzzahl(pd.Series([1.5e18, np.nan], name="dr3_source_id"))
+
+
+
+@pytest.mark.parametrize("radius, dichte", [(60, 0.06), (250, 0.004)])
+def test_demo_anomalien_ueberschneiden_sich_nicht(radius, dichte, konfig):
+    # Auch bei dünn besetzten Daten (Galaxis-Demo) müssen alle eingebauten
+    # Anomalien gefunden werden – keine Gruppe darf eine andere überschreiben.
+    df = archiv.normalisiere(erzeuge_demo_daten(radius, dichte_pro_pc3=dichte, seed=21))
+    daten = detektoren.bereite_vor(df, konfig["hr_diagramm"])
+    erg = detektoren.fuehre_alle_aus(daten, konfig)
+    assert erg["infrarot_ueberschuss"]["auf_hauptreihe"].sum() >= ANZAHL_IR_ANOMALIEN
+    assert len(erg["schnelllaeufer"]) >= ANZAHL_SCHNELLE
+    assert (erg["hr_sonderlinge"]["richtung"] == "zu lichtschwach").sum() >= ANZAHL_VERDUNKELTE
+
+
+# ---------------------------------------------------------------- Anmeldung beim Archiv
+class ErsatzGaia:
+    """Spielt das Gaia-Archiv nach und merkt sich, was aufgerufen wurde."""
+
+    def __init__(self, login_klappt=True, netzwerkfehler=0):
+        self.login_klappt = login_klappt
+        self.netzwerkfehler = netzwerkfehler      # so oft zuerst "Verbindung abgebrochen"
+        self.logins, self.geloescht = [], []
+
+    def login(self, **kw):
+        self.logins.append(kw)
+        if self.netzwerkfehler:
+            self.netzwerkfehler -= 1
+            import http.client
+            raise http.client.RemoteDisconnected("Remote end closed connection without response")
+        if not self.login_klappt:
+            raise ValueError("Error logging in TAP server: 401 Unauthorized")
+
+    def launch_job_async(self, adql, **kw):
+        import astropy.table
+        archiv_df = erzeuge_demo_daten(12, seed=1).head(3)
+        job = type("Job", (), {"jobid": "job42", "get_results": lambda s: astropy.table.Table.from_pandas(archiv_df),
+                               "get_phase": lambda s, update=False: "COMPLETED"})()
+        return job
+
+    def remove_jobs(self, ids):
+        self.geloescht += ids
+
+
+@pytest.fixture
+def ersatz_archiv(monkeypatch):
+    def einrichten(login_klappt=True):
+        g = ErsatzGaia(login_klappt)
+        monkeypatch.setattr(archiv, "_gaia_klasse", lambda: g)
+        return g
+    yield einrichten
+    archiv.setze_zugangsdaten(None)          # nachfolgende Tests wieder anonym
+
+
+def test_ohne_zugangsdaten_anonym(tmp_path, ersatz_archiv):
+    g = ersatz_archiv()
+    archiv.setze_zugangsdaten(tmp_path / "gibt_es_nicht.txt")
+    archiv.lade_kachel("SELECT 1")
+    assert g.logins == [] and g.geloescht == []          # anonym: nichts zu löschen
+    assert archiv.anmelde_status()["angemeldet"] is False
+
+
+def test_anmeldung_einmal_und_auftraege_aufraeumen(tmp_path, ersatz_archiv):
+    g = ersatz_archiv()
+    datei = tmp_path / "zugang.txt"
+    datei.write_text("testnutzer\ngeheim\n", encoding="utf-8")
+    archiv.setze_zugangsdaten(datei)
+    archiv.lade_kachel("SELECT 1")
+    archiv.lade_kachel("SELECT 2")
+    assert len(g.logins) == 1                             # nur EINMAL anmelden
+    assert g.logins[0] == {"credentials_file": str(datei)}
+    assert g.geloescht == ["job42", "job42"]              # Aufträge im Nutzer-Speicher gelöscht
+    status = archiv.anmelde_status()
+    assert status["angemeldet"] and status["benutzer"] == "testnutzer"
+    assert "geheim" not in str(status)                    # Passwort taucht nirgends auf
+
+
+def test_falsche_zugangsdaten_anonym_weiter(tmp_path, ersatz_archiv):
+    g = ersatz_archiv(login_klappt=False)
+    datei = tmp_path / "zugang.txt"
+    datei.write_text("testnutzer\nfalsch\n", encoding="utf-8")
+    archiv.setze_zugangsdaten(datei)
+    archiv.lade_kachel("SELECT 1")                        # läuft trotzdem (anonym)
+    archiv.lade_kachel("SELECT 2")
+    assert len(g.logins) == 1                             # kein Dauer-Neuversuch
+    status = archiv.anmelde_status()
+    assert not status["angemeldet"] and "abgelehnt" in status["fehler"]
+    assert "falsch" not in status["fehler"]
+
+
+def test_anmelden_interaktiv_speichert_nur_bei_erfolg(tmp_path, ersatz_archiv, monkeypatch):
+    import builtins
+    import getpass
+    monkeypatch.setattr(builtins, "input", lambda _: "testnutzer")
+    monkeypatch.setattr(getpass, "getpass", lambda _: "geheim")
+    datei = tmp_path / "zugang.txt"
+    ersatz_archiv(login_klappt=False)
+    assert archiv.speichere_zugangsdaten_interaktiv(datei) is False and not datei.exists()
+    g = ersatz_archiv(login_klappt=True)
+    g.logout = lambda: None
+    assert archiv.speichere_zugangsdaten_interaktiv(datei) is True
+    assert datei.read_text(encoding="utf-8").splitlines() == ["testnutzer", "geheim"]
+
+
+
+def test_netzwerkfehler_ist_kein_falsches_passwort(tmp_path, ersatz_archiv):
+    # So geschehen am 02.12.2026: Server überlastet -> "RemoteDisconnected".
+    # Das darf NICHT als falsches Passwort gelten; beim nächsten Zugriff erneut anmelden.
+    g = ersatz_archiv()
+    g.netzwerkfehler = 1
+    datei = tmp_path / "zugang.txt"
+    datei.write_text("testnutzer\ngeheim\n", encoding="utf-8")
+    archiv.setze_zugangsdaten(datei)
+    archiv.lade_kachel("SELECT 1")                         # 1. Versuch: Netzwerkfehler -> anonym
+    status = archiv.anmelde_status()
+    assert status["fehler"] is None and "nicht erreichbar" in status["hinweis"]
+    archiv.lade_kachel("SELECT 2")                         # 2. Versuch: klappt
+    assert len(g.logins) == 2 and archiv.anmelde_status()["angemeldet"]
+
+
+def test_dr4_qualitaetsbedingung():
+    from scanner.konfiguration import lade_konfiguration
+    dr4 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config_dr4.toml")["abfrage"])
+    assert "unreliable_astrometry = 'False'" in dr4 and "winning_source_id_astro = g.source_id" in dr4
+    dr3 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config.toml")["abfrage"])
+    assert "unreliable_astrometry" not in dr3                 # DR3 hat diese Spalte nicht
+
+
+def test_zufallswert_schnell_fest_und_gleichverteilt():
+    import time
+    from scanner.katalog import zufallswert
+    ids = np.arange(10**15, 10**15 + 1_000_000, dtype=np.int64) * 7919
+    t0 = time.time()
+    z = zufallswert(ids)
+    assert time.time() - t0 < 2.0                           # 1 Mio. IDs in < 2 s
+    assert np.array_equal(z[:100], zufallswert(ids[:100]))   # immer gleich
+    assert z.min() >= 0 and z.max() < 1
+    assert abs(z.mean() - 0.5) < 0.01                        # gleichmäßig verteilt
+    assert np.histogram(z, bins=10)[0].min() > 95_000
+
+
+# ---------------------------------------------------------------- Bahnmodell (kosmische Zeitachse)
+SGRA = (8178.0, -8.0, -6.6)
+SONNE_V = (11.1, 245.0, 7.3)
+
+
+def bahn(x, y, z, vx, vy, vz):
+    return physik.epizykel_parameter(np.atleast_1d(x), np.atleast_1d(y), np.atleast_1d(z),
+                                     np.atleast_1d(vx), np.atleast_1d(vy), np.atleast_1d(vz),
+                                     SGRA, SONNE_V, 230.0, 0.074, 8178.0, 2600.0)
+
+
+def test_bahn_heute_exakt():
+    # Bei t = 0 muss das Modell genau die gemessenen Positionen liefern
+    rng = np.random.default_rng(0)
+    x, y, z = rng.normal(0, 300, (3, 500))
+    v = rng.normal(0, 40, (3, 500))
+    p = bahn(x, y, z, *v)
+    px, py, pz = physik.epizykel_position(p, 0.0, SGRA)
+    assert np.allclose([px, py, pz], [x, y, z], atol=1e-6)
+
+
+def test_bahn_kreisbahn_bleibt_kreis():
+    # Stern genau auf der Kreisbahn (v = v_kreis, tangential) -> Radius bleibt konstant
+    X, Y = -6000.0, 0.0                                   # 6 kpc vom Zentrum, auf der Linie zur Sonne
+    x, y = X + SGRA[0], Y + SGRA[1]
+    # v_gc = (0, +230) km/s  (gleicher Drehsinn wie die Sonne) -> relativ zur Sonne:
+    p = bahn(x, y, SGRA[2], 0 - SONNE_V[0], 230 - SONNE_V[1], 0 - SONNE_V[2])
+    for t in (10, 100, 500, 1000):
+        px, py, _ = physik.epizykel_position(p, t, SGRA)
+        assert np.hypot(px - SGRA[0], py - SGRA[1])[0] == pytest.approx(6000, rel=1e-6)
+
+
+def test_bahn_sonne_umlauf():
+    # Die Sonne (Position 0, Geschwindigkeit 0 relativ zu sich selbst) braucht ~2*pi*R/v
+    p = bahn(0, 0, 0, 0, 0, 0)
+    umlauf = 2 * np.pi * p["rg"][0] / (230 * physik.PC_PRO_MYR_PRO_KMS)
+    assert 200 < umlauf < 240                              # bekannt: ~220–230 Mio. Jahre
+    # Die Sonne ist etwas schneller als die Kreisgeschwindigkeit -> sie pendelt radial
+    # (Epizykel) zwischen Rg - A und Rg + A. Die Pendelperiode ist um den Faktor sqrt(2)
+    # kürzer als der Umlauf, darum steht sie nach einem Umlauf NICHT genau am Start.
+    A = np.hypot(p["a"][0], p["b"][0])
+    radien = []
+    for t in np.linspace(0, umlauf, 400):
+        x1, y1, _ = physik.epizykel_position(p, t, SGRA)
+        radien.append(np.hypot(x1[0] - SGRA[0], y1[0] - SGRA[1]))
+    assert min(radien) >= p["rg"][0] - A - 1 and max(radien) <= p["rg"][0] + A + 1
+    assert min(radien) == pytest.approx(p["rg"][0] - A, abs=5)     # Umkehrpunkte werden erreicht
+    assert 300 < A < 800                                            # ~0,5 kpc bei 245 vs. 230 km/s
+
+
+def test_bahn_kurzzeit_wie_geradeaus():
+    # Über kurze Zeit muss das Bahnmodell zur Geschwindigkeit passen (Bewegung im Ruhesystem der Galaxis)
+    p = bahn(20.0, -15.0, 5.0, 30.0, -20.0, 10.0)
+    dt = 0.01                                              # 10 000 Jahre
+    x1, y1, z1 = physik.epizykel_position(p, dt, SGRA)
+    erwartet = (np.array([30.0, -20.0, 10.0]) + SONNE_V) * physik.PC_PRO_MYR_PRO_KMS * dt
+    gemessen = np.array([x1[0] - 20.0, y1[0] + 15.0, z1[0] - 5.0])
+    assert np.allclose(gemessen, erwartet, rtol=0.02, atol=0.002)
+
+
+def test_bahn_vertikale_schwingung():
+    p = bahn(0, 0, 50.0, 0, 0, -SONNE_V[2])                # 50 pc über der Ebene, vertikal in Ruhe
+    periode = 2 * np.pi / p["nu"][0]
+    assert 70 < periode < 100                              # ~85 Mio. Jahre in Sonnennähe
+    _, _, z_halb = physik.epizykel_position(p, periode / 2, SGRA)
+    assert (z_halb[0] - SGRA[2]) == pytest.approx(-(50.0 - SGRA[2]), rel=0.01)   # auf der anderen Seite
+
+
+
+def test_laufender_auftrag_wird_sofort_abgebrochen(monkeypatch):
+    # Früher: "Anhalten" wirkte erst nach dem Ende der Kachel (bis zu 30 min).
+    gesendet = []
+
+    class Verbindung:
+        def execute_tappost(self, subcontext, data):
+            gesendet.append((subcontext, data))
+
+    class LangerAuftrag:
+        jobid = "job7"
+        connHandler = Verbindung()
+
+        def get_phase(self, update=False):
+            return "EXECUTING"                       # läuft und läuft …
+
+    class Archiv:
+        def launch_job_async(self, adql, **kw):
+            assert kw.get("background") is True      # im Hintergrund starten, nicht blockieren
+            return LangerAuftrag()
+
+    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: Archiv())
+    archiv.setze_zugangsdaten(None)
+    abfragen = {"n": 0}
+
+    def abbrechen():
+        abfragen["n"] += 1
+        return abfragen["n"] >= 3                    # beim 3. Nachfragen: Nutzer klickt "Anhalten"
+
+    import time
+    t0 = time.time()
+    with pytest.raises(archiv.DownloadAbgebrochen):
+        archiv.lade_kachel("SELECT 1", abbrechen=abbrechen, pruef_intervall_s=0.01)
+    assert time.time() - t0 < 1.0
+    assert gesendet == [("async/job7/phase", "PHASE=ABORT")]   # Abbruch wirklich ans Archiv geschickt

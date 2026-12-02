@@ -1,0 +1,350 @@
+"""Lokaler Sternkatalog für die Galaxis-Karte (Kachel-Cache + Filter-Abfragen).
+
+Aufbau auf der Festplatte:
+    daten/katalog/<schicht>/kachel_00042.parquet   eine Datei pro Himmelskachel
+    daten/katalog/flags.parquet                   Ergebnisse der Detektoren
+Parquet ist ein spaltenweises, komprimiertes Tabellenformat. DuckDB kann darin
+Millionen Zeilen in Sekundenbruchteilen filtern – wie eine Datenbank, aber ohne Server.
+
+Kein Netzwerk in diesem Modul: Heruntergeladen wird in archiv.py.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .physik import (absolute_helligkeit, galaktisch_kartesisch, galaktozentrischer_radius,
+                     raumgeschwindigkeit_galaktisch, tangentialgeschwindigkeit)
+
+log = logging.getLogger(__name__)
+
+# Spalten, die jede Kachel nach dem Aufbereiten hat (gleiche Reihenfolge, gleiche Typen)
+KATALOG_SPALTEN = {
+    "source_id": "int64", "schicht": "string", "ra": "float64", "dec": "float64",
+    "l": "float64", "b": "float64", "parallax": "float64", "parallax_error": "float64",
+    "parallax_over_error": "float64", "pmra": "float64", "pmdec": "float64",
+    "radial_velocity": "float64", "phot_g_mean_mag": "float64", "bp_rp": "float64",
+    "ruwe": "float64", "w1mpro": "float64", "w2mpro": "float64", "w3mpro": "float64",
+    "w4mpro": "float64", "ph_qual": "string", "cc_flags": "string",
+    "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
+    "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",
+    "vx": "float32", "vy": "float32", "vz": "float32", "abs_g": "float32",
+    "v_tan_kms": "float32", "r_gc_pc": "float32", "zufall": "float64",
+    "dr3_source_id": "Int64",       # bei DR3 = source_id, bei DR4 der Partner aus der Brückentabelle
+}
+
+# Diese Spalten dürfen in Filtern vorkommen (Schutz: nur bekannte Namen gelangen ins SQL)
+FILTER_SPALTEN = {
+    "distanz_pc": "Entfernung [pc]",
+    "r_gc_pc": "Abstand zum Zentrum [pc]",
+    "z": "Höhe über der Ebene [pc]",
+    "phot_g_mean_mag": "Helligkeit G [mag]",
+    "abs_g": "Absolute Helligkeit M_G [mag]",
+    "bp_rp": "Farbe BP−RP [mag]",
+    "v_tan_kms": "Quergeschwindigkeit [km/s]",
+    "radial_velocity": "Radialgeschwindigkeit [km/s]",
+    "ruwe": "RUWE",
+    "parallax_over_error": "Parallaxe S/N",
+}
+
+# Was an den Browser geht (Reihenfolge = Reihenfolge im Binärformat)
+AUSGABE_SPALTEN = ["source_id", "x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g",
+                   "distanz_pc", "ruwe", "flags", "rv_bekannt"]
+
+
+def zufallswert(source_ids) -> np.ndarray:
+    """Fester 'Zufallswert' 0..1 pro Stern (aus der ID berechnet, immer gleich).
+
+    Damit ist "die ersten N nach Zufallswert" eine gleichmäßige Stichprobe, die bei
+    jeder Abfrage gleich ausfällt – und beim Hineinzoomen lassen sich genau die
+    Sterne nachladen, die noch fehlen (Zufallswert größer als die Grenze).
+
+    Verfahren: "SplitMix64" – mischt die Bits der ID gründlich durch. Komplett mit
+    numpy (vektorisiert): ~100× schneller als eine Python-Schleife (wichtig für Stufe M).
+    """
+    x = np.asarray(source_ids, dtype=np.int64).astype(np.uint64)
+    with np.errstate(over="ignore"):              # Überlauf ist hier gewollt (Rechnen modulo 2^64)
+        x = x + np.uint64(0x9E3779B97F4A7C15)
+        x = (x ^ (x >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+        x = (x ^ (x >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+        x = x ^ (x >> np.uint64(31))
+    return (x >> np.uint64(11)).astype(np.float64) / float(2 ** 53)
+
+
+def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float) -> pd.DataFrame:
+    """Rohdaten einer Archiv-Kachel -> einheitliche Katalog-Tabelle mit 3D-Größen."""
+    df = roh.copy()
+    df.columns = [str(c).lower() for c in df.columns]
+    if "dr3_abstand" in df.columns:
+        # DR4: ein Stern kann mehrere DR3-Partner haben -> den nächsten behalten
+        df = df.sort_values("dr3_abstand", na_position="last", kind="stable").drop_duplicates("source_id")
+    if "dr3_source_id" in df.columns:
+        from .archiv import als_ganzzahl
+        df["dr3_source_id"] = als_ganzzahl(df["dr3_source_id"])
+    else:
+        df["dr3_source_id"] = df["source_id"].astype("Int64")   # DR3: die Nummer selbst
+    for spalte in KATALOG_SPALTEN:
+        if spalte not in df.columns:
+            df[spalte] = np.nan
+    df["schicht"] = schicht["name"]
+
+    if schicht["entfernung"] == "parallaxe":
+        p = df["parallax"].astype(float)
+        e = df["parallax_error"].astype(float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            df["distanz_pc"] = np.where(p > 0, 1000.0 / p, np.nan)
+            df["distanz_lo"] = np.where(p + e > 0, 1000.0 / (p + e), np.nan)
+            df["distanz_hi"] = np.where(p - e > 0, 1000.0 / (p - e), np.nan)
+        df["distanz_quelle"] = "parallaxe"
+    else:
+        df["distanz_pc"] = roh["r_med_geo"].astype(float)
+        df["distanz_lo"] = roh["r_lo_geo"].astype(float)
+        df["distanz_hi"] = roh["r_hi_geo"].astype(float)
+        df["distanz_quelle"] = "bailer_jones"
+
+    df = df[df["distanz_pc"].notna() & (df["distanz_pc"] > 0)].copy()
+    d = df["distanz_pc"].to_numpy(float)
+    parallaxe_aequivalent = 1000.0 / d          # passend zur gewählten Entfernung
+    df["x"], df["y"], df["z"] = galaktisch_kartesisch(df["l"], df["b"], d)
+    df["vx"], df["vy"], df["vz"] = raumgeschwindigkeit_galaktisch(
+        df["ra"], df["dec"], df["pmra"], df["pmdec"], df["radial_velocity"], parallaxe_aequivalent)
+    df["abs_g"] = absolute_helligkeit(df["phot_g_mean_mag"], parallaxe_aequivalent)
+    df["v_tan_kms"] = tangentialgeschwindigkeit(df["pmra"], df["pmdec"], parallaxe_aequivalent)
+    df["r_gc_pc"] = galaktozentrischer_radius(df["x"], df["y"], r0_pc)
+    df["zufall"] = zufallswert(df["source_id"])
+    df["source_id"] = df["source_id"].astype("int64")
+    return df[list(KATALOG_SPALTEN)].astype(KATALOG_SPALTEN)
+
+
+class Katalog:
+    """Verwaltet die Kachel-Dateien und beantwortet Filter-Abfragen mit DuckDB."""
+
+    def __init__(self, ordner: str | Path, schichten: list[dict]):
+        self.ordner = Path(ordner)
+        self.schichten = schichten
+        self.prioritaet = {s["name"]: i for i, s in enumerate(schichten)}  # vorne = genauer
+        # Anteil je Schicht in der Übersicht (dichte Schichten sonst ein weißer Fleck)
+        self.anteile = {s["name"]: float(s.get("anteil_uebersicht", 1.0)) for s in schichten}
+
+    # ---------------------------------------------------------------- Dateien
+    def kachel_datei(self, schicht: str, kachel: int) -> Path:
+        return self.ordner / schicht / f"kachel_{kachel:05d}.parquet"
+
+    def vorhandene_kacheln(self, schicht: str) -> set[int]:
+        ordner = self.ordner / schicht
+        if not ordner.is_dir():
+            return set()
+        return {int(p.stem.split("_")[1]) for p in ordner.glob("kachel_*.parquet")}
+
+    @staticmethod
+    def _schreibe_sicher(df: pd.DataFrame, ziel: Path) -> None:
+        """Erst in eine Hilfsdatei schreiben, dann umbenennen ("atomar"): So sieht ein
+        gleichzeitig lesender Thread nie eine halb geschriebene Datei, und bei einem
+        Absturz bleibt keine kaputte Datei zurück."""
+        import time as _zeit
+        ziel.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ziel.with_name(ziel.name + ".tmp")
+        df.to_parquet(tmp, index=False)
+        for versuch in range(20):
+            try:
+                tmp.replace(ziel)
+                return
+            except PermissionError:      # Windows: Datei wird gerade gelesen -> kurz warten
+                _zeit.sleep(0.05 * (versuch + 1))
+        tmp.replace(ziel)
+
+    def speichere_kachel(self, schicht: str, kachel: int, df: pd.DataFrame) -> None:
+        self._schreibe_sicher(df, self.kachel_datei(schicht, kachel))
+
+    def hat_daten(self) -> bool:
+        return any(self.ordner.glob("*/kachel_*.parquet"))
+
+    def statistik(self) -> dict:
+        schichten = {}
+        for s in self.schichten:
+            dateien = list((self.ordner / s["name"]).glob("kachel_*.parquet"))
+            schichten[s["name"]] = {"kacheln": len(dateien),
+                                    "bytes": int(sum(p.stat().st_size for p in dateien))}
+        info = {"schichten": schichten, "sterne": 0}
+        if self.hat_daten():
+            # Das Zählen (mit Entfernen der Doppelten) ist bei vielen Sternen teuer und der
+            # Status wird alle 2 s abgefragt -> nur neu zählen, wenn sich Dateien geändert haben.
+            dateien = sorted(self.ordner.glob("*/kachel_*.parquet")) + sorted(self.ordner.glob("flags.parquet"))
+            fingerabdruck = tuple((str(p), p.stat().st_mtime_ns) for p in dateien)
+            if getattr(self, "_statistik_cache", (None,))[0] != fingerabdruck:
+                gesamt = int(self._zeilen("SELECT count(*) FROM sterne")[0][0])
+                pro = dict(self._zeilen("SELECT schicht, count(*) FROM sterne GROUP BY schicht"))
+                self._statistik_cache = (fingerabdruck, gesamt, pro)
+            _, info["sterne"], pro = self._statistik_cache
+            for name, anzahl in pro.items():
+                if name in schichten:
+                    schichten[name]["sterne"] = int(anzahl)
+        return info
+
+    # ---------------------------------------------------------------- DuckDB
+    def _df(self, abfrage: str, parameter: list | None = None) -> pd.DataFrame:
+        """Abfrage -> Tabelle; die Verbindung wird danach sicher geschlossen."""
+        con = self._sql(abfrage, parameter)
+        try:
+            return con.df()
+        finally:
+            con.close()
+
+    def _zeilen(self, abfrage: str, parameter: list | None = None) -> list:
+        con = self._sql(abfrage, parameter)
+        try:
+            return con.fetchall()
+        finally:
+            con.close()
+
+    def _sql(self, abfrage: str, parameter: list | None = None):
+        """Neue DuckDB-Verbindung je Abfrage (sicher bei mehreren Threads) mit der
+        Sicht 'sterne': alle Kacheln, doppelte Sterne nur einmal (genaueste Schicht).
+        Aufrufer müssen die Verbindung schließen – darum _df/_zeilen benutzen."""
+        import duckdb
+
+        con = duckdb.connect()
+        muster = (self.ordner / "*" / "kachel_*.parquet").as_posix()
+        fall = " ".join(f"WHEN '{n}' THEN {p}" for n, p in self.prioritaet.items())
+        flags = self.ordner / "flags.parquet"
+        flags_join = (f"LEFT JOIN read_parquet('{flags.as_posix()}') AS f USING (source_id)"
+                      if flags.is_file() else "")
+        flags_spalte = "coalesce(f.flags, 0)" if flags.is_file() else "0"
+        # Ältere Kacheln (vor DR4-Unterstützung) haben keine Spalte dr3_source_id.
+        # Für sie gilt: DR3-Nummer = eigene Nummer. Darum hier ergänzen statt neu laden.
+        spalten = {z[0] for z in con.execute(
+            f"DESCRIBE SELECT * FROM read_parquet('{muster}', union_by_name = true)").fetchall()}
+        quelle = (f"SELECT * REPLACE (coalesce(dr3_source_id, source_id)::BIGINT AS dr3_source_id) "
+                  f"FROM read_parquet('{muster}', union_by_name = true)"
+                  if "dr3_source_id" in spalten else
+                  f"SELECT *, source_id::BIGINT AS dr3_source_id FROM read_parquet('{muster}', union_by_name = true)")
+        con.execute(f"""
+            CREATE VIEW sterne AS
+            SELECT k.*, {flags_spalte}::INTEGER AS flags
+            FROM (
+              {quelle}
+              QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY CASE schicht {fall} ELSE 99 END) = 1
+            ) AS k {flags_join}""")
+        return con.execute(abfrage, parameter or [])
+
+    @staticmethod
+    def baue_bedingung(filter_: dict) -> tuple[str, list]:
+        """Filter (aus der Oberfläche) -> SQL-WHERE-Teil + Parameterliste.
+
+        Zahlen gehen IMMER als Parameter (?) ins SQL, Spaltennamen nur aus der
+        Positivliste FILTER_SPALTEN. So kann keine Eingabe das SQL verändern.
+        """
+        teile, werte = ["TRUE"], []
+        schichten = filter_.get("schichten")
+        if schichten:
+            teile.append(f"schicht IN ({', '.join('?' for _ in schichten)})")
+            werte += list(schichten)
+        for spalte, (unten, oben) in (filter_.get("bereiche") or {}).items():
+            if spalte not in FILTER_SPALTEN:
+                raise ValueError(f"Nach '{spalte}' kann nicht gefiltert werden.")
+            if unten is not None:
+                teile.append(f"{spalte} >= ?"); werte.append(float(unten))
+            if oben is not None:
+                teile.append(f"{spalte} <= ?"); werte.append(float(oben))
+        maske = int(filter_.get("flags_maske") or 0)
+        if maske:
+            teile.append("(flags & ?) <> 0"); werte.append(maske)
+        quelle = filter_.get("entfernung_quelle", "alle")
+        if quelle in ("parallaxe", "bailer_jones"):
+            teile.append("distanz_quelle = ?"); werte.append(quelle)
+        if filter_.get("nur_mit_rv"):
+            teile.append("radial_velocity IS NOT NULL AND NOT isnan(radial_velocity)")
+        box = filter_.get("box")
+        if box:
+            for achse in ("x", "y", "z"):
+                teile.append(f"{achse} BETWEEN ? AND ?")
+                werte += [float(box[achse]) - float(box["halb"]), float(box[achse]) + float(box["halb"])]
+        return " AND ".join(teile), werte
+
+    def _uebersicht_bedingung(self) -> tuple[str, list]:
+        """Welche Sterne kommen überhaupt für die Übersicht in Frage?
+        Pro Schicht nur der Anteil 'anteil_uebersicht' (über den festen Zufallswert)."""
+        teile, werte = [], []
+        for name, anteil in self.anteile.items():
+            teile.append("(schicht = ? AND zufall < ?)"); werte += [name, anteil]
+        return "(" + " OR ".join(teile) + ")", werte
+
+    def abfrage(self, filter_: dict, limit: int, uebersicht: bool = False) -> tuple[pd.DataFrame, int, float | None]:
+        """Gefilterte Stichprobe. Rückgabe: (Sterne, Anzahl insgesamt, Zufallsgrenze).
+
+        uebersicht=True: nur der Übersichts-Anteil jeder Schicht, sortiert nach Zufallswert.
+        Die Zufallsgrenze ist der größte Zufallswert der gelieferten Sterne (None = alle
+        Übersichts-Sterne geliefert). Beim Nachladen (Filter 'ab_zufall' = diese Grenze)
+        werden genau die Sterne ausgeschlossen, die schon in der Übersicht sind.
+        """
+        if not self.hat_daten():
+            return pd.DataFrame(columns=AUSGABE_SPALTEN), 0, None
+        bedingung, werte = self.baue_bedingung(filter_)
+        gesamt = int(self._zeilen(f"SELECT count(*) FROM sterne WHERE {bedingung}", werte)[0][0])
+        ueb, ueb_werte = self._uebersicht_bedingung()
+        # Passen ohnehin alle Treffer in die Übersicht (z. B. bei engen Filtern),
+        # werden sie vollständig geliefert – der Anteil gilt nur bei zu vielen Sternen.
+        if uebersicht and gesamt <= limit:
+            uebersicht = False
+        if uebersicht:
+            bedingung, werte = f"{bedingung} AND {ueb}", werte + ueb_werte
+        elif filter_.get("ab_zufall") is not None:
+            # Nachladen: alles außer dem, was die Übersicht schon geliefert hat
+            bedingung = f"{bedingung} AND NOT ({ueb} AND zufall <= ?)"
+            werte = werte + ueb_werte + [float(filter_["ab_zufall"])]
+        df = self._df(f"""
+            SELECT source_id, dr3_source_id, x, y, z, vx, vy, vz, bp_rp, abs_g, distanz_pc, ruwe, flags,
+                   (radial_velocity IS NOT NULL AND NOT isnan(radial_velocity))::INTEGER AS rv_bekannt,
+                   zufall
+            FROM sterne WHERE {bedingung} ORDER BY zufall LIMIT ?""", werte + [int(limit)])
+        grenze = float(df["zufall"].max()) if len(df) == limit else None   # None = alles geliefert
+        return df.drop(columns="zufall"), gesamt, grenze
+
+    def stern(self, source_id: int) -> dict | None:
+        if not self.hat_daten():
+            return None
+        df = self._df("SELECT * FROM sterne WHERE source_id = ?", [int(source_id)])
+        return None if df.empty else df.iloc[0].to_dict()
+
+    def sterne_mit_ids(self, ids: list[int]) -> set[int]:
+        """Welche dieser IDs sind im Katalog? (z. B. für Planeten-Zuordnung)"""
+        return set(self.zuordnung_dr3(ids, spalte="source_id"))
+
+    def zuordnung_dr3(self, dr3_ids: list[int], spalte: str = "dr3_source_id") -> dict[int, int]:
+        """DR3-Nummern -> source_id im Katalog (bei DR3 gleich, bei DR4 über die Brücke)."""
+        if not dr3_ids or not self.hat_daten():
+            return {}
+        if spalte not in ("dr3_source_id", "source_id"):
+            raise ValueError(spalte)
+        con = self._sql("SELECT 1")
+        try:
+            con.execute("CREATE TEMP TABLE gesucht AS SELECT unnest(?::BIGINT[]) AS id", [list(dr3_ids)])
+            zeilen = con.execute(f"SELECT s.{spalte}, s.source_id FROM sterne s JOIN gesucht g ON s.{spalte} = g.id").fetchall()
+            return {int(a): int(b) for a, b in zeilen}
+        finally:
+            con.close()
+
+    def export_csv(self, filter_: dict, limit: int) -> str:
+        bedingung, werte = self.baue_bedingung(filter_)
+        df = self._df(f"SELECT * EXCLUDE (zufall) FROM sterne WHERE {bedingung} ORDER BY distanz_pc LIMIT ?",
+                      werte + [int(limit)])
+        return df.to_csv(index=False)
+
+    # ---------------------------------------------------------------- Detektoren
+    def daten_fuer_detektoren(self) -> pd.DataFrame:
+        """Sterne aus Schichten mit WISE-Daten (nur dort sind die Detektoren sinnvoll)."""
+        namen = [s["name"] for s in self.schichten if s.get("mit_wise")]
+        if not namen or not self.hat_daten():
+            return pd.DataFrame()
+        platz = ", ".join("?" for _ in namen)
+        return self._df(f"SELECT * EXCLUDE (flags) FROM sterne WHERE schicht IN ({platz})", namen)
+
+    def speichere_flags(self, flags: pd.DataFrame, meta: dict) -> None:
+        self.ordner.mkdir(parents=True, exist_ok=True)
+        self._schreibe_sicher(flags, self.ordner / "flags.parquet")
+        (self.ordner / "flags.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")

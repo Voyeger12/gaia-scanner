@@ -1,0 +1,263 @@
+"""Erzeugt künstliche, aber realistisch aufgebaute Testdaten.
+
+Zweck: Das komplette Programm lässt sich OHNE Internet ausprobieren und testen.
+Es werden absichtlich einige "Anomalien" eingebaut, damit man sieht, ob die
+Detektoren sie finden. Diese Daten sind NICHT echt!
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+# Grobe Hauptreihe: Farbe BP-RP -> absolute Helligkeit M_G
+_HR_FARBE = np.array([-0.1, 0.0, 0.5, 0.82, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0])
+_HR_MAG = np.array([0.5, 1.5, 3.5, 4.6, 5.5, 7.5, 9.0, 10.5, 12.0, 13.5, 15.0])
+
+# So viele Sterne jeder Sorte werden eingeschleust (Tests prüfen diese Zahlen).
+ANZAHL_IR_ANOMALIEN = 5
+ANZAHL_VERDUNKELTE = 3
+ANZAHL_SCHNELLE = 4
+HAUFEN_GROESSE = 150
+
+
+def _wise_qualitaet(mag: np.ndarray, grenze_a: float, grenze_b: float) -> np.ndarray:
+    return np.where(mag < grenze_a, "A", np.where(mag < grenze_b, "B", "U"))
+
+
+def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.06,
+                       seed: int = 42) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    volumen = 4.0 / 3.0 * np.pi * max_distanz_pc ** 3
+    n = int(dichte_pro_pc3 * volumen)
+
+    # Gleichmäßig im Kugelvolumen verteilt: r ~ R * u^(1/3)
+    d = max_distanz_pc * rng.random(n) ** (1 / 3)
+    d = np.clip(d, 1.0, None)
+    l = rng.uniform(0, 360, n)
+    b = np.degrees(np.arcsin(rng.uniform(-1, 1, n)))  # gleichmäßig auf der Kugel
+
+    # Ein Sternhaufen / Bewegungsgruppe als Überdichte
+    l[:HAUFEN_GROESSE] = rng.normal(100.0, 3.0, HAUFEN_GROESSE) % 360
+    b[:HAUFEN_GROESSE] = np.clip(rng.normal(45.0, 3.0, HAUFEN_GROESSE), -89, 89)
+    d[:HAUFEN_GROESSE] = rng.normal(25.0, 1.5, HAUFEN_GROESSE)
+
+    # Farben: rote Zwerge sind am häufigsten
+    bp_rp = np.clip(0.2 + rng.gamma(4.0, 0.55, n), -0.1, 4.0)
+    abs_g = np.interp(bp_rp, _HR_FARBE, _HR_MAG) + rng.normal(0, 0.3, n)
+
+    # ~6 % Weiße Zwerge
+    wd = rng.random(n) < 0.06
+    wd[:HAUFEN_GROESSE] = False
+    bp_rp[wd] = rng.uniform(-0.3, 1.2, wd.sum())
+    abs_g[wd] = 11.0 + 3.0 * bp_rp[wd] + rng.normal(0, 0.3, wd.sum())
+
+    parallax = 1000.0 / d
+    g = abs_g + 5 * np.log10(d) - 5
+
+    # Bewegung: Scheibensterne ~ 30 km/s Streuung pro Richtung
+    v1, v2 = rng.normal(0, 30, n), rng.normal(0, 30, n)
+    pmra = v1 * parallax / 4.74047
+    pmdec = v2 * parallax / 4.74047
+
+    ruwe = rng.lognormal(0.0, 0.08, n)
+    doppel = rng.random(n) < 0.08
+    ruwe[doppel] = rng.uniform(1.5, 6.0, doppel.sum())
+
+    # WISE: W1 aus G und Farbe, W3/W4 fast gleich W1 (Photosphäre)
+    w1 = g - (0.3 + 1.2 * bp_rp) + rng.normal(0, 0.03, n)
+    w2 = w1 + rng.normal(0, 0.03, n)
+    w3 = w1 - (0.03 + 0.04 * bp_rp) + rng.normal(0, 0.05, n)
+    w4 = w1 - (0.05 + 0.04 * bp_rp) + rng.normal(0, 0.10, n)
+
+    # ---- Eingebaute Anomalien (Indizes hinter dem Haufen, keine Weißen Zwerge)
+    frei = np.where(~wd)[0]
+    # nur Sterne, die WISE nicht überbelichten (W1 > 8.5) und gut messbar sind
+    frei = frei[(frei >= HAUFEN_GROESSE) & (bp_rp[frei] < 2.5) & (w1[frei] > 8.5)]
+    # Die NÄCHSTEN geeigneten Sterne nehmen (gut gemessen). Früher galt eine feste Grenze
+    # "< 20 pc" – bei dünn besetzten Demo-Daten gab es dort zu wenige Sterne, und die
+    # Anomalie-Gruppen überschnitten sich (ein Stern wurde zweimal "verändert").
+    frei = frei[np.argsort(d[frei])][:max(60, ANZAHL_IR_ANOMALIEN + ANZAHL_VERDUNKELTE + ANZAHL_SCHNELLE)]
+    # (Bei winzigen Test-Datensätzen gibt es ggf. weniger Anomalien – das ist in Ordnung.)
+    i_ir = frei[:ANZAHL_IR_ANOMALIEN]
+    w3[i_ir] -= 1.5                 # heller im Infrarot = Abwärme
+    w4[i_ir] -= 3.0
+    i_dunkel = frei[ANZAHL_IR_ANOMALIEN:ANZAHL_IR_ANOMALIEN + ANZAHL_VERDUNKELTE]
+    g[i_dunkel] += 3.0              # Sternlicht teilweise verdeckt
+    w1[i_dunkel] += 3.0
+    w2[i_dunkel] += 3.0
+    i_schnell = frei[-ANZAHL_SCHNELLE:]
+    pmra[i_schnell] = 600.0 * parallax[i_schnell] / 4.74047
+
+    ph_qual = np.char.add(np.char.add(_wise_qualitaet(w1, 14, 16), _wise_qualitaet(w2, 13.5, 15.5)),
+                          np.char.add(_wise_qualitaet(w3, 10.5, 11.5), _wise_qualitaet(w4, 7.0, 8.0)))
+    cc_flags = np.where(rng.random(n) < 0.03, "D000", "0000")
+    # Eingebaute Anomalien bekommen IMMER saubere Flags. Sonst könnte der Zufall
+    # einem Test-Stern ein Artefakt-Flag geben und der Detektor würde ihn (zu Recht)
+    # ignorieren – der Test wäre dann vom Zufall abhängig.
+    cc_flags[np.r_[i_ir, i_dunkel, i_schnell]] = "0000"
+
+    # Galaktische -> äquatoriale Koordinaten (nur für die Vollständigkeit)
+    try:
+        from astropy import units as u
+        from astropy.coordinates import SkyCoord
+        himmel = SkyCoord(l=l * u.deg, b=b * u.deg, frame="galactic").icrs
+        ra, dec = himmel.ra.deg, himmel.dec.deg
+    except ImportError:  # pragma: no cover
+        ra, dec = np.full(n, np.nan), np.full(n, np.nan)
+
+    return pd.DataFrame({
+        "source_id": np.arange(1, n + 1, dtype="int64") * 1000 + 7,
+        "ra": ra, "dec": dec, "l": l, "b": b,
+        "parallax": parallax,
+        "parallax_over_error": rng.uniform(20, 2000, n),
+        "pmra": pmra, "pmdec": pmdec,
+        "radial_velocity": np.where(rng.random(n) < 0.3, rng.normal(0, 30, n), np.nan),
+        "phot_g_mean_mag": g, "bp_rp": bp_rp, "ruwe": ruwe,
+        "w1mpro": w1, "w2mpro": w2, "w3mpro": w3, "w4mpro": w4,
+        "ph_qual": ph_qual.astype(object), "cc_flags": cc_flags.astype(object),
+    })
+
+
+def erzeuge_demo_planeten(sterne: pd.DataFrame, anzahl_systeme: int = 25,
+                          seed: int = 7) -> pd.DataFrame:
+    """Künstliche Planetensysteme für den Demo-Modus (Namen beginnen mit 'DEMO').
+
+    Gleiche Spalten wie der echte NASA-Katalog, damit die Web-App beide
+    gleich behandeln kann. Die 'dr3_source_id' verweist auf Demo-Sterne.
+    """
+    rng = np.random.default_rng(seed)
+    # bevorzugt nahe Sterne – wie in der Realität (dort sind Planeten leichter zu finden)
+    nah = sterne[(1000.0 / sterne["parallax"]) < 25]
+    wirte = nah.sample(min(anzahl_systeme, len(nah)), random_state=seed)
+    zeilen = []
+    for nr, (_, stern) in enumerate(wirte.iterrows(), start=1):
+        halbachse = np.sort(rng.uniform(0.03, 6.0, rng.integers(1, 6)))
+        for i, a in enumerate(halbachse):
+            masse_erden = float(10 ** rng.uniform(-0.3, 3.0))
+            zeilen.append({
+                "pl_name": f"DEMO-{nr} {'bcdefgh'[i]}",
+                "hostname": f"DEMO-{nr}",
+                "gaia_dr3_id": f"Gaia DR3 {int(stern['source_id'])}",
+                "sy_dist": 1000.0 / stern["parallax"],
+                "ra": stern["ra"], "dec": stern["dec"],
+                "pl_orbsmax": float(a),
+                "pl_orbper": float(365.25 * a ** 1.5),           # 3. Keplersches Gesetz (1 Sonnenmasse)
+                "pl_orbeccen": float(rng.uniform(0, 0.3)),
+                "pl_rade": float(np.clip(masse_erden ** 0.55, 0.5, 15)),
+                "pl_bmasse": masse_erden,
+                "pl_eqt": float(278 / np.sqrt(a)),
+                "discoverymethod": "DEMO (künstlich)",
+                "disc_year": 2026,
+            })
+    return pd.DataFrame(zeilen)
+
+
+# =====================================================================
+#  Demo-Galaxis (künstlich!) für den Galaxis-Modus ohne Archivzugang
+# =====================================================================
+def _galaktisch_zu_aequatorial(l_grad, b_grad):
+    """Umkehrung der Drehung ICRS -> galaktisch (Matrix transponiert)."""
+    from .physik import ICRS_ZU_GALAKTISCH
+    l, b = np.radians(l_grad), np.radians(b_grad)
+    r = ICRS_ZU_GALAKTISCH.T @ np.array([np.cos(b) * np.cos(l), np.cos(b) * np.sin(l), np.sin(b)])
+    ra = np.degrees(np.arctan2(r[1], r[0])) % 360
+    dec = np.degrees(np.arcsin(np.clip(r[2], -1, 1)))
+    return ra, dec
+
+
+def _geschwindigkeit_zu_messwerten(ra, dec, d_pc, v_gal):
+    """3D-Geschwindigkeit (galaktisch, km/s) -> pmra, pmdec [mas/Jahr], Radialgeschw. [km/s].
+
+    Genau die Umkehrung von physik.raumgeschwindigkeit_galaktisch."""
+    from .physik import ICRS_ZU_GALAKTISCH, KMS_PRO_AE_PRO_JAHR
+    a, d = np.radians(ra), np.radians(dec)
+    v = ICRS_ZU_GALAKTISCH.T @ v_gal
+    r_hat = np.array([np.cos(d) * np.cos(a), np.cos(d) * np.sin(a), np.sin(d)])
+    ost = np.array([-np.sin(a), np.cos(a), np.zeros_like(a)])
+    nord = np.array([-np.sin(d) * np.cos(a), -np.sin(d) * np.sin(a), np.cos(d)])
+    parallaxe = 1000.0 / d_pc
+    pmra = (v * ost).sum(0) * parallaxe / KMS_PRO_AE_PRO_JAHR
+    pmdec = (v * nord).sum(0) * parallaxe / KMS_PRO_AE_PRO_JAHR
+    return pmra, pmdec, (v * r_hat).sum(0)
+
+
+def erzeuge_demo_galaxis(r0_pc: float = 8178.0, z_sonne_pc: float = 20.8,
+                         anzahl_kandidaten: int = 1_500_000, seed: int = 11) -> pd.DataFrame:
+    """Künstliche Milchstraße, 'beobachtet' wie von Gaia (Helligkeitsgrenze + Staub).
+
+    Modell (stark vereinfacht, nur für die Demo!):
+      - Scheibe: exponentiell (Skalenlänge 2,6 kpc, Skalenhöhe 300 pc), 4 Spiralarme
+      - Balken im Zentrum: 4,5 × 1,5 × 1 kpc, 27° zur Linie Sonne–Zentrum
+      - Drehung: flache Rotationskurve 230 km/s, Sonne bewegt sich mit 245 km/s
+    Rückgabe: Spalten wie eine Archiv-Kachel der Schicht 'fern' (mit r_med_geo).
+    """
+    rng = np.random.default_rng(seed)
+    n = anzahl_kandidaten
+    balken = rng.random(n) < 0.15
+
+    # --- Scheibe mit Spiralarmen (Arme durch "Zurückweisen" verstärkt)
+    R = rng.gamma(2.0, 2600.0, n)                      # Flächendichte ~ R·exp(-R/h)
+    phi = rng.uniform(0, 2 * np.pi, n)
+    steigung = np.tan(np.radians(12.0))                # Steigungswinkel der Arme
+    arm_phase = 4 * (phi - np.log(np.maximum(R, 1.0) / 3000.0) / steigung)
+    behalten = (rng.random(n) < 0.35 + 0.65 * (0.5 + 0.5 * np.cos(arm_phase)) ** 4) & (R < 18000)
+    X, Y = R * np.cos(phi), R * np.sin(phi)
+    Z = rng.laplace(0, 300.0, n)
+
+    # --- Balken
+    nb = balken.sum()
+    bx, by, bz = rng.normal(0, 1500, nb), rng.normal(0, 500, nb), rng.normal(0, 330, nb)
+    w = np.radians(27.0)
+    X[balken] = bx * np.cos(w) - by * np.sin(w)
+    Y[balken] = bx * np.sin(w) + by * np.cos(w)
+    Z[balken] = bz
+    behalten |= balken
+    X, Y, Z, R = X[behalten], Y[behalten], Z[behalten], np.hypot(X[behalten], Y[behalten])
+    n = len(X)
+
+    # Galaktozentrisch -> sonnenzentriert (Sonne bei X = -R0, x zeigt zum Zentrum)
+    x, y, z = X + r0_pc, Y, Z - z_sonne_pc
+    d = np.sqrt(x * x + y * y + z * z)
+    l = np.degrees(np.arctan2(y, x)) % 360
+    b = np.degrees(np.arcsin(z / d))
+
+    # --- Helligkeit: 12 % Riesen, Rest Hauptreihe; Staub dämpft in der Ebene
+    riese = rng.random(n) < 0.12
+    M = np.where(riese, rng.normal(0.7, 0.8, n), rng.uniform(1.0, 9.0, n))
+    staub = 0.9 * (d / 1000.0) * np.exp(-np.abs(z) / 150.0)  # mag, grob
+    G = M + 5 * np.log10(d) - 5 + staub
+    sichtbar = (G < 20.7) & (d > 30)
+    sel = np.where(sichtbar)[0]
+    if len(sel) > 200_000:                              # Stichprobe wie random_index
+        sel = rng.choice(sel, 200_000, replace=False)
+
+    x, y, z, d, l, b, G, M, R, riese = (v[sel] for v in (x, y, z, d, l, b, G, M, R, riese))
+    phi_s = np.arctan2(Y[sel], X[sel])
+    bp_rp = np.where(riese, rng.normal(1.25, 0.15, len(sel)), np.clip(0.05 + 0.29 * M + rng.normal(0, 0.08, len(sel)), -0.2, 3.5))
+    bp_rp = bp_rp + staub[sel] * 0.45                   # Rötung durch Staub
+
+    # --- Geschwindigkeit: Rotation um das Zentrum minus Sonnenbewegung (+ etwas Streuung)
+    v_rot = 230.0 * np.clip(R / 1500.0, 0, 1)           # innen: langsamer (Balken)
+    # Drehsinn: Die Sonne (bei phi = 180°) muss sich in +y-Richtung (l = 90°) bewegen
+    v_gc = np.array([v_rot * np.sin(phi_s), -v_rot * np.cos(phi_s), np.zeros(len(sel))])
+    v_gc += rng.normal(0, 25, v_gc.shape)
+    v_sonne = np.array([[11.1], [245.0], [7.3]])        # Schönrich et al. 2010 + Kreisbahn
+    v_rel = v_gc - v_sonne                              # Bewegung relativ zur Sonne
+
+    ra, dec = _galaktisch_zu_aequatorial(l, b)
+    pmra, pmdec, rv = _geschwindigkeit_zu_messwerten(ra, dec, d, v_rel)
+
+    fehler = 0.02 * 10 ** (0.2 * np.clip(G - 15, -3, 6))   # Parallaxenfehler [mas] wächst mit G
+    parallaxe = 1000.0 / d + rng.normal(0, fehler)
+    r_med = d * np.exp(rng.normal(0, np.clip(fehler * d / 1000.0, 0.01, 0.4)))
+    # Zufällige, eindeutige 19-stellige IDs (wie bei Gaia)
+    ids = np.unique(rng.integers(10**15, 6 * 10**18, int(len(sel) * 1.01), dtype=np.int64))[:len(sel)]
+    rng.shuffle(ids)
+    return pd.DataFrame({
+        "source_id": ids, "ra": ra, "dec": dec, "l": l, "b": b,
+        "parallax": parallaxe, "parallax_error": fehler, "parallax_over_error": parallaxe / fehler,
+        "pmra": pmra, "pmdec": pmdec, "radial_velocity": np.where(G < 14, rv, np.nan),
+        "phot_g_mean_mag": G, "bp_rp": bp_rp, "ruwe": rng.lognormal(0, 0.1, len(sel)),
+        "r_med_geo": r_med, "r_lo_geo": r_med * 0.85, "r_hi_geo": r_med * 1.15,
+    })

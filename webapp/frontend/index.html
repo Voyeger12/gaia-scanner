@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gaia Scanner</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' fill='%2307080a' stroke='%23f2a93b' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23f2a93b'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet" />
+</head>
+<body>
+<!--
+  Aufbau als festes Raster (CSS-Grid) wie bei Leitstand-Software:
+  Kopfleiste | linke Konsole | Karte | rechter Inspektor | unteres Dock.
+  Nichts schwebt frei über der Karte -> nichts kann sich überlappen.
+-->
+<div id="app">
+
+  <!-- ===== Kopfleiste: Systemstatus ===== -->
+  <header class="kopf">
+    <div class="marke">
+      <span class="marke-zeichen" aria-hidden="true"></span>
+      <span class="marke-text">GAIA<b>/</b>SCANNER</span>
+    </div>
+    <nav id="modus-wahl" class="modus">
+      <button data-modus="galaxis">Galaxis</button>
+      <button data-modus="scan" class="aktiv">Nachbarschaft</button>
+    </nav>
+    <div id="scan-plakette" class="plakette leer">kein Datensatz geladen</div>
+    <div class="status-zellen">
+      <div class="zelle"><span>UTC</span><b id="st-utc">--:--:--</b></div>
+      <div class="zelle"><span>Epoche</span><b id="st-epoche">J2016.0</b></div>
+    </div>
+    <div class="suche">
+      <span class="suche-zeichen">⌕</span>
+      <input id="suchfeld" type="search" placeholder="Objekt / Gaia-ID" autocomplete="off" disabled />
+      <kbd>/</kbd>
+    </div>
+    <div class="kopf-knoepfe">
+      <a id="export-knopf" class="knopf deaktiviert" title="Alle Ergebnisse + Metadaten als ZIP">Export</a>
+      <button id="anmelde-knopf" class="knopf" title="Beim Gaia-Archiv anmelden (eigene Warteschlange)">
+        <span class="led"></span><span id="anmelde-text">Anmelden</span>
+      </button>
+      <button id="hilfe-knopf" class="knopf quadrat" title="Hilfe (H)">?</button>
+    </div>
+    <div id="fortschritt-balken"><div></div></div>
+  </header>
+
+  <!-- ===== Linke Konsole ===== -->
+  <aside id="links" class="dock">
+    <nav class="reiter">
+      <button data-reiter="scan" class="aktiv nur-scan">Scan</button>
+      <button data-reiter="g-daten" class="nur-galaxis">Daten</button>
+      <button data-reiter="g-filter" class="nur-galaxis">Filter</button>
+      <button data-reiter="ebenen">Ebenen</button>
+      <button data-reiter="kandidaten" class="nur-scan">Treffer</button>
+      <button data-reiter="pruefung">Prüfung</button>
+    </nav>
+
+    <section data-inhalt="scan" class="reiter-inhalt aktiv">
+      <h3 class="abschnitt-titel"><i>01</i>Datensatz</h3>
+      <div id="release-wahl" class="segment"></div>
+
+      <h3 class="abschnitt-titel"><i>02</i>Suchradius <span id="radius-wert" class="wert-rechts"></span></h3>
+      <input id="radius" type="range" min="5" max="150" step="1" />
+      <div id="radius-info" class="kleingedruckt"></div>
+
+      <details class="erweitert">
+        <summary>Schwellwerte</summary>
+        <div class="raster-felder">
+          <label>Parallaxe S/N ≥<input id="p-snr" type="number" min="1" step="1" /></label>
+          <label>Infrarot σ &gt;<input id="p-ir" type="number" min="1" step="0.5" /></label>
+          <label>RUWE &gt;<input id="p-ruwe" type="number" min="1" step="0.1" /></label>
+          <label>Halo v<sub>tan</sub> &gt; km/s<input id="p-halo" type="number" min="50" step="10" /></label>
+          <label>HR σ &gt;<input id="p-hr" type="number" min="1" step="0.5" /></label>
+        </div>
+        <label class="schalter"><input id="p-neu" type="checkbox" /><span></span>Cache ignorieren</label>
+        <p class="kleingedruckt">Gleiche Abfrage = Cache-Treffer. Nur Schwellwerte ändern lädt nichts neu.</p>
+      </details>
+
+      <div class="knopf-reihe">
+        <button id="scan-start" class="knopf haupt">Scan starten</button>
+        <button id="demo-start" class="knopf" title="Künstliche Testdaten – ohne Internet">Demo</button>
+      </div>
+
+      <div id="schritte" class="schritte"></div>
+      <div id="scan-fehler" class="fehlerbox versteckt"></div>
+      <div id="scan-info" class="scan-info versteckt"></div>
+    </section>
+
+    <section data-inhalt="g-daten" class="reiter-inhalt">
+      <h3 class="abschnitt-titel"><i>01</i>Quelle</h3>
+      <div id="g-quelle" class="segment">
+        <button data-quelle="dr3" class="aktiv">DR3<small>2022 · 1,8 Mrd.</small></button>
+        <button data-quelle="dr4">DR4<small>2026 · neu</small></button>
+        <button data-quelle="demo">Demo<small>künstlich</small></button>
+      </div>
+      <h3 class="abschnitt-titel"><i>02</i>Katalog</h3>
+      <div id="g-katalog" class="katalog-karte"></div>
+      <div id="g-aktionen" class="knopf-reihe"></div>
+      <p id="g-meldung" class="kleingedruckt"></p>
+      <details class="erweitert">
+        <summary>Was ist Stufe S?</summary>
+        <p class="kleingedruckt">Drei Schichten, jede in 192 Himmelskacheln geladen:
+          <b>Nachbarschaft</b> (alle genau gemessenen Sterne bis 250 pc, mit Infrarot – hier laufen die Detektoren),
+          <b>helle Sterne</b> (G&nbsp;&lt;&nbsp;9 am ganzen Himmel) und eine <b>Zufalls-Stichprobe</b> der ganzen Galaxis.
+          Weit entfernte Sterne haben statistisch geschätzte Entfernungen (Bailer-Jones 2021).
+          Für Stufe M nur die Grenzen in <code>config.toml</code> vergrößern.</p>
+      </details>
+    </section>
+
+    <section data-inhalt="g-filter" class="reiter-inhalt">
+      <h3 class="abschnitt-titel"><i>01</i>Vorlagen</h3>
+      <div id="g-vorlagen" class="vorlagen"></div>
+      <h3 class="abschnitt-titel"><i>02</i>Schichten</h3>
+      <div id="g-schichten"></div>
+      <h3 class="abschnitt-titel"><i>03</i>Bereiche <span class="wert-rechts dim">leer = egal</span></h3>
+      <div id="g-bereiche" class="bereiche"></div>
+      <h3 class="abschnitt-titel"><i>04</i>Detektor-Treffer</h3>
+      <div id="g-flags"></div>
+      <h3 class="abschnitt-titel"><i>05</i>Entfernung</h3>
+      <select id="g-entfernung">
+        <option value="alle">alle Entfernungen</option>
+        <option value="parallaxe">nur direkt gemessene (Parallaxe)</option>
+        <option value="bailer_jones">nur geschätzte (Bailer-Jones)</option>
+      </select>
+      <label class="schalter"><input id="g-rv" type="checkbox" /><span></span>Nur mit Radialgeschwindigkeit</label>
+      <div class="knopf-reihe">
+        <button id="g-anwenden" class="knopf haupt">Anwenden</button>
+        <button id="g-zuruecksetzen" class="knopf">Zurücksetzen</button>
+      </div>
+      <p id="g-ergebnis" class="kleingedruckt"></p>
+      <button id="g-export" class="knopf breit">Gefilterte Sterne exportieren</button>
+    </section>
+
+    <section data-inhalt="ebenen" class="reiter-inhalt">
+      <div class="nur-galaxis">
+        <h3 class="abschnitt-titel"><i>01</i>Bezugspunkt</h3>
+        <div id="zentrum-wahl" class="segment">
+          <button data-zentrum="sonne" class="aktiv">Sonne</button>
+          <button data-zentrum="sgra">Sgr A*</button>
+        </div>
+        <h3 class="abschnitt-titel"><i>02</i>Objekte <span class="wert-rechts dim">echte Kataloge</span></h3>
+        <div id="objekt-ebenen" class="ebenen"><p class="kleingedruckt">lade Kataloge …</p></div>
+        <label class="schalter"><input id="s-modell" type="checkbox" /><span></span>Schema der Milchstraße (Modell)</label>
+      </div>
+      <h3 class="abschnitt-titel"><i>A</i>Detektoren</h3>
+      <div id="ebenen-liste" class="ebenen"></div>
+      <label class="schalter"><input id="nur-markierte" type="checkbox" /><span></span>Nur markierte Sterne zeigen</label>
+
+      <h3 class="abschnitt-titel"><i>B</i>Einfärben nach</h3>
+      <select id="farbmodus">
+        <option value="stern">Sternfarbe (BP−RP)</option>
+        <option value="entfernung">Entfernung</option>
+        <option value="tempo">Geschwindigkeit</option>
+        <option value="ruwe">RUWE</option>
+      </select>
+      <div id="legende" class="legende"></div>
+
+      <h3 class="abschnitt-titel"><i>C</i>Darstellung</h3>
+      <label class="regler">Sterngröße<input id="r-groesse" type="range" min="0.4" max="3" step="0.05" value="1.1" /></label>
+      <label class="regler">Leuchten<input id="r-leuchten" type="range" min="0" max="2" step="0.05" value="0.6" /></label>
+      <label class="regler">Milchstraße<input id="r-milchstrasse" type="range" min="0" max="1.5" step="0.05" value="0.35" /></label>
+      <label class="schalter"><input id="s-raster" type="checkbox" checked /><span></span>Entfernungsringe</label>
+      <label class="schalter"><input id="s-rotation" type="checkbox" checked /><span></span>Automatisch drehen</label>
+    </section>
+
+    <section data-inhalt="pruefung" class="reiter-inhalt">
+      <h3 class="abschnitt-titel"><i>01</i>Prüfliste</h3>
+      <div id="pr-uebersicht" class="pr-uebersicht"></div>
+      <div class="knopf-reihe">
+        <button id="pr-uebernehmen" class="knopf" title="Alle Infrarot-Treffer der aktuellen Ansicht in die Prüfliste">IR übernehmen</button>
+        <button id="pr-pruefen" class="knopf haupt" title="Alle noch nicht geprüften Kandidaten automatisch prüfen">Prüfen</button>
+      </div>
+      <p id="pr-meldung" class="kleingedruckt"></p>
+      <h3 class="abschnitt-titel"><i>02</i>Kandidaten</h3>
+      <select id="pr-filter">
+        <option value="alle">Alle</option>
+        <option value="ungeprueft">Ungeprüft</option>
+        <option value="u:ungeklaert">Automatisch: ungeklärt</option>
+        <option value="u:wahrscheinlich_artefakt">Automatisch: Artefakt</option>
+        <option value="u:wahrscheinlich_natuerlich">Automatisch: natürlich</option>
+        <option value="offen">Status: offen</option>
+        <option value="ungeklaert">Status: ungeklärt</option>
+        <option value="natuerlich">Status: natürlich erklärt</option>
+        <option value="artefakt">Status: Artefakt</option>
+        <option value="verworfen">Status: verworfen</option>
+      </select>
+      <div id="pr-liste" class="liste"></div>
+      <a id="pr-export" class="knopf breit" href="/api/kandidaten/export">Prüfliste als CSV</a>
+      <details class="erweitert">
+        <summary>Was wird geprüft?</summary>
+        <p class="kleingedruckt">Lokal: Lage zur Milchstraßen-Ebene, Entwicklungsstand (Hauptreihe/jung/Riese), Doppelstern (RUWE),
+          WISE-Messqualität. Im Archiv (zwei Abfragen für alle Kandidaten): Ist die WISE-Quelle ausgedehnt (Galaxie)?
+          Ist die Zuordnung Gaia–WISE eindeutig? Ist das W3/W4-Signal stark genug? Gibt es helle Nachbarn innerhalb der
+          WISE-Auflösung? Hält Gaia die Quelle für eine Galaxie? Ist sie veränderlich? Dazu SIMBAD: Ist der Stern als
+          natürliche Infrarotquelle bekannt (junger Stern, AGB-Stern, Be-Stern …)?</p>
+      </details>
+    </section>
+
+    <section data-inhalt="kandidaten" class="reiter-inhalt">
+      <select id="kandidaten-wahl"></select>
+      <p id="kandidaten-text" class="kleingedruckt"></p>
+      <div id="kandidaten-liste" class="liste"></div>
+    </section>
+  </aside>
+
+  <!-- ===== Karte mit HUD ===== -->
+  <main id="buehne">
+    <div id="karte"></div>
+    <div id="hud" aria-hidden="true">
+      <span class="ecke lo"></span><span class="ecke ro"></span><span class="ecke lu"></span><span class="ecke ru"></span>
+      <div class="hud-fadenkreuz"></div>
+      <div class="hud-oben-links">
+        <div><span>Ziel</span><b id="hud-ziel">–</b></div>
+        <div><span>Abstand</span><b id="hud-abstand">–</b></div>
+      </div>
+      <div class="hud-oben-rechts">
+        <div><span>Blick l</span><b id="hud-l">–</b></div>
+        <div><span>Blick b</span><b id="hud-b">–</b></div>
+      </div>
+      <div class="hud-massstab"><div id="hud-massstab-balken"></div><span id="hud-massstab-text">–</span></div>
+    </div>
+  </main>
+
+  <!-- ===== Rechter Inspektor ===== -->
+  <aside id="rechts" class="dock versteckt"></aside>
+
+  <!-- ===== Unteres Dock: HR-Diagramm + Zeitachse ===== -->
+  <footer id="unten">
+    <section id="hr-karte" class="versteckt">
+      <header>
+        <span class="dock-titel">HR-Diagramm</span>
+        <span class="kleingedruckt">Klick: Stern · Ziehen: Gruppe</span>
+        <button id="hr-reset" class="mini versteckt" title="Auswahl aufheben">✕ Auswahl</button>
+        <button id="hr-klein" class="mini" title="Ein-/Ausklappen">–</button>
+      </header>
+      <canvas id="hr"></canvas>
+    </section>
+
+    <section id="zeitleiste" class="versteckt">
+      <button id="zeit-play" class="knopf quadrat haupt" title="Abspielen (Leertaste)">
+        <svg viewBox="0 0 24 24" class="play"><path d="M8 5v14l11-7z"/></svg>
+        <svg viewBox="0 0 24 24" class="pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+      </button>
+      <div class="zeit-mitte">
+        <div class="zeit-kopf">
+          <span class="dock-titel">Zeitachse</span>
+          <span id="zeit-wert" class="mono" title="relativ zur Gaia-Messung (Epoche 2016)">±0 Jahre</span>
+          <span id="zeit-bezug" class="kleingedruckt">relativ zu J2016.0 · Ruhesystem der Sonne</span>
+        </div>
+        <input id="zeit" type="range" min="-300000" max="300000" step="500" value="0" />
+        <div id="zeit-skala" class="zeit-skala"><span>−300 000</span><span>−150 000</span><span>0</span><span>+150 000</span><span>+300 000</span></div>
+        <div id="zeit-hinweis" class="kleingedruckt"></div>
+      </div>
+      <div class="zeit-rechts">
+        <div id="zeit-modus" class="segment klein" title="Nah: geradlinig, genau. Kosmisch: Bahnen um das galaktische Zentrum (Modell).">
+          <button data-zeitmodus="nah" class="aktiv">Nah</button>
+          <button data-zeitmodus="kosmisch">Kosmisch</button>
+        </div>
+        <select id="zeit-tempo" title="Geschwindigkeit"></select>
+        <button id="zeit-null" class="knopf" title="Zurück zu heute">Heute</button>
+      </div>
+    </section>
+  </footer>
+
+  <div id="tooltip" class="tooltip versteckt"></div>
+  <div id="toasts"></div>
+
+  <!-- ===== Start ===== -->
+  <div id="willkommen" class="overlay">
+    <div class="willkommen-inhalt">
+      <div class="start-kopf"><span class="marke-zeichen gross"></span><span>GAIA/SCANNER</span><i>v2 · ESA Gaia DR3/DR4 · AllWISE · VizieR · NASA Exoplanet Archive</i></div>
+      <h1>Anomalie-Suche in der Milchstraße</h1>
+      <p class="einleitung">
+        3D-Karte mit Messungen der ESA-Raumsonde Gaia. Vier Detektoren suchen nach Auffälligkeiten:
+        Infrarot-Überschuss, unsichtbare Begleiter, Schnellläufer und HR-Sonderlinge –
+        zu jedem Treffer wird die wahrscheinlichste natürliche Erklärung angezeigt.
+      </p>
+      <div class="start-wahl">
+        <button id="w-galaxis" class="start-option haupt"><i>A</i><b>Galaxis</b><small>Karte der Milchstraße, Kataloge, Filter</small></button>
+        <button id="w-echt" class="start-option"><i>B</i><b>Nachbarschaft scannen</b><small id="w-echt-info"></small></button>
+        <button id="w-demo" class="start-option"><i>C</i><b>Demo</b><small>künstliche Daten, ohne Archiv</small></button>
+      </div>
+      <p class="kleingedruckt">Ein Treffer bedeutet „statistisch ungewöhnlich“ – nicht „unerklärlich“.</p>
+    </div>
+  </div>
+
+  <!-- ===== Anmeldung beim Gaia-Archiv ===== -->
+  <div id="anmeldung" class="overlay versteckt">
+    <form id="anmelde-formular" class="anmelde-inhalt dialog" autocomplete="on">
+      <button type="button" class="mini schliessen" data-schliessen>✕</button>
+      <h2>Archiv-Zugang</h2>
+      <p class="kleingedruckt">Mit deinem ESA-Cosmos-Konto bekommst du eine <b>eigene Warteschlange</b>
+        statt der gemeinsamen (die an Release-Tagen voll ist). Noch kein Konto?
+        <a href="https://www.cosmos.esa.int/web/gaia-users/register" target="_blank" rel="noopener">Registrieren ↗</a></p>
+      <div id="anmelde-zustand" class="anmelde-zustand"></div>
+      <div id="anmelde-felder">
+        <label class="feld-label" for="a-benutzer">Benutzername</label>
+        <input id="a-benutzer" name="username" type="text" autocomplete="username" spellcheck="false" required />
+        <label class="feld-label" for="a-passwort">Passwort</label>
+        <div class="passwort-feld">
+          <input id="a-passwort" name="password" type="password" autocomplete="current-password" spellcheck="false" required />
+          <button type="button" id="a-auge" class="auge" title="Passwort anzeigen/verbergen" aria-label="Passwort anzeigen">
+            <svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <div class="knopf-reihe">
+          <button id="a-los" type="submit" class="knopf haupt">Anmelden &amp; speichern</button>
+        </div>
+      </div>
+      <div class="knopf-reihe"><button id="a-ab" type="button" class="knopf versteckt">Abmelden &amp; Zugangsdaten löschen</button></div>
+      <p id="a-meldung" class="kleingedruckt"></p>
+      <p class="hinweis">Die App prüft die Daten sofort beim ESA-Archiv und speichert sie nur, wenn sie stimmen –
+        lokal in <code>zugang_gaia.txt</code> im Projektordner (Klartext, so verlangt es astroquery).
+        Die Datei nicht weitergeben oder hochladen.</p>
+    </form>
+  </div>
+
+  <!-- ===== Hilfe ===== -->
+  <div id="hilfe" class="overlay versteckt">
+    <div class="hilfe-inhalt dialog">
+      <button class="mini schliessen" data-schliessen>✕</button>
+      <h2>Bedienung</h2>
+      <div class="hilfe-raster">
+        <div><kbd>Linke Maustaste</kbd> ziehen: drehen</div>
+        <div><kbd>Rechte Maustaste</kbd> ziehen: verschieben</div>
+        <div><kbd>Mausrad</kbd> zoomen</div>
+        <div><kbd>Klick</kbd> Stern/Objekt: Details</div>
+        <div><kbd>Doppelklick</kbd> zum Stern fliegen</div>
+        <div><kbd>/</kbd> Suche</div>
+        <div><kbd>Leertaste</kbd> Zeitachse abspielen</div>
+        <div><kbd>R</kbd> Ansicht zurücksetzen</div>
+        <div><kbd>Esc</kbd> Auswahl aufheben</div>
+      </div>
+      <h2>Was man sieht</h2>
+      <p>Jeder Punkt ist ein Stern an seiner gemessenen Position (Entfernung aus der Parallaxe bzw. geschätzt).
+        Farbe = echte Sternfarbe, Größe = Leuchtkraft. Das Band im Hintergrund zeigt die Richtung der Milchstraßen-Ebene
+        (dekorativ, aber richtig ausgerichtet). Farbige Ringe markieren Detektor-Treffer, violette Ringe Sterne mit Exoplaneten.</p>
+      <p>Die <b>Zeitachse</b> bewegt jeden Stern geradlinig entlang seiner gemessenen Geschwindigkeit – über einige
+        100 000 Jahre eine gute Näherung. Ohne gemessene Radialgeschwindigkeit fehlt die Bewegung entlang der Sichtlinie.</p>
+      <h2>Wissenschaftliche Einordnung</h2>
+      <p>Ein Treffer heißt „statistisch ungewöhnlich“, nicht „unerklärlich“. Infrarot-Überschüsse stammen fast immer von
+        Staubscheiben, jungen Sternen oder Hintergrundgalaxien. Kandidaten immer in SIMBAD/ESASky und weiteren Katalogen prüfen.</p>
+      <h2>Quellen</h2>
+      <p id="zitierhinweis" class="kleingedruckt"></p>
+    </div>
+  </div>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

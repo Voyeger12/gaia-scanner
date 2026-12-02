@@ -1,0 +1,98 @@
+"""Lädt die Einstellungen aus config.toml.
+
+Separation of Concerns: Dieses Modul kümmert sich NUR ums Einlesen und Prüfen
+der Konfiguration. Alle anderen Module bekommen fertige Werte übergeben.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+try:  # Python 3.11+ hat tomllib eingebaut
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - nur für Python 3.10
+    try:
+        import tomli as tomllib  # type: ignore[no-redef]
+    except ModuleNotFoundError as fehler:
+        raise SystemExit(
+            "Für Python < 3.11 bitte 'pip install tomli' ausführen."
+        ) from fehler
+
+
+# Diese Abschnitte müssen in der config.toml vorhanden sein.
+PFLICHT_ABSCHNITTE = (
+    "abfrage", "sektoren", "infrarot", "ruwe",
+    "geschwindigkeit", "hr_diagramm", "ausgabe",
+)
+
+
+class KonfigurationsFehler(Exception):
+    """Wird geworfen, wenn die config.toml unvollständig oder ungültig ist."""
+
+
+def lade_konfiguration(pfad: str | Path) -> dict:
+    """Liest die TOML-Datei und gibt ein Dictionary zurück.
+
+    Relative Pfade (Cache, Ausgabeordner) werden relativ zum Ordner der
+    Konfigurationsdatei aufgelöst, damit das Programm von überall startbar ist.
+    """
+    pfad = Path(pfad).resolve()
+    if not pfad.is_file():
+        raise KonfigurationsFehler(f"Konfigurationsdatei nicht gefunden: {pfad}")
+
+    with pfad.open("rb") as datei:
+        konfig = tomllib.load(datei)
+
+    fehlend = [a for a in PFLICHT_ABSCHNITTE if a not in konfig]
+    if fehlend:
+        raise KonfigurationsFehler(
+            f"In {pfad.name} fehlen die Abschnitte: {', '.join(fehlend)}"
+        )
+
+    basis = pfad.parent
+    konfig["abfrage"]["cache_datei"] = str(basis / konfig["abfrage"]["cache_datei"])
+    konfig["ausgabe"]["ordner"] = str(basis / konfig["ausgabe"]["ordner"])
+    if konfig["abfrage"].get("zugangsdaten_datei"):
+        konfig["abfrage"]["zugangsdaten_datei"] = str(basis / konfig["abfrage"]["zugangsdaten_datei"])
+    # Optionaler Abschnitt für die Web-App (das CLI-Programm braucht ihn nicht)
+    if "webapp" in konfig:
+        konfig["webapp"]["cache_ordner"] = str(basis / konfig["webapp"]["cache_ordner"])
+        konfig["webapp"]["releases"] = {
+            name: str(basis / datei) for name, datei in konfig["webapp"]["releases"].items()}
+    if "galaxis" in konfig:
+        konfig["galaxis"]["katalog_ordner"] = str(basis / konfig["galaxis"]["katalog_ordner"])
+        namen = [s["name"] for s in konfig["galaxis"]["schichten"]]
+        if len(set(namen)) != len(namen):
+            raise KonfigurationsFehler("Die Namen der Galaxis-Schichten müssen eindeutig sein.")
+        for s in konfig["galaxis"]["schichten"]:
+            if s["entfernung"] not in ("parallaxe", "bailer_jones"):
+                raise KonfigurationsFehler(
+                    f"Schicht {s['name']}: entfernung muss 'parallaxe' oder 'bailer_jones' sein.")
+    if "pruefung" in konfig:
+        konfig["pruefung"]["datenbank"] = str(basis / konfig["pruefung"]["datenbank"])
+    konfig["_datei"] = str(pfad)   # merken, woher die Einstellungen stammen
+
+    _pruefe_werte(konfig)
+    return konfig
+
+
+def _pruefe_werte(konfig: dict) -> None:
+    """Fängt typische Tippfehler früh ab, statt später kryptische Fehler zu erzeugen."""
+    max_d = konfig["abfrage"]["max_distanz_pc"]
+    if not (0 < max_d <= 2000):
+        raise KonfigurationsFehler("max_distanz_pc muss zwischen 0 und 2000 liegen.")
+
+    schalen = konfig["sektoren"]["distanz_schalen_pc"]
+    if schalen != sorted(schalen) or len(schalen) < 2:
+        raise KonfigurationsFehler("distanz_schalen_pc muss aufsteigend sortiert sein (mind. 2 Werte).")
+    if schalen[-1] > max_d:
+        raise KonfigurationsFehler(
+            "Die letzte Distanzschale darf nicht größer als max_distanz_pc sein."
+        )
+
+    breiten = konfig["sektoren"]["breiten_grenzen_grad"]
+    if breiten[0] != -90 or breiten[-1] != 90 or breiten != sorted(breiten):
+        raise KonfigurationsFehler("breiten_grenzen_grad muss von -90 bis 90 aufsteigend gehen.")
+
+    if konfig["sektoren"]["anzahl_laengen_sektoren"] < 1:
+        raise KonfigurationsFehler("anzahl_laengen_sektoren muss mindestens 1 sein.")

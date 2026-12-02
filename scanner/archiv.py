@@ -1,0 +1,716 @@
+"""Zugriff auf das Gaia-Archiv der ESA (inkl. Zwischenspeicher).
+
+Dieses Modul ist das EINZIGE, das mit dem Internet spricht. Fällt die
+Verbindung aus, sind alle anderen Module davon nicht betroffen.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import threading
+import time
+from datetime import datetime, timezone
+from io import StringIO
+from pathlib import Path
+
+import pandas as pd
+
+log = logging.getLogger(__name__)
+
+# Spalten, die das restliche Programm erwartet.
+ERWARTETE_SPALTEN = [
+    "source_id", "ra", "dec", "l", "b",
+    "parallax", "parallax_over_error", "pmra", "pmdec", "radial_velocity",
+    "phot_g_mean_mag", "bp_rp", "ruwe",
+    "w1mpro", "w2mpro", "w3mpro", "w4mpro", "ph_qual", "cc_flags",
+]
+
+
+# Zusatzspalten, die nur bei einer DR4-Abfrage (mit DR3-Brücke) entstehen.
+#   dr3_source_id : Nummer desselben Sterns in Gaia DR3
+#   dr3_abstand   : Winkelabstand DR4 <-> DR3-Position (zum Aussortieren von Mehrfachtreffern)
+BRUECKEN_SPALTEN = ["dr3_source_id", "dr3_abstand"]
+
+
+def baue_adql_abfrage(konfig_abfrage: dict) -> str:
+    """Erzeugt die ADQL-Abfrage (SQL-Dialekt der Astronomie).
+
+    - Distanzgrenze über die Parallaxe: d < D  <=>  parallax > 1000/D
+    - LEFT OUTER JOIN: Sterne OHNE WISE-Gegenstück bleiben erhalten
+      (für Dichte, RUWE, Geschwindigkeit brauchen wir kein WISE).
+
+    DR4-Sonderfall: Für Gaia DR4 gibt es (noch) keine eigene AllWISE-Crossmatch-
+    Tabelle. Ist in der Konfiguration 'dr3_bruecke' gesetzt, gehen wir einen
+    Umweg:  DR4-Stern -> gleicher Stern in DR3 (Brückentabelle) -> AllWISE.
+    Ist 'dr3_bruecke' leer, wird direkt über source_id verbunden (DR3-Weg).
+    """
+    min_parallaxe = 1000.0 / float(konfig_abfrage["max_distanz_pc"])
+    bruecke = str(konfig_abfrage.get("dr3_bruecke", "")).strip()
+
+    if bruecke:
+        # Nur Paare, die laut Gaia "wahrscheinlich dasselbe Objekt" sind.
+        # probable_match ist eine Wahr/Falsch-Spalte; das Gaia-Archiv vergleicht
+        # solche Spalten mit dem Text 'True'.
+        zusatz_spalten = ",\n       n.dr3_source_id, n.angular_distance AS dr3_abstand"
+        verbindung = f"""LEFT OUTER JOIN {bruecke} AS n
+     ON g.source_id = n.source_id AND n.probable_match = 'True'
+LEFT OUTER JOIN {konfig_abfrage['wise_crossmatch']} AS x
+     ON n.dr3_source_id = x.source_id"""
+    else:
+        zusatz_spalten = ""
+        verbindung = f"""LEFT OUTER JOIN {konfig_abfrage['wise_crossmatch']} AS x
+     ON g.source_id = x.source_id"""
+
+    # Zusätzliche Qualitätsbedingung aus der Konfiguration (z. B. für DR4, siehe config_dr4.toml)
+    extra = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
+    zusatz = f"\n  AND ({extra})" if extra else ""
+
+    # Achtung: In ADQL immer Kommazahlen schreiben (20.0 statt 20),
+    # sonst drohen Ganzzahl-Divisionen.
+    return f"""
+SELECT g.source_id, g.ra, g.dec, g.l, g.b,
+       g.parallax, g.parallax_over_error, g.pmra, g.pmdec, g.radial_velocity,
+       g.phot_g_mean_mag, g.bp_rp, g.ruwe,
+       w.w1mpro, w.w2mpro, w.w3mpro, w.w4mpro, w.ph_qual, w.cc_flags{zusatz_spalten}
+FROM {konfig_abfrage['gaia_tabelle']} AS g
+{verbindung}
+LEFT OUTER JOIN {konfig_abfrage['wise_katalog']} AS w
+     ON x.allwise_oid = w.allwise_oid
+WHERE g.parallax > {min_parallaxe:.6f}
+  AND g.parallax_over_error > {float(konfig_abfrage['min_parallaxe_snr']):.1f}{zusatz}
+""".strip()
+
+
+def _bytes_zu_text(spalte: pd.Series) -> pd.Series:
+    """Manche Textspalten kommen als Bytes (b'AAUU') an – in normalen Text umwandeln."""
+    return spalte.map(lambda v: v.decode() if isinstance(v, (bytes, bytearray)) else v)
+
+
+# Beim Lesen von CSV-Dateien als TEXT einlesen:
+#  - ph_qual/cc_flags sind Codes wie "AAUU" (keine Zahlen)
+#  - dr3_source_id hat Lücken; pandas würde sie sonst als Kommazahl lesen und die
+#    19-stelligen Nummern runden. Umwandlung in Ganzzahl macht dann normalisiere().
+CSV_TEXTSPALTEN = {"ph_qual": str, "cc_flags": str, "dr3_source_id": str}
+
+
+def als_ganzzahl(spalte: pd.Series) -> pd.Series:
+    """Wandelt IDs verlustfrei in Ganzzahlen (Int64, Lücken erlaubt) um.
+
+    Erlaubt sind Text ("123"), Ganzzahlen und Lücken. Kommazahlen werden
+    abgelehnt, weil dort die letzten Stellen schon verloren sein können.
+    """
+    if pd.api.types.is_float_dtype(spalte) and spalte.notna().any():
+        raise ValueError(f"Spalte {spalte.name} ist schon eine Kommazahl – IDs wären gerundet.")
+    return pd.array([pd.NA if pd.isna(v) else int(v) for v in spalte], dtype="Int64")
+
+
+def normalisiere(df: pd.DataFrame) -> pd.DataFrame:
+    """Spaltennamen klein schreiben, Text-Spalten säubern, Vollständigkeit prüfen."""
+    df = df.copy()
+    df.columns = [str(c).lower() for c in df.columns]
+    fehlend = [s for s in ERWARTETE_SPALTEN if s not in df.columns]
+    if fehlend:
+        raise ValueError(f"Diese Spalten fehlen in den Daten: {', '.join(fehlend)}")
+    for spalte in ("ph_qual", "cc_flags"):
+        df[spalte] = _bytes_zu_text(df[spalte])
+    if "dr3_source_id" in df.columns:            # nur bei DR4-Abfragen vorhanden
+        df["dr3_source_id"] = als_ganzzahl(df["dr3_source_id"])
+    # Doppelte Zeilen pro Stern entfernen.
+    # Bei DR3 sollte es keine geben. Bei DR4 kann ein Stern über die Brückentabelle
+    # mehrere DR3-Partner haben -> wir behalten den Partner mit dem KLEINSTEN Abstand.
+    if "dr3_abstand" in df.columns:
+        df = df.sort_values("dr3_abstand", na_position="last", kind="stable")
+    df = df.drop_duplicates(subset="source_id").reset_index(drop=True)
+    return df
+
+
+def lade_daten(konfig_abfrage: dict, neu_laden: bool = False) -> pd.DataFrame:
+    """Lädt die Daten aus dem Cache oder – falls nötig – aus dem Gaia-Archiv."""
+    cache = Path(konfig_abfrage["cache_datei"])
+
+    if cache.is_file() and not neu_laden:
+        log.info("Lade Daten aus dem Zwischenspeicher: %s", cache)
+        return normalisiere(pd.read_csv(cache, dtype=CSV_TEXTSPALTEN))
+
+    df = _frage_archiv_ab(konfig_abfrage)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(cache, index=False)
+    log.info("%d Sterne im Zwischenspeicher gesichert: %s", len(df), cache)
+    return df
+
+
+# ---------------------------------------------------------------- Anmeldung
+# Ohne Anmeldung teilen sich ALLE anonymen Nutzer eine Warteschlange (50 Aufträge).
+# Mit einem (kostenlosen) ESA-Cosmos-Konto gibt es eine eigene. Die Zugangsdaten
+# stehen in einer Textdatei (Zeile 1: Benutzername, Zeile 2: Passwort), die NUR
+# lokal liegt – erstellt mit "python main.py --anmelden".
+_anmeldung = {"datei": None, "angemeldet": False, "fehler": None, "benutzer": None}
+_anmelde_sperre = threading.Lock()
+
+
+def _gaia_klasse():
+    """Eigene Funktion, damit Tests das Archiv durch einen Ersatz austauschen können."""
+    try:
+        from astroquery.gaia import Gaia
+    except ImportError as fehler:
+        raise SystemExit("Bitte zuerst installieren: pip install astroquery") from fehler
+    return Gaia
+
+
+def setze_zugangsdaten(pfad: str | Path | None) -> None:
+    """Merkt sich, wo die Zugangsdaten-Datei liegt (angemeldet wird erst bei Bedarf)."""
+    with _anmelde_sperre:
+        _anmeldung.update(datei=Path(pfad) if pfad else None, angemeldet=False, fehler=None, benutzer=None, hinweis=None)
+
+
+def gaia():
+    """Liefert den Gaia-Zugang – angemeldet, falls eine Zugangsdaten-Datei existiert.
+
+    Schlägt die Anmeldung fehl, geht es anonym weiter (mit verständlicher Meldung).
+    Das Passwort wird nie ausgegeben oder protokolliert.
+    """
+    Gaia = _gaia_klasse()
+    with _anmelde_sperre:
+        datei = _anmeldung["datei"]
+        if (datei is not None and datei.is_file() and not _anmeldung["angemeldet"]
+                and _anmeldung["fehler"] is None):
+            try:
+                Gaia.login(credentials_file=str(datei))
+                _anmeldung["angemeldet"] = True
+                _anmeldung["hinweis"] = None
+                _anmeldung["benutzer"] = datei.read_text(encoding="utf-8").splitlines()[0].strip()
+                log.info("Beim Gaia-Archiv angemeldet als %s.", _anmeldung["benutzer"])
+            except Exception as fehler:   # nur der Fehlertyp wird gemeldet, nie Inhalte der Datei
+                if ist_netzwerkfehler(fehler):
+                    # Server überlastet/nicht erreichbar: NICHT als "falsches Passwort" werten,
+                    # beim nächsten Archivzugriff erneut versuchen (diesmal anonym weiter).
+                    _anmeldung["hinweis"] = f"Archiv gerade nicht erreichbar ({type(fehler).__name__}) – Anmeldung wird erneut versucht."
+                    log.warning(_anmeldung["hinweis"])
+                else:
+                    _anmeldung["fehler"] = (f"Anmeldung abgelehnt ({type(fehler).__name__}) – "
+                                            "Benutzername/Passwort prüfen (Knopf „Anmelden“ in der App).")
+                    log.warning(_anmeldung["fehler"])
+    return Gaia
+
+
+def ist_netzwerkfehler(fehler: Exception) -> bool:
+    """Verbindungsabbruch/Zeitüberschreitung/Überlastung -> vorübergehend, kein falsches Passwort."""
+    import http.client
+    import socket
+
+    import requests
+    if isinstance(fehler, (ConnectionError, TimeoutError, socket.timeout, http.client.RemoteDisconnected,
+                           requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+        return True
+    text = f"{type(fehler).__name__} {fehler}"
+    return any(s in text for s in ("RemoteDisconnected", "Timeout", "timed out", "Connection", "429", "503", "502"))
+
+
+def anmelde_status() -> dict:
+    datei = _anmeldung["datei"]
+    return {"datei_vorhanden": bool(datei and datei.is_file()), "angemeldet": _anmeldung["angemeldet"],
+            "benutzer": _anmeldung["benutzer"], "fehler": _anmeldung["fehler"],
+            "hinweis": _anmeldung.get("hinweis")}
+
+
+def _job_aufraeumen(Gaia, job) -> None:
+    """Angemeldet bleiben Aufträge im persönlichen Archiv-Speicher -> nach dem Abholen löschen."""
+    if _anmeldung["angemeldet"]:
+        try:
+            Gaia.remove_jobs([job.jobid])
+        except Exception:                 # Aufräumen darf nie einen Scan scheitern lassen
+            log.debug("Auftrag %s konnte nicht gelöscht werden.", getattr(job, "jobid", "?"))
+
+
+def melde_an(pfad: str | Path, benutzer: str, passwort: str) -> tuple[bool, str]:
+    """Prüft Benutzername + Passwort beim Archiv und speichert sie NUR bei Erfolg.
+
+    Wird vom Terminal (--anmelden) und vom Anmeldefenster der Web-App benutzt.
+    Rückgabe: (geklappt?, Meldung). Das Passwort taucht in keiner Meldung auf.
+    """
+    benutzer, passwort = benutzer.strip(), passwort.strip()
+    if not benutzer or not passwort:
+        return False, "Benutzername und Passwort dürfen nicht leer sein."
+    Gaia = _gaia_klasse()
+    with _anmelde_sperre:
+        try:
+            Gaia.login(user=benutzer, password=passwort)
+        except Exception as fehler:
+            if ist_netzwerkfehler(fehler):
+                return False, (f"Das ESA-Archiv ist gerade nicht erreichbar ({type(fehler).__name__}). "
+                               "Bitte gleich nochmal versuchen. Nichts gespeichert.")
+            return False, (f"Anmeldung abgelehnt ({type(fehler).__name__}). Benutzername/Passwort prüfen "
+                           "– oder das Konto ist noch nicht per E-Mail bestätigt. Nichts gespeichert.")
+        pfad = Path(pfad)
+        pfad.write_text(f"{benutzer}\n{passwort}\n", encoding="utf-8")
+        # Wir SIND jetzt angemeldet – Zustand direkt übernehmen
+        _anmeldung.update(datei=pfad, angemeldet=True, fehler=None, benutzer=benutzer)
+    log.info("Beim Gaia-Archiv angemeldet als %s (Zugangsdaten gespeichert).", benutzer)
+    return True, f"Angemeldet als {benutzer}. Ab jetzt eigene Warteschlange."
+
+
+def melde_ab(pfad: str | Path) -> None:
+    """Abmelden und die gespeicherten Zugangsdaten löschen."""
+    Gaia = _gaia_klasse()
+    with _anmelde_sperre:
+        if _anmeldung["angemeldet"]:
+            try:
+                Gaia.logout()
+            except Exception:
+                pass
+        Path(pfad).unlink(missing_ok=True)
+        _anmeldung.update(angemeldet=False, fehler=None, benutzer=None)
+
+
+def speichere_zugangsdaten_interaktiv(pfad: str | Path) -> bool:
+    """Terminal-Variante: fragt Benutzername + Passwort ab (Passwort verdeckt)."""
+    import getpass
+
+    print("Anmeldung beim ESA-Gaia-Archiv (Konto: https://www.cosmos.esa.int/web/gaia-users/register)")
+    print("Tipp: Einfacher geht es in der Web-App über den Knopf „Anmelden“ oben rechts.")
+    benutzer = input("Benutzername: ")
+    passwort = getpass.getpass("Passwort (wird nicht angezeigt, Einfügen mit Rechtsklick): ")
+    geklappt, meldung = melde_an(pfad, benutzer, passwort)
+    print(meldung)
+    if geklappt:
+        print("Hinweis: Die Datei enthält dein Passwort – nicht weitergeben oder hochladen.")
+    return geklappt
+
+
+def _frage_archiv_ab(konfig_abfrage: dict) -> pd.DataFrame:
+    """Schickt die Abfrage asynchron ans Gaia-Archiv (für große Ergebnismengen nötig)."""
+    Gaia = gaia()
+    abfrage = baue_adql_abfrage(konfig_abfrage)
+    log.info("Sende Abfrage an das Gaia-Archiv (kann einige Minuten dauern) ...")
+    log.debug("ADQL:\n%s", abfrage)
+
+    try:
+        job = Gaia.launch_job_async(abfrage)
+        tabelle = job.get_results()
+    except Exception as fehler:  # Netzwerk- oder Serverfehler verständlich melden
+        raise RuntimeError(erklaere_archivfehler(fehler)) from fehler
+    _job_aufraeumen(Gaia, job)
+
+    log.info("%d Sterne empfangen.", len(tabelle))
+    return normalisiere(tabelle.to_pandas())
+
+
+def erklaere_archivfehler(fehler: Exception) -> str:
+    """Macht aus einem Server-Fehler eine verständliche Meldung mit Tipp.
+
+    Sonderfall HTTP 429 ("Too Many Requests"): Das Archiv ist überlastet.
+    Alle Nutzer ohne Anmeldung teilen sich EINE Warteschlange (max. 50 Aufträge);
+    an Release-Tagen ist sie oft voll. Dann hilft nur Warten – nicht in einer
+    Schleife neu senden, das verlängert die Schlange nur.
+    """
+    text = str(fehler)
+    if "429" in text or "maximum number of jobs" in text:
+        tipp = ("Das Gaia-Archiv ist gerade überlastet (Warteschlange voll).\n"
+                "Tipps: in 30–60 Minuten erneut versuchen, oder mit einem eigenen "
+                "(kostenlosen) ESA-Cosmos-Konto anmelden – dann gilt eine eigene Warteschlange.")
+    else:
+        tipp = ("Tipps: Internetverbindung prüfen; mit 'python main.py --spalten' "
+                "kontrollieren, ob die Tabellen-/Spaltennamen in config.toml stimmen.")
+    return f"Die Abfrage beim Gaia-Archiv ist fehlgeschlagen.\nGrund: {text}\n{tipp}"
+
+
+def zeige_spalten(konfig_abfrage: dict) -> None:
+    """Gibt die Spalten der verwendeten Tabellen aus (Hilfe bei Fehlersuche / DR4)."""
+    Gaia = gaia()
+
+    tabellen = [konfig_abfrage["gaia_tabelle"]]
+    if str(konfig_abfrage.get("dr3_bruecke", "")).strip():   # nur bei DR4
+        tabellen.append(konfig_abfrage["dr3_bruecke"])
+    tabellen += [konfig_abfrage["wise_crossmatch"], konfig_abfrage["wise_katalog"]]
+
+    for name in tabellen:
+        print(f"\n=== {name} ===")
+        try:
+            tabelle = Gaia.load_table(name)
+            print(", ".join(spalte.name for spalte in tabelle.columns))
+        except Exception as fehler:
+            print(f"  Konnte Tabelle nicht laden: {fehler}")
+
+
+# =====================================================================
+#  Erweiterungen für die Web-App
+#  (weiterhin: NUR dieses Modul spricht mit dem Internet)
+# =====================================================================
+
+
+def cache_schluessel(text: str) -> str:
+    """Kurzer, eindeutiger Name für eine Abfrage (gleiche Abfrage -> gleicher Name).
+
+    Dafür wird ein 'Fingerabdruck' (SHA-1-Hash) des Abfragetextes gebildet.
+    Ändert sich auch nur ein Zeichen (z. B. der Radius), entsteht ein neuer Name.
+    """
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+def lade_daten_gecacht(konfig_abfrage: dict, cache_ordner: str | Path,
+                       neu_laden: bool = False) -> tuple[pd.DataFrame, dict]:
+    """Wie lade_daten, aber mit einer Cache-Datei PRO ABFRAGE.
+
+    Gibt (Daten, Metadaten) zurück. Die Metadaten machen ein Ergebnis
+    reproduzierbar: exakte ADQL-Abfrage, Tabelle, Zeitpunkt der Abfrage.
+    """
+    adql = baue_adql_abfrage(konfig_abfrage)
+    ordner = Path(cache_ordner)
+    schluessel = cache_schluessel(adql)
+    csv_datei = ordner / f"gaia_{schluessel}.csv"
+    meta_datei = ordner / f"gaia_{schluessel}.json"
+
+    if csv_datei.is_file() and meta_datei.is_file() and not neu_laden:
+        log.info("Cache-Treffer %s", csv_datei.name)
+        meta = json.loads(meta_datei.read_text(encoding="utf-8"))
+        meta["aus_cache"] = True
+        df = pd.read_csv(csv_datei, dtype=CSV_TEXTSPALTEN)
+        return normalisiere(df), meta
+
+    df = _frage_archiv_ab(konfig_abfrage)
+    meta = {
+        "adql": adql,
+        "gaia_tabelle": konfig_abfrage["gaia_tabelle"],
+        "abgefragt_am": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "zeilen": int(len(df)),
+        "aus_cache": False,
+    }
+    ordner.mkdir(parents=True, exist_ok=True)
+    df.to_csv(csv_datei, index=False)
+    meta_datei.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    return df, meta
+
+
+# Spalten aus dem NASA Exoplanet Archive (Tabelle pscomppars)
+PLANETEN_SPALTEN = [
+    "pl_name", "hostname", "gaia_dr3_id", "sy_dist", "ra", "dec",
+    "pl_orbsmax",    # große Halbachse der Bahn in AE (1 AE = Abstand Erde–Sonne)
+    "pl_orbper",     # Umlaufzeit in Tagen
+    "pl_orbeccen",   # Exzentrizität (0 = Kreis)
+    "pl_rade",       # Radius in Erdradien
+    "pl_bmasse",     # Masse in Erdmassen (beste Schätzung)
+    "pl_eqt",        # Gleichgewichtstemperatur in Kelvin
+    "discoverymethod", "disc_year",
+]
+
+
+def lade_exoplaneten(max_distanz_pc: float, konfig_exo: dict,
+                     cache_ordner: str | Path) -> pd.DataFrame:
+    """Alle bekannten Exoplaneten bis max_distanz_pc (live, mit Wochen-Cache).
+
+    Ergebnis enthält zusätzlich 'dr3_source_id' (Zahl) für die exakte Zuordnung.
+    Fällt der Dienst aus, kommt eine leere Tabelle zurück – der Scan läuft trotzdem.
+    """
+    import requests
+
+    adql = (f"SELECT {', '.join(PLANETEN_SPALTEN)} FROM {konfig_exo['tabelle']} "
+            f"WHERE sy_dist < {float(max_distanz_pc) * 1.1:.1f}")  # 10 % Puffer am Rand
+    datei = Path(cache_ordner) / f"planeten_{cache_schluessel(adql)}.csv"
+    max_alter_s = float(konfig_exo["cache_max_alter_tage"]) * 86400
+
+    if datei.is_file() and time.time() - datei.stat().st_mtime < max_alter_s:
+        df = pd.read_csv(datei)
+    else:
+        try:
+            antwort = requests.get(konfig_exo["tap_url"],
+                                   params={"query": adql, "format": "csv"}, timeout=60)
+            antwort.raise_for_status()
+            df = pd.read_csv(StringIO(antwort.text))
+        except Exception as fehler:
+            log.warning("Exoplaneten-Katalog nicht erreichbar: %s", fehler)
+            if datei.is_file():            # lieber alte Daten als gar keine
+                df = pd.read_csv(datei)
+            else:
+                return pd.DataFrame(columns=PLANETEN_SPALTEN + ["dr3_source_id"])
+        else:
+            datei.parent.mkdir(parents=True, exist_ok=True)
+            df.to_csv(datei, index=False)
+
+    return ergaenze_dr3_nummer(df)
+
+
+def ergaenze_dr3_nummer(planeten: pd.DataFrame) -> pd.DataFrame:
+    """'Gaia DR3 123456' (Text) -> 123456 (Zahl) in der neuen Spalte dr3_source_id."""
+    planeten = planeten.copy()
+    nummer = planeten["gaia_dr3_id"].astype(str).str.extract(r"Gaia DR3 (\d+)")[0]
+    # ACHTUNG: NICHT pd.to_numeric verwenden! Das rechnet über Kommazahlen (float),
+    # die nur ~16 Stellen genau sind – Gaia-Nummern haben 19 Stellen und würden
+    # unbemerkt gerundet (dann hinge ein Planet am falschen Stern).
+    # Python-int ist dagegen beliebig genau.
+    planeten["dr3_source_id"] = pd.array(
+        [int(n) if isinstance(n, str) else pd.NA for n in nummer], dtype="Int64")
+    return planeten
+
+
+def lade_stern_details(gaia_tabelle: str, source_id: int) -> dict:
+    """ALLE Spalten eines einzelnen Sterns live aus dem Gaia-Archiv (inkl. Messfehler)."""
+    Gaia = gaia()
+
+    abfrage = f"SELECT * FROM {gaia_tabelle} WHERE source_id = {int(source_id)}"
+    try:
+        tabelle = Gaia.launch_job(abfrage).get_results()
+    except Exception as fehler:
+        raise RuntimeError(erklaere_archivfehler(fehler)) from fehler
+    if len(tabelle) == 0:
+        return {}
+    zeile = tabelle.to_pandas().iloc[0]
+    # In einfache Python-Werte umwandeln (für JSON); NaN -> None
+    return {str(k).lower(): (None if pd.isna(v) else (v.item() if hasattr(v, "item") else v))
+            for k, v in zeile.items()}
+
+
+def frage_sesame(name: str, konfig_simbad: dict) -> dict | None:
+    """Fragt SIMBAD (über den CDS-Dienst Sesame) nach einem Objekt.
+
+    'name' kann ein Name ("Proxima Centauri") oder eine Kennung ("Gaia DR3 …") sein.
+    Rückgabe: Hauptname, Objekttyp, Spektraltyp, Gaia-DR3-Nummer, alle Namen –
+    oder None, wenn SIMBAD das Objekt nicht kennt.
+    """
+    import requests
+    from urllib.parse import quote
+
+    antwort = requests.get(f"{konfig_simbad['sesame_url']}?{quote(name)}",
+                           timeout=float(konfig_simbad["timeout_s"]))
+    antwort.raise_for_status()
+    return parse_sesame(antwort.text)
+
+
+def parse_sesame(text: str) -> dict | None:
+    """Zerlegt die Textantwort von Sesame (eigene Funktion -> ohne Internet testbar)."""
+    ergebnis: dict = {"namen": []}
+    for zeile in text.splitlines():
+        if zeile.startswith("#!"):            # "Nothing found"
+            return None
+        kennung, _, wert = zeile.partition(" ")
+        wert = wert.strip()
+        if kennung == "%I.0":
+            ergebnis["hauptname"] = wert
+        elif kennung == "%I":
+            ergebnis["namen"].append(wert)
+        elif kennung == "%C.0":
+            ergebnis["objekttyp"] = wert
+        elif kennung == "%S":
+            ergebnis["spektraltyp"] = wert.split(" ")[0]
+        elif kennung == "%J":
+            teile = wert.split()
+            ergebnis["ra"], ergebnis["dec"] = float(teile[0]), float(teile[1])
+        elif kennung == "%X":                  # Parallaxe in mas (falls bekannt)
+            try:
+                ergebnis["parallaxe"] = float(wert.split()[0])
+            except (ValueError, IndexError):
+                pass
+    if "hauptname" not in ergebnis and "objekttyp" not in ergebnis:
+        return None
+    for n in ergebnis["namen"]:
+        if n.startswith("Gaia DR3 "):
+            ergebnis["dr3_source_id"] = int(n.split()[-1])
+    return ergebnis
+
+
+# =====================================================================
+#  Galaxis-Karte: Himmels-Kacheln und Objektkataloge
+# =====================================================================
+class ArchivUeberlastet(RuntimeError):
+    """Das Archiv lehnt gerade ab (HTTP 429) -> Download pausieren, NICHT wiederholen."""
+
+
+def baue_kachel_abfrage(schicht: dict, konfig_abfrage: dict, konfig_galaxis: dict,
+                        von_id: int, bis_id: int) -> str:
+    """ADQL für EINE Kachel einer Schicht (Zahlenbereich der source_id, siehe kacheln.py)."""
+    spalten = ["g.source_id", "g.ra", "g.dec", "g.l", "g.b", "g.parallax", "g.parallax_error",
+               "g.parallax_over_error", "g.pmra", "g.pmdec", "g.radial_velocity",
+               "g.phot_g_mean_mag", "g.bp_rp", "g.ruwe"]
+    verbindung = ""
+    dr3_schluessel = "g.source_id"
+    bruecke = str(konfig_abfrage.get("dr3_bruecke", "")).strip()
+    if bruecke:
+        # DR4: WISE-Zuordnung und Bailer-Jones-Entfernungen gibt es nur für DR3-Nummern
+        # -> über die Brückentabelle zum gleichen Stern in DR3 (wie im Nachbarschafts-Scan)
+        spalten += ["n.dr3_source_id", "n.angular_distance AS dr3_abstand"]
+        art = "JOIN" if schicht["entfernung"] == "bailer_jones" else "LEFT OUTER JOIN"
+        verbindung += f"\n{art} {bruecke} AS n ON g.source_id = n.source_id AND n.probable_match = 'True'"
+        dr3_schluessel = "n.dr3_source_id"
+    if schicht.get("mit_wise"):
+        spalten += ["w.w1mpro", "w.w2mpro", "w.w3mpro", "w.w4mpro", "w.ph_qual", "w.cc_flags"]
+        verbindung += (f"\nLEFT OUTER JOIN {konfig_abfrage['wise_crossmatch']} AS x ON {dr3_schluessel} = x.source_id"
+                       f"\nLEFT OUTER JOIN {konfig_abfrage['wise_katalog']} AS w ON x.allwise_oid = w.allwise_oid")
+    if schicht["entfernung"] == "bailer_jones":
+        # INNER JOIN: nur Sterne, für die es eine Entfernungsschätzung gibt
+        spalten += ["d.r_med_geo", "d.r_lo_geo", "d.r_hi_geo"]
+        verbindung += f"\nJOIN {konfig_galaxis['bailer_jones_tabelle']} AS d ON {dr3_schluessel} = d.source_id"
+    zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
+    return (f"SELECT {', '.join(spalten)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g{verbindung}\n"
+            f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"
+            + (f"\n  AND ({zusatz})" if zusatz else ""))
+
+
+class DownloadAbgebrochen(RuntimeError):
+    """Der Nutzer hat "Anhalten" geklickt; der laufende Archiv-Auftrag wurde abgebrochen."""
+
+
+def _job_abbrechen(Gaia, job) -> None:
+    """Bricht einen LAUFENDEN Auftrag im Archiv ab (TAP-Standard: PHASE=ABORT).
+
+    Hinweis: astroquerys eigenes job.abort() wirkt nur, solange der Auftrag noch nicht
+    gestartet ist (Phase PENDING) – unsere laufen aber sofort an. Darum direkt senden.
+    """
+    from urllib.parse import urlencode
+    try:
+        job.connHandler.execute_tappost(subcontext=f"async/{job.jobid}/phase",
+                                        data=urlencode({"PHASE": "ABORT"}))
+    except Exception as fehler:            # Abbrechen ist "bestmöglich" – nie selbst abstürzen
+        log.debug("Abbruch von Auftrag %s nicht bestätigt: %s", getattr(job, "jobid", "?"), fehler)
+    _job_aufraeumen(Gaia, job)
+
+
+def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0) -> pd.DataFrame:
+    """Schickt eine Kachel-Abfrage ans Gaia-Archiv (asynchron, also ohne Zeilen-Limit).
+
+    abbrechen: Funktion ohne Argumente; liefert sie True, wird der laufende Auftrag
+    SOFORT im Archiv abgebrochen (statt bis zu 30 Minuten auf das Ergebnis zu warten).
+    Der Auftrag läuft dafür "im Hintergrund", und wir fragen alle paar Sekunden nach.
+    """
+    Gaia = gaia()
+    try:
+        job = Gaia.launch_job_async(adql, background=True)
+        while True:
+            phase = str(job.get_phase(update=True)).upper()
+            if phase in ("COMPLETED", "ERROR", "ABORTED"):
+                break
+            if abbrechen is not None and abbrechen():
+                _job_abbrechen(Gaia, job)
+                raise DownloadAbgebrochen("Vom Nutzer angehalten – laufender Archiv-Auftrag abgebrochen.")
+            time.sleep(pruef_intervall_s)
+        if phase != "COMPLETED":
+            raise RuntimeError(f"Archiv-Auftrag endete mit Phase {phase}: {job.get_error() if hasattr(job, 'get_error') else ''}")
+        tabelle = job.get_results()
+        _job_aufraeumen(Gaia, job)
+    except DownloadAbgebrochen:
+        raise
+    except Exception as fehler:
+        text = erklaere_archivfehler(fehler)
+        if "überlastet" in text:
+            raise ArchivUeberlastet(text) from fehler
+        raise RuntimeError(text) from fehler
+    df = tabelle.to_pandas()
+    df.columns = [str(c).lower() for c in df.columns]
+    for spalte in ("ph_qual", "cc_flags"):
+        if spalte in df.columns:
+            df[spalte] = _bytes_zu_text(df[spalte])
+    return df
+
+
+def parse_vizier_tsv(text: str) -> pd.DataFrame:
+    """Zerlegt die Tabellen-Antwort von VizieR (ASU-TSV-Format).
+
+    Aufbau: Kommentarzeilen (#), dann Spaltennamen, Einheiten, eine Strichlinie,
+    danach die Daten – alles mit Tabulatoren getrennt. Werte bleiben hier Text.
+    """
+    zeilen = [z for z in text.splitlines() if z.strip() and not z.startswith("#")]
+    if len(zeilen) < 3:
+        return pd.DataFrame()
+    kopf = [k.strip() for k in zeilen[0].split("\t")]
+    daten = [[w.strip() for w in z.split("\t")] for z in zeilen[3:]]
+    daten = [d for d in daten if len(d) == len(kopf)]
+    return pd.DataFrame(daten, columns=kopf)
+
+
+def lade_vizier_katalog(objekt: dict, spiegel: list[str], timeout_s: float = 120) -> pd.DataFrame:
+    """Lädt einen VizieR-Katalog; probiert die Spiegelserver der Reihe nach."""
+    import requests
+
+    spalten = [objekt["name"], objekt["entfernung"], *objekt.get("extra", [])]
+    parameter = {"-source": objekt["quelle"], "-out.max": "unlimited", "-out": ",".join(spalten),
+                 "-out.add": "_Glon,_Glat", "-oc.form": "dec"}
+    fehler_liste = []
+    for url in spiegel:
+        try:
+            antwort = requests.get(url, params=parameter, timeout=timeout_s)
+            antwort.raise_for_status()
+            df = parse_vizier_tsv(antwort.text)
+            if not df.empty:
+                return df
+            fehler_liste.append(f"{url}: leere Antwort")
+        except Exception as fehler:     # nächsten Spiegel probieren
+            fehler_liste.append(f"{url}: {type(fehler).__name__}")
+    raise RuntimeError(f"Katalog {objekt['quelle']} nicht erreichbar: " + "; ".join(fehler_liste))
+
+
+# =====================================================================
+#  Kandidaten-Prüfung: Archivdaten für viele Kandidaten auf einmal
+# =====================================================================
+def baue_pruef_abfragen(dr3_ids: list[int], konfig_abfrage: dict, k: dict) -> tuple[str, str]:
+    """Zwei ADQL-Abfragen für ALLE Kandidaten zusammen (schont das Archiv).
+
+    1) Gaia-Klassifikation, Veränderlichkeit, WISE-Zuordnung und WISE-Qualität
+    2) Helle Gaia-Nachbarn innerhalb der WISE-Auflösung (Positionssuche mit CONTAINS)
+    Immer gegen DR3 (dafür gibt es die AllWISE-Zuordnung).
+    """
+    ids = ", ".join(str(int(i)) for i in dr3_ids)
+    gaia = "gaiadr3.gaia_source"
+    haupt = f"""SELECT g.source_id, g.ra, g.dec, g.phot_g_mean_mag, g.phot_variable_flag,
+       g.classprob_dsc_combmod_galaxy, g.classprob_dsc_combmod_quasar, g.in_galaxy_candidates,
+       x.angular_distance, x.number_of_neighbours, x.number_of_mates,
+       w.ext_flag, w.var_flag, w.w3mpro_error, w.w4mpro_error
+FROM {gaia} AS g
+LEFT OUTER JOIN {konfig_abfrage['wise_crossmatch']} AS x ON g.source_id = x.source_id
+LEFT OUTER JOIN {konfig_abfrage['wise_katalog']} AS w ON x.allwise_oid = w.allwise_oid
+WHERE g.source_id IN ({ids})"""
+    radius_grad = float(k["nachbar_radius_bogensek"]) / 3600.0
+    nachbarn = f"""SELECT c.source_id AS ziel, n.source_id AS nachbar, n.phot_g_mean_mag AS g,
+       DISTANCE(POINT(c.ra, c.dec), POINT(n.ra, n.dec)) * 3600.0 AS abstand
+FROM {gaia} AS c
+JOIN {gaia} AS n ON 1 = CONTAINS(POINT(n.ra, n.dec), CIRCLE(c.ra, c.dec, {radius_grad:.8f}))
+WHERE c.source_id IN ({ids}) AND n.source_id <> c.source_id
+  AND n.phot_g_mean_mag < c.phot_g_mean_mag + {float(k['nachbar_mag_differenz']):.2f}"""
+    return haupt, nachbarn
+
+
+def _python_wert(v):
+    """numpy/astropy-Werte -> einfache Python-Werte (maskiert/NaN -> None, Bytes -> Text)."""
+    if v is None or v is pd.NA:
+        return None
+    if isinstance(v, (bytes, bytearray)):
+        return v.decode()
+    if hasattr(v, "item"):
+        v = v.item()
+    if isinstance(v, float) and v != v:       # NaN
+        return None
+    return v
+
+
+def fasse_pruef_infos(haupt: pd.DataFrame, nachbarn: pd.DataFrame) -> dict[int, dict]:
+    """Ergebnisse der beiden Abfragen -> {dr3_source_id: {...}} (ohne Internet testbar)."""
+    infos: dict[int, dict] = {}
+    for _, zeile in haupt.iterrows():
+        sid = int(zeile["source_id"])
+        infos[sid] = {str(k).lower(): _python_wert(v) for k, v in zeile.items()}
+        infos[sid]["helle_nachbarn"] = []
+    for _, n in nachbarn.sort_values("abstand").iterrows():
+        ziel = int(n["ziel"])
+        if ziel in infos:
+            infos[ziel]["helle_nachbarn"].append(
+                {"g": float(n["g"]), "abstand": float(n["abstand"]), "source_id": str(int(n["nachbar"]))})
+    return infos
+
+
+def lade_pruef_infos(dr3_ids: list[int], konfig_abfrage: dict, k: dict) -> dict[int, dict]:
+    """Holt die Prüfdaten für viele Kandidaten aus dem Gaia-Archiv (zwei Abfragen)."""
+    if not dr3_ids:
+        return {}
+    haupt_adql, nachbar_adql = baue_pruef_abfragen(dr3_ids, konfig_abfrage, k)
+    Gaia = gaia()
+    tabellen = []
+    for adql in (haupt_adql, nachbar_adql):
+        try:
+            job = Gaia.launch_job_async(adql)
+            df = job.get_results().to_pandas()
+            _job_aufraeumen(Gaia, job)
+        except Exception as fehler:
+            text = erklaere_archivfehler(fehler)
+            raise (ArchivUeberlastet(text) if "überlastet" in text else RuntimeError(text)) from fehler
+        df.columns = [str(c).lower() for c in df.columns]
+        tabellen.append(df)
+    return fasse_pruef_infos(*tabellen)

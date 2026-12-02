@@ -1,0 +1,209 @@
+# ============================================================
+#  Gaia-Scanner – Konfiguration
+#  Alle Einstellungen stehen hier, nichts ist im Code hartcodiert.
+# ============================================================
+
+[abfrage]
+# Gaia-Tabelle. Sobald DR4 im Archiv ist, z. B. auf "gaiadr4.gaia_source" ändern
+# (den genauen Namen im Archiv nachsehen: python main.py --spalten).
+gaia_tabelle      = "gaiadr3.gaia_source"
+wise_crossmatch   = "gaiadr3.allwise_best_neighbour"
+wise_katalog      = "gaiadr1.allwise_original_valid"
+# Brückentabelle von einer neueren Gaia-Version nach DR3. Für DR3 selbst leer lassen.
+# (Für DR4 siehe config_dr4.toml: dort steht "gaiadr4.dr3_neighbourhood".)
+dr3_bruecke       = ""
+
+# Suchradius um die Sonne in Parsec (1 pc = 3,26 Lichtjahre).
+# 50 pc  -> ca. 40 000 Sterne, Download ~1 Minute
+# 100 pc -> ca. 300 000 Sterne, Download mehrere Minuten
+max_distanz_pc    = 60   # 60 statt 50, damit die Hyaden (~47 pc) vollständig drin sind
+
+# Zusätzliche ADQL-Bedingung (g = gaia_source). Für DR3 nicht nötig.
+zusatz_bedingung  = ""
+
+# Nur Sterne mit gut gemessener Entfernung (Parallaxe / Fehler).
+min_parallaxe_snr = 10
+
+# Zwischenspeicher, damit nicht jedes Mal neu heruntergeladen wird.
+cache_datei       = "daten/gaia_cache.csv"
+
+# Anmeldung beim Gaia-Archiv (optional, eigene Warteschlange statt der gemeinsamen).
+# Erstellen mit:  python main.py --anmelden   – die Datei enthält dein Passwort,
+# also NICHT weitergeben. Fehlt sie, wird anonym abgefragt.
+zugangsdaten_datei = "zugang_gaia.txt"
+
+[sektoren]
+# Der Himmel wird in Sektoren nach galaktischer Länge (l) und Breite (b) zerlegt,
+# zusätzlich in Entfernungsschalen.
+anzahl_laengen_sektoren = 8          # 360° / 8 = 45° pro Sektor
+breiten_grenzen_grad    = [-90, -30, 30, 90]
+distanz_schalen_pc      = [0, 10, 20, 30, 40, 50, 60]
+
+[infrarot]
+# Suche nach Infrarot-Überschuss (Abwärme, wie bei einer Dyson-Sphäre erwartet).
+# Ein Stern wird markiert, wenn seine Farbe W1-W3 bzw. W1-W4 um mehr als
+# 'sigma_schwelle' robuste Standardabweichungen über dem Normalwert
+# vergleichbarer Sterne (gleiche Gaia-Farbe BP-RP) liegt.
+sigma_schwelle     = 5.0
+farb_bin_breite    = 0.25            # Breite der BP-RP-Farbklassen in mag
+min_sterne_pro_bin = 20
+# Nur saubere WISE-Messungen: Qualität A oder B, keine Artefakt-Flags.
+erlaubte_qualitaet = ["A", "B"]
+# Sehr helle Sterne überbelichten die WISE-Kamera (W1 < ~8 mag) -> verfälschte Farben.
+w1_saettigung_mag  = 8.0
+
+[ruwe]
+# RUWE > 1.4 deutet auf einen unsichtbaren Begleiter hin (Doppelstern, Brauner Zwerg,
+# evtl. Schwarzes Loch) oder auf eine gestörte Messung.
+schwelle = 1.4
+
+[geschwindigkeit]
+# Tangentialgeschwindigkeit in km/s. Sterne der Scheibe: meist < 100 km/s.
+halo_schwelle_kms     = 200          # typisch für alte Halo-Sterne
+extrem_schwelle_kms   = 500          # außergewöhnlich schnell
+
+[hr_diagramm]
+# Sterne, deren Helligkeit stark vom Normalwert für ihre Farbe abweicht.
+sigma_schwelle     = 5.0
+farb_bin_breite    = 0.25
+min_sterne_pro_bin = 20
+# Weiße Zwerge bilden eine eigene Sequenz im HR-Diagramm und werden vorher
+# abgetrennt: Weißer Zwerg, wenn  M_G > wd_steigung * (BP-RP) + wd_achsenabschnitt
+wd_steigung        = 3.0
+wd_achsenabschnitt = 9.5
+
+[ausgabe]
+ordner = "ergebnisse"
+
+[exoplaneten]
+# Bekannte Planeten kommen live aus dem NASA Exoplanet Archive (ebenfalls ADQL/TAP).
+# Zuordnung zum Stern exakt über die Gaia-DR3-Nummer (Spalte gaia_dr3_id).
+tap_url              = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
+tabelle              = "pscomppars"      # eine Zeile pro Planet, beste Werte kombiniert
+cache_max_alter_tage = 7                 # Katalog ändert sich langsam -> 1x pro Woche neu
+
+[webapp]
+# Einstellungen für die Web-Oberfläche (python -m webapp)
+host                   = "127.0.0.1"     # nur auf diesem Rechner erreichbar
+port                   = 8000
+cache_ordner           = "daten/cache"   # eine Datei pro unterschiedlicher Abfrage
+max_radius_pc          = 150             # größer wird für Browser und Archiv zu schwer
+anzahl_distanz_schalen = 6               # Schalen werden automatisch zum Radius erzeugt
+max_gespeicherte_scans = 5               # ältere Scans werden aus dem Arbeitsspeicher entfernt
+max_kandidaten_liste   = 100             # so viele Treffer je Detektor in der Seitenleiste
+# Welche Konfigurationsdatei zu welchem Gaia-Release gehört
+releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }
+
+[simbad]
+# Namensauflösung + Objekttyp über den CDS-Dienst "Sesame" (fragt SIMBAD).
+# (Die SIMBAD-TAP-Schnittstelle war am 02.12.2026 nicht erreichbar, Sesame schon.)
+sesame_url    = "https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/S"
+timeout_s     = 20
+
+# ============================================================
+#  GALAXIS-KARTE (Web-App, Modus "Galaxis")
+#  Stufe S: wenige Millionen Sterne, < 1 GB. Für Stufe M nur die
+#  Bedingungen/Grenzen der Schichten unten vergrößern – der Code bleibt gleich.
+# ============================================================
+[galaxis]
+katalog_ordner     = "daten/katalog"
+# Der Himmel wird in Kacheln geladen (HEALPix-Stufe 2 = 192 Kacheln je Schicht).
+# Vorteil: kleine Abfragen, Abbruch jederzeit möglich, Fortsetzen ohne Neuladen.
+kachel_stufe       = 2
+# So viele Sterne schickt der Server höchstens auf einmal an den Browser:
+max_punkte_global  = 400000      # Übersicht (gleichmäßige Zufalls-Stichprobe)
+max_punkte_detail  = 300000      # Nachladen beim Hineinzoomen
+# Lage der Sonne in der Milchstraße
+r0_pc              = 8178        # Abstand Sonne – Zentrum (GRAVITY Collaboration 2019)
+z_sonne_pc         = 20.8        # Höhe der Sonne über der Ebene (Bennett & Bovy 2019)
+sgra_l             = 359.944     # Richtung zum Schwarzen Loch Sgr A* (galaktische Länge)
+sgra_b             = -0.046
+# Bahnmodell für die kosmische Zeitachse (Epizykel-Näherung, siehe physik.py)
+v_kreis_kms        = 230                     # Kreisgeschwindigkeit, flache Rotationskurve
+sonne_geschw_kms   = [11.1, 245.0, 7.3]      # Sonne um das Zentrum (x, y, z); Schönrich et al. 2010
+nu_sonne_pro_myr   = 0.074                   # vertikale Schwingung bei der Sonne (Periode ~85 Mio. J.)
+scheiben_skalenlaenge_pc = 2600
+# Entfernungen für schwach gemessene Sterne: Bailer-Jones et al. (2021), im Gaia-Archiv
+bailer_jones_tabelle = "external.gaiaedr3_distance"
+# VizieR-Server für die Objektkataloge – werden der Reihe nach probiert
+vizier_spiegel     = ["https://vizier.cfa.harvard.edu/viz-bin/asu-tsv",
+                      "https://vizier.cds.unistra.fr/viz-bin/asu-tsv"]
+objekt_cache_tage  = 30
+
+# Sterne-Schichten. 'bedingung' ist ADQL (g = gaia_source).
+# 'entfernung': "parallaxe" (1000/Parallaxe) oder "bailer_jones" (statistisch geschätzt).
+[[galaxis.schichten]]
+name        = "nah"
+anteil_uebersicht = 0.1   # in der Übersicht nur 10 % (sonst weißer Fleck um die Sonne); Rest beim Hineinzoomen
+titel       = "Nachbarschaft (< 250 pc, genau gemessen)"
+bedingung   = "g.parallax > 4.0 AND g.parallax_over_error > 10"
+entfernung  = "parallaxe"
+mit_wise    = true               # nur hier laufen auch die Anomalie-Detektoren
+
+[[galaxis.schichten]]
+name        = "hell"
+anteil_uebersicht = 1.0
+titel       = "Helle Sterne (G < 9) am ganzen Himmel"
+bedingung   = "g.phot_g_mean_mag < 9.0"
+entfernung  = "bailer_jones"
+mit_wise    = false
+
+[[galaxis.schichten]]
+name        = "fern"
+anteil_uebersicht = 1.0
+titel       = "Zufalls-Stichprobe der ganzen Galaxis (~0,08 %)"
+bedingung   = "g.random_index < 1500000"
+entfernung  = "bailer_jones"
+mit_wise    = false
+
+# Objektkataloge (VizieR). Spalten: Name, Entfernung + Einheit; Position kommt immer
+# als galaktische Länge/Breite (_Glon/_Glat, von VizieR berechnet).
+[[galaxis.objekte]]
+typ          = "sternhaufen"
+titel        = "Sternhaufen (Hunt & Reffert 2023)"
+quelle       = "J/A+A/673/A114/clusters"
+name         = "Name"
+entfernung   = "dist50"
+einheit      = "pc"
+extra        = ["Type", "N", "CST", "logAge50", "r50pc"]
+
+[[galaxis.objekte]]
+typ          = "kugelsternhaufen"
+titel        = "Kugelsternhaufen (Harris 2010)"
+quelle       = "VII/202/catalog"
+name         = "ID"
+entfernung   = "Rsun"
+einheit      = "kpc"
+extra        = ["Name", "[Fe/H]"]
+
+[[galaxis.objekte]]
+typ          = "maser"
+titel        = "Maser in Spiralarmen (Reid et al. 2019)"
+quelle       = "J/ApJ/885/131/table1"
+name         = "Name"
+entfernung   = "plx"
+einheit      = "mas"             # Parallaxe -> Entfernung = 1000 / plx
+extra        = ["Arm", "e_plx"]
+
+[[galaxis.objekte]]
+typ          = "pulsar"
+titel        = "Pulsare (ATNF-Katalog)"
+quelle       = "B/psr/psr"
+name         = "PSRJ"
+entfernung   = "Dist"
+einheit      = "kpc"
+extra        = ["P0", "Type"]
+
+# ============================================================
+#  KANDIDATEN-PRÜFUNG
+#  Jeder Treffer wird automatisch auf natürliche Erklärungen und Artefakte geprüft.
+# ============================================================
+[pruefung]
+datenbank             = "daten/pruefliste.sqlite"
+nachbar_radius_bogensek = 15.0   # WISE ist unscharf (W3 ~6,5", W4 ~12") -> Nachbarn bis hier können "abfärben"
+nachbar_mag_differenz = 2.0      # Nachbar gilt als störend, wenn er höchstens so viel lichtschwächer ist
+wise_abstand_max_bogensek = 1.0  # Gaia- und WISE-Position sollten näher als das zusammenliegen
+snr_min               = 5.0      # Mindest-Signal/Rausch der W3/W4-Messung
+ebene_b_grad          = 10.0     # |b| darunter: dichte Milchstraßen-Ebene, mehr Verwechslungen/Staub
+galaxie_wahrscheinlichkeit = 0.5 # Gaia-Klassifikation: ab hier "eher Galaxie/Quasar als Stern"
+max_kandidaten_pro_lauf = 50     # so viele werden pro automatischem Prüflauf abgefragt

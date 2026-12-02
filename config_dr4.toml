@@ -1,0 +1,105 @@
+# ============================================================
+#  Gaia-Scanner – Konfiguration für Gaia DR4 (Release 2. Dezember 2026)
+#  Unterschied zu config.toml: nur die mit  # DR4  markierten Zeilen.
+#  Aufruf:  python main.py --config config_dr4.toml
+#  Alle Einstellungen stehen hier, nichts ist im Code hartcodiert.
+# ============================================================
+
+[abfrage]
+# Gaia-Tabelle. Sobald DR4 im Archiv ist, z. B. auf "gaiadr4.gaia_source" ändern
+# (den genauen Namen im Archiv nachsehen: python main.py --spalten).
+gaia_tabelle      = "gaiadr4.gaia_source"                # DR4
+wise_crossmatch   = "gaiadr3.allwise_best_neighbour"
+wise_katalog      = "gaiadr1.allwise_original_valid"
+# Brückentabelle von einer neueren Gaia-Version nach DR3. Für DR3 selbst leer lassen.
+# (Für DR4 siehe config_dr4.toml: dort steht "gaiadr4.dr3_neighbourhood".)
+dr3_bruecke       = "gaiadr4.dr3_neighbourhood"          # DR4: DR4 hat keine eigene AllWISE-Tabelle
+
+# Suchradius um die Sonne in Parsec (1 pc = 3,26 Lichtjahre).
+# 50 pc  -> ca. 40 000 Sterne, Download ~1 Minute
+# 100 pc -> ca. 300 000 Sterne, Download mehrere Minuten
+max_distanz_pc    = 60   # 60 statt 50, damit die Hyaden (~47 pc) vollständig drin sind
+
+# DR4: Nur Sterne mit EIGENER, zuverlässiger Astrometrie. Ohne diese Bedingung lieferte
+# eine Testabfrage (02.12.2026) 137 397 "Sterne" innerhalb 10 pc (DR3: 315) – in dichten
+# Feldern übernehmen viele Quellen die Messung eines Nachbarn ('winning_source_id_astro').
+zusatz_bedingung  = "g.unreliable_astrometry = 'False' AND g.winning_source_id_astro = g.source_id"
+
+# Nur Sterne mit gut gemessener Entfernung (Parallaxe / Fehler).
+min_parallaxe_snr = 10
+
+# Zwischenspeicher, damit nicht jedes Mal neu heruntergeladen wird.
+cache_datei       = "daten/gaia_dr4_cache.csv"
+
+# Anmeldung beim Gaia-Archiv (optional, eigene Warteschlange statt der gemeinsamen).
+# Erstellen mit:  python main.py --anmelden   – die Datei enthält dein Passwort,
+# also NICHT weitergeben. Fehlt sie, wird anonym abgefragt.
+zugangsdaten_datei = "zugang_gaia.txt"           # DR4
+
+[sektoren]
+# Der Himmel wird in Sektoren nach galaktischer Länge (l) und Breite (b) zerlegt,
+# zusätzlich in Entfernungsschalen.
+anzahl_laengen_sektoren = 8          # 360° / 8 = 45° pro Sektor
+breiten_grenzen_grad    = [-90, -30, 30, 90]
+distanz_schalen_pc      = [0, 10, 20, 30, 40, 50, 60]
+
+[infrarot]
+# Suche nach Infrarot-Überschuss (Abwärme, wie bei einer Dyson-Sphäre erwartet).
+# Ein Stern wird markiert, wenn seine Farbe W1-W3 bzw. W1-W4 um mehr als
+# 'sigma_schwelle' robuste Standardabweichungen über dem Normalwert
+# vergleichbarer Sterne (gleiche Gaia-Farbe BP-RP) liegt.
+sigma_schwelle     = 5.0
+farb_bin_breite    = 0.25            # Breite der BP-RP-Farbklassen in mag
+min_sterne_pro_bin = 20
+# Nur saubere WISE-Messungen: Qualität A oder B, keine Artefakt-Flags.
+erlaubte_qualitaet = ["A", "B"]
+# Sehr helle Sterne überbelichten die WISE-Kamera (W1 < ~8 mag) -> verfälschte Farben.
+w1_saettigung_mag  = 8.0
+
+[ruwe]
+# RUWE > 1.4 deutet auf einen unsichtbaren Begleiter hin (Doppelstern, Brauner Zwerg,
+# evtl. Schwarzes Loch) oder auf eine gestörte Messung.
+schwelle = 1.4
+
+[geschwindigkeit]
+# Tangentialgeschwindigkeit in km/s. Sterne der Scheibe: meist < 100 km/s.
+halo_schwelle_kms     = 200          # typisch für alte Halo-Sterne
+extrem_schwelle_kms   = 500          # außergewöhnlich schnell
+
+[hr_diagramm]
+# Sterne, deren Helligkeit stark vom Normalwert für ihre Farbe abweicht.
+sigma_schwelle     = 5.0
+farb_bin_breite    = 0.25
+min_sterne_pro_bin = 20
+# Weiße Zwerge bilden eine eigene Sequenz im HR-Diagramm und werden vorher
+# abgetrennt: Weißer Zwerg, wenn  M_G > wd_steigung * (BP-RP) + wd_achsenabschnitt
+wd_steigung        = 3.0
+wd_achsenabschnitt = 9.5
+
+[ausgabe]
+ordner = "ergebnisse_dr4"                                 # DR4
+
+[exoplaneten]
+# Bekannte Planeten kommen live aus dem NASA Exoplanet Archive (ebenfalls ADQL/TAP).
+# Zuordnung zum Stern exakt über die Gaia-DR3-Nummer (Spalte gaia_dr3_id).
+tap_url              = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
+tabelle              = "pscomppars"      # eine Zeile pro Planet, beste Werte kombiniert
+cache_max_alter_tage = 7                 # Katalog ändert sich langsam -> 1x pro Woche neu
+
+[webapp]
+# Einstellungen für die Web-Oberfläche (python -m webapp)
+host                   = "127.0.0.1"     # nur auf diesem Rechner erreichbar
+port                   = 8000
+cache_ordner           = "daten/cache"   # eine Datei pro unterschiedlicher Abfrage
+max_radius_pc          = 150             # größer wird für Browser und Archiv zu schwer
+anzahl_distanz_schalen = 6               # Schalen werden automatisch zum Radius erzeugt
+max_gespeicherte_scans = 5               # ältere Scans werden aus dem Arbeitsspeicher entfernt
+max_kandidaten_liste   = 100             # so viele Treffer je Detektor in der Seitenleiste
+# Welche Konfigurationsdatei zu welchem Gaia-Release gehört
+releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }
+
+[simbad]
+# Namensauflösung + Objekttyp über den CDS-Dienst "Sesame" (fragt SIMBAD).
+# (Die SIMBAD-TAP-Schnittstelle war am 02.12.2026 nicht erreichbar, Sesame schon.)
+sesame_url    = "https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/S"
+timeout_s     = 20

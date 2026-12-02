@@ -1,0 +1,436 @@
+"""Tests für die Galaxis-Karte: Kacheln, Katalog, Objekte, Binärformat, Download, API.
+
+Alles ohne Internet: Archiv und VizieR werden durch Ersatzfunktionen ersetzt.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+PROJEKT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJEKT))
+
+from scanner import archiv, kacheln, objekte  # noqa: E402
+from scanner.demo_daten import erzeuge_demo_daten  # noqa: E402
+from scanner.katalog import Katalog, bereite_kachel_auf, zufallswert  # noqa: E402
+from scanner.konfiguration import lade_konfiguration  # noqa: E402
+from webapp import binaer  # noqa: E402
+
+
+def konfig_mit_tmp(tmp_path: Path, kachel_stufe: int | None = None) -> Path:
+    """config.toml kopieren, aber Katalog und Cache in den Test-Ordner umleiten."""
+    text = (PROJEKT / "config.toml").read_text(encoding="utf-8")
+    text = text.replace('katalog_ordner     = "daten/katalog"', f'katalog_ordner = "{(tmp_path / "katalog").as_posix()}"')
+    text = text.replace('cache_ordner           = "daten/cache"', f'cache_ordner = "{(tmp_path / "cache").as_posix()}"')
+    text = text.replace('releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }',
+                        f'releases = {{ dr3 = "{(PROJEKT / "config.toml").as_posix()}", '
+                        f'dr4 = "{(PROJEKT / "config_dr4.toml").as_posix()}" }}')
+    if kachel_stufe is not None:
+        text = text.replace("kachel_stufe       = 2", f"kachel_stufe = {kachel_stufe}")
+    datei = tmp_path / "config.toml"
+    datei.write_text(text, encoding="utf-8")
+    return datei
+
+
+@pytest.fixture(scope="module")
+def konfig():
+    return lade_konfiguration(PROJEKT / "config.toml")
+
+
+def schicht(konfig, name):
+    return next(s for s in konfig["galaxis"]["schichten"] if s["name"] == name)
+
+
+def bj_kachel(n=300, seed=0):
+    """Rohdaten wie eine Archiv-Kachel einer Bailer-Jones-Schicht."""
+    df = erzeuge_demo_daten(40, seed=seed).head(n).copy()
+    df["parallax_error"] = df["parallax"] / df["parallax_over_error"]
+    d = 1000.0 / df["parallax"]
+    df["r_med_geo"], df["r_lo_geo"], df["r_hi_geo"] = d, d * 0.9, d * 1.1
+    return df
+
+
+# ---------------------------------------------------------------- Kacheln
+def test_kacheln_decken_alles_lueckenlos_ab():
+    assert kacheln.anzahl_kacheln(0) == 12
+    assert kacheln.anzahl_kacheln(2) == 192
+    for stufe in (0, 2):
+        bisher = -1
+        for k in range(kacheln.anzahl_kacheln(stufe)):
+            von, bis = kacheln.kachel_bereich(stufe, k)
+            assert von == bisher + 1               # keine Lücke, keine Überlappung
+            assert kacheln.kachel_von(von, stufe) == k == kacheln.kachel_von(bis, stufe)
+            bisher = bis
+        assert bisher == 12 * 4 ** 12 * 2 ** 35 - 1   # Ende des Stufe-12-Bereichs
+    with pytest.raises(ValueError):
+        kacheln.kachel_bereich(0, 12)
+
+
+def test_kachel_abfrage(konfig):
+    g, a = konfig["galaxis"], konfig["abfrage"]
+    nah = archiv.baue_kachel_abfrage(schicht(konfig, "nah"), a, g, 10, 20)
+    assert "BETWEEN 10 AND 20" in nah and "allwise" in nah and "r_med_geo" not in nah
+    fern = archiv.baue_kachel_abfrage(schicht(konfig, "fern"), a, g, 10, 20)
+    assert "JOIN external.gaiaedr3_distance AS d" in fern and "random_index" in fern
+    assert "allwise" not in fern
+
+
+# ---------------------------------------------------------------- VizieR & Objekte
+VIZIER_ANTWORT = """#
+#   VizieR Astronomical Server
+_Glon\t_Glat\tName\tRsun\t[Fe/H]
+deg\tdeg\t\tkpc\t
+------\t------\t----\t----\t----
+305.895740\t-44.889686\tNGC 104\t4.3\t-0.76
+152.298230\t-89.382852\tNGC 288\t8.1\t-1.24
+10.0\t5.0\tohne Entfernung\t\t
+"""
+
+
+def test_vizier_und_vereinheitlichung():
+    roh = archiv.parse_vizier_tsv(VIZIER_ANTWORT)
+    assert list(roh.columns) == ["_Glon", "_Glat", "Name", "Rsun", "[Fe/H]"] and len(roh) == 3
+    o = {"typ": "kugelsternhaufen", "name": "Name", "entfernung": "Rsun", "einheit": "kpc", "extra": ["[Fe/H]"]}
+    df = objekte.vereinheitliche(roh, o)
+    assert len(df) == 2                                   # Zeile ohne Entfernung fällt weg
+    assert df.loc[0, "distanz_pc"] == pytest.approx(4300)  # kpc -> pc
+    assert np.hypot(np.hypot(df.loc[0, "x"], df.loc[0, "y"]), df.loc[0, "z"]) == pytest.approx(4300)
+    assert df.loc[0, "extra"] == {"[Fe/H]": -0.76}
+
+
+def test_entfernung_einheiten():
+    w = pd.Series(["2", "0.5", "", "-1"])
+    assert objekte.entfernung_in_pc(w, "mas").tolist()[:2] == [500.0, 2000.0]
+    assert objekte.entfernung_in_pc(w, "mas")[3:].isna().all()     # negative Parallaxe ungültig
+    with pytest.raises(ValueError):
+        objekte.entfernung_in_pc(w, "lichtjahre")
+
+
+def test_planetensysteme_gruppiert():
+    p = pd.DataFrame({"pl_name": ["A b", "A c", "B b"], "hostname": ["A", "A", "B"],
+                      "ra": [10.0, 10.0, 200.0], "dec": [5.0, 5.0, -30.0], "sy_dist": [12.0, 12.0, 40.0],
+                      "gaia_dr3_id": ["Gaia DR3 1", "Gaia DR3 1", None]})
+    df = objekte.planetensysteme(p)
+    assert len(df) == 2
+    a = df[df["name"] == "A"].iloc[0]
+    assert a["extra"]["anzahl"] == 2 and a["extra"]["planeten"] == ["A b", "A c"]
+
+
+# ---------------------------------------------------------------- Katalog
+def test_kachel_aufbereitung(konfig):
+    r0 = konfig["galaxis"]["r0_pc"]
+    nah = bereite_kachel_auf(bj_kachel(), schicht(konfig, "nah"), r0)
+    assert (nah["distanz_quelle"] == "parallaxe").all()
+    assert np.allclose(nah["distanz_pc"], 1000 / nah["parallax"])
+    assert np.allclose(np.sqrt(nah.x**2 + nah.y**2 + nah.z**2), nah["distanz_pc"], rtol=1e-4)
+    fern = bereite_kachel_auf(bj_kachel(), schicht(konfig, "fern"), r0)
+    assert (fern["distanz_quelle"] == "bailer_jones").all()
+    # Zufallswert: fest (gleiche ID -> gleicher Wert) und zwischen 0 und 1
+    assert np.array_equal(zufallswert([123, 456]), zufallswert([123, 456]))
+    assert ((nah["zufall"] >= 0) & (nah["zufall"] < 1)).all()
+
+
+@pytest.fixture
+def katalog(tmp_path, konfig):
+    k = Katalog(tmp_path / "kat", konfig["galaxis"]["schichten"])
+    r0 = konfig["galaxis"]["r0_pc"]
+    roh = bj_kachel(600)
+    k.speichere_kachel("nah", 0, bereite_kachel_auf(roh.iloc[:300], schicht(konfig, "nah"), r0))
+    k.speichere_kachel("nah", 1, bereite_kachel_auf(roh.iloc[300:], schicht(konfig, "nah"), r0))
+    # Dieselben ersten 50 Sterne auch in "fern" -> dürfen nur EINMAL vorkommen
+    k.speichere_kachel("fern", 0, bereite_kachel_auf(roh.iloc[:50], schicht(konfig, "fern"), r0))
+    return k
+
+
+def test_katalog_doppelte_nur_einmal(katalog):
+    df, gesamt, _ = katalog.abfrage({}, 10_000)
+    assert gesamt == 600 and len(df) == 600 and df["source_id"].is_unique
+    s = katalog.statistik()
+    assert s["sterne"] == 600 and s["schichten"]["nah"]["kacheln"] == 2
+
+
+def test_katalog_filter(katalog):
+    df, gesamt, _ = katalog.abfrage({"bereiche": {"distanz_pc": [None, 20]}}, 10_000)
+    assert gesamt == len(df) > 0 and (df["distanz_pc"] <= 20).all()
+    box, _, _ = katalog.abfrage({"box": {"x": 0, "y": 0, "z": 0, "halb": 10}}, 10_000)
+    assert (box[["x", "y", "z"]].abs() <= 10.0001).all().all()
+    with pytest.raises(ValueError):                                   # Schutz vor SQL-Tricks
+        katalog.abfrage({"bereiche": {"x; DROP TABLE sterne": [0, 1]}}, 10)
+
+
+def test_stichprobe_und_nachladen_ohne_doppelte(katalog):
+    # Übersicht: von "nah" nur ~10 % (anteil_uebersicht), auf 30 Sterne begrenzt
+    erst, gesamt, grenze = katalog.abfrage({}, 30, uebersicht=True)
+    assert len(erst) == 30 and grenze is not None
+    assert len(erst) < 0.2 * gesamt
+    # Nachladen: genau der Rest, keine Doppelten
+    rest, _, _ = katalog.abfrage({"ab_zufall": grenze}, 10_000)
+    assert set(erst["source_id"]).isdisjoint(rest["source_id"])
+    assert len(erst) + len(rest) == gesamt
+    # Ganze Übersicht geliefert (Grenze 1.0): Nachladen bringt nur Sterne außerhalb des Anteils
+    alle_ueb, _, keine_grenze = katalog.abfrage({}, 10_000, uebersicht=True)
+    assert keine_grenze is None and len(alle_ueb) == gesamt          # passt alles rein -> alles
+
+
+def test_enger_filter_liefert_alle_treffer(katalog):
+    # Wenige Treffer (< Limit) kommen vollständig, nicht nur als 10-%-Anteil
+    df, gesamt, grenze = katalog.abfrage({"bereiche": {"distanz_pc": [None, 15]}}, 10_000, uebersicht=True)
+    assert len(df) == gesamt and grenze is None
+
+
+def test_sterne_mit_ids(katalog):
+    df, _, _ = katalog.abfrage({}, 5)
+    ids = [int(i) for i in df["source_id"]]
+    assert katalog.sterne_mit_ids(ids + [42]) == set(ids)
+
+
+# ---------------------------------------------------------------- Binärformat
+def test_binaer_hin_und_zurueck():
+    ids = np.array([5853498713190525696, 1, 6412595290592307840], dtype=np.int64)
+    daten = binaer.kodiere({"anzahl": 3, "text": "äöü"}, {
+        "id": ("i8", ids), "x": ("f4", [1.5, -2, 3]), "flags": ("u1", [0, 1, 255])})
+    kopf, spalten = binaer.dekodiere(daten)
+    assert kopf["anzahl"] == 3 and kopf["text"] == "äöü"
+    assert spalten["id"].tolist() == ids.tolist()                     # 19 Stellen exakt
+    assert spalten["x"].tolist() == [1.5, -2.0, 3.0]
+    assert spalten["flags"].tolist() == [0, 1, 255]
+
+
+# ---------------------------------------------------------------- Download
+def warte(bedingung, max_s=60):
+    ende = time.time() + max_s
+    while time.time() < ende:
+        if bedingung():
+            return
+        time.sleep(0.05)
+    raise TimeoutError
+
+
+def test_download_pausiert_bei_429_und_setzt_fort(tmp_path, monkeypatch):
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))   # 12 Kacheln je Schicht
+    k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]          # nur "nah"
+    aufrufe = {"n": 0}
+
+    def ersatz_archiv(adql, **kw):
+        aufrufe["n"] += 1
+        if aufrufe["n"] == 6 and not aufrufe.get("schon_ueberlastet"):
+            aufrufe["schon_ueberlastet"] = True
+            raise archiv.ArchivUeberlastet("Archiv überlastet (Test)")
+        df = bj_kachel(20, seed=aufrufe["n"])
+        df["source_id"] += aufrufe["n"] * 10**9                        # verschiedene IDs je Kachel
+        return df
+
+    monkeypatch.setattr(archiv, "lade_kachel", ersatz_archiv)
+    g = GalaxisDienst(k)
+    g.starte_download()
+    d = g.downloads["dr3"]
+    warte(lambda: d.status not in ("laeuft", "wartet"))
+    assert d.status == "pausiert" and "überlastet" in d.meldung
+    assert len(g.kataloge["dr3"].vorhandene_kacheln("nah")) == 5       # 5 geschafft, dann Pause
+
+    g.starte_download()                                                # später fortsetzen
+    warte(lambda: d.status not in ("laeuft", "wartet"))
+    assert d.status == "fertig"
+    assert len(g.kataloge["dr3"].vorhandene_kacheln("nah")) == 12
+    assert g.kataloge["dr4"].vorhandene_kacheln("nah") == set()       # DR4 bleibt unberührt
+    assert aufrufe["n"] == 6 + 7                                       # keine Kachel doppelt geladen
+
+
+# ---------------------------------------------------------------- API mit Demo-Galaxis
+@pytest.fixture(scope="module")
+def api(tmp_path_factory):
+    from fastapi.testclient import TestClient
+    from webapp.server import erstelle_app
+    tmp = tmp_path_factory.mktemp("galaxis_api")
+    app = erstelle_app(str(konfig_mit_tmp(tmp)))
+    client = TestClient(app)
+    assert client.post("/api/galaxis/demo").status_code == 200
+    warte(lambda: client.get("/api/galaxis/status").json()["demo_status"] != "laeuft", 180)
+    assert client.get("/api/galaxis/status").json()["demo_status"] == "fertig"
+    return client
+
+
+def hole_sterne(client, filter_=None):
+    antwort = client.post("/api/galaxis/sterne?quelle=demo", json=filter_ or {})
+    assert antwort.status_code == 200, antwort.text
+    return binaer.dekodiere(antwort.content)
+
+
+def test_api_demo_sterne(api):
+    kopf, s = hole_sterne(api)
+    assert kopf["anzahl"] == len(s["id"]) > 1000
+    assert kopf["gesamt"] >= kopf["anzahl"]
+    assert np.isfinite(s["x"]).all()
+    entfernung = np.sqrt(s["x"] ** 2 + s["y"] ** 2 + s["z"] ** 2)
+    assert entfernung.max() > 3000                     # die Demo reicht weit in die Galaxis
+    assert (s["flags"] > 0).sum() > 0                  # Detektoren haben etwas markiert
+
+
+def test_api_filter_und_detail(api):
+    _, s = hole_sterne(api, {"bereiche": {"distanz_pc": [None, 100]}})
+    assert (s["distanz_pc"] <= 100.01).all()
+    kopf, d = hole_sterne(api, {"box": {"x": 0, "y": 0, "z": 0, "halb": 50}})
+    assert kopf["detail"] and (np.abs(d["x"]) <= 50.01).all()
+    assert api.post("/api/galaxis/sterne?quelle=demo", json={"bereiche": {"geheim": [0, 1]}}).status_code == 422
+    assert api.post("/api/galaxis/sterne?quelle=falsch", json={}).status_code == 422
+
+
+def test_api_stern_details_und_suche(api):
+    _, s = hole_sterne(api, {"flags_maske": 1})          # Infrarot-Treffer
+    sid = str(int(s["id"][0]))
+    d = api.get(f"/api/galaxis/stern/{sid}?quelle=demo").json()
+    assert d["werte"]["source_id"] == sid and d["demo"] is True
+    ir = next(t for t in d["treffer"] if t["detektor"] == "infrarot_ueberschuss")
+    assert ir["natuerlich"]
+    assert ir["werte"]["staerke_sigma"] > 5          # Detektor-Werte kommen in der Infotafel an
+    assert api.get(f"/api/galaxis/suche?quelle=demo&q={sid}").json()["source_id"] == sid
+    assert "hinweis" in api.get(f"/api/galaxis/stern/{sid}/live?quelle=demo").json()
+    assert api.get("/api/galaxis/stern/1?quelle=demo").status_code == 404
+
+
+def test_api_export(api):
+    antwort = api.post("/api/galaxis/export?quelle=demo", json={"bereiche": {"distanz_pc": [None, 30]}})
+    with zipfile.ZipFile(io.BytesIO(antwort.content)) as z:
+        meta = json.loads(z.read("metadaten.json"))
+        csv = pd.read_csv(z.open("sterne.csv"))
+    assert meta["demo"] is True and "Bailer-Jones" in meta["zitierhinweis"]
+    assert len(csv) > 0 and (csv["distanz_pc"] <= 30).all()
+
+
+def test_api_objekte_offline(api, monkeypatch):
+    galaxis = api.app.state.galaxis
+    galaxis._objekte = None
+    monkeypatch.setattr(archiv, "lade_vizier_katalog", lambda o, s, timeout_s=120: archiv.parse_vizier_tsv(VIZIER_ANTWORT).rename(
+        columns={"Name": o["name"], "Rsun": o["entfernung"]}))
+    galaxis._planeten = pd.DataFrame(columns=archiv.PLANETEN_SPALTEN + ["dr3_source_id"])
+    o = api.get("/api/galaxis/objekte").json()
+    assert not o["fehler"]
+    assert {x["typ"] for x in o["objekte"]} >= {"sternhaufen", "pulsar"}
+
+
+def test_namen_normierung():
+    from webapp.galaxis import GalaxisDienst
+    n = GalaxisDienst._normiere
+    assert n("Cl Melotte  25") == n("Melotte_25".replace("_", " ")) == n("Melotte 25") == "melotte25"
+    assert n("NAME Hyades") == "hyades"
+    assert n("PSR J0437-4715") == n("J0437-4715")
+
+
+
+# ---------------------------------------------------------------- DR4 in der Galaxis
+@pytest.fixture(scope="module")
+def konfig_dr4():
+    return lade_konfiguration(PROJEKT / "config_dr4.toml")
+
+
+def test_dr4_kachel_abfrage_ueber_bruecke(konfig, konfig_dr4):
+    g = konfig["galaxis"]
+    nah = archiv.baue_kachel_abfrage(schicht(konfig, "nah"), konfig_dr4["abfrage"], g, 1, 2)
+    assert "FROM gaiadr4.gaia_source AS g" in nah
+    assert "LEFT OUTER JOIN gaiadr4.dr3_neighbourhood AS n" in nah and "n.probable_match = 'True'" in nah
+    assert "ON n.dr3_source_id = x.source_id" in nah                  # WISE über den DR3-Partner
+    assert "unreliable_astrometry = 'False'" in nah                    # Qualitätsbedingung
+    fern = archiv.baue_kachel_abfrage(schicht(konfig, "fern"), konfig_dr4["abfrage"], g, 1, 2)
+    assert "\nJOIN gaiadr4.dr3_neighbourhood AS n" in fern               # ohne Partner keine Entfernung
+    assert "ON n.dr3_source_id = d.source_id" in fern
+    dr3 = archiv.baue_kachel_abfrage(schicht(konfig, "nah"), konfig["abfrage"], g, 1, 2)
+    assert "dr3_neighbourhood" not in dr3 and "ON g.source_id = x.source_id" in dr3
+
+
+def test_dr4_kachel_naechster_dr3_partner(konfig):
+    roh = bj_kachel(3)
+    roh = pd.concat([roh, roh.iloc[[0]]], ignore_index=True)           # Stern 0 doppelt (zwei Partner)
+    roh["dr3_source_id"] = pd.array([111, 222, 333, 444], dtype="Int64")
+    roh["dr3_abstand"] = [0.9, 0.1, 0.1, 0.05]
+    df = bereite_kachel_auf(roh, schicht(konfig, "nah"), konfig["galaxis"]["r0_pc"])
+    assert len(df) == 3 and df["source_id"].is_unique
+    erster = df[df["source_id"] == roh.loc[0, "source_id"]].iloc[0]
+    assert erster["dr3_source_id"] == 444                              # der nähere Partner
+    # DR3-Kachel ohne Brücke: dr3_source_id = eigene Nummer
+    df3 = bereite_kachel_auf(bj_kachel(3), schicht(konfig, "nah"), konfig["galaxis"]["r0_pc"])
+    assert (df3["dr3_source_id"].astype("int64") == df3["source_id"]).all()
+
+
+def test_dr4_planeten_ueber_dr3_nummer(tmp_path, konfig):
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path))
+    g = GalaxisDienst(k)
+    roh = bj_kachel(5)
+    roh["dr3_source_id"] = pd.array(roh["source_id"] + 10**12, dtype="Int64")   # DR4-ID != DR3-ID
+    roh["dr3_abstand"] = 0.1
+    g.kataloge["dr4"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0))
+    wirt_dr4 = int(roh.loc[2, "source_id"])
+    wirt_dr3 = int(roh.loc[2, "dr3_source_id"])
+    g._planeten = archiv.ergaenze_dr3_nummer(pd.DataFrame({
+        "pl_name": ["Test b"], "hostname": ["Test"], "gaia_dr3_id": [f"Gaia DR3 {wirt_dr3}"], "sy_dist": [20.0],
+        "ra": [1.0], "dec": [2.0], "pl_orbsmax": [1.0], "pl_orbper": [365.0], "pl_orbeccen": [0.0],
+        "pl_rade": [1.0], "pl_bmasse": [1.0], "pl_eqt": [255.0], "discoverymethod": ["Test"], "disc_year": [2026]}))
+    planeten = g.planeten_im_katalog("dr4")
+    assert [p["stern_id"] for p in planeten] == [str(wirt_dr4)]        # am DR4-Stern, nicht an der DR3-Nummer
+    details = g.stern_json("dr4", wirt_dr4)
+    assert details["release"] == "dr4" and details["werte"]["dr3_source_id"] == str(wirt_dr3)
+    assert f"Gaia+DR3+{wirt_dr3}" in details["links"]["SIMBAD"]
+    assert g.suche("dr4", str(wirt_dr3))["source_id"] == str(wirt_dr4)  # Suche mit DR3-Nummer findet DR4-Stern
+
+
+def test_status_kennt_beide_releases(api):
+    s = api.get("/api/galaxis/status").json()
+    assert set(s["downloads"]) == {"dr3", "dr4"} and set(s["kataloge"]) == {"dr3", "dr4", "demo"}
+    assert s["downloads"]["dr4"]["tabelle"] == "gaiadr4.gaia_source"
+    assert api.post("/api/galaxis/download", json={"aktion": "start", "release": "dr9"}).status_code == 422
+
+
+def test_alte_kacheln_ohne_dr3_spalte(tmp_path, konfig):
+    # So lagen die ersten echten DR3-Kacheln vor (gespeichert vor der DR4-Erweiterung)
+    k = Katalog(tmp_path / "kat", konfig["galaxis"]["schichten"])
+    alt = bereite_kachel_auf(bj_kachel(20), schicht(konfig, "nah"), 8178.0).drop(columns="dr3_source_id")
+    k.speichere_kachel("nah", 0, alt)
+    df, gesamt, _ = k.abfrage({}, 100)
+    assert gesamt == 20 and (df["dr3_source_id"] == df["source_id"]).all()
+    # Gemischt: eine alte und eine neue Kachel
+    neu = bereite_kachel_auf(bj_kachel(20, seed=9), schicht(konfig, "nah"), 8178.0)
+    neu["source_id"] += 10**9
+    neu["dr3_source_id"] = pd.array(neu["source_id"], dtype="Int64")
+    k.speichere_kachel("nah", 1, neu)
+    df, gesamt, _ = k.abfrage({}, 100)
+    assert gesamt == 40 and df["dr3_source_id"].notna().all()
+    assert k.zuordnung_dr3([int(alt["source_id"].iloc[0])]) == {int(alt["source_id"].iloc[0]): int(alt["source_id"].iloc[0])}
+
+
+
+def test_anhalten_mitten_in_einer_kachel(tmp_path, monkeypatch):
+    """Der Anhalten-Knopf muss auch während einer langen Kachel sofort wirken."""
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    gestartet = {"ja": False}
+
+    def lange_kachel(adql, abbrechen=None, **kw):
+        gestartet["ja"] = True
+        while not abbrechen():                         # simuliert eine 30-Minuten-Abfrage
+            time.sleep(0.01)
+        raise archiv.DownloadAbgebrochen("abgebrochen")
+
+    monkeypatch.setattr(archiv, "lade_kachel", lange_kachel)
+    g = GalaxisDienst(k)
+    g.starte_download("dr3")
+    warte(lambda: gestartet["ja"])
+    g.stoppe_download("dr3")
+    assert g.status()["downloads"]["dr3"]["stopp_angefordert"] is True    # sofort sichtbar
+    warte(lambda: g.downloads["dr3"].status == "angehalten", max_s=3)
+    assert g.kataloge["dr3"].vorhandene_kacheln("nah") == set()           # halbe Kachel nicht gespeichert
+    assert g.status()["downloads"]["dr3"]["stopp_angefordert"] is False
+    # Fortsetzen nach dem Anhalten funktioniert
+    monkeypatch.setattr(archiv, "lade_kachel", lambda adql, **kw: bj_kachel(5))
+    g.starte_download("dr3")
+    warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"), max_s=30)
+    assert g.downloads["dr3"].status == "fertig"

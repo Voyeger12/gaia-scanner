@@ -1,0 +1,490 @@
+"""Dienst für den Galaxis-Modus: Kachel-Download, Demo-Galaxis, Objekte, Abfragen.
+
+Drei Kataloge nebeneinander (werden nie vermischt):
+  "dr3"  – Gaia DR3 aus dem Archiv (daten/katalog/)        ("echt" = alter Name, gleichbedeutend)
+  "dr4"  – Gaia DR4 aus dem Archiv (daten/katalog_dr4/), WISE + Entfernungen über die DR3-Brücke
+  "demo" – künstliche Galaxis zum Ausprobieren (daten/katalog_demo/)
+Die Objektkataloge (Sternhaufen, Pulsare …) sind in BEIDEN Fällen echt.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import threading
+import time
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from scanner import archiv, detektoren
+from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis
+from scanner.kacheln import anzahl_kacheln, kachel_bereich
+from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf
+from scanner.konfiguration import lade_konfiguration
+from scanner.objekte import planetensysteme, vereinheitliche
+from scanner.objekttypen import DETEKTOR_INFO
+
+from . import binaer
+from .dienst import DETEKTOR_BITS, ZITIERHINWEIS, ScanVerwaltung, json_wert, live_daten, planeten_als_json
+
+log = logging.getLogger(__name__)
+
+# Zusatzwerte der Detektoren, die pro Stern gespeichert werden (für die Infotafel)
+DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "auf_hauptreihe",
+                  "hr_z", "richtung", "kategorie"]
+
+
+@dataclass
+class DownloadZustand:
+    status: str = "bereit"          # bereit | laeuft | pausiert | angehalten | fertig | fehler
+    meldung: str = ""
+    schicht: str = ""
+    fertig: dict = field(default_factory=dict)       # Schicht -> fertige Kacheln
+    gesamt_kacheln: int = 0
+    gestartet: float = 0.0
+    kacheln_diese_sitzung: int = 0
+    stopp: bool = False
+
+
+class GalaxisDienst:
+    def __init__(self, konfig: dict):
+        self.konfig = konfig
+        self.g = konfig["galaxis"]
+        ordner = Path(self.g["katalog_ordner"])
+        self.kataloge = {
+            "dr3": Katalog(ordner, self.g["schichten"]),
+            "dr4": Katalog(ordner.parent / (ordner.name + "_dr4"), self.g["schichten"]),
+            "demo": Katalog(ordner.parent / (ordner.name + "_demo"), self.g["schichten"]),
+        }
+        # Abfrage-Einstellungen je Release (Tabellennamen, DR3-Brücke, Qualitätsbedingung)
+        releases = konfig.get("webapp", {}).get("releases", {})
+        self.abfrage = {"dr3": konfig["abfrage"]}
+        if "dr4" in releases:
+            self.abfrage["dr4"] = lade_konfiguration(releases["dr4"])["abfrage"]
+        n = anzahl_kacheln(int(self.g["kachel_stufe"]))
+        self.downloads = {r: DownloadZustand(gesamt_kacheln=n) for r in self.abfrage}
+        self.demo_status = "bereit"
+        self._objekte: dict | None = None
+        self._objekte_zeit = 0.0      # wann zuletzt (ggf. unvollständig) geladen
+        self._planeten: pd.DataFrame | None = None
+        self._sperre = threading.Lock()
+        self._arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="galaxis")
+
+    @staticmethod
+    def _quelle(quelle: str) -> str:
+        return "dr3" if quelle == "echt" else quelle          # alter Name bleibt gültig
+
+    def katalog(self, quelle: str) -> Katalog:
+        quelle = self._quelle(quelle)
+        if quelle not in self.kataloge:
+            raise ValueError(f"quelle muss eine von {', '.join(self.kataloge)} sein.")
+        return self.kataloge[quelle]
+
+    def release_von(self, quelle: str) -> str:
+        """Für Demo gelten die DR3-Regeln."""
+        quelle = self._quelle(quelle)
+        return quelle if quelle in self.abfrage else "dr3"
+
+    # ---------------------------------------------------------------- Status
+    def _download_status(self, release: str) -> dict:
+        d = self.downloads[release]
+        for s in self.g["schichten"]:
+            d.fertig[s["name"]] = len(self.kataloge[release].vorhandene_kacheln(s["name"]))
+        dauer = time.time() - d.gestartet if d.status == "laeuft" else 0
+        rest = sum(d.gesamt_kacheln - n for n in d.fertig.values())
+        eta = (dauer / d.kacheln_diese_sitzung * rest) if d.kacheln_diese_sitzung else None
+        return {"status": d.status, "meldung": d.meldung, "schicht": d.schicht, "fertig": d.fertig,
+                "stopp_angefordert": d.stopp and d.status in ("laeuft", "wartet"),
+                "kacheln_pro_schicht": d.gesamt_kacheln, "restzeit_s": eta,
+                "tabelle": self.abfrage[release]["gaia_tabelle"]}
+
+    def status(self) -> dict:
+        r0 = float(self.g["r0_pc"])
+        l, b = np.radians(self.g["sgra_l"]), np.radians(self.g["sgra_b"])
+        return {
+            "downloads": {r: self._download_status(r) for r in self.downloads},
+            "demo_status": self.demo_status,
+            "archiv": archiv.anmelde_status(),
+            "kataloge": {q: k.statistik() for q, k in self.kataloge.items()},
+            "schichten": [{"name": s["name"], "titel": s["titel"], "entfernung": s["entfernung"]}
+                          for s in self.g["schichten"]],
+            "filter_spalten": FILTER_SPALTEN,
+            "objekttypen": {o["typ"]: o["titel"] for o in self.g["objekte"]}
+                           | {"planetensystem": "Planetensysteme (NASA Exoplanet Archive)"},
+            "sgra": {"x": r0 * np.cos(b) * np.cos(l), "y": r0 * np.cos(b) * np.sin(l), "z": r0 * np.sin(b)},
+            "r0_pc": r0,
+            # Für die kosmische Zeitachse (gleiche Formeln wie physik.epizykel_parameter)
+            "bahnmodell": {"v_kreis_kms": self.g["v_kreis_kms"], "sonne_geschw_kms": self.g["sonne_geschw_kms"],
+                           "nu_sonne_pro_myr": self.g["nu_sonne_pro_myr"],
+                           "skalenlaenge_pc": self.g["scheiben_skalenlaenge_pc"]},
+            "max_punkte": {"global": self.g["max_punkte_global"], "detail": self.g["max_punkte_detail"]},
+            "detektoren": {n: {**DETEKTOR_INFO[n], "bit": b} for n, b in DETEKTOR_BITS.items()},
+        }
+
+    # ---------------------------------------------------------------- Download (echt)
+    def starte_download(self, release: str = "dr3") -> None:
+        release = self._quelle(release)
+        if release not in self.downloads:
+            raise ValueError(f"Unbekanntes Release '{release}'.")
+        d = self.downloads[release]
+        if d.status in ("laeuft", "wartet"):
+            return
+        d.stopp = False
+        # Downloads laufen nacheinander (ein Arbeiter) – ein zweiter wartet in der Schlange
+        d.status = "wartet" if any(x.status == "laeuft" for x in self.downloads.values()) else "laeuft"
+        d.meldung = "Wartet, bis der andere Download fertig ist …" if d.status == "wartet" else "Starte …"
+        d.kacheln_diese_sitzung = 0
+        self._arbeiter.submit(self._lade_kacheln, release)
+
+    def stoppe_download(self, release: str = "dr3") -> None:
+        d = self.downloads[self._quelle(release)]
+        if d.status not in ("laeuft", "wartet"):
+            return
+        d.stopp = True
+        # Sofortige Rückmeldung; der Download-Thread bricht den Archiv-Auftrag innerhalb
+        # weniger Sekunden ab (archiv.lade_kachel fragt regelmäßig nach)
+        d.meldung = "Wird angehalten – breche den laufenden Archiv-Auftrag ab …"
+
+    def _lade_kacheln(self, release: str = "dr3") -> None:
+        d, katalog = self.downloads[release], self.kataloge[release]
+        konfig_abfrage = self.abfrage[release]
+        d.status, d.gestartet = "laeuft", time.time()
+        stufe = int(self.g["kachel_stufe"])
+        fehler_in_folge = 0
+        try:
+            for schicht in self.g["schichten"]:
+                d.schicht = schicht["name"]
+                fertig = katalog.vorhandene_kacheln(schicht["name"])
+                for kachel in range(anzahl_kacheln(stufe)):
+                    if kachel in fertig:
+                        continue                       # Fortsetzen: schon da -> überspringen
+                    if d.stopp:
+                        d.status, d.meldung = "angehalten", "Angehalten – 'Fortsetzen' lädt den Rest."
+                        return
+                    von, bis = kachel_bereich(stufe, kachel)
+                    adql = archiv.baue_kachel_abfrage(schicht, konfig_abfrage, self.g, von, bis)
+                    d.meldung = f"{schicht['titel']}: Kachel {kachel + 1}/{anzahl_kacheln(stufe)}"
+                    try:
+                        roh = archiv.lade_kachel(adql, abbrechen=lambda: d.stopp)
+                        fehler_in_folge = 0
+                    except archiv.DownloadAbgebrochen:
+                        d.status, d.meldung = "angehalten", "Angehalten – 'Fortsetzen' lädt den Rest (fertige Kacheln bleiben)."
+                        return
+                    except archiv.ArchivUeberlastet as fehler:
+                        # NICHT erneut versuchen – das würde die Warteschlange nur verlängern
+                        d.status, d.meldung = "pausiert", str(fehler)
+                        return
+                    except Exception as fehler:       # noqa: BLE001
+                        fehler_in_folge += 1
+                        log.warning("Kachel %s/%d fehlgeschlagen: %s", schicht["name"], kachel, fehler)
+                        if fehler_in_folge >= 3:
+                            d.status, d.meldung = "fehler", f"3 Fehler in Folge, angehalten. Letzter: {fehler}"
+                            return
+                        continue
+                    katalog.speichere_kachel(schicht["name"], kachel,
+                                             bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"])))
+                    d.kacheln_diese_sitzung += 1
+            d.meldung = "Alle Kacheln geladen – werte Detektoren aus …"
+            self.werte_detektoren_aus(release)
+            d.status, d.meldung = "fertig", "Katalog vollständig."
+        except Exception as fehler:                   # noqa: BLE001
+            log.exception("Download abgebrochen")
+            d.status, d.meldung = "fehler", str(fehler)
+
+    # ---------------------------------------------------------------- Demo-Galaxis
+    def erzeuge_demo(self) -> None:
+        if self.demo_status == "laeuft":
+            return
+        self.demo_status = "laeuft"
+        self._arbeiter.submit(self._baue_demo)
+
+    def _baue_demo(self) -> None:
+        try:
+            katalog, r0 = self.kataloge["demo"], float(self.g["r0_pc"])
+            schichten = {s["name"]: s for s in self.g["schichten"]}
+            # Nachbarschaft: wie der Scan-Demo, nur größer und dünner besetzt
+            nah = erzeuge_demo_daten(250.0, dichte_pro_pc3=0.004, seed=21)
+            nah["parallax_error"] = nah["parallax"] / nah["parallax_over_error"]
+            fern = erzeuge_demo_galaxis(r0, float(self.g["z_sonne_pc"]))
+            teile = []
+            if "nah" in schichten:
+                teile.append(("nah", nah))
+            if "fern" in schichten:
+                teile.append(("fern", fern))
+            for name, df in teile:
+                # In 12 "Kacheln" aufteilen (Zeilennummern teilen – np.array_split auf einer
+                # Tabelle liefert in neuen numpy-Versionen nackte Arrays ohne Spaltennamen)
+                for k, zeilen in enumerate(np.array_split(np.arange(len(df)), 12)):
+                    katalog.speichere_kachel(name, k, bereite_kachel_auf(df.iloc[zeilen], schichten[name], r0))
+            self.werte_detektoren_aus("demo")
+            self.demo_status = "fertig"
+        except Exception:                             # noqa: BLE001
+            log.exception("Demo-Galaxis fehlgeschlagen")
+            self.demo_status = "fehler"
+
+    # ---------------------------------------------------------------- Detektoren
+    def werte_detektoren_aus(self, quelle: str) -> int:
+        """Lässt die vier Detektoren über die genau gemessenen Sterne (mit WISE) laufen."""
+        katalog = self.katalog(quelle)
+        roh = katalog.daten_fuer_detektoren()
+        if roh.empty:
+            return 0
+        daten = detektoren.bereite_vor(roh, self.konfig["hr_diagramm"])
+        ergebnisse = detektoren.fuehre_alle_aus(daten, self.konfig)
+        flags = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "flags": 0})
+        # hr_z für ALLE Sterne (nicht nur Treffer) – wird in der Infotafel angezeigt
+        werte = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "hr_z": daten["hr_z"]})
+        for name, tabelle in ergebnisse.items():
+            if tabelle.empty:
+                continue
+            treffer = flags["source_id"].isin(tabelle["source_id"])
+            flags.loc[treffer, "flags"] |= DETEKTOR_BITS[name]
+            zusatz = [c for c in DETEKTOR_WERTE if c in tabelle.columns and c not in werte.columns]
+            if zusatz:
+                werte = werte.merge(tabelle[["source_id", *zusatz]], on="source_id", how="left")
+        ergebnis = flags.merge(werte, on="source_id", how="left")
+        for spalte in ("richtung", "kategorie"):
+            if spalte in ergebnis:
+                ergebnis[spalte] = ergebnis[spalte].astype("string")
+        if "auf_hauptreihe" in ergebnis:
+            ergebnis["auf_hauptreihe"] = ergebnis["auf_hauptreihe"].astype("boolean")
+        katalog.speichere_flags(ergebnis, {
+            "ausgewertet_am": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "sterne": int(len(daten)),
+            "treffer": {n: int(len(t)) for n, t in ergebnisse.items()},
+        })
+        return int((flags["flags"] > 0).sum())
+
+    # ---------------------------------------------------------------- Sterne
+    def sterne_binaer(self, quelle: str, filter_: dict) -> bytes:
+        detail = bool(filter_.get("box"))
+        limit = int(self.g["max_punkte_detail" if detail else "max_punkte_global"])
+        katalog = self.katalog(quelle)
+        df, gesamt, grenze = katalog.abfrage(filter_, limit, uebersicht=not detail)
+        planeten = self._planeten_je_stern(quelle)
+        # Planeten hängen an DR3-Nummern (NASA-Katalog) -> über dr3_source_id zuordnen (auch für DR4)
+        anzahl_planeten = (df["dr3_source_id"].astype("float64").map(planeten).fillna(0).astype("uint8")
+                           if len(df) else df["source_id"])
+        quelle = self._quelle(quelle)
+        meta = {"anzahl": int(len(df)), "gesamt": gesamt,
+                # Grenze für das Nachladen: 1.0 = "die ganze Übersicht ist schon geliefert"
+                "zufall_grenze": 1.0 if grenze is None else grenze,
+                "rest_vorhanden": gesamt > len(df), "quelle": quelle, "detail": detail}
+        spalten = {
+            "id": ("i8", df["source_id"].to_numpy(dtype=np.int64)),
+            **{s: ("f4", df[s].to_numpy(dtype=np.float32)) for s in
+               ("x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe")},
+            "flags": ("u1", df["flags"].to_numpy(dtype=np.uint8)),
+            "rv_bekannt": ("u1", df["rv_bekannt"].to_numpy(dtype=np.uint8)),
+            "planeten": ("u1", np.asarray(anzahl_planeten, dtype=np.uint8)),
+        }
+        return binaer.kodiere(meta, spalten)
+
+    # ---------------------------------------------------------------- Objekte & Planeten
+    def objekte(self) -> dict:
+        """Alle Objektkataloge (echt, aus VizieR + NASA), mit Datei-Cache."""
+        with self._sperre:
+            # Vollständig -> immer aus dem Speicher. Unvollständig (ein Katalog fiel aus) ->
+            # höchstens alle 10 Minuten neu versuchen, sonst blockiert jede Suche minutenlang.
+            if self._objekte is not None and (not self._objekte["fehler"] or time.time() - self._objekte_zeit < 600):
+                return self._objekte
+            cache = Path(self.g["katalog_ordner"]) / "objekte"
+            cache.mkdir(parents=True, exist_ok=True)
+            max_alter = float(self.g["objekt_cache_tage"]) * 86400
+            listen, fehler = [], {}
+            for o in self.g["objekte"]:
+                datei = cache / f"{o['typ']}.parquet"
+                try:
+                    if datei.is_file() and time.time() - datei.stat().st_mtime < max_alter:
+                        df = pd.read_parquet(datei)
+                        df["extra"] = df["extra"].map(json.loads)
+                    else:
+                        roh = archiv.lade_vizier_katalog(o, self.g["vizier_spiegel"])
+                        df = vereinheitliche(roh, o)
+                        speicher = df.copy()
+                        speicher["extra"] = speicher["extra"].map(lambda e: json.dumps(e, ensure_ascii=False))
+                        speicher.to_parquet(datei, index=False)
+                    listen.append(df)
+                except Exception as f:                # noqa: BLE001 – ein Katalog darf ausfallen
+                    log.warning("Objektkatalog %s: %s", o["typ"], f)
+                    fehler[o["typ"]] = str(f)
+            try:
+                listen.append(planetensysteme(self._alle_planeten()))
+            except Exception as f:                    # noqa: BLE001
+                fehler["planetensystem"] = str(f)
+            alle = pd.concat(listen, ignore_index=True) if listen else pd.DataFrame()
+            ergebnis = {"objekte": [
+                {"typ": z.typ, "name": z.name, "l": round(float(z.l), 4), "b": round(float(z.b), 4),
+                 "distanz_pc": round(float(z.distanz_pc), 2),
+                 "x": round(float(z.x), 2), "y": round(float(z.y), 2), "z": round(float(z.z), 2),
+                 "extra": {k: json_wert(v) for k, v in (z.extra or {}).items()}}
+                for z in alle.itertuples()], "fehler": fehler}
+            self._objekte, self._objekte_zeit = ergebnis, time.time()
+            return ergebnis
+
+    def _alle_planeten(self) -> pd.DataFrame:
+        if self._planeten is None:
+            self._planeten = archiv.lade_exoplaneten(1e7, self.konfig["exoplaneten"],
+                                                     self.konfig["webapp"]["cache_ordner"])
+        return self._planeten
+
+    def _planeten_je_stern(self, quelle: str) -> dict[int, int]:
+        if self._quelle(quelle) == "demo":
+            return {}
+        try:
+            p = self._alle_planeten()
+        except Exception:                             # noqa: BLE001
+            return {}
+        zahl = p.dropna(subset=["dr3_source_id"]).groupby("dr3_source_id").size()
+        return {int(k): int(v) for k, v in zahl.items()}
+
+    def planeten_im_katalog(self, quelle: str) -> list[dict]:
+        """Planeten, deren Stern im Katalog ist (für Klick auf Stern -> Planetensystem)."""
+        if self._quelle(quelle) == "demo":
+            return []
+        p = self._alle_planeten().dropna(subset=["dr3_source_id"])
+        # DR3-Nummer des Gastgebersterns -> source_id im gewählten Katalog (DR3 oder DR4)
+        zuordnung = self.katalog(quelle).zuordnung_dr3([int(i) for i in p["dr3_source_id"].unique()])
+        p = p[p["dr3_source_id"].astype("int64").isin(zuordnung)]
+        p = p.assign(stern_id=p["dr3_source_id"].astype("int64").map(zuordnung))
+        return planeten_als_json(p)
+
+    # ---------------------------------------------------------------- Einzelner Stern
+    def stern_json(self, quelle: str, source_id: int) -> dict:
+        zeile = self.katalog(quelle).stern(source_id)
+        if zeile is None:
+            raise KeyError(source_id)
+        werte = {k: json_wert(v) for k, v in zeile.items()}
+        werte["source_id"] = str(source_id)
+        dr3 = werte.get("dr3_source_id")
+        werte["dr3_source_id"] = str(int(dr3)) if dr3 is not None else None   # 19 Stellen -> Text
+        werte["ist_weisser_zwerg"] = bool(
+            werte.get("abs_g") is not None and werte.get("bp_rp") is not None
+            and werte["abs_g"] > self.konfig["hr_diagramm"]["wd_steigung"] * werte["bp_rp"]
+            + self.konfig["hr_diagramm"]["wd_achsenabschnitt"])
+        zusatz = self._detektor_werte(quelle, source_id)
+        werte["hr_z"] = zusatz.get("hr_z")
+        treffer = [{"detektor": n, **DETEKTOR_INFO[n], "werte": {**werte, **zusatz}}
+                   for n, bit in DETEKTOR_BITS.items() if int(werte.get("flags") or 0) & bit]
+        planeten = [p for p in self.planeten_im_katalog(quelle) if p["stern_id"] == str(source_id)]
+        quelle = self._quelle(quelle)
+        return {"werte": werte, "treffer": treffer, "planeten": planeten, "release": self.release_von(quelle),
+                "demo": quelle == "demo", "links": ScanVerwaltung.links(werte, werte["dr3_source_id"] if quelle != "demo" else None)}
+
+    def _detektor_werte(self, quelle: str, source_id: int) -> dict:
+        datei = self.katalog(quelle).ordner / "flags.parquet"
+        if not datei.is_file():
+            return {}
+        import duckdb
+        con = duckdb.connect()
+        try:
+            df = con.execute(f"SELECT * FROM read_parquet('{datei.as_posix()}') WHERE source_id = ?",
+                             [int(source_id)]).df()
+        finally:
+            con.close()
+        return {} if df.empty else {k: json_wert(v) for k, v in df.iloc[0].items() if k != "source_id"}
+
+    def live_json(self, quelle: str, source_id: int) -> dict:
+        quelle = self._quelle(quelle)
+        if quelle == "demo":
+            return {"hinweis": "Demo-Stern: Für künstliche Sterne gibt es keine Live-Daten."}
+        zeile = self.katalog(quelle).stern(source_id) or {}
+        dr3 = zeile.get("dr3_source_id")
+        dr3 = str(int(dr3)) if dr3 is not None and dr3 == dr3 else None
+        return live_daten({**self.konfig, "abfrage": self.abfrage[quelle]}, source_id, dr3)
+
+    # ---------------------------------------------------------------- Suche
+    def suche(self, quelle: str, text: str) -> dict:
+        """Reihenfolge: Gaia-Nummer -> Objektname -> Planet -> SIMBAD."""
+        text = text.strip()
+        if not text:
+            return {"gefunden": False, "meldung": "Bitte einen Namen oder eine Nummer eingeben."}
+        katalog = self.katalog(quelle)
+        if text.isdigit():
+            if katalog.stern(int(text)) is not None:
+                return {"gefunden": True, "art": "stern", "source_id": text}
+            treffer = katalog.zuordnung_dr3([int(text)])            # DR3-Nummer im DR4-Katalog?
+            if treffer:
+                return {"gefunden": True, "art": "stern", "source_id": str(treffer[int(text)])}
+
+        klein = text.lower().replace("_", " ")
+        alle_objekte = self.objekte()["objekte"]        # EINMAL holen, nicht pro Schleife
+        for o in alle_objekte:
+            namen = [o["name"].lower()] + ([str(o["extra"].get("Name", "")).lower()] if o["extra"].get("Name") else [])
+            if klein in namen:
+                return {"gefunden": True, "art": "objekt", "objekt": o}
+        for o in alle_objekte:
+            if o["typ"] == "planetensystem" and any(klein == p.lower() for p in o["extra"].get("planeten", [])):
+                return {"gefunden": True, "art": "objekt", "objekt": o, "planet": text}
+
+        try:
+            info = archiv.frage_sesame(text, self.konfig["simbad"])
+        except Exception as fehler:                  # noqa: BLE001
+            return {"gefunden": False, "meldung": f"SIMBAD nicht erreichbar: {fehler}"}
+        if not info:
+            return {"gefunden": False, "meldung": f"SIMBAD kennt '{text}' nicht."}
+        name = info.get("hauptname", text)
+        # SIMBAD kennt viele Namen pro Objekt ("Hyades" = "Cl Melotte 25" = "Melotte_25" …).
+        # Passt einer davon zu einem Objekt in unseren Katalogen, nehmen wir das.
+        objekt = self._objekt_mit_namen([name, *info.get("namen", [])])
+        if objekt:
+            return {"gefunden": True, "art": "objekt", "objekt": objekt, "name": name}
+        dr3 = info.get("dr3_source_id")
+        if dr3 is not None and self._quelle(quelle) != "demo":
+            treffer = katalog.zuordnung_dr3([int(dr3)])
+            if treffer:
+                return {"gefunden": True, "art": "stern", "source_id": str(treffer[int(dr3)]), "name": name}
+        if info.get("parallaxe") and info["parallaxe"] > 0 and "ra" in info:
+            # Nicht im Katalog, aber Position bekannt -> dorthin fliegen
+            from astropy import units as u
+            from astropy.coordinates import SkyCoord
+            gal = SkyCoord(ra=info["ra"] * u.deg, dec=info["dec"] * u.deg).galactic
+            d = 1000.0 / info["parallaxe"]
+            lr, br = np.radians(gal.l.deg), np.radians(gal.b.deg)
+            return {"gefunden": True, "art": "ort", "name": name, "typ": info.get("objekttyp"),
+                    "ort": {"x": d * np.cos(br) * np.cos(lr), "y": d * np.cos(br) * np.sin(lr), "z": d * np.sin(br)},
+                    "meldung": f"'{name}' ist nicht im geladenen Katalog – zeige seine Position ({d:,.0f} pc).".replace(",", ".")}
+        return {"gefunden": False, "meldung": f"'{name}' gefunden, aber ohne Entfernung – kann nicht in 3D gezeigt werden."}
+
+    @staticmethod
+    def _normiere(name: str) -> str:
+        """'Cl Melotte  25' / 'Melotte_25' / 'NAME Hyades' -> 'melotte25' / 'hyades'."""
+        n = str(name).strip()
+        for vorsilbe in ("NAME ", "Cl ", "Cl* ", "* ", "V* ", "PSR "):
+            if n.startswith(vorsilbe):
+                n = n[len(vorsilbe):]
+        return "".join(ch for ch in n.lower() if ch.isalnum() or ch in "+-.")
+
+    def _objekt_mit_namen(self, namen: list[str]) -> dict | None:
+        gesucht = {self._normiere(n) for n in namen if n}
+        for o in self.objekte()["objekte"]:
+            kandidaten = [o["name"], str(o["extra"].get("Name") or "")]
+            if any(self._normiere(k) in gesucht for k in kandidaten if k):
+                return o
+        return None
+
+    # ---------------------------------------------------------------- Export
+    def export_zip(self, quelle: str, filter_: dict) -> bytes:
+        katalog = self.katalog(quelle)
+        puffer = io.BytesIO()
+        with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("metadaten.json", json.dumps({
+                "programm": "Gaia-Scanner (Galaxis-Modus)",
+                "exportiert_am": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "quelle": self._quelle(quelle), "demo": self._quelle(quelle) == "demo", "filter": filter_,
+                "schichten": self.g["schichten"],
+                "adql_vorlage": archiv.baue_kachel_abfrage(self.g["schichten"][0], self.abfrage[self.release_von(quelle)],
+                                                           self.g, 0, 0).replace(
+                    "BETWEEN 0 AND 0", "BETWEEN <kachel_von> AND <kachel_bis>"),
+                "katalog": katalog.statistik(),
+                "zitierhinweis": ZITIERHINWEIS + " Distances: Bailer-Jones et al. (2021), AJ 161, 147.",
+            }, indent=2, ensure_ascii=False, default=str))
+            z.writestr("sterne.csv", katalog.export_csv(filter_, 1_000_000))
+        return puffer.getvalue()

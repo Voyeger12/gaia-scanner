@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gaia Scanner</title>
+  <meta name="description" content="3D-Karte der Milchstraße mit ESA-Gaia-Daten und einer skeptischen Suche nach Technosignaturen." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' fill='%2307080a' stroke='%23f2a93b' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23f2a93b'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root { --bg: #07080a; --flaeche: #0c0e11; --flaeche-2: #11141a; --linie: #1d222a; --linie-hell: #2b323c;
+      --text: #d8dde5; --text-2: #9aa3af; --text-3: #5d6672; --signal: #f2a93b; --daten: #5ec8e5;
+      --schrift: "IBM Plex Sans Condensed", system-ui, sans-serif; --mono: "IBM Plex Mono", monospace; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--schrift); font-size: 16px; line-height: 1.6; }
+    a { color: var(--daten); }
+    header { border-bottom: 1px solid var(--linie); background: var(--flaeche); }
+    .breite { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+    .leiste { display: flex; align-items: center; gap: 16px; height: 52px; }
+    .marke { font-family: var(--mono); font-weight: 600; letter-spacing: .18em; display: flex; align-items: center; gap: 10px; }
+    .marke b { color: var(--signal); }
+    .zeichen { width: 14px; height: 14px; border: 1.5px solid var(--signal); position: relative; }
+    .zeichen::after { content: ""; position: absolute; inset: 3px; background: var(--signal); }
+    .leiste nav { margin-left: auto; display: flex; gap: 18px; font-size: 13px; text-transform: uppercase; letter-spacing: .1em; }
+    .leiste nav a { color: var(--text-2); text-decoration: none; }
+    .leiste nav a:hover { color: var(--text); }
+    .held { padding: 56px 0 28px; }
+    .held i { font-style: normal; font-family: var(--mono); color: var(--text-3); font-size: 13px; }
+    h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.15; margin: 10px 0 14px; font-weight: 600; }
+    .einleitung { color: var(--text-2); font-size: 18px; max-width: 760px; }
+    .knoepfe { display: flex; gap: 10px; flex-wrap: wrap; margin: 26px 0; }
+    .knopf { display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border: 1px solid var(--linie-hell); color: var(--text);
+      text-decoration: none; text-transform: uppercase; letter-spacing: .09em; font-size: 13px; font-weight: 500; }
+    .knopf:hover { border-color: var(--text-3); }
+    .knopf.haupt { background: var(--signal); border-color: var(--signal); color: #160f03; font-weight: 600;
+      clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%); }
+    .bild { border: 1px solid var(--linie-hell); display: block; width: 100%; height: auto; }
+    .hinweis { border-left: 3px solid var(--signal); background: var(--flaeche); padding: 12px 16px; color: var(--text-2); margin: 28px 0; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .18em; color: var(--text-2); font-weight: 500;
+      display: flex; align-items: center; gap: 10px; margin: 56px 0 18px; }
+    h2 i { font-style: normal; font-family: var(--mono); color: var(--signal); }
+    h2::after { content: ""; flex: 1; height: 1px; background: var(--linie); }
+    .raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1px; background: var(--linie); border: 1px solid var(--linie); }
+    .zelle { background: var(--flaeche); padding: 16px 18px; }
+    .zelle b { display: block; margin-bottom: 4px; }
+    .zelle span { color: var(--text-2); font-size: 14px; }
+    .galerie { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    figure { margin: 0; }
+    figcaption { font-size: 13px; color: var(--text-3); margin-top: 6px; }
+    ol.schritte { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 1px; background: var(--linie); border: 1px solid var(--linie); }
+    ol.schritte li { counter-increment: s; background: var(--flaeche); padding: 14px 18px 14px 56px; position: relative; }
+    ol.schritte li::before { content: "0" counter(s); position: absolute; left: 18px; top: 14px; font-family: var(--mono); color: var(--signal); }
+    code, pre { font-family: var(--mono); font-size: 13px; }
+    pre { background: var(--flaeche-2); border: 1px solid var(--linie); padding: 12px 14px; overflow-x: auto; margin: 8px 0 0; }
+    footer { border-top: 1px solid var(--linie); margin-top: 64px; padding: 24px 0 40px; color: var(--text-3); font-size: 13px; }
+    @media (max-width: 640px) { .leiste nav { display: none; } }
+  </style>
+</head>
+<body>
+<header>
+  <div class="breite leiste">
+    <span class="marke"><span class="zeichen"></span>GAIA<b>/</b>SCANNER</span>
+    <nav><a href="#funktionen">Funktionen</a><a href="#bilder">Bilder</a><a href="#installation">Installation</a><a href="https://github.com/Voyeger12/gaia-scanner">GitHub</a></nav>
+  </div>
+</header>
+
+<main class="breite">
+  <section class="held">
+    <i>v2 · ESA Gaia DR3/DR4 · AllWISE · VizieR · NASA Exoplanet Archive · Open Source (MIT)</i>
+    <h1>Die Milchstraße in 3D –<br />mit einer skeptischen Suche nach Technosignaturen</h1>
+    <p class="einleitung">Gaia Scanner zeigt echte Messungen der ESA-Raumsonde Gaia als interaktive Karte, sucht mit vier Detektoren
+      nach statistischen Auffälligkeiten (z. B. Infrarot-Überschuss, wie ihn die Abwärme einer Dyson-Sphäre erzeugen würde) –
+      und prüft jeden Treffer automatisch auf die wahrscheinlichste natürliche Erklärung.</p>
+    <div class="knoepfe">
+      <a class="knopf haupt" href="https://github.com/Voyeger12/gaia-scanner/archive/refs/heads/main.zip">Download (ZIP)</a>
+      <a class="knopf" href="https://github.com/Voyeger12/gaia-scanner">Quellcode auf GitHub</a>
+      <a class="knopf" href="#installation">Installation</a>
+    </div>
+    <img class="bild" src="bilder/02_galaxis_zentrum.png" alt="Galaxis-Ansicht mit dem galaktischen Zentrum Sgr A* als Mittelpunkt" width="1600" height="900" />
+    <div class="hinweis">Ein Treffer bedeutet <b>„statistisch ungewöhnlich“</b> – nicht „unerklärlich“ und nicht „außerirdisch“.
+      Fast jeder Infrarot-Überschuss stammt von Staubscheiben, jungen Sternen, Hintergrundgalaxien oder Messartefakten.
+      Das Werkzeug hilft, Kandidaten systematisch auszusortieren.</div>
+  </section>
+
+  <h2 id="funktionen"><i>01</i>Funktionen</h2>
+  <div class="raster">
+    <div class="zelle"><b>Galaxis-Karte</b><span>Gaia DR3 oder DR4, Mittelpunkt Sonne oder Sgr A*, Millionen Sterne durch Stichprobe + Nachladen beim Zoomen.</span></div>
+    <div class="zelle"><b>Echte Objektkataloge</b><span>~7 000 Sternhaufen, Kugelsternhaufen, Spiralarm-Maser, ~2 500 Pulsare, ~4 800 Planetensysteme – anklickbar.</span></div>
+    <div class="zelle"><b>Vier Detektoren</b><span>Infrarot-Überschuss (WISE), unsichtbare Begleiter (RUWE), Schnellläufer, HR-Diagramm-Sonderlinge.</span></div>
+    <div class="zelle"><b>Kandidaten-Prüfung</b><span>SIMBAD-Typ, ausgedehnte WISE-Quelle, mehrdeutige Zuordnung, Signalstärke, helle Nachbarn, Gaia-Klassifikation – plus Status und Notizen.</span></div>
+    <div class="zelle"><b>Kosmische Zeitachse</b><span>±300 000 Jahre geradlinig oder bis ±1 Mrd. Jahre im Bahnmodell (Epizykel-Näherung).</span></div>
+    <div class="zelle"><b>Reproduzierbar</b><span>Exporte mit exakter ADQL-Abfrage, Zeitpunkt, Parametern und Zitierhinweisen; teilbare Ansichten per Link.</span></div>
+  </div>
+
+  <h2 id="bilder"><i>02</i>Bilder</h2>
+  <div class="galerie">
+    <figure><img class="bild" src="bilder/04_kosmische_zeitachse.png" alt="Kosmische Zeitachse nach 250 Millionen Jahren" loading="lazy" /><figcaption>Kosmische Zeitachse: +250 Mio. Jahre – Sterngruppen werden durch die differentielle Rotation zu Bögen.</figcaption></figure>
+    <figure><img class="bild" src="bilder/06_kandidaten_pruefung.png" alt="Kandidaten-Prüfung" loading="lazy" /><figcaption>Kandidaten-Prüfung: Treffer, natürliche Erklärung, Einzelprüfungen, Entscheidung.</figcaption></figure>
+    <figure><img class="bild" src="bilder/03_plejaden.png" alt="Infotafel der Plejaden" loading="lazy" /><figcaption>Objekt-Infotafel: die Plejaden aus dem Katalog von Hunt &amp; Reffert (2023).</figcaption></figure>
+    <figure><img class="bild" src="bilder/05_planetensystem.png" alt="Planetensystem" loading="lazy" /><figcaption>Planetensysteme mit anklickbaren Planeten (Bahnen schematisch).</figcaption></figure>
+    <figure><img class="bild" src="bilder/07_filter.png" alt="Filter" loading="lazy" /><figcaption>Filter mit Vorlagen, Schichten und Wertebereichen.</figcaption></figure>
+    <figure><img class="bild" src="bilder/01_start.png" alt="Startbildschirm" loading="lazy" /><figcaption>Startbildschirm.</figcaption></figure>
+  </div>
+
+  <h2 id="installation"><i>03</i>Installation</h2>
+  <ol class="schritte">
+    <li><b>Python 3.10+ installieren</b> – <a href="https://www.python.org/downloads/">python.org</a> (Windows: „Add python.exe to PATH“ anhaken). Node.js ist nicht nötig.</li>
+    <li><b>Herunterladen</b> – <a href="https://github.com/Voyeger12/gaia-scanner/archive/refs/heads/main.zip">ZIP</a> entpacken oder
+      <pre>git clone https://github.com/Voyeger12/gaia-scanner.git</pre></li>
+    <li><b>Starten</b> – Windows: Doppelklick auf <code>start.bat</code> · macOS/Linux: <code>./start.sh</code>.
+      Beim ersten Start wird alles eingerichtet; danach öffnet sich <code>http://127.0.0.1:8000</code>.</li>
+    <li><b>Optional: ESA-Konto</b> – für eine eigene Warteschlange im Gaia-Archiv
+      (<a href="https://www.cosmos.esa.int/web/gaia-users/register">kostenlos registrieren</a>), dann in der App oben rechts „Anmelden“.</li>
+  </ol>
+  <p class="einleitung" style="font-size:15px;margin-top:16px">Die App läuft lokal auf deinem Rechner und lädt die Daten direkt von den Archiven.
+    Diese Seite ist nur die Projektbeschreibung – eine Online-Version gibt es nicht, weil die Archiv-Abfragen einen lokalen Python-Server brauchen.</p>
+
+  <h2><i>04</i>Quellen</h2>
+  <p style="color:var(--text-2);font-size:14px">Daten: ESA Gaia (DPAC), NASA WISE/AllWISE, Bailer-Jones et al. 2021, Hunt &amp; Reffert 2023, Harris (2010),
+    Reid et al. 2019, ATNF-Pulsarkatalog, NASA Exoplanet Archive, SIMBAD/VizieR (CDS Strasbourg). Methode angelehnt an Project Hephaistos
+    (Suazo et al. 2024). Vollständige Zitierhinweise im <a href="https://github.com/Voyeger12/gaia-scanner#quellen-und-zitierhinweise">README</a>.</p>
+</main>
+
+<footer>
+  <div class="breite">Gaia Scanner · Open Source (MIT) · Lern- und Hobbyprojekt, nicht mit der ESA verbunden. Screenshots zeigen Demo-Daten und öffentliche Kataloge.</div>
+</footer>
+</body>
+</html>

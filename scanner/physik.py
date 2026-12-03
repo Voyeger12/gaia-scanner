@@ -227,7 +227,8 @@ def mittelebene_z(x, sgra, z_sonne_pc: float):
 
 def epizykel_parameter(x, y, z, vx, vy, vz, sgra, v_sonne_kms, v_kreis_kms: float,
                        nu_sonne_pro_myr: float, r0_pc: float, skalenlaenge_pc: float,
-                       steigung_kms_pro_pc: float = 0.0, z_sonne_pc: float | None = None) -> dict:
+                       steigung_kms_pro_pc: float = 0.0, z_sonne_pc: float | None = None,
+                       max_hoehe_pc: float | None = None) -> dict:
     """Berechnet aus heutiger Position + Geschwindigkeit die Bahnparameter jedes Sterns.
 
     x, y, z     : sonnenzentriert (pc), wie in der Karte
@@ -237,6 +238,10 @@ def epizykel_parameter(x, y, z, vx, vy, vz, sgra, v_sonne_kms, v_kreis_kms: floa
     v_kreis_kms : Kreisgeschwindigkeit bei der Sonne (Abstand r0_pc)
     steigung_kms_pro_pc : Änderung der Kreisgeschwindigkeit nach außen (0 = flache Kurve)
     z_sonne_pc  : Höhe der Sonne über der Mittelebene (None = Ebene waagrecht durch Sgr A*)
+    max_hoehe_pc: größere senkrechte Schwingung -> nicht darstellbar (Ergebnis "darstellbar")
+
+    "darstellbar" = die Näherung gilt (kleine Abweichung von der Kreisbahn UND kleine senkrechte
+    Schwingung). Für die übrigen Sterne (Halo, rückläufig) liefert das Modell nur einen Ersatz.
     """
     X = np.asarray(x, float) - sgra[0]
     Y = np.asarray(y, float) - sgra[1]
@@ -278,8 +283,10 @@ def epizykel_parameter(x, y, z, vx, vy, vz, sgra, v_sonne_kms, v_kreis_kms: floa
 
     # Vertikale Frequenz: nimmt nach außen ab (Scheibe wird dünner)
     nu = np.clip(nu_sonne_pro_myr * np.exp(-(Rg - r0_pc) / (2 * skalenlaenge_pc)), 0.02, 0.5)
+    zv = vZ / nu
+    darstellbar = gueltig & (np.hypot(Z, zv) < (np.inf if max_hoehe_pc is None else float(max_hoehe_pc)))
     return {"rg": Rg, "phig0": phig0, "s_omega": s * omega, "kappa": kappa, "gamma": gamma, "a": a, "b": b,
-            "z0": Z, "zv": vZ / nu, "nu": nu, "gueltig": gueltig, "z_sonne": z_sonne_pc}
+            "z0": Z, "zv": zv, "nu": nu, "gueltig": gueltig, "darstellbar": darstellbar, "z_sonne": z_sonne_pc}
 
 
 def epizykel_position(p: dict, t_myr: float, sgra) -> tuple:

@@ -67,10 +67,11 @@ const STERN_VERTEX = /* glsl */ `
   uniform float uZeitMyr;     // Zeit in Millionen Jahren (für das Bahnmodell)
   uniform vec3 uSgra;         // Position des galaktischen Zentrums
   uniform float uZSonne;      // Höhe der Sonne über der Mittelebene (die Ebene ist leicht gekippt)
+  uniform vec2 uAusblenden;   // nicht darstellbare Bahnen zwischen diesen Zeiten (Myr) ausblenden
   attribute vec3 aVel;        // km/s
   attribute vec4 aBahnA;      // Rg, Winkel des Führungszentrums, Omega (mit Drehsinn), kappa
   attribute vec4 aBahnB;      // a, b (radiale Schwingung), z0, zv (vertikale Schwingung)
-  attribute vec2 aBahnC;      // vertikale Frequenz, gamma (Verhältnis tangentiale/radiale Auslenkung)
+  attribute vec3 aBahnC;      // vertikale Frequenz, gamma (tangentiale/radiale Auslenkung), darstellbar (1/0)
   attribute vec3 aFarbe;
   attribute float aHell;      // Grundgröße aus der absoluten Helligkeit
   attribute float aMarker;    // -1 = kein Ring, sonst Index der Ringfarbe
@@ -81,7 +82,10 @@ const STERN_VERTEX = /* glsl */ `
   varying float vSicht;
   void main() {
     vec3 p;
+    float sicht = aSicht;
     if (uModus > 0.5) {
+      // Halo-/rückläufige Sterne: die Näherung gilt nicht -> lieber ausblenden als falsch zeigen
+      if (aBahnC.z < 0.5) sicht *= 1.0 - smoothstep(uAusblenden.x, uAusblenden.y, abs(uZeitMyr));
       // Epizykel-Näherung (gleiche Formeln wie physik.epizykel_position)
       float kt = aBahnA.w * uZeitMyr;
       float xr = aBahnB.x * cos(kt) + aBahnB.y * sin(kt);
@@ -104,16 +108,16 @@ const STERN_VERTEX = /* glsl */ `
     // Fokus: Sterne rund um den Mauszeiger werden größer und bekommen einen feinen Ring
     vFokus = 0.0;
     bool ausgewaehlt = fract(float(gl_VertexID) * 0.6180339887) <= uFokusAnteil;    // feste Auswahl, flimmert nicht
-    if (uFokusPx > 0.0 && gl_Position.w > 0.0 && aSicht >= 0.5 && ausgewaehlt) {
+    if (uFokusPx > 0.0 && gl_Position.w > 0.0 && sicht >= 0.5 && ausgewaehlt) {
       vec2 schirm = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * uAufloesung;
       vFokus = 1.0 - smoothstep(0.55 * uFokusPx, uFokusPx, distance(schirm, uMaus));
       kern = mix(kern, max(kern, 3.2), vFokus);
       gesamt = mix(gesamt, max(gesamt, 12.0), vFokus);
     }
     vKern = kern / gesamt;
-    vFarbe = aFarbe; vMarker = aMarker; vSicht = aSicht;
+    vFarbe = aFarbe; vMarker = aMarker; vSicht = sicht;
     gl_PointSize = gesamt * uPixelRatio;
-    if (aSicht <= 0.0) { gl_PointSize = 0.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
+    if (sicht <= 0.001) { gl_PointSize = 0.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
   }`;
 
 // Für das GPU-Picking (picking.ts): exakt dieselbe Position wie beim Zeichnen, dazu die
@@ -121,8 +125,8 @@ const STERN_VERTEX = /* glsl */ `
 // Abgedunkelte (gefilterte) Sterne sind nicht anklickbar – wie bisher.
 const PICK_VERTEX = STERN_VERTEX
   .replace("void main() {", "varying float vPickId;\n  void main() {")
-  .replace("if (aSicht <= 0.0) {",
-    "vPickId = float(gl_VertexID) + 1.0;\n    gl_PointSize = max(kern, aMarker >= 0.0 ? 8.0 : 4.0) * uPixelRatio;\n    if (aSicht < 0.5) {");
+  .replace("if (sicht <= 0.001) {",
+    "vPickId = float(gl_VertexID) + 1.0;\n    gl_PointSize = max(kern, aMarker >= 0.0 ? 8.0 : 4.0) * uPixelRatio;\n    if (sicht < 0.5) {");
 
 const STERN_FRAGMENT = /* glsl */ `
   uniform float uHell;        // Helligkeit der Sterne (Belichtungsautomatik, siehe belichtung.ts)
@@ -460,7 +464,7 @@ export class SternKarte {
         uZeit: { value: 0 }, uPixelRatio: { value: this.renderer.getPixelRatio() },
         uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 }, uMinPx: { value: 1.1 },
         uFokusPx: { value: 0 }, uFokusAnteil: { value: 1 }, uMaus: { value: new THREE.Vector2(-1e6, -1e6) }, uAufloesung: { value: new THREE.Vector2(1, 1) }, uRingPx: { value: 15 }, uRingDeckkraft: { value: 0.9 },
-        uModus: { value: 0 }, uZeitMyr: { value: 0 }, uSgra: { value: new THREE.Vector3(8178, -8, -6.6) }, uZSonne: { value: 20.8 },
+        uModus: { value: 0 }, uZeitMyr: { value: 0 }, uSgra: { value: new THREE.Vector3(8178, -8, -6.6) }, uZSonne: { value: 20.8 }, uAusblenden: { value: new THREE.Vector2(2, 8) },
         uMarkerFarben: { value: Array.from({ length: 6 }, () => new THREE.Color()) },
       },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -471,7 +475,7 @@ export class SternKarte {
       this.ringMaterial = new THREE.ShaderMaterial({
         vertexShader: STERN_VERTEX, fragmentShader: RING_FRAGMENT,
         uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
-          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uZSonne: u.uZSonne, uMarkerFarben: u.uMarkerFarben,
+          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uZSonne: u.uZSonne, uAusblenden: u.uAusblenden, uMarkerFarben: u.uMarkerFarben,
           uRingPx: u.uRingPx, uMinPx: u.uMinPx, uRingDeckkraft: u.uRingDeckkraft,
           uFokusPx: { value: 0 }, uFokusAnteil: u.uFokusAnteil, uMaus: u.uMaus, uAufloesung: u.uAufloesung },
         transparent: true, depthWrite: false, depthTest: false, blending: THREE.NormalBlending,
@@ -483,7 +487,7 @@ export class SternKarte {
       this.picker = new GpuPicker(this.renderer, new THREE.ShaderMaterial({
         vertexShader: PICK_VERTEX, fragmentShader: PICK_FRAGMENT,
         uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
-          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uZSonne: u.uZSonne, uRingPx: u.uRingPx, uMinPx: u.uMinPx,
+          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uZSonne: u.uZSonne, uAusblenden: u.uAusblenden, uRingPx: u.uRingPx, uMinPx: u.uMinPx,
           uFokusPx: { value: 0 }, uFokusAnteil: u.uFokusAnteil, uMaus: u.uMaus, uAufloesung: u.uAufloesung },
         depthTest: true, depthWrite: true, blending: THREE.NoBlending,
       }));
@@ -657,7 +661,7 @@ export class SternKarte {
     this.berechneBahnen();
     geo.setAttribute("aBahnA", new THREE.BufferAttribute(this.bahnA, 4));
     geo.setAttribute("aBahnB", new THREE.BufferAttribute(this.bahnB, 4));
-    geo.setAttribute("aBahnC", new THREE.BufferAttribute(this.bahnC, 2));
+    geo.setAttribute("aBahnC", new THREE.BufferAttribute(this.bahnC, 3));
     geo.setAttribute("aFarbe", new THREE.BufferAttribute(farben, 3));
     geo.setAttribute("aHell", new THREE.BufferAttribute(hell, 1));
     geo.setAttribute("aMarker", new THREE.BufferAttribute(this.marker, 1));
@@ -699,6 +703,7 @@ export class SternKarte {
     this.bahnmodell = m;
     this.material.uniforms.uSgra.value.copy(m.sgra);
     this.material.uniforms.uZSonne.value = m.zSonne;
+    (this.material.uniforms.uAusblenden.value as THREE.Vector2).set(m.ausblenden[0], m.ausblenden[1]);
     if (this.punkte) {
       this.berechneBahnen();
       for (const n of ["aBahnA", "aBahnB", "aBahnC"]) {
@@ -714,7 +719,7 @@ export class SternKarte {
     const n = this.anzahl;
     this.bahnA = new Float32Array(n * 4);
     this.bahnB = new Float32Array(n * 4);
-    this.bahnC = new Float32Array(n * 2);
+    this.bahnC = new Float32Array(n * 3);
     const m = this.bahnmodell;
     if (!m) return;
     for (let i = 0; i < n; i++) {
@@ -722,11 +727,11 @@ export class SternKarte {
         this.vel[i * 3], this.vel[i * 3 + 1], this.vel[i * 3 + 2]);
       this.bahnA.set(q.slice(0, 4), i * 4);
       this.bahnB.set(q.slice(4, 8), i * 4);
-      this.bahnC.set(q.slice(8, 10), i * 2);
+      this.bahnC.set(q.slice(8, 11), i * 3);
     }
     // Die Sonne selbst (Position 0, Geschwindigkeit 0 relativ zu sich) bewegt sich mit
     const sq = bahnParameter(m, 0, 0, 0, 0, 0, 0);
-    this.sonneBahn = { a: Float32Array.from(sq.slice(0, 4)), b: Float32Array.from(sq.slice(4, 8)), c: Float32Array.from(sq.slice(8, 10)) };
+    this.sonneBahn = { a: Float32Array.from(sq.slice(0, 4)), b: Float32Array.from(sq.slice(4, 8)), c: Float32Array.from(sq.slice(8, 11)) };
   }
 
   setzeKameraAnker(anker: KameraAnker): void {
@@ -987,7 +992,7 @@ export class SternKarte {
   /** Position eines Sterns zur aktuellen Animationszeit. */
   positionVon(i: number, ziel = new THREE.Vector3()): THREE.Vector3 {
     if (this.kosmisch) {
-      const p = bahnPunkt(this.bahnA, this.bahnB, i * 4, this.bahnC, i * 2, this.zeitJahre / 1e6, this.bahnmodell!);
+      const p = bahnPunkt(this.bahnA, this.bahnB, i * 4, this.bahnC, i * 3, this.zeitJahre / 1e6, this.bahnmodell!);
       return ziel.set(p.x, p.y, p.z);
     }
     const k = this.zeitJahre * PC_PRO_JAHR_PRO_KMS;

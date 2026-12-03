@@ -156,7 +156,7 @@ export interface GalaxisStatus {
   sgra: { x: number; y: number; z: number };
   r0_pc: number;
   bahnmodell: { v_kreis_kms: number; sonne_geschw_kms: [number, number, number]; nu_sonne_pro_myr: number; skalenlaenge_pc: number;
-    steigung_kms_pro_pc?: number; z_sonne_pc?: number };
+    steigung_kms_pro_pc?: number; z_sonne_pc?: number; max_hoehe_pc?: number; ausblenden_myr?: [number, number] };
   max_punkte: { global: number; detail: number };
   mitbeweger: { radius_pc: number; max_dv_kms: number };
   detektoren: Record<string, DetektorInfo>;

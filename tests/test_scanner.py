@@ -917,3 +917,12 @@ def test_infrarot_vergleicht_ueber_ks(konfig):
     sauber = detektoren.tmass_ks_sauber(pd.DataFrame({"ks_m": [9.0, 3.0, 9.0, np.nan], "tmass_ph_qual": ["AAA", "AAA", "AAC", "AAA"]}),
                                         ["A", "B"], 4.5)
     assert sauber.tolist() == [True, False, False, False]          # gut | überbelichtet | schlechte Qualität | fehlt
+
+
+def test_grenzen_der_bahn_naeherung():
+    # gleiche Fälle wie in bahn.test.ts: Python und Oberfläche müssen übereinstimmen
+    p = physik.epizykel_parameter(np.array([0, 120, 50, 50.0]), np.array([0, -80, 20, 20.0]), np.array([0, 35, 10, 10.0]),
+                                  np.array([0, 25, -40, 20.0]), np.array([0, -12, -480, -30.0]), np.array([0, 8, 30, 150.0]),
+                                  SGRA, SONNE_V, V_KREIS, 0.074, 8178.0, 2600.0, STEIGUNG, Z_SONNE, max_hoehe_pc=1000.0)
+    assert p["darstellbar"].tolist() == [True, True, True, False]      # rückläufig + fast kreisförmig: darstellbar
+    assert p["gueltig"][3]                         # radial in Ordnung – nur die senkrechte Schwingung ist zu groß

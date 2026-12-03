@@ -14,6 +14,8 @@ export interface Bahnmodell {
   vKreis: number;                      // km/s bei der Sonne
   steigung: number;                    // km/s pro pc (Rotationskurve), 0 = flach
   zSonne: number;                      // Höhe der Sonne über der Mittelebene (pc)
+  maxHoehe: number;                    // größere senkrechte Schwingung: Näherung ungültig (pc)
+  ausblenden: [number, number];        // nicht darstellbare Sterne zwischen diesen Zeiten ausblenden (Myr)
   nuSonne: number;                     // 1/Myr
   r0: number;                          // pc
   skalenlaenge: number;                // pc
@@ -48,8 +50,9 @@ function frequenzen(R: number, m: Bahnmodell): [number, number] {
 
 /**
  * Bahnparameter eines Sterns aus heutiger Position (sonnenzentriert, pc) und Geschwindigkeit
- * relativ zur Sonne (km/s). Ergebnis (10 Zahlen):
- *   [Rg, Winkel des Führungszentrums, Omega mit Drehsinn, kappa, a, b, z0, zv, nu, gamma]
+ * relativ zur Sonne (km/s). Ergebnis (11 Zahlen):
+ *   [Rg, Winkel des Führungszentrums, Omega mit Drehsinn, kappa, a, b, z0, zv, nu, gamma, darstellbar (1/0)]
+ * "darstellbar" = 0: die Näherung gilt für diesen Stern nicht (Halo, rückläufig, weit aus der Scheibe).
  */
 export function bahnParameter(m: Bahnmodell, x: number, y: number, z: number, vx: number, vy: number, vz: number): number[] {
   const X = x - m.sgra.x, Y = y - m.sgra.y, Z = z - mittelebeneZ(x, m);
@@ -65,19 +68,22 @@ export function bahnParameter(m: Bahnmodell, x: number, y: number, z: number, vx
   let [omega, kappa] = frequenzen(Rg, m);
   let a = R - Rg, b = vR / kappa;
   // Nur kleine Abweichungen und nicht im Zentrum -> sonst reine Kreisbahn
-  if (!(Math.abs(a) < 0.5 * Rg && Rg > 1000 && Math.hypot(a, b) < 0.5 * Rg)) {
+  const gueltig = Math.abs(a) < 0.5 * Rg && Rg > 1000 && Math.hypot(a, b) < 0.5 * Rg;
+  if (!gueltig) {
     a = 0; b = 0; Rg = R;
     [omega, kappa] = frequenzen(Rg, m);
   }
   const gamma = (2 * omega) / kappa;
   const phig0 = phi - (s * gamma * b) / Rg;
   const nu = Math.min(0.5, Math.max(0.02, m.nuSonne * Math.exp(-(Rg - m.r0) / (2 * m.skalenlaenge))));
-  return [Rg, phig0, s * omega, kappa, a, b, Z, vZ / nu, nu, gamma];
+  const zv = vZ / nu;
+  const darstellbar = gueltig && Math.hypot(Z, zv) < m.maxHoehe ? 1 : 0;
+  return [Rg, phig0, s * omega, kappa, a, b, Z, zv, nu, gamma, darstellbar];
 }
 
 /**
  * Position zur Zeit t (Millionen Jahre). A = [Rg, phig0, Omega, kappa], B = [a, b, z0, zv],
- * C = [nu, gamma] – jeweils ab den Stellen ia (A, B) bzw. ic (C).
+ * C = [nu, gamma, darstellbar] – jeweils ab den Stellen ia (A, B) bzw. ic (C).
  */
 export function bahnPunkt(A: ArrayLike<number>, B: ArrayLike<number>, ia: number, C: ArrayLike<number>, ic: number,
   tMyr: number, m: Bahnmodell): Punkt3 {

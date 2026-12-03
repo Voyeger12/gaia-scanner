@@ -234,6 +234,11 @@ rotationskurve_steigung_kms_pro_kpc = -1.7   # leicht fallende Rotationskurve (E
 sonne_geschw_kms   = [11.1, 248.5, 7.25]     # Sonne um das Zentrum (x, y, z); U, W: Schönrich et al. 2010
 nu_sonne_pro_myr   = 0.074                   # vertikale Schwingung bei der Sonne (Periode ~85 Mio. J.)
 scheiben_skalenlaenge_pc = 2600
+# Grenzen der Näherung: Sterne auf stark exzentrischen Bahnen oder mit großer senkrechter Schwingung (meist Halo) kann das
+# Epizykel-Modell nicht darstellen. Statt sie auf erfundenen Bahnen laufen zu lassen, werden sie auf
+# der kosmischen Zeitachse zwischen diesen Zeiten (Mio. Jahre) ausgeblendet. Genaue Bahn: "Bahn berechnen".
+bahnmodell_max_hoehe_pc = 1000              # senkrechte Schwingung darüber: harmonische Näherung ungültig
+bahnmodell_ausblenden_myr = [2.0, 8.0]
 # Entfernungen für schwach gemessene Sterne: Bailer-Jones et al. (2021), im Gaia-Archiv
 bailer_jones_tabelle = "external.gaiaedr3_distance"
 # VizieR-Server für die Objektkataloge – werden der Reihe nach probiert

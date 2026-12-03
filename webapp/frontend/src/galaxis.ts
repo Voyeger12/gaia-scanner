@@ -95,6 +95,7 @@ export class GalaxisModus {
     if (!b) return null;
     return { sgra: this.sgraPosition, vSonne: b.sonne_geschw_kms, vKreis: b.v_kreis_kms,
       steigung: b.steigung_kms_pro_pc ?? 0, zSonne: b.z_sonne_pc ?? 20.8,
+      maxHoehe: b.max_hoehe_pc ?? 1000, ausblenden: b.ausblenden_myr ?? [2, 8],
       nuSonne: b.nu_sonne_pro_myr, r0: this.r0, skalenlaenge: b.skalenlaenge_pc };
   }
 

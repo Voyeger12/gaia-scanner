@@ -5,7 +5,7 @@ import { aufBahn, bahnParameter, bahnPunkt, fuehrungsradius, kreisgeschwindigkei
 
 const M: Bahnmodell = {
   sgra: { x: 8178, y: -8, z: -6.6 }, vSonne: [11.1, 248.5, 7.25], vKreis: 236.3, steigung: -0.0017,
-  zSonne: 20.8, nuSonne: 0.074, r0: 8178, skalenlaenge: 2600,
+  zSonne: 20.8, nuSonne: 0.074, r0: 8178, skalenlaenge: 2600, maxHoehe: 1000, ausblenden: [2, 8],
 };
 const STERNE = [[0, 0, 0, 0, 0, 0], [120, -80, 35, 25, -12, 8], [-300, 500, -60, -40, 30, -15], [2000, -1500, 100, 60, -80, 20]];
 const PYTHON: [number, number[][]][] = [
@@ -51,5 +51,14 @@ describe("Position auf der genauen Bahn (galpy)", () => {
     expect(aufBahn(punkte, 7.5)).toEqual({ x: 10, y: 15, z: 0 });
     expect(aufBahn(punkte, 11)).toBeNull();
     expect(aufBahn([], 0)).toBeNull();
+  });
+});
+
+describe("Grenzen der Näherung", () => {
+  it("Steile/exzentrische Bahnen gelten als nicht darstellbar, rückläufige Kreisbahnen schon – wie in Python", () => {
+    expect(bahnParameter(M, 0, 0, 0, 0, 0, 0)[10]).toBe(1);                     // Sonne
+    expect(bahnParameter(M, 120, -80, 35, 25, -12, 8)[10]).toBe(1);             // normaler Scheibenstern
+    expect(bahnParameter(M, 50, 20, 10, -40, -480, 30)[10]).toBe(1);            // rückläufig, fast kreisförmig: läuft andersherum
+    expect(bahnParameter(M, 50, 20, 10, 20, -30, 150)[10]).toBe(0);             // schwingt > 1 kpc aus der Scheibe
   });
 });

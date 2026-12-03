@@ -606,7 +606,10 @@ function setzeZeitModus(modus: "nah" | "kosmisch"): void {
 let zeitHinweisNah = "";
 function zeigeZeitHinweis(): void {
   $("#zeit-hinweis").textContent = zeitModus === "kosmisch"
-    ? "Modell: Kreisbahn + Epizykel (flache Rotationskurve 230 km/s), ohne Spiralarme/Balken – zeigt die differentielle Rotation, keine exakte Vorhersage. Objekte ohne Bewegungsdaten werden ab 1 Mio. Jahren ausgeblendet."
+    ? "Gezeigt sind die Sterne, die HEUTE um die Sonne stehen: Mit leicht verschiedenen Umlaufzeiten waren sie früher über die Galaxis "
+      + "verteilt und laufen künftig wieder auseinander – darum treffen sie sich bei 0. Modell: Epizykel-Näherung (leicht fallende "
+      + "Rotationskurve), ohne Spiralarme/Balken. Sterne auf stark exzentrischen oder steilen Bahnen (meist Halo, ~2 %) kann sie nicht darstellen; sie werden ausgeblendet – "
+      + "ihre genaue Bahn zeigt „Bahn berechnen“. Objekte ohne Bewegungsdaten ab 1 Mio. Jahren ausgeblendet."
     : zeitHinweisNah;
 }
 $$("[data-zeitmodus]").forEach((b) => b.addEventListener("click", () => setzeZeitModus(b.dataset.zeitmodus as "nah" | "kosmisch")));

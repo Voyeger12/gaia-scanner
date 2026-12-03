@@ -34,8 +34,8 @@
       <kbd>/</kbd>
     </div>
     <div class="kopf-knoepfe">
-      <a id="export-knopf" class="knopf deaktiviert" title="Alle Ergebnisse + Metadaten als ZIP" data-i18n-title="kopf.exportTitel" data-i18n="kopf.export">Export</a>
-      <button id="anmelde-knopf" class="knopf" title="Beim Gaia-Archiv anmelden (eigene Warteschlange)" data-i18n-title="kopf.anmeldenTitel">
+      <a id="export-knopf" class="knopf deaktiviert nur-lokal" title="Alle Ergebnisse + Metadaten als ZIP" data-i18n-title="kopf.exportTitel" data-i18n="kopf.export">Export</a>
+      <button id="anmelde-knopf" class="knopf nur-lokal" title="Beim Gaia-Archiv anmelden (eigene Warteschlange)" data-i18n-title="kopf.anmeldenTitel">
         <span class="led"></span><span id="anmelde-text" data-i18n="kopf.anmelden">Anmelden</span>
       </button>
       <button id="sprache-knopf" class="knopf quadrat" title="Sprache: English" data-i18n-title="kopf.spracheTitel" data-i18n="kopf.spracheKnopf">EN</button>
@@ -47,21 +47,21 @@
   <aside id="links" class="dock">
     <nav class="reiter">
       <button data-reiter="g-daten" class="aktiv" data-i18n="reiter.g-daten">Daten</button>
-      <button data-reiter="g-filter" data-i18n="reiter.g-filter">Filter</button>
+      <button data-reiter="g-filter" class="nur-lokal" data-i18n="reiter.g-filter">Filter</button>
       <button data-reiter="ebenen" data-i18n="reiter.ebenen">Ebenen</button>
-      <button data-reiter="pruefung" data-i18n="reiter.pruefung">Prüfung</button>
+      <button data-reiter="pruefung" class="nur-lokal" data-i18n="reiter.pruefung">Prüfung</button>
     </nav>
 
     <section data-inhalt="g-daten" class="reiter-inhalt aktiv">
       <h3 class="abschnitt-titel"><i>01</i><span data-i18n="daten.quelle">Quelle</span></h3>
       <div id="g-quelle" class="segment">
         <button data-quelle="dr3" class="aktiv">DR3<small data-i18n="daten.dr3Info">2022 · 1,8 Mrd.</small></button>
-        <button data-quelle="dr4">DR4<small data-i18n="daten.dr4Info">2026 · neu</small></button>
-        <button data-quelle="demo">Demo<small data-i18n="daten.demoInfo">künstlich</small></button>
+        <button data-quelle="dr4" class="nur-lokal">DR4<small data-i18n="daten.dr4Info">2026 · neu</small></button>
+        <button data-quelle="demo" class="nur-lokal">Demo<small data-i18n="daten.demoInfo">künstlich</small></button>
       </div>
       <h3 class="abschnitt-titel"><i>02</i><span data-i18n="daten.katalog">Katalog</span></h3>
       <div id="g-katalog" class="katalog-karte"></div>
-      <div id="g-aktionen" class="knopf-reihe"></div>
+      <div id="g-aktionen" class="knopf-reihe nur-lokal"></div>
       <p id="g-meldung" class="kleingedruckt"></p>
       <details class="erweitert">
         <summary data-i18n="daten.stufeFrage">Was ist Stufe S?</summary>
@@ -253,7 +253,7 @@
       </p>
       <div class="start-wahl">
         <button id="w-galaxis" class="start-option haupt"><i>A</i><b data-i18n="start.galaxis">Galaxis</b><small data-i18n="start.galaxisInfo">Echte Gaia-Daten (DR3/DR4), Kataloge, Filter</small></button>
-        <button id="w-demo" class="start-option"><i>B</i><b>Demo</b><small data-i18n="start.demoInfo">künstliche Galaxis, ohne Archiv – gleiche Funktionen</small></button>
+        <button id="w-demo" class="start-option nur-lokal"><i>B</i><b>Demo</b><small data-i18n="start.demoInfo">künstliche Galaxis, ohne Archiv – gleiche Funktionen</small></button>
       </div>
       <p class="kleingedruckt" data-i18n="start.hinweis">Ein Treffer bedeutet „statistisch ungewöhnlich“ – nicht „unerklärlich“.</p>
     </div>

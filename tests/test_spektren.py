@@ -1,0 +1,82 @@
+"""Tests für die Radialgeschwindigkeiten aus Spektroskopie (scanner/spektren.py + Katalog-Sicht) – ohne Internet."""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+PROJEKT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJEKT))
+sys.path.insert(0, str(PROJEKT / "tests"))
+
+from scanner import spektren  # noqa: E402
+from scanner.katalog import bereite_kachel_auf  # noqa: E402
+from scanner.konfiguration import lade_konfiguration  # noqa: E402
+from scanner.physik import raumgeschwindigkeit_galaktisch  # noqa: E402
+
+APOGEE = {"name": "apogee_dr17", "id": "GaiaEDR3", "rv": "HRV", "fehler": "e_HRV", "streuung": "s_HRV", "besuche": "Nvis",
+          "max_streuung_kms": 1.0, "max_fehler_kms": 5.0, "min_fehler_kms": 0.1}
+
+
+def test_vereinheitliche_mit_qualitaetsschnitten():
+    roh = pd.DataFrame({  # Werte kommen von VizieR als Text
+        "GaiaEDR3": ["4667368899326729856", "", "123", "456", "789", "123", "6000000000000000001"],
+        "HRV": ["10.0", "5.0", "20.0", "30.0", "40.0", "21.0", ""],
+        "e_HRV": ["0.02", "0.1", "0.5", "9.0", "0.3", "0.2", "0.1"],
+        "s_HRV": ["0.1", "0.1", "0.2", "0.1", "3.0", "0.1", "0.1"],
+        "Nvis": ["3", "1", "2", "2", "4", "1", "1"],
+    })
+    df = spektren.vereinheitliche(roh, APOGEE)
+    # leer, Fehler 9 km/s, Doppelstern-Verdacht (Streuung 3 km/s bei 4 Besuchen) und fehlender Wert fallen weg
+    assert sorted(df["source_id"]) == [123, 4667368899326729856]
+    assert df["source_id"].dtype == "int64" and (df["quelle"] == "apogee_dr17").all()
+    zeile = df.set_index("source_id").loc[123]
+    assert zeile["rv"] == 21.0 and zeile["rv_fehler"] == pytest.approx(0.2)       # genauester von zwei Einträgen
+    assert df.set_index("source_id").loc[4667368899326729856, "rv_fehler"] == pytest.approx(0.1)   # Untergrenze
+
+
+def test_nullpunkt_und_kombination():
+    gaia = pd.DataFrame({"source_id": np.arange(100), "radial_velocity": np.linspace(-50, 50, 100)})
+    a = pd.DataFrame({"source_id": np.arange(100), "rv": gaia["radial_velocity"] + 0.3, "rv_fehler": 0.5, "quelle": "a"})
+    versatz, n = spektren.nullpunkt(a, gaia, 30)
+    assert versatz == pytest.approx(0.3) and n == 100
+    assert spektren.nullpunkt(a.head(10), gaia, 30) == (0.0, 10)          # zu wenige Vergleichssterne
+    b = pd.DataFrame({"source_id": [5, 500], "rv": [99.0, 7.0], "rv_fehler": [0.1, 1.0], "quelle": "b"})
+    alle = spektren.kombiniere([a, b], {"a": 0.3, "b": 0.0}).set_index("source_id")
+    assert alle.loc[5, "rv"] == 99.0 and alle.loc[5, "quelle"] == "b"      # der genauere gewinnt
+    assert alle.loc[6, "rv"] == pytest.approx(gaia["radial_velocity"][6])  # Versatz abgezogen
+    assert alle.loc[500, "rv"] == 7.0 and len(alle) == 101
+
+
+def test_katalog_sicht_nimmt_die_beste_radialgeschwindigkeit(tmp_path):
+    """Ohne Gaia-Wert: Spektroskopie-Wert, und die 3D-Bewegung ist dieselbe, als hätte Gaia ihn gemessen."""
+    from test_galaxis import bj_kachel, konfig_mit_tmp, schicht
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    roh = bj_kachel(30, seed=3).reset_index(drop=True)
+    roh["parallax_error"] = 0.05
+    roh.loc[0, "radial_velocity"] = np.nan          # Gaia ohne Wert -> Spektroskopie füllt
+    roh.loc[1, "radial_velocity"] = 12.0            # Gaia mit Wert, Fehler 2 km/s -> APOGEE (0,1) ist genauer
+    roh.loc[2, "radial_velocity"] = 15.0            # Gaia mit Wert, Fehler unbekannt -> Gaia bleibt
+    roh["radial_velocity_error"] = np.nan
+    roh.loc[1, "radial_velocity_error"] = 2.0
+    g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0))
+    ids = [int(roh.loc[i, "source_id"]) for i in range(3)]
+    g._spektren_roh = [pd.DataFrame({"source_id": ids, "rv": [-33.0, 11.0, 50.0], "rv_fehler": [0.2, 0.1, 0.1],
+                                     "quelle": "apogee_dr17"}), pd.DataFrame(columns=spektren.SPALTEN)]
+    g._aktualisiere_rv("dr3")
+    kat = g.kataloge["dr3"]
+    assert kat.rv_spektro_info()["im_katalog"] == 3 and kat.rv_spektro_info()["neu_ohne_gaia"] == 1
+    s0, s1, s2 = (kat.stern(i) for i in ids)
+    assert s0["radial_velocity"] == -33.0 and s0["rv_quelle"] == "apogee_dr17" and np.isnan(s0["rv_gaia"])
+    assert s1["radial_velocity"] == 11.0 and s1["rv_quelle"] == "apogee_dr17" and s1["rv_gaia"] == 12.0
+    assert s2["radial_velocity"] == 15.0 and s2["rv_quelle"] == "gaia"
+    # 3D-Bewegung wie direkt mit dem neuen Wert gerechnet
+    for s, rv in ((s0, -33.0), (s1, 11.0)):
+        erwartet = raumgeschwindigkeit_galaktisch(s["ra"], s["dec"], s["pmra"], s["pmdec"], rv, 1000.0 / s["distanz_pc"])
+        assert [s["vx"], s["vy"], s["vz"]] == pytest.approx([float(v) for v in erwartet], abs=1e-3)
+    # Der Filter "nur mit Radialgeschwindigkeit" zählt den ergänzten Stern mit
+    assert kat.anzahl({"nur_mit_rv": True}) == int(roh["radial_velocity"].notna().sum()) + 1

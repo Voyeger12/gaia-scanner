@@ -1,0 +1,69 @@
+"""Radialgeschwindigkeiten aus Spektroskopie-Durchmusterungen (APOGEE, GALAH) – ergänzen Gaia.
+
+Gaia misst die Radialgeschwindigkeit (Bewegung auf uns zu / von uns weg) nur für hellere Sterne.
+APOGEE DR17 (Abdurro'uf et al. 2022) und GALAH DR3 (Buder et al. 2021) haben eigene Spektren mit
+derselben Gaia-Nummer (EDR3 = DR3) – die Zuordnung ist darum exakt, nicht über die Position geraten.
+
+Ablauf (reine Rechnung, kein Netzwerk – geladen wird in archiv.py):
+  1. vereinheitliche(): je Katalog Spalten source_id, rv, rv_fehler, quelle; Qualitätsschnitte.
+  2. nullpunkt(): jede Durchmusterung misst mit leicht anderem Nullpunkt. Der Versatz zu Gaia wird
+     an den Sternen gemessen, die beide haben (Median), und abgezogen – so passen alle Werte zusammen.
+  3. kombiniere(): je Stern der genaueste Wert.
+Welcher Wert am Ende gilt (Gaia oder Spektroskopie), entscheidet die Katalog-Sicht (katalog.py).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+SPALTEN = ["source_id", "rv", "rv_fehler", "quelle"]
+
+
+def vereinheitliche(roh: pd.DataFrame, k: dict) -> pd.DataFrame:
+    """VizieR-Text-Tabelle -> source_id, rv, rv_fehler (km/s), quelle.
+
+    k: Eintrag aus config.toml [[spektren.kataloge]] (Spaltennamen + Schnitte).
+    Verworfen: keine Gaia-Nummer, kein Wert, Fehler > max_fehler_kms, und (APOGEE) Sterne, deren
+    Geschwindigkeit zwischen den Besuchen stärker streut als max_streuung_kms – das sind meist enge
+    Doppelsterne, ihr Mittelwert ist dann nicht die Bewegung des Systems.
+    """
+    if roh.empty:
+        return pd.DataFrame(columns=SPALTEN)
+    ids = roh[k["id"]].astype(str).str.strip()
+    df = pd.DataFrame({
+        # Exakt als Ganzzahl lesen – über eine Kommazahl (pd.to_numeric) gingen bei 19 Stellen die letzten verloren
+        "source_id": pd.array([int(t) if t.isdigit() and len(t) <= 19 else pd.NA for t in ids], dtype="Int64"),
+        "rv": pd.to_numeric(roh[k["rv"]], errors="coerce"),
+        "rv_fehler": pd.to_numeric(roh[k["fehler"]], errors="coerce"),
+    })
+    ok = df["source_id"].notna() & np.isfinite(df["rv"]) & np.isfinite(df["rv_fehler"]) & (df["rv_fehler"] <= float(k["max_fehler_kms"]))
+    if k.get("streuung"):
+        streuung = pd.to_numeric(roh[k["streuung"]], errors="coerce")
+        besuche = pd.to_numeric(roh[k["besuche"]], errors="coerce") if k.get("besuche") else pd.Series(2, index=roh.index)
+        ok &= ~((besuche > 1) & (streuung > float(k["max_streuung_kms"])))
+    df = df[ok].copy()
+    # Fehlerangaben unter dem Untergrenze sind unrealistisch (Systematik der Kalibrierung)
+    df["rv_fehler"] = np.maximum(df["rv_fehler"], float(k.get("min_fehler_kms", 0.0)))
+    df["quelle"] = k["name"]
+    # Mehrfach beobachtete Sterne: der genaueste Eintrag
+    df = df.sort_values("rv_fehler", kind="stable").drop_duplicates("source_id")
+    return df.astype({"source_id": "int64"})[SPALTEN].reset_index(drop=True)
+
+
+def nullpunkt(spektro: pd.DataFrame, gaia: pd.DataFrame, min_paare: int = 30) -> tuple[float, int]:
+    """(Versatz Durchmusterung − Gaia in km/s, Zahl der Vergleichssterne). Median: robust gegen
+    Doppelsterne und Ausreißer. Zu wenige gemeinsame Sterne -> Versatz 0."""
+    paare = spektro.merge(gaia[["source_id", "radial_velocity"]].dropna(), on="source_id")
+    if len(paare) < min_paare:
+        return 0.0, int(len(paare))
+    return float(np.median(paare["rv"] - paare["radial_velocity"])), int(len(paare))
+
+
+def kombiniere(tabellen: list[pd.DataFrame], versatz: dict[str, float]) -> pd.DataFrame:
+    """Alle Durchmusterungen zusammen, Versatz abgezogen, je Stern der genaueste Wert."""
+    teile = [t.assign(rv=t["rv"] - versatz.get(t["quelle"].iloc[0], 0.0)) for t in tabellen if len(t)]
+    if not teile:
+        return pd.DataFrame(columns=SPALTEN)
+    alle = pd.concat(teile, ignore_index=True)
+    return alle.sort_values("rv_fehler", kind="stable").drop_duplicates("source_id").reset_index(drop=True)

@@ -10,6 +10,8 @@ const WERT_TEXTE: Record<string, Schluessel> = {
   "zu lichtschwach": "wert.zuLichtschwach", "zu hell": "wert.zuHell", "Weißer-Zwerg-Bereich": "wert.wzBereich",
   "extrem schnell": "wert.extremSchnell", "Halo-Stern": "wert.haloStern",
 };
+/** Kurznamen der Spektroskopie-Durchmusterungen (config.toml [[spektren.kataloge]]) */
+const RV_QUELLEN: Record<string, string> = { apogee_dr17: "APOGEE DR17", galah_dr3: "GALAH DR3" };
 export const wertText = (v: unknown): string => (WERT_TEXTE[String(v)] ? t(WERT_TEXTE[String(v)]) : String(v ?? ""));
 
 export interface PanelAktionen {
@@ -103,6 +105,8 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
   ].join("");
 
   const vRad = w.radial_velocity as number | null;
+  /** Herkunft der Radialgeschwindigkeit, wenn sie NICHT von Gaia stammt (Spektroskopie, siehe spektren.py) */
+  const rvHerkunft = (q: string | null) => (q && q !== "gaia" ? ` · ${RV_QUELLEN[q] ?? q}` : "");   // kachel() maskiert
   el.innerHTML = `
     <div class="kopfbereich">
       <button class="mini" data-aktion="schliessen" title="${t("panel.schliessen")}">✕</button>
@@ -126,6 +130,8 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
 
       <div class="abschnitt" id="p-mitbeweger"></div>
 
+      <div class="abschnitt" id="p-gruppen"></div>
+
       <div class="abschnitt" id="p-bahn"></div>
 
       ${d.planeten.length ? `<div class="abschnitt"><h3>${t("panel.planeten")}</h3>${d.planeten.map((p, i) => `
@@ -146,7 +152,7 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
         ${kachel(t("panel.lb"), `${zahl(w.l, 2)}° / ${zahl(w.b, 2)}°`)}
         ${kachel("RA / Dec", `${zahl(w.ra, 4)}° / ${zahl(w.dec, 4)}°`)}
         ${kachel(t("panel.vQuer"), zahl(w.v_tan_kms, 1), "km/s")}
-        ${kachel(t("panel.vRadial"), vRad === null ? t("panel.unbekannt") : zahl(vRad, 1), vRad === null ? "" : "km/s")}
+        ${kachel(t("panel.vRadial"), vRad === null ? t("panel.unbekannt") : zahl(vRad, 1), vRad === null ? "" : `km/s${rvHerkunft(w.rv_quelle as string | null)}`)}
         ${kachel("RUWE", zahl(w.ruwe, 2), (w.ruwe as number) > 1.4 ? t("panel.auffaellig") : t("panel.normal"))}
         ${kachel(t("panel.vertrauen"), w.fidelity === null || w.fidelity === undefined ? "–" : zahl(w.fidelity, 2), w.fidelity === null || w.fidelity === undefined ? t("panel.nochNichtGeladen") : w.unzuverlaessig ? t("panel.unzuverlaessigKurz") : t("panel.solide"))}
         ${kachel(t("panel.hrAbweichung"), w.hr_z === null ? "–" : zahl(w.hr_z, 1), w.hr_z === null ? "" : "σ")}

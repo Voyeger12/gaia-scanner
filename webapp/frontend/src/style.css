@@ -470,3 +470,17 @@ body.ohne-daten #werkzeugleiste { display: none; }
 #p-mitbeweger .paar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 #p-mitbeweger .paar label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text-3); justify-content: space-between; }
 #p-mitbeweger .liste { max-height: 260px; overflow: auto; }
+/* Gruppensuche: gleiche Bedienelemente wie Mitbeweger */
+#p-gruppen .paar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+#p-gruppen .paar label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text-3); justify-content: space-between; }
+#p-gruppen .liste { max-height: 320px; overflow: auto; margin-top: 8px; }
+#p-gruppen .zeile { cursor: pointer; }
+
+/* Online-Demo (ohne Server): Server-Funktionen ausblenden, Hinweisband unten */
+body.statisch .nur-lokal { display: none !important; }
+.statisch-band {
+  position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 40; max-width: min(92vw, 980px);
+  padding: 6px 12px; border: 1px solid var(--linie, #333); border-radius: 6px; background: rgba(10, 12, 20, 0.88);
+  font-size: 11.5px; color: var(--text-2); text-align: center; pointer-events: auto;
+}
+.statisch-band a { color: var(--signal); margin-left: 8px; white-space: nowrap; }

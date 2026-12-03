@@ -15,3 +15,5 @@ duckdb>=1.0           # schnelle Filter-Abfragen auf den Parquet-Dateien
 pyarrow>=14           # Parquet-Dateien lesen/schreiben
 # Bahnen im Milchstraßen-Potential (Bovy 2015) – numerische Integration, Modell McMillan 2017
 galpy>=1.9
+# Gruppensuche: HDBSCAN (Campello et al. 2013) – wie in der Haufen-Durchmusterung von Hunt & Reffert
+scikit-learn>=1.3

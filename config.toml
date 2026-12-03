@@ -78,6 +78,63 @@ max_dv_kms     = 3.0       # so groß darf der Geschwindigkeits-Unterschied sein
 max_radius_pc  = 50.0      # Obergrenzen für die Eingaben in der Oberfläche
 max_dv_grenze  = 15.0
 max_treffer    = 400
+monte_carlo    = 200       # Messfehler: so viele Ziehungen je Treffer (Wahrscheinlichkeit "bewegt sich mit", "gebunden")
+
+[haufen]
+# Werkzeug "Gruppen finden": Sternhaufen und Bewegungsgruppen ohne Vorwissen suchen (scanner/haufen.py).
+# Stufe 1: HDBSCAN sucht Kandidaten in Ort (x, y, z) und Querbewegung. Stufe 2: gemeinsame 3D-Bewegung je
+# Kandidat (Konvergenzpunkt-Methode) und damit perspektivisch richtige Mitglieder. Vergleich mit Hunt & Reffert (2023).
+# Geprüft an echten DR3-Daten: Hyaden V = (−42,0; −19,0; −1,2) km/s, Plejaden (−6,8; −28,2; −14,2) – Literatur ≈ (−42; −19; −1) bzw. (−7; −28; −14).
+radius_pc          = 40.0      # Standard-Umkreis um den gewählten Stern
+max_radius_pc      = 150.0
+max_sterne         = 60000     # Rechenzeit wächst etwa mit dem Quadrat: 50 000 Sterne ~ 10 s, doppelt so viele ~ 40 s
+min_parallaxe_snr  = 10.0      # nur genau gemessene Entfernungen (sonst verschmieren Haufen entlang der Sichtlinie)
+skala_ort_pc       = 5.0       # Stufe 1: 5 pc Abstand zählen so viel wie ...
+skala_tempo_kms    = 1.0       # ... 1 km/s Unterschied in der Bewegung (Haufen: wenige pc, < 1 km/s Streuung)
+min_groesse        = 12        # kleinste Gruppe (Sterne)
+min_dichte         = 8         # HDBSCAN "min_samples": größer = vorsichtiger, weniger Zufallsgruppen
+max_anteil_gruppe  = 0.25      # größte Gruppe als Anteil aller Sterne – sonst nimmt HDBSCAN um nahe Haufen herum den
+                               # ganzen dichten Vordergrund als EINE Riesengruppe (um die Hyaden: 44 % aller Sterne)
+mitglied_max_abw_kms   = 2.0   # Stufe 2: Mitglied, wer höchstens so stark von der gemeinsamen Bewegung abweicht ...
+mitglied_radius_faktor = 2.5   # ... und höchstens 2,5 · r50 (des Kandidaten) von der Mitte entfernt ist
+min_kontrast       = 5.0       # mindestens 5-mal so viele Sterne mit dieser Bewegung wie bei zufälliger Mischung
+max_ausdehnung_anteil = 0.5    # Gruppe so weit verteilt wie das Suchgebiet = nur Häufung in der Bewegung, kein Haufen
+abgleich_faktor    = 2.0       # bekannter Haufen passt, wenn die Mitten < 2 · r50 + 2 pc auseinander liegen ...
+abgleich_dv_kms    = 2.5       # ... und sich die Querbewegungen um weniger als 2,5 km/s unterscheiden
+
+[spektren]
+# Radialgeschwindigkeiten aus Spektroskopie-Durchmusterungen (scanner/spektren.py) – ergänzen Gaia, wo Gaia
+# keinen Wert hat (oder einen ungenaueren). Zuordnung exakt über die Gaia-Nummer. Einmal geladen (~25 s),
+# danach aus dem Zwischenspeicher. Gemessen am DR3-Katalog (Stand 03.12.2026, 70 von 192 Kacheln):
+# +3 700 Sterne mit Radialgeschwindigkeit, Versatz zu Gaia: APOGEE +0,31 km/s, GALAH −0,17 km/s.
+# Geprüft und verworfen: "Survey of Surveys" (Tsantaki 2022, mit LAMOST) – 11 Mio. Sterne, aber für unsere
+# nahen, lichtschwachen Sterne nur ~1 % mehr Treffer bei 660 MB Download.
+aktiv              = true
+neu_laden_tage     = 90        # so alt darf der Zwischenspeicher werden
+min_vergleich      = 30        # so viele gemeinsame Sterne mit Gaia braucht die Nullpunkt-Messung
+
+[[spektren.kataloge]]
+name            = "apogee_dr17"
+titel           = "APOGEE DR17 (Abdurro'uf et al. 2022)"
+quelle          = "III/286/catalog"
+id              = "GaiaEDR3"
+rv              = "HRV"
+fehler          = "e_HRV"
+streuung        = "s_HRV"      # Streuung zwischen den Besuchen ...
+besuche         = "Nvis"
+max_streuung_kms = 1.0         # ... darüber: vermutlich enger Doppelstern, Mittelwert ungeeignet
+max_fehler_kms  = 5.0
+min_fehler_kms  = 0.1          # kleinere Fehlerangaben sind unrealistisch (Kalibrierung)
+
+[[spektren.kataloge]]
+name            = "galah_dr3"
+titel           = "GALAH DR3 (Buder et al. 2021)"
+quelle          = "J/MNRAS/506/150/stars"
+id              = "GaiaEDR3"
+rv              = "RVgalah"
+fehler          = "e_RVgalah"
+max_fehler_kms  = 5.0
+min_fehler_kms  = 0.1
 
 [bahnen]
 # Genaue Bahn eines einzelnen Sterns (Knopf "Bahn berechnen"): numerisch mit galpy (Bovy 2015)
@@ -86,6 +143,11 @@ max_treffer    = 400
 potential          = "McMillan17"
 zeitraum_myr       = 500       # so weit in Vergangenheit UND Zukunft
 schritte           = 1001      # Punkte entlang der Bahn (insgesamt)
+# Bahnfächer aus den Messfehlern (Monte-Carlo): so viele weitere Bahnen mit gezogenen Messwerten.
+# Ohne galpys C-Teil (manche Windows-Rechner) dauert jede Bahn ~20 s – dann weniger Ziehungen.
+monte_carlo        = 20
+monte_carlo_ohne_c = 6
+monte_carlo_schritte = 201     # Punkte je Fächer-Bahn (nur für die Anzeige)
 # Eigenbewegung der Sonne: siehe [geschwindigkeit] sonne_pekuliar_kms
 
 [qualitaet]
@@ -286,7 +348,7 @@ quelle       = "J/A+A/673/A114/clusters"
 name         = "Name"
 entfernung   = "dist50"
 einheit      = "pc"
-extra        = ["Type", "N", "CST", "logAge50", "r50pc"]
+extra        = ["Type", "N", "CST", "logAge50", "r50pc", "RA_ICRS", "DE_ICRS", "pmRA", "pmDE"]
 
 [[galaxis.objekte]]
 typ          = "kugelsternhaufen"

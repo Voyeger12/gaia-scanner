@@ -19,7 +19,7 @@ import struct
 import numpy as np
 
 # Kürzel -> Datentyp (gleiche Kürzel benutzt binaer.ts im Browser)
-DATENTYPEN = {"f4": "<f4", "i8": "<i8", "u1": "u1", "i4": "<i4"}
+DATENTYPEN = {"f4": "<f4", "f8": "<f8", "i8": "<i8", "u1": "u1", "i4": "<i4"}
 
 
 def _naechste_acht(n: int) -> int:

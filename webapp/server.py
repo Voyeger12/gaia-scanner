@@ -16,6 +16,7 @@ Galaxis (quelle = "dr3", "dr4" oder "demo"):
   GET  /galaxis/stern/{sid}[/live]   Details / Live-Daten
   GET  /galaxis/mitbeweger/{sid}     Sterne in der Nähe mit gleicher Bewegung
   GET  /galaxis/bahn/{sid}           genaue Bahn im Milchstraßen-Potential (galpy, im Hintergrund)
+  GET  /galaxis/haufen/{sid}         Sternhaufen/Bewegungsgruppen im Umkreis finden (HDBSCAN, im Hintergrund)
   GET  /galaxis/suche?q=…            Suche (Nummer, Objekt, Planet, SIMBAD)
   POST /galaxis/export?quelle=…      gefilterte Sterne als ZIP
 Die interaktive Dokumentation gibt es automatisch unter /docs.
@@ -177,6 +178,10 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     @app.get("/api/galaxis/bahn/{source_id}")
     async def galaxis_bahn(source_id: int, quelle: str = "echt"):
         return await run_in_threadpool(pruefe, galaxis.bahn, quelle, source_id)
+
+    @app.get("/api/galaxis/haufen/{source_id}")
+    async def galaxis_haufen(source_id: int, quelle: str = "echt", radius: float | None = None):
+        return await run_in_threadpool(pruefe, galaxis.haufen, quelle, source_id, radius)
 
     @app.get("/api/galaxis/suche")
     async def galaxis_suche(q: str, quelle: str = "echt"):

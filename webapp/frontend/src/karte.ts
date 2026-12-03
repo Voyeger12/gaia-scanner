@@ -15,7 +15,7 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GpuPicker, PICK_FRAGMENT } from "./picking";
 import { fuehreNach, winkelUm } from "./kamera";
 import { aufBahn, bahnParameter, bahnPunkt, type Bahnmodell as BahnDaten } from "./bahn";
-import { fokusAnteil, korrigiere, mindestGroesse, NAEHE_MAX, NAEHE_MIN, naehere, sterneImKreis, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
+import { bloomStaerke, fokusAnteil, korrigiere, mindestGroesse, NAEHE_MAX, NAEHE_MIN, naehere, sterneImKreis, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { Objekt, Planet, SternFeld } from "./api";
@@ -165,8 +165,11 @@ const RING_FRAGMENT = /* glsl */ `
     if (vMarker < 0.0) discard;
     float r = length(gl_PointCoord - 0.5) * 2.0;
     float ring = smoothstep(0.10, 0.0, abs(r - 0.80));
-    if (ring < 0.02) discard;
-    gl_FragColor = vec4(uMarkerFarben[int(vMarker + 0.5)], ring * uRingDeckkraft * vSicht);
+    // dunkler Saum innen und außen: hebt den farbigen Ring auch vor dichtem, hellem Sternfeld ab
+    float saum = smoothstep(0.22, 0.10, abs(r - 0.80)) * (1.0 - ring);
+    if (ring + saum < 0.02) discard;
+    vec3 farbe = uMarkerFarben[int(vMarker + 0.5)] * ring / max(ring + saum * 0.6, 1e-3);
+    gl_FragColor = vec4(farbe, (ring + saum * 0.6) * uRingDeckkraft * vSicht);
   }`;
 
 // Objekte: Symbol je Typ (Ring, Doppelring, Kreuz, Raute, Ring mit Punkt)
@@ -390,7 +393,11 @@ export class SternKarte {
   private verbindungen: { linien: THREE.LineSegments; mitte: Linienpunkt; andere: Linienpunkt[] } | null = null;
   private verbindungsZeit = 0;
   private genaueBahn: { linie: THREE.Line; punkt: THREE.Points; punkte: number[][] } | null = null;
+  private faecher: THREE.Group | null = null;
   private minZiel = 1.1;     // nach dem Laden: Zielwert direkt setzen (kein weißes Aufblitzen)
+  private leuchten = 0.6;    // Grundstärke des Leucht-Effekts (Regler)
+  private bloomZiel = 0.6;
+  private letzteBedeckung = 0;
   private anzahl = 0;
   private radius = 60;
   private objekte: Objekt[] = [];
@@ -848,6 +855,7 @@ export class SternKarte {
 
   /** Genaue Bahn (galpy) als Linie: blau = Vergangenheit, orange = Zukunft. null = entfernen. */
   zeigeBahn(punkte: number[][] | null): void {
+    this.zeigeFaecher(null);                 // ein alter Fächer gehört zur alten Bahn
     if (this.genaueBahn) {
       for (const o of [this.genaueBahn.linie, this.genaueBahn.punkt]) { this.szene.remove(o); o.geometry.dispose(); }
       this.genaueBahn = null;
@@ -871,6 +879,28 @@ export class SternKarte {
     for (const o of [linie, punkt]) { o.frustumCulled = false; o.renderOrder = 9; this.szene.add(o); }
     this.genaueBahn = { linie, punkt, punkte };
     this.fuehreBahnPunktNach();
+  }
+
+  /** Bahnfächer: mögliche Bahnen innerhalb der Messfehler (Monte-Carlo), blasse Linien. null = entfernen. */
+  zeigeFaecher(spuren: number[][][] | null): void {
+    if (this.faecher) {
+      this.szene.remove(this.faecher);
+      this.faecher.children.forEach((c) => (c as THREE.Line).geometry.dispose());
+      this.faecher = null;
+    }
+    if (!spuren?.length) return;
+    const gruppe = new THREE.Group();
+    const material = new THREE.LineBasicMaterial({ color: 0xbfd4ff, transparent: true, opacity: 0.22, depthTest: false });
+    for (const spur of spuren) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(spur.flat()), 3));
+      const linie = new THREE.Line(geo, material);
+      linie.frustumCulled = false;
+      linie.renderOrder = 8;
+      gruppe.add(linie);
+    }
+    this.szene.add(gruppe);
+    this.faecher = gruppe;
   }
 
   /** Weißer Punkt = genaue Position zur gewählten Zeit (nur auf der kosmischen Zeitachse sinnvoll). */
@@ -976,7 +1006,8 @@ export class SternKarte {
 
   // ---------------------------------------------------------------- Einstellungen
   setzeGroesse(f: number): void { this.material.uniforms.uGroesse.value = f; }
-  setzeLeuchten(f: number): void { this.bloom.strength = f; }
+  /** Regler "Leuchten": Grundstärke; in dichten Ansichten regelt die Belichtung sie weiter herunter. */
+  setzeLeuchten(f: number): void { this.leuchten = f; this.bloomZiel = bloomStaerke(this.letzteBedeckung, f); }
   /** Belichtungskorrektur in Blendenstufen: 0 = Automatik, +1 = doppelt so hell, −1 = halb. */
   setzeHelligkeit(stufen: number): void { this.belichtungKorrektur = 2 ** stufen; this.belichtungSofort = true; this.belichtungZeit = 0; }
   setzeRaster(an: boolean): void { this.raster.visible = an; }
@@ -1259,7 +1290,10 @@ export class SternKarte {
       this.belichtungZiel = korrigiere(zielHelligkeit(bedeckung.sterne), this.belichtungKorrektur);
       this.ringZiel = ringDarstellung(bedeckung.ringe);
       this.minZiel = mindestGroesse(bedeckung.sterne);
+      this.letzteBedeckung = bedeckung.sterne;
+      this.bloomZiel = bloomStaerke(bedeckung.sterne, this.leuchten);
       if (this.belichtungSofort) {
+        this.bloom.strength = this.bloomZiel;
         u.uHell.value = this.belichtungZiel;
         u.uRingPx.value = this.ringZiel.pixel; u.uRingDeckkraft.value = this.ringZiel.deckkraft;
         u.uMinPx.value = this.minZiel;
@@ -1270,6 +1304,7 @@ export class SternKarte {
     u.uMinPx.value = naehere(u.uMinPx.value, this.minZiel, dt);
     u.uRingPx.value = naehere(u.uRingPx.value, this.ringZiel.pixel, dt);
     u.uRingDeckkraft.value = naehere(u.uRingDeckkraft.value, this.ringZiel.deckkraft, dt);
+    this.bloom.strength = naehere(this.bloom.strength, this.bloomZiel, dt);
   }
 
   private zeichne(): void {

@@ -1,0 +1,152 @@
+"""Daten für die Online-Demo (GitHub Pages, ohne Server) erzeugen.
+
+Aufruf:  python -m webapp.statisch [--quelle dr3] [--anzahl 150000] [--ziel docs/demo/daten]
+
+Die Online-Demo ist dieselbe Oberfläche, nur ohne Python-Server: Sie liest feste Dateien.
+  konfig_de.json / konfig_en.json    wie /api/konfig
+  status_de.json / status_en.json    wie /api/galaxis/status (Download-Teile entfernt)
+  objekte.json, planeten.json        wie /api/galaxis/objekte bzw. /planeten
+  sterne.bin                         eine Auswahl echter Sterne MIT allen Werten der Infotafel
+                                     (Binärformat aus binaer.py; der Browser baut die Details selbst)
+Auswahl: alle Sterne mit seltenem Detektor-Treffer oder Planeten, dazu eine gleichmäßige Zufallsstichprobe
+(fester Zufallswert je Stern, siehe katalog.zufallswert) bis zur gewünschten Anzahl.
+
+Nur LESEN: Der Katalog wird nicht verändert, darum darf der Server dabei weiterlaufen.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from scanner import sprache
+from scanner.katalog import werte_je_id
+from scanner.konfiguration import lade_konfiguration
+
+from . import binaer
+from .dienst import DETEKTOR_BITS, konfig_fuer_oberflaeche, json_wert
+from .galaxis import DETEKTOR_WERTE, GalaxisDienst
+
+log = logging.getLogger(__name__)
+
+# Spalten der Infotafel (zusätzlich zu den Kartenspalten wie in sterne_binaer)
+F8_SPALTEN = ["ra", "dec"]
+F4_SPALTEN = ["x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe", "ir_farbe", "fidelity",
+              "l", "b", "parallax", "parallax_over_error", "distanz_lo", "distanz_hi", "v_tan_kms", "radial_velocity",
+              "phot_g_mean_mag", "w1mpro", "w2mpro", "w3mpro", "w4mpro", "j_m", "h_m", "ks_m"]
+# Detektor-Zusatzwerte (Zahlen) aus flags.parquet
+F4_DETEKTOR = [s for s in DETEKTOR_WERTE if s not in ("ir_basis", "richtung", "kategorie", "auf_hauptreihe", "v_lsr_3d")]
+# Text- und Ja/Nein-Werte als Kennziffer (Liste der Werte im Kopf; 0 = leer)
+KODIERT = ["distanz_quelle", "rv_quelle", "ir_basis", "richtung", "kategorie", "auf_hauptreihe", "v_lsr_3d"]
+
+
+def _kodiere_text(werte: pd.Series) -> tuple[np.ndarray, list]:
+    text = [None if pd.isna(v) else str(v) for v in werte.astype("object")]
+    liste = [""] + sorted({v for v in text if v is not None})
+    nummer = {v: i for i, v in enumerate(liste)}
+    return np.array([nummer.get(v, 0) if v is not None else 0 for v in text], dtype=np.uint8), liste
+
+
+def waehle_sterne(dienst: GalaxisDienst, quelle: str, anzahl: int) -> pd.DataFrame:
+    """Alle Sterne mit Detektor-Treffer oder Planeten + gleichmäßige Stichprobe bis 'anzahl'."""
+    katalog = dienst.katalog(quelle)
+    spalten = ", ".join(sorted(set(F8_SPALTEN + F4_SPALTEN + ["source_id", "dr3_source_id", "flags", "zufall",
+                                                               "distanz_quelle", "rv_quelle"]) - {"ir_farbe"}))
+    planeten = dienst._planeten_je_stern(quelle)
+    # Vollständig: die SELTENEN Treffer (Infrarot, Schnellläufer, HR = Bits 1, 4, 8). RUWE-Treffer (Bit 2) sind
+    # so häufig (~9 % aller Sterne), dass sie die Auswahl überschwemmen würden – sie kommen anteilig über die Stichprobe.
+    wichtig = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE (flags & 13) <> 0")
+    if planeten:
+        mit_planet = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE dr3_source_id IN "
+                                 f"(SELECT unnest(?::BIGINT[]))", [list(planeten)])
+        wichtig = pd.concat([wichtig, mit_planet]).drop_duplicates("source_id")
+    rest = max(0, int(anzahl) - len(wichtig))
+    stichprobe = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE (flags & 13) = 0 "
+                             f"ORDER BY zufall LIMIT ?", [rest])
+    df = pd.concat([wichtig, stichprobe]).drop_duplicates("source_id").sort_values("zufall").reset_index(drop=True)
+    # Detektor-Zusatzwerte (hr_z, Infrarot-Kennzahlen …) aus der Auswertung
+    flags_datei = katalog.ordner / "flags.parquet"
+    if flags_datei.is_file():
+        zusatz = pd.read_parquet(flags_datei)
+        zusatz = zusatz[[c for c in zusatz.columns if c in DETEKTOR_WERTE or c == "source_id"]]
+        df = df.merge(zusatz, on="source_id", how="left")
+    df["planeten"] = werte_je_id(df["dr3_source_id"], planeten).astype("uint8") if planeten else 0
+    return df
+
+
+def kodiere_sterne(df: pd.DataFrame, quelle: str, stand: dict, regeln: dict | None = None) -> bytes:
+    """regeln: Grenzwerte, die der Browser für die Infotafel braucht (Weiße-Zwerg-Linie, Mindest-Vertrauen)."""
+    spalten = {"id": ("i8", df["source_id"].to_numpy(np.int64))}
+    spalten |= {s: ("f8", pd.to_numeric(df[s], errors="coerce").to_numpy(float)) for s in F8_SPALTEN}
+    spalten |= {s: ("f4", pd.to_numeric(df[s], errors="coerce").to_numpy(np.float32))
+                for s in F4_SPALTEN + F4_DETEKTOR if s in df}
+    spalten["flags"] = ("u1", df["flags"].fillna(0).to_numpy(np.uint8))
+    spalten["rv_bekannt"] = ("u1", pd.to_numeric(df["radial_velocity"], errors="coerce").notna().to_numpy(np.uint8))
+    spalten["planeten"] = ("u1", np.asarray(df["planeten"], dtype=np.uint8))
+    codes = {}
+    for s in KODIERT:
+        if s in df:
+            werte, codes[s] = _kodiere_text(df[s])
+            spalten[s] = ("u1", werte)
+    meta = {"anzahl": int(len(df)), "gesamt": int(len(df)), "zufall_grenze": 1.0, "rest_vorhanden": False,
+            "quelle": quelle, "detail": False, "statisch": True, "codes": codes, "stand": stand, "regeln": regeln or {}}
+    return binaer.kodiere(meta, spalten)
+
+
+def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
+    """Alle Dateien der Online-Demo schreiben. Rückgabe: Kurzbericht."""
+    konfig = json.loads(json.dumps(konfig))
+    konfig.setdefault("spektren", {})["aktiv"] = False      # kein Nachladen beim Export
+    dienst = GalaxisDienst(konfig)
+    ziel.mkdir(parents=True, exist_ok=True)
+    katalog = dienst.katalog(quelle)
+    statistik = katalog.statistik()
+    kacheln = {s: v.get("kacheln", 0) for s, v in statistik["schichten"].items()}
+    stand = {"erstellt_am": datetime.now(timezone.utc).isoformat(timespec="seconds"), "katalog_sterne": statistik["sterne"],
+             "kacheln": kacheln, "kacheln_je_schicht": 12 * 4 ** int(konfig["galaxis"]["kachel_stufe"])}
+    for sp in ("de", "en"):
+        marke = sprache.setze(sp)
+        try:
+            status = dienst.status()
+            status["statisch"] = stand
+            status["downloads"] = {r: {**d, "status": "statisch", "meldung": ""} for r, d in status["downloads"].items()}
+            status["archiv"] = {"datei_vorhanden": False, "angemeldet": False, "benutzer": None, "fehler": None, "hinweis": None}
+            (ziel / f"status_{sp}.json").write_text(json.dumps(status, ensure_ascii=False, default=json_wert), encoding="utf-8")
+            (ziel / f"konfig_{sp}.json").write_text(json.dumps(konfig_fuer_oberflaeche(konfig), ensure_ascii=False),
+                                                    encoding="utf-8")
+        finally:
+            sprache.zuruecksetzen(marke)
+    (ziel / "objekte.json").write_text(json.dumps(dienst.objekte(), ensure_ascii=False), encoding="utf-8")
+    df = waehle_sterne(dienst, quelle, anzahl)
+    ids = set(df["source_id"].astype(str))
+    planeten = [p for p in dienst.planeten_im_katalog(quelle) if p["stern_id"] in ids]
+    (ziel / "planeten.json").write_text(json.dumps(planeten, ensure_ascii=False), encoding="utf-8")
+    hr = konfig["hr_diagramm"]
+    daten = kodiere_sterne(df, quelle, stand, {"wd_steigung": hr["wd_steigung"], "wd_achsenabschnitt": hr["wd_achsenabschnitt"],
+                                               "min_vertrauen": konfig["qualitaet"]["min_vertrauen"]})
+    (ziel / "sterne.bin").write_bytes(daten)
+    return {"sterne": int(len(df)), "mit_treffer": int((df["flags"].fillna(0).astype(int) & 15).astype(bool).sum()),
+            "planeten": len(planeten), "megabyte": round(len(daten) / 1e6, 1), "stand": stand,
+            "bits": DETEKTOR_BITS}
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    p = argparse.ArgumentParser(description="Daten für die Online-Demo (GitHub Pages) erzeugen")
+    p.add_argument("--quelle", default="dr3")
+    p.add_argument("--anzahl", type=int, default=150_000)
+    p.add_argument("--ziel", default="docs/demo/daten")
+    p.add_argument("--konfig", default="config.toml")
+    a = p.parse_args()
+    bericht = exportiere(lade_konfiguration(a.konfig), a.quelle, a.anzahl, Path(a.ziel))
+    print(json.dumps(bericht, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

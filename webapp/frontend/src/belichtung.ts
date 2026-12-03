@@ -87,8 +87,12 @@ export const RING_FLAECHE = 50;
 export function ringDarstellung(ringBedeckung: number): { pixel: number; deckkraft: number } {
   if (ringBedeckung <= 0.3) return { pixel: 15, deckkraft: 0.9 };
   const f = 0.3 / ringBedeckung;                               // < 1: zu viele Ringe auf der Fläche
-  return { pixel: Math.max(7, 15 * Math.sqrt(f)), deckkraft: Math.max(0.25, 0.9 * f) };
+  // Untergrenzen: Bei 1,4 Mio. Sternen verschwanden Ringe mit 7 px / 25 % Deckkraft im Sternnebel
+  // (Rückmeldung 03.12.2026) – lieber etwas Überdeckung als unsichtbare Markierungen.
+  return { pixel: Math.max(RING_MIN_PIXEL, 15 * Math.sqrt(f)), deckkraft: Math.max(RING_MIN_DECKKRAFT, 0.9 * f) };
 }
+export const RING_MIN_PIXEL = 9;
+export const RING_MIN_DECKKRAFT = 0.55;
 
 
 /** q-Quantil einer aufsteigend sortierten Liste (0 bei leerer Liste). */
@@ -122,7 +126,22 @@ export function stauche(l: number, k = STAUCHUNG): number {
  */
 export function zielHelligkeit(bedeckung: number, ziel = 0.5, minimum = MIN_HELLIGKEIT): number {
   if (bedeckung <= ziel) return 1;
-  return Math.max(minimum, ziel / bedeckung);
+  return Math.max(dichteMinimum(bedeckung, minimum), ziel / bedeckung);
+}
+
+/**
+ * Untergrenze der Helligkeit je nach Dichte. Bis zu einer Bedeckung von 2 gilt 'minimum' (einzelne Sterne
+ * bleiben sichtbar). Noch dichter – z. B. die Sonnenumgebung mit 1,4 Mio. Sternen aus der Ferne – liegen
+ * ohnehin Hunderte Sterne auf jedem Bildpunkt: Dann darf jeder einzelne dunkler werden (bis 0,06), sonst
+ * verschwimmt alles zu einem gleichmäßigen Nebel ohne Struktur.
+ */
+export function dichteMinimum(bedeckung: number, minimum = MIN_HELLIGKEIT): number {
+  return bedeckung <= 2 ? minimum : Math.max(0.06, minimum * Math.sqrt(2 / bedeckung));
+}
+
+/** Stärke des Leucht-Effekts (Bloom): in dichten Ansichten schwächer, sonst überstrahlt er alles. */
+export function bloomStaerke(bedeckung: number, voll = 0.6): number {
+  return bedeckung <= 1 ? voll : Math.max(0.15, voll / Math.sqrt(bedeckung));
 }
 
 /** Belichtungskorrektur des Nutzers auf den Automatik-Wert anwenden (nie über volle Helligkeit). */

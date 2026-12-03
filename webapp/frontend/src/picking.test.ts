@@ -32,7 +32,8 @@ describe("Belichtungsautomatik", () => {
   it("dunkelt erst ab der Zielbedeckung ab, nie unter das Minimum", () => {
     expect(zielHelligkeit(0.1)).toBe(1);
     expect(zielHelligkeit(1.0)).toBeCloseTo(0.5);
-    expect(zielHelligkeit(1e6)).toBe(MIN_HELLIGKEIT);        // einzelne Sterne bleiben sichtbar
+    expect(zielHelligkeit(1.9)).toBe(MIN_HELLIGKEIT);        // mäßig dicht: einzelne Sterne bleiben sichtbar
+    expect(zielHelligkeit(1e6)).toBe(0.06);                  // extrem dicht: absolute Untergrenze (belichtung.dichteMinimum)
   });
 
   it("Verdichtung: schwaches Licht bleibt, viel Licht wird hell, aber nie reinweiß", () => {
@@ -75,13 +76,13 @@ describe("Belichtungsautomatik", () => {
     };
     const b = schaetzeBedeckung(eingabe);
     expect(b.sterne).toBeGreaterThan(10);             // Haufen ist "überbelichtet" -> wird abgedunkelt
-    expect(zielHelligkeit(b.sterne)).toBe(MIN_HELLIGKEIT);
+    expect(zielHelligkeit(b.sterne)).toBeLessThan(MIN_HELLIGKEIT);   // sehr dicht -> stärker abgedunkelt
     expect(b.ringe).toBe(0);
 
-    eingabe.marker.fill(0);                           // alle markiert -> Ringe werden klein und durchsichtig
+    eingabe.marker.fill(0);                           // alle markiert -> Ringe werden kleiner, bleiben aber sichtbar
     const r = ringDarstellung(schaetzeBedeckung(eingabe).ringe);
-    expect(r.pixel).toBe(7);
-    expect(r.deckkraft).toBe(0.25);
+    expect(r.pixel).toBe(9);
+    expect(r.deckkraft).toBe(0.55);
     expect(ringDarstellung(0.1)).toEqual({ pixel: 15, deckkraft: 0.9 });   // wenige Ringe: volle Größe
 
     // Zeitreise: Der Haufen hat sich verteilt -> geringere Bedeckung -> Sterne wieder heller

@@ -1,0 +1,126 @@
+"""Tests für die Monte-Carlo-Rechnung mit Messfehlern (scanner/physik.py) – ohne Internet."""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+PROJEKT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJEKT))
+
+from scanner import physik  # noqa: E402
+from scanner.demo_daten import _geschwindigkeit_zu_messwerten  # noqa: E402
+
+
+def stern(**k):
+    """Ein Stern mit gut gemessenen Werten (Arrays der Länge 1)."""
+    w = {"ra": 100.0, "dec": 30.0, "parallax": 20.0, "parallax_error": 0.02, "parallaxe_nullpunkt": 0.0,
+         "pmra": 50.0, "pmdec": -30.0, "pmra_error": 0.02, "pmdec_error": 0.02, "pmra_pmdec_corr": 0.0,
+         "parallax_pmra_corr": 0.0, "parallax_pmdec_corr": 0.0, "radial_velocity": np.nan, "rv_fehler": np.nan,
+         "distanz_pc": 50.0, "distanz_lo": 49.9, "distanz_hi": 50.1, "distanz_quelle": "parallaxe", "rv_bekannt": False}
+    w.update(k)
+    return {s: np.atleast_1d(v) for s, v in w.items()}
+
+
+def test_ziehungen_haben_die_gemessenen_fehler_und_korrelationen():
+    w = stern(parallax_error=0.5, pmra_error=2.0, pmdec_error=1.0, pmra_pmdec_corr=0.6, parallax_pmra_corr=-0.4,
+              radial_velocity=12.0, rv_fehler=3.0)
+    z = physik.ziehe_messwerte(w, 40000, seed=1)
+    assert np.std(z["pmra"]) == pytest.approx(2.0, rel=0.03) and np.std(z["pmdec"]) == pytest.approx(1.0, rel=0.03)
+    assert np.corrcoef(z["pmra"][0], z["pmdec"][0])[0, 1] == pytest.approx(0.6, abs=0.02)
+    plx = 1000.0 / z["d_pc"][0]
+    assert np.std(plx) == pytest.approx(0.5, rel=0.03) and np.corrcoef(plx, z["pmra"][0])[0, 1] == pytest.approx(-0.4, abs=0.02)
+    assert np.mean(z["rv"]) == pytest.approx(12.0, abs=0.1) and np.std(z["rv"]) == pytest.approx(3.0, rel=0.03)
+    assert z["fehler_bekannt"].all()
+
+
+def test_ohne_fehlerangaben_keine_streuung_und_nullpunkt_wird_abgezogen():
+    w = stern(pmra_error=np.nan, pmdec_error=np.nan, parallax_error=np.nan, parallaxe_nullpunkt=-0.017)
+    z = physik.ziehe_messwerte(w, 50)
+    assert np.ptp(z["pmra"]) < 1e-4 and not z["fehler_bekannt"][0]
+    assert z["d_pc"][0, 0] == pytest.approx(1000.0 / 20.017, rel=1e-6)
+    assert np.isnan(z["rv"]).all()                                  # keine Radialgeschwindigkeit -> bleibt unbekannt
+
+
+def test_bailer_jones_entfernung_streut_mit_der_halben_spanne():
+    z = physik.ziehe_messwerte(stern(distanz_quelle="bailer_jones", distanz_pc=800.0, distanz_lo=700.0, distanz_hi=900.0), 20000)
+    assert np.mean(z["d_pc"]) == pytest.approx(800.0, rel=0.01) and np.std(z["d_pc"]) == pytest.approx(100.0, rel=0.03)
+
+
+def _richtung(ra, dec):
+    from scanner.physik import ICRS_ZU_GALAKTISCH
+    a, d = np.radians(ra), np.radians(dec)
+    return (ICRS_ZU_GALAKTISCH @ np.array([np.cos(d) * np.cos(a), np.cos(d) * np.sin(a), np.sin(d)])).reshape(1, 3)
+
+
+def _nachbar_mit(v_gal, dv_ost_kms, fehler):
+    """Nachbar 1° neben dem Bezugsstern, gleiche Entfernung, Bewegung = v_gal + dv nach Osten."""
+    ra, dec = 101.0, 30.0
+    pmra, pmdec, _ = _geschwindigkeit_zu_messwerten(np.array([ra]), np.array([dec]), 50.0, v_gal.reshape(3, 1))
+    w = stern(ra=ra, dec=dec, pmra=pmra + dv_ost_kms / (physik.KMS_PRO_AE_PRO_JAHR * 0.05), pmdec=pmdec,
+              pmra_error=fehler, pmdec_error=fehler)
+    w["richtung"] = _richtung(ra, dec)
+    return w
+
+
+def test_mitbewegung_wahrscheinlichkeit():
+    ref = stern()
+    ref["richtung"] = _richtung(100.0, 30.0)[0]
+    vx, vy, vz = physik.raumgeschwindigkeit_galaktisch(100.0, 30.0, 50.0, -30.0, np.nan, 20.0)
+    v = np.array([float(vx), float(vy), float(vz)])
+    # Ohne Radialgeschwindigkeit wird nur quer verglichen; der Nachbar bekommt die perspektivisch passende Bewegung.
+    gleich = physik.mitbewegung_wahrscheinlichkeit(ref, _nachbar_mit(v, 0.0, 0.02), max_dv=3.0, n=200)
+    weit = physik.mitbewegung_wahrscheinlichkeit(ref, _nachbar_mit(v, 10.0, 0.02), max_dv=3.0, n=200)
+    grenze = physik.mitbewegung_wahrscheinlichkeit(ref, _nachbar_mit(v, 3.0, 2.0), max_dv=3.0, n=2000)
+    assert gleich[0] == pytest.approx(1.0) and weit[0] == pytest.approx(0.0)
+    assert 0.35 < grenze[0] < 0.65                                   # genau an der Grenze: etwa jede zweite Ziehung
+
+
+def test_bindung_wahrscheinlichkeit_eines_engen_paares():
+    """Paar 20" auseinander bei 50 pc (1000 AE): Bahnbewegung 0,5 km/s < Fluchtgeschwindigkeit ~1,3 km/s."""
+    ref = stern()
+    kf = physik.KMS_PRO_AE_PRO_JAHR * 50.0 / 1000.0
+    nachbar = stern(ra=100.0 + 20 / 3600 / np.cos(np.radians(30)), pmra=50.0 + 0.5 / kf)
+    p = physik.bindung_wahrscheinlichkeit(ref, nachbar, 1.0, np.array([1.0]), n=200)
+    assert p[0] > 0.95
+    unsicher = stern(ra=nachbar["ra"][0], pmra=50.0 + 0.5 / kf, pmra_error=3.0, pmdec_error=3.0)   # 3 mas/Jahr = 0,7 km/s
+    assert 0.2 < physik.bindung_wahrscheinlichkeit(ref, unsicher, 1.0, np.array([1.0]), n=400)[0] < 0.95
+
+
+def test_mitbeweger_und_bahn_im_dienst_mit_messfehlern(tmp_path):
+    """Ganzer Weg im Galaxis-Dienst: Kachel mit Fehlerspalten -> Wahrscheinlichkeiten und Bahnfächer."""
+    sys.path.insert(0, str(PROJEKT / "tests"))
+    from test_galaxis import bj_kachel, konfig_mit_tmp, schicht
+    from scanner.katalog import bereite_kachel_auf
+    from scanner.konfiguration import lade_konfiguration
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    roh = bj_kachel(60, seed=4).reset_index(drop=True)
+    roh["parallax_error"] = 0.05
+    for s, wert in (("pmra_error", 0.05), ("pmdec_error", 0.05), ("radial_velocity_error", 0.5), ("pmra_pmdec_corr", 0.1),
+                    ("parallax_pmra_corr", -0.1), ("parallax_pmdec_corr", 0.0)):
+        roh[s] = wert
+    g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0))
+    sid = int(roh["source_id"].iloc[0])
+    r = g.mitbeweger("dr3", sid, 50.0, 15.0)
+    assert r["monte_carlo"] == k["mitbeweger"]["monte_carlo"] and r["treffer"]
+    assert all(0.0 <= t["wahrscheinlichkeit"] <= 1.0 and 0.0 <= t["p_gebunden"] <= 1.0 for t in r["treffer"])
+    assert r["wahrscheinlich"] == sum(t["wahrscheinlichkeit"] >= 0.9 for t in r["treffer"])
+    zeile = g.kataloge["dr3"].stern(sid)
+    w = {s: (None if isinstance(v, float) and np.isnan(v) else v) for s, v in zeile.items()}
+    f = g._bahn_faecher(w, {"monte_carlo": 3, "zeitraum_myr": 5.0, "monte_carlo_schritte": 11, "potential": "McMillan17",
+                            "sonne_pekuliar_kms": [11.1, 12.24, 7.25], "z_sonne_pc": 20.8})
+    assert f["monte_carlo"] == 3 and len(f["faecher"]) == 3 and len(f["faecher"][0]) == 11
+    lo, mitte, hi = f["streuung"]["rperi_kpc"]
+    assert lo <= mitte <= hi
+
+
+def test_bahnfaecher_stimmt_mit_der_einzelbahn_ueberein():
+    einzel = physik.integriere_bahn(100.0, 30.0, 50.0, 50.0, -30.0, 10.0, 20.0, 21, "McMillan17", [11.1, 12.24, 7.25], 20.8)
+    viele = physik.integriere_bahnen(100.0, 30.0, [50.0, 50.0], [50.0, 50.0], [-30.0, -30.0], [10.0, 10.0], 20.0, 21,
+                                     "McMillan17", [11.1, 12.24, 7.25], 20.8)
+    assert viele["x"].shape == (2, 21)
+    assert viele["x"][0] == pytest.approx(einzel["x"], abs=0.01) and viele["z"][1] == pytest.approx(einzel["z"], abs=0.01)
+    assert viele["rperi_kpc"][0] == pytest.approx(einzel["rperi_kpc"], rel=1e-6)

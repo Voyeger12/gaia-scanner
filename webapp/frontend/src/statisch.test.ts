@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { links, werteVon } from "./statisch";
+
+describe("Online-Demo: Stern-Details im Browser", () => {
+  const bestand = {
+    kopf: {
+      anzahl: 2, gesamt: 2, zufall_grenze: 1, rest_vorhanden: false, quelle: "dr3", detail: false, spalten: [],
+      codes: { rv_quelle: ["", "apogee_dr17", "gaia"], auf_hauptreihe: ["", "False", "True"] },
+      regeln: { wd_steigung: 5.0, wd_achsenabschnitt: 0.0, min_vertrauen: 0.5 },
+    },
+    spalten: {
+      id: BigInt64Array.from([4667368899326729856n, 42n]),
+      ra: Float64Array.from([65.9509, 10]), dec: Float64Array.from([-4.2339, 20]),
+      abs_g: Float32Array.from([19.3, 4.8]), bp_rp: Float32Array.from([3.0, 1.2]),
+      fidelity: Float32Array.from([1.0, 0.2]), radial_velocity: Float32Array.from([NaN, 12.5]),
+      rv_quelle: Uint8Array.from([0, 1]), auf_hauptreihe: Uint8Array.from([2, 0]), flags: Uint8Array.from([9, 0]),
+    },
+    index: new Map([["4667368899326729856", 0], ["42", 1]]),
+  };
+
+  it("liest Zahlen, Kennziffern und abgeleitete Werte wie der Server", () => {
+    const a = werteVon(bestand, 0), b = werteVon(bestand, 1);
+    expect(a.source_id).toBe("4667368899326729856");             // alle 19 Stellen exakt
+    expect(a.radial_velocity).toBeNull();                          // NaN -> null (wie json_wert auf dem Server)
+    expect(a.rv_quelle).toBeNull();
+    expect(b.rv_quelle).toBe("apogee_dr17");
+    expect(a.auf_hauptreihe).toBe(true);
+    expect(b.auf_hauptreihe).toBeNull();
+    expect(a.ist_weisser_zwerg).toBe(true);                        // 19,3 > 5 · 3,0
+    expect(b.ist_weisser_zwerg).toBe(false);                       // 4,8 < 5 · 1,2
+    expect(b.unzuverlaessig).toBe(true);                           // Vertrauen 0,2 < 0,5
+    expect(a.l).toBeNull();                                        // nicht geliefert -> leer statt "undefined"
+  });
+
+  it("baut die Links wie webapp/dienst.links", () => {
+    const l = links(werteVon(bestand, 0));
+    expect(l.SIMBAD).toContain("Gaia+DR3+4667368899326729856");
+    expect(l.ESASky).toContain("65.950900%20-4.233900");
+  });
+});

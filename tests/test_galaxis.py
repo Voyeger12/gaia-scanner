@@ -34,6 +34,8 @@ def konfig_mit_tmp(tmp_path: Path, kachel_stufe: int | None = None) -> Path:
     text = text.replace('releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }',
                         f'releases = {{ dr3 = "{(PROJEKT / "config.toml").as_posix()}", '
                         f'dr4 = "{(PROJEKT / "config_dr4.toml").as_posix()}" }}')
+    # Tests laufen ohne Internet: kein Laden der Spektroskopie-Kataloge beim Start
+    text = text.replace("aktiv              = true", "aktiv              = false")
     if kachel_stufe is not None:
         text = text.replace("kachel_stufe       = 2", f"kachel_stufe = {kachel_stufe}")
     datei = tmp_path / "config.toml"
@@ -844,7 +846,10 @@ def test_alte_kacheln_werden_beim_start_umgerechnet(tmp_path):
     assert "a_g" not in neu.columns                        # Staubwerte bleiben "fehlend" -> werden nachgetragen
     assert np.allclose(neu["distanz_pc"], 1000.0 / (alt["parallax"] + 0.017))
     assert kat.auswertung()["parallaxe_nullpunkt_mas"] == pytest.approx(-0.017)
-    assert g._nachtraege("dr3")[-1][1] == ["a_g", "e_bp_rp"] and not any(n[0] == "Staubwerte" for n in g._nachtraege("dr4"))
+    spalten_dr3 = [n[1] for n in g._nachtraege("dr3")]
+    spalten_dr4 = [n[1] for n in g._nachtraege("dr4")]
+    assert ["a_g", "e_bp_rp"] in spalten_dr3 and ["a_g", "e_bp_rp"] not in spalten_dr4      # Staub (GSP-Phot) nur für DR3
+    assert all(any("pmra_error" in s for s in liste) for liste in (spalten_dr3, spalten_dr4))   # Messfehler für beide
 
 
 def test_staub_wird_herausgerechnet(konfig):
@@ -921,6 +926,24 @@ def test_api_bahn_rechnet_im_hintergrund(api):
     assert b["punkte"][10][1:] == pytest.approx([d["x"], d["y"], d["z"]], abs=0.02)   # heute = Kartenposition
     assert abs(sum(b["population"]["wahrscheinlichkeit"].values()) - 1) < 1e-3
     assert api.get("/api/galaxis/bahn/1?quelle=demo").status_code == 404
+
+
+def test_api_gruppensuche_im_hintergrund(api):
+    _, s = hole_sterne(api, {"bereiche": {"distanz_pc": [None, 40]}})
+    sid = str(int(s["id"][0]))
+    erste = api.get(f"/api/galaxis/haufen/{sid}?quelle=demo&radius=30").json()
+    assert erste["status"] in ("rechnet", "fertig")
+    warte(lambda: api.get(f"/api/galaxis/haufen/{sid}?quelle=demo&radius=30").json()["status"] != "rechnet", 120)
+    r = api.get(f"/api/galaxis/haufen/{sid}?quelle=demo&radius=30").json()
+    assert r["status"] == "fertig", r
+    assert r["geprueft"] > 0 and r["radius_pc"] == 30 and isinstance(r["zufall_gruppen"], int)
+    for g in r["gruppen"]:                       # nur Gruppen mit deutlichem Kontrast werden geliefert
+        assert g["kompakt"] and g["kontrast"] >= 5 and len(g["mitglieder"]) == g["anzahl"]
+        assert all(isinstance(i, str) and len(i) >= 15 for i in g["mitglieder"])
+    # Zweiter Aufruf kommt aus dem Zwischenspeicher (gleiches Ergebnis)
+    assert api.get(f"/api/galaxis/haufen/{sid}?quelle=demo&radius=30").json() == r
+    assert api.get(f"/api/galaxis/haufen/{sid}?quelle=demo&radius=999").status_code == 422     # wie bei allen Eingabefehlern
+    assert api.get("/api/galaxis/haufen/1?quelle=demo").status_code == 404
 
 
 def test_api_mitbeweger_mit_bindungspruefung(api):

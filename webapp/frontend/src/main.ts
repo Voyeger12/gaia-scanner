@@ -8,7 +8,7 @@ import "./style.css";
 import * as THREE from "three";
 import {
   api, type Kandidat, type KandidatQuelle, type Konfig, type LiveDaten, type Objekt, type Planet,
-  kandidatenApi, type Bahn, type Mitbeweger, type SternDetails, type SternFeld,
+  kandidatenApi, type Bahn, type Haufensuche, type Mitbeweger, type SternDetails, type SternFeld,
 } from "./api";
 import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe, sternFarbe } from "./farben";
 import { esc, ganz, jahrText, zahl } from "./format";
@@ -18,8 +18,10 @@ import { GalaxisModus } from "./galaxis";
 import { punktInVieleck } from "./auswahl";
 import { EIGENSCHAFTEN, eigenschaft, farbenFuer, groessenFuer, type Bereich } from "./eigenschaften";
 import { Lasso } from "./lasso";
-import { auswahlTafel, mitbewegerAbschnitt } from "./werkzeuge";
+import { auswahlTafel, mitbewegerAbschnitt, type WerkzeugKontext } from "./werkzeuge";
 import { bahnAbschnitt } from "./bahnanzeige";
+import { STATISCH, sterneLaden } from "./statisch";
+import { gruppenAbschnitt } from "./gruppenanzeige";
 import { HrDiagramm } from "./hr";
 import { SternKarte, type KameraAnker } from "./karte";
 import { OBJEKT_TITEL, zeigeObjekt, zeigePlanet, zeigeStern } from "./panel";
@@ -50,6 +52,7 @@ export interface Ansicht {
   kandidatQuelle: KandidatQuelle;   // damit die Prüfliste den Stern auf dem Server findet
   mitbeweger: { standard: { radius_pc: number; max_dv_kms: number }; suche: (id: string, radius: number, dv: number) => Promise<Mitbeweger> };
   bahn: (id: string) => Promise<Bahn>;
+  gruppen: { standard: { radius_pc: number; max_radius_pc: number }; suche: (id: string, radius: number) => Promise<Haufensuche> };
 }
 
 export interface AnsichtOptionen {
@@ -358,19 +361,8 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
       fliegen: () => karte.fliegeZu(i),
       planet: (p) => waehlePlanet(p),
     });
-    pruef.imPanel(panel.querySelector<HTMLElement>("#p-pruefung"), d.id[i], details.treffer.length > 0, a.kandidatQuelle);
-    const mb = panel.querySelector<HTMLElement>("#p-mitbeweger");
-    if (mb) mitbewegerAbschnitt(mb, d, i, { standard: a.mitbeweger.standard, suche: (r, dv) => a.mitbeweger.suche(d.id[i], r, dv) }, {
-      hebeHervor, meldung,
-      verbinde: (mitte, andere) => karte.zeigeVerbindungen({ mitte, andere }),
-      waehleStern: (j) => waehleStern(j, true),
-      zeigeOrt: (pos, name) => { const v = new THREE.Vector3(...pos); karte.zeigeOrt(v, name); karte.fliegeZuPunkt(v, Math.max(v.length() * 0.05, 3)); },
-    });
-    const bahnEl = panel.querySelector<HTMLElement>("#p-bahn");
-    if (bahnEl) bahnAbschnitt(bahnEl, () => a.bahn(d.id[i]), {
-      zeige: (punkte) => karte.zeigeBahn(punkte),
-      aktiv: () => token === zustand.auswahlToken,
-    });
+    if (STATISCH) zeigeWerkzeugeNurLokal(panel);
+    else zeigeWerkzeuge(panel, d, i, token, a, details.treffer.length > 0);
     if (planetName) {
       const p = planeten.find((x) => x.pl_name.toLowerCase() === planetName.toLowerCase());
       if (p) waehlePlanet(p);
@@ -381,6 +373,38 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
   } catch (e) {
     if (token === zustand.auswahlToken) panel.innerHTML = `<div class="kopfbereich"><div class="fehlerbox">${esc((e as Error).message)}</div></div>`;
   }
+}
+
+/** Online-Demo: Werkzeuge, die auf dem Server rechnen, durch einen Hinweis ersetzen. */
+function zeigeWerkzeugeNurLokal(panel: HTMLElement): void {
+  ["#p-pruefung", "#p-gruppen", "#p-bahn"].forEach((s) => panel.querySelector(s)?.remove());
+  const mb = panel.querySelector<HTMLElement>("#p-mitbeweger");
+  if (mb) mb.innerHTML = `<h3>${t("mb.titel")} · ${t("gr.titel")} · ${t("bahn.titel")}</h3><p class="hinweis">${t("statisch.nurLokal")}</p>`;
+}
+
+/** Prüfung, Mitbeweger, Gruppensuche und Bahn in der Infotafel einrichten. */
+function zeigeWerkzeuge(panel: HTMLElement, d: SternFeld, i: number, token: number, a: Ansicht, hatTreffer: boolean): void {
+    pruef.imPanel(panel.querySelector<HTMLElement>("#p-pruefung"), d.id[i], hatTreffer, a.kandidatQuelle);
+    const werkzeug: WerkzeugKontext = {
+      hebeHervor, meldung,
+      verbinde: (mitte, andere) => karte.zeigeVerbindungen({ mitte, andere }),
+      waehleStern: (j) => waehleStern(j, true),
+      zeigeOrt: (pos, name, abstand) => {
+        const v = new THREE.Vector3(...pos); karte.zeigeOrt(v, name); karte.fliegeZuPunkt(v, abstand ?? Math.max(v.length() * 0.05, 3));
+      },
+    };
+    const mb = panel.querySelector<HTMLElement>("#p-mitbeweger");
+    if (mb) mitbewegerAbschnitt(mb, d, i, { standard: a.mitbeweger.standard, suche: (r, dv) => a.mitbeweger.suche(d.id[i], r, dv) }, werkzeug);
+    const gr = panel.querySelector<HTMLElement>("#p-gruppen");
+    if (gr) gruppenAbschnitt(gr, d, {
+      standard: a.gruppen.standard, suche: (r) => a.gruppen.suche(d.id[i], r), aktiv: () => token === zustand.auswahlToken,
+    }, werkzeug);
+    const bahnEl = panel.querySelector<HTMLElement>("#p-bahn");
+    if (bahnEl) bahnAbschnitt(bahnEl, () => a.bahn(d.id[i]), {
+      zeige: (punkte) => karte.zeigeBahn(punkte),
+      zeigeFaecher: (spuren) => karte.zeigeFaecher(spuren),
+      aktiv: () => token === zustand.auswahlToken,
+    });
 }
 
 function waehlePlanet(p: Planet): void {
@@ -737,6 +761,22 @@ setInterval(() => {
   $("#st-epoche").textContent = jahre === 0 ? "J2016.0" : Math.abs(jahre) < 1e5 ? `J${Math.round(2016 + jahre)}` : `J2016 ${jahrText(jahre, true)}`;
 }, 250);
 
+// ------------------------------------------------------------------ Online-Demo (ohne Server)
+/** Alles ausblenden, was den Python-Server braucht (Klasse "nur-lokal"), und ein Hinweisband zeigen. */
+function richteStatischEin(): void {
+  document.body.classList.add("statisch");
+  sterneLaden().then(({ kopf }) => {
+    const stand = kopf.stand as { erstellt_am: string; kacheln: Record<string, number>; kacheln_je_schicht: number };
+    const band = document.createElement("div");
+    band.className = "statisch-band";
+    band.innerHTML = `${esc(t("statisch.banner", {
+      n: ganz(kopf.anzahl), datum: new Date(stand.erstellt_am).toLocaleDateString(sprache === "en" ? "en-GB" : "de-DE"),
+      k: ganz(stand.kacheln.nah ?? 0), g: ganz(stand.kacheln_je_schicht) }))}
+      <a href="https://github.com/Voyeger12/gaia-scanner#readme" target="_blank" rel="noopener">${esc(t("statisch.lokal"))} ↗</a>`;
+    document.body.appendChild(band);
+  }).catch((e) => meldung((e as Error).message, true));
+}
+
 // ------------------------------------------------------------------ Start
 $("#w-galaxis").addEventListener("click", () => starteGalaxis());
 $("#w-demo").addEventListener("click", () => { galaxis.setzeQuelle("demo"); starteGalaxis(); });
@@ -754,10 +794,14 @@ document.body.classList.add("rechts-zu", "modus-galaxis", "ohne-daten");
   const bahnmodell = galaxis.bahnmodell;
   if (bahnmodell) karte.setzeBahnmodell(bahnmodell);
   else $('[data-zeitmodus="kosmisch"]').setAttribute("disabled", "");
-  // Nach An-/Abmeldung NUR den Status auffrischen – vorher wurde hier die ganze Ansicht
-  // neu geladen und die Kamera sprang zurück (Fehler aus der Code-Prüfung).
-  richteAnmeldungEin(() => { galaxis.statusAuffrischen(); }, meldung);
-  await pruef.init();
+  if (STATISCH) {
+    richteStatischEin();
+  } else {
+    // Nach An-/Abmeldung NUR den Status auffrischen – vorher wurde hier die ganze Ansicht
+    // neu geladen und die Kamera sprang zurück (Fehler aus der Code-Prüfung).
+    richteAnmeldungEin(() => { galaxis.statusAuffrischen(); }, meldung);
+    await pruef.init();
+  }
 
   // Teilbare Ansicht über die Adresse, z. B.  ?quelle=demo&zentrum=sgra&suche=Hyades
   const url = new URLSearchParams(location.search);

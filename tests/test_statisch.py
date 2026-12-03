@@ -1,0 +1,57 @@
+"""Test für den Export der Online-Demo (webapp/statisch.py) – ohne Internet."""
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+PROJEKT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJEKT))
+sys.path.insert(0, str(PROJEKT / "tests"))
+
+from scanner.katalog import bereite_kachel_auf  # noqa: E402
+from scanner.konfiguration import lade_konfiguration  # noqa: E402
+from webapp import binaer  # noqa: E402
+
+
+def test_export_der_online_demo(tmp_path, monkeypatch):
+    from test_galaxis import bj_kachel, konfig_mit_tmp, schicht
+    from webapp import statisch
+    from webapp.galaxis import GalaxisDienst
+    # Objekt- und Planetenkataloge kämen aus dem Internet -> im Test leer
+    monkeypatch.setattr(GalaxisDienst, "objekte", lambda self: {"objekte": [], "fehler": {}})
+    monkeypatch.setattr(GalaxisDienst, "_planeten_je_stern", lambda self, q: {})
+    monkeypatch.setattr(GalaxisDienst, "planeten_im_katalog", lambda self, q: [])
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    roh = bj_kachel(200, seed=6).reset_index(drop=True)
+    roh["parallax_error"] = 0.05
+    vorbereitet = bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0)
+    from scanner.katalog import Katalog
+    kat = Katalog(Path(k["galaxis"]["katalog_ordner"]), k["galaxis"]["schichten"])
+    kat.speichere_kachel("nah", 0, vorbereitet)
+    # zwei Sterne mit Infrarot-Treffer (Bit 1) und einer mit RUWE-Treffer (Bit 2)
+    ids = vorbereitet["source_id"].to_numpy(np.int64)
+    flags = pd.DataFrame({"source_id": ids[:3], "flags": [1, 1, 2], "hr_z": [0.5, -1.0, 2.0],
+                          "kategorie": pd.array([None, None, None], dtype="string")})
+    kat.speichere_flags(flags, {"sterne": 200})
+
+    bericht = statisch.exportiere(k, "dr3", 50, tmp_path / "demo")
+    assert bericht["sterne"] == 50 and bericht["mit_treffer"] >= 2
+    for datei in ("konfig_de.json", "konfig_en.json", "status_de.json", "status_en.json", "objekte.json", "planeten.json"):
+        assert (tmp_path / "demo" / datei).is_file(), datei
+    status = json.loads((tmp_path / "demo" / "status_en.json").read_text(encoding="utf-8"))
+    assert status["statisch"]["kacheln"]["nah"] == 1 and all(d["status"] == "statisch" for d in status["downloads"].values())
+    assert status["archiv"]["benutzer"] is None                       # nie persönliche Daten in der Online-Demo
+    konfig_en = json.loads((tmp_path / "demo" / "konfig_en.json").read_text(encoding="utf-8"))
+    konfig_de = json.loads((tmp_path / "demo" / "konfig_de.json").read_text(encoding="utf-8"))
+    assert konfig_en["detektoren"]["infrarot_ueberschuss"]["titel"] != konfig_de["detektoren"]["infrarot_ueberschuss"]["titel"]
+
+    kopf, spalten = binaer.dekodiere((tmp_path / "demo" / "sterne.bin").read_bytes())
+    assert kopf["statisch"] and kopf["anzahl"] == 50 and kopf["regeln"]["min_vertrauen"] == k["qualitaet"]["min_vertrauen"]
+    assert set(ids[:2]) <= set(spalten["id"])                        # seltene Treffer immer dabei
+    assert spalten["ra"].dtype == np.float64 and {"x", "parallax", "w3mpro", "hr_z", "rv_quelle"} <= set(spalten)
+    j = int(np.flatnonzero(spalten["id"] == ids[0])[0])
+    assert spalten["flags"][j] == 1 and spalten["hr_z"][j] == np.float32(0.5)
+    assert kopf["codes"]["rv_quelle"][0] == ""                         # 0 = keine Radialgeschwindigkeit

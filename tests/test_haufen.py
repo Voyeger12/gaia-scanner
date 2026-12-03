@@ -1,0 +1,148 @@
+"""Tests für die Gruppensuche (scanner/haufen.py) – ohne Internet."""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+PROJEKT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJEKT))
+
+from scanner import haufen  # noqa: E402
+from scanner.demo_daten import _galaktisch_zu_aequatorial, _geschwindigkeit_zu_messwerten  # noqa: E402
+
+HYADEN_V = np.array([-42.2, -19.1, -1.5])        # Raumbewegung der Hyaden (km/s, Literatur)
+
+
+def feld(n=3000, radius=60.0, mitte=(30.0, 0, 0), seed=1):
+    """Feldsterne: gleichmäßig in einer Kugel, Geschwindigkeiten wie in der Sonnenumgebung, ohne RV
+    (gespeichert ist dann nur die Querbewegung – wie im echten Katalog)."""
+    rng = np.random.default_rng(seed)
+    richtung = rng.normal(size=(n, 3))
+    richtung /= np.linalg.norm(richtung, axis=1, keepdims=True)
+    pos = richtung * radius * rng.random(n)[:, None] ** (1 / 3) + np.array(mitte)
+    return pos, haufen.quer_geschwindigkeit(pos, rng.normal([-10, -20, -7], [30, 20, 18], (n, 3)))
+
+
+def haufen_sterne(n=60, mitte=(40.0, 15.0, 5.0), v=(-22.0, 4.0, 3.0), streuung=0.4, ausdehnung=1.5, seed=2):
+    rng = np.random.default_rng(seed)
+    pos = rng.normal(mitte, ausdehnung, (n, 3))
+    return pos, haufen.quer_geschwindigkeit(pos, rng.normal(v, streuung, (n, 3)))
+
+
+def suche(pos, vel, **kw):
+    return haufen.finde_gruppen(pos, vel, **kw)
+
+
+def test_quer_geschwindigkeit_entfernt_den_anteil_entlang_der_sichtlinie():
+    pos = np.array([[10.0, 0, 0], [0, 20.0, 0]])
+    vel = np.array([[5.0, 3.0, 1.0], [5.0, 3.0, 1.0]])
+    q = haufen.quer_geschwindigkeit(pos, vel)
+    assert q[0] == pytest.approx([0, 3, 1]) and q[1] == pytest.approx([5, 0, 1])
+
+
+def test_konvergenzpunkt_bestimmt_die_volle_raumbewegung_ohne_radialgeschwindigkeit():
+    """Ein über den Himmel ausgedehnter naher Haufen: aus den Querbewegungen allein folgt die 3D-Bewegung."""
+    pos, vel = haufen_sterne(n=200, mitte=(-40.0, 5.0, -15.0), v=HYADEN_V, streuung=0.3, ausdehnung=4.0)
+    b = haufen.raumbewegung(pos, vel)
+    assert b["bestimmt"] and np.linalg.norm(b["v"] - HYADEN_V) < 1.0
+    # perspektivisch richtig: die Mitglieder weichen nur um ihre innere Streuung ab
+    assert np.median(haufen.abweichung(pos, vel, np.zeros(len(pos), bool), b["v"])) < 0.5
+    # ... während der naive Vergleich der Querbewegungen mehrere km/s Unterschied zeigt
+    naiv = np.linalg.norm(vel - np.median(vel, axis=0), axis=1)
+    assert np.median(naiv) > 2.0
+
+
+def test_ferner_kleiner_haufen_legt_die_radialrichtung_nicht_fest():
+    pos, vel = haufen_sterne(n=50, mitte=(500.0, 0.0, 0.0), ausdehnung=1.0)
+    assert not haufen.raumbewegung(pos, vel)["bestimmt"]
+    mit_rv = np.zeros(len(pos), bool); mit_rv[:5] = True       # ein paar Sterne mit Radialgeschwindigkeit genügen
+    assert haufen.raumbewegung(pos, vel, mit_rv)["bestimmt"]
+
+
+def test_kuenstlicher_haufen_wird_gefunden():
+    pos_f, vel_f = feld()
+    pos_h, vel_h = haufen_sterne()
+    e = suche(np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h]))
+    kompakt = [g for g in e["gruppen"] if g["kompakt"]]
+    assert len(kompakt) == 1, e["gruppen"]
+    g = kompakt[0]
+    im_haufen = e["labels"][len(pos_f):] == g["nr"]
+    assert im_haufen.sum() >= 55 and g["anzahl"] <= 70          # fast alle 60, kaum Feldsterne
+    assert np.linalg.norm(np.array(g["mitte"]) - [40, 15, 5]) < 1.0
+    assert g["streuung_kms"] < 1.0 and g["r50_pc"] < 4 and g["kontrast"] > 20
+
+
+def test_naher_ausgedehnter_haufen_wie_die_hyaden():
+    """Stufe 2 sammelt die perspektivisch verschmierten Mitglieder ein und misst die Raumbewegung."""
+    pos_f, vel_f = feld(n=4000, radius=40.0, mitte=(-40.0, 5.0, -15.0), seed=7)
+    pos_h, vel_h = haufen_sterne(n=150, mitte=(-40.0, 5.0, -15.0), v=HYADEN_V, streuung=0.3, ausdehnung=4.0, seed=8)
+    e = suche(np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h]))
+    kompakt = [g for g in e["gruppen"] if g["kompakt"]]
+    assert len(kompakt) == 1
+    g = kompakt[0]
+    assert (e["labels"][len(pos_f):] == g["nr"]).sum() >= 135
+    assert g["v_raum"] is not None and np.linalg.norm(np.array(g["v_raum"]) - HYADEN_V) < 1.0
+
+
+@pytest.mark.parametrize("seed", [3, 4, 5, 6])
+def test_reiner_zufall_liefert_keine_gruppen(seed):
+    pos, vel = feld(seed=seed)
+    e = suche(pos, vel)
+    assert not any(g["kompakt"] for g in e["gruppen"]) and e["zufall_gruppen"] == 0
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 3, 4])
+def test_kontrollprobe_zerstoert_den_echten_haufen(seed):
+    """Vertauschte Bewegungen: Die 60 gleichen Geschwindigkeiten des Haufens landen verstreut im ganzen
+    Gebiet – eine Häufung nur in der Bewegung, die NICHT als Haufen zählen darf."""
+    pos_f, vel_f = feld()
+    pos_h, vel_h = haufen_sterne()
+    e = suche(np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h]), zufall_seed=seed)
+    assert sum(g["kompakt"] for g in e["gruppen"]) == 1 and e["zufall_gruppen"] == 0
+
+
+def test_kontrast_zaehlt_gegen_die_erwartung_aus_dem_feld():
+    pos = np.vstack([np.zeros((10, 3)), np.full((90, 3), 50.0)])
+    abw = np.r_[np.zeros(10), np.zeros(9), np.full(81, 9.0)]       # draußen passen 9 von 90
+    erwartet, faktor = haufen.kontrast(pos, abw, np.r_[np.ones(10, bool), np.zeros(90, bool)], 5.0, 2.0)
+    assert erwartet == pytest.approx(10 * 10 / 91) and faktor == pytest.approx(10 / erwartet)
+
+
+def test_zu_wenige_sterne_ergibt_keine_gruppe():
+    e = suche(np.ones((5, 3)), np.zeros((5, 3)))
+    assert e["gruppen"] == [] and (e["labels"] == -1).all()
+
+
+def test_vergleich_mit_bekannten_haufen():
+    gruppe = {"nr": 0, "anzahl": 50, "mitte": [40.0, 15.0, 5.0], "r50_pc": 2.0, "v_quer": [-22.0, 4.0, 3.0]}
+    # Querbewegung des bekannten Haufens aus seinen Messwerten (wie bei Hunt & Reffert: RA, Dec, Eigenbewegung)
+    d = float(np.linalg.norm(gruppe["mitte"]))
+    l = np.degrees(np.arctan2(15.0, 40.0)); b = np.degrees(np.arcsin(5.0 / d))
+    ra, dec = _galaktisch_zu_aequatorial(l, b)
+    pmra, pmdec, _ = _geschwindigkeit_zu_messwerten(ra, dec, d, np.array([-22.0, 4.0, 3.0]))
+    objekte = [{"typ": "sternhaufen", "name": "Testhaufen", "x": 41.0, "y": 15.0, "z": 5.0, "distanz_pc": d,
+                "extra": {"r50pc": 2.5, "RA_ICRS": float(ra), "DE_ICRS": float(dec), "pmRA": float(pmra), "pmDE": float(pmdec)}},
+               {"typ": "pulsar", "name": "kein Haufen", "x": 40.0, "y": 15.0, "z": 5.0, "distanz_pc": d, "extra": {}}]
+    bekannte = haufen.bekannte_aus_objekten(objekte)
+    assert list(bekannte["name"]) == ["Testhaufen"]
+    # gefundene Gruppe: Querbewegung an ihrer Mitte (wie beschreibe() sie liefert)
+    gruppe["v_quer"] = list(haufen.quer_geschwindigkeit(np.array([gruppe["mitte"]]), np.array([[-22.0, 4.0, 3.0]]))[0])
+    treffer = haufen.vergleiche_mit_bekannten([gruppe], bekannte, faktor=2.0, max_dv_kms=2.5)[0]
+    assert treffer["bekannt"] == "Testhaufen" and treffer["bekannt_dv_kms"] < 0.1
+    # Gleicher Ort, aber ganz andere Bewegung -> NICHT derselbe Haufen
+    anders = {**gruppe, "v_quer": [10.0, -20.0, 0.0]}
+    assert haufen.vergleiche_mit_bekannten([anders], bekannte, 2.0, 2.5)[0]["bekannt"] is None
+    # Zu weit weg
+    weit = {**gruppe, "mitte": [80.0, 15.0, 5.0]}
+    assert haufen.vergleiche_mit_bekannten([weit], bekannte, 2.0, 2.5)[0]["bekannt"] is None
+    # Ohne Eigenbewegung im Katalog zählt nur der Ort
+    ohne_v = haufen.bekannte_aus_objekten([{**objekte[0], "extra": {"r50pc": 2.5}}])
+    assert haufen.vergleiche_mit_bekannten([anders], ohne_v, 2.0, 2.5)[0]["bekannt"] == "Testhaufen"
+
+
+def test_vergleich_ohne_bekannte():
+    gruppe = {"nr": 0, "anzahl": 20, "mitte": [1.0, 2.0, 3.0], "r50_pc": 1.0, "v_quer": [0.0, 0.0, 0.0]}
+    assert haufen.vergleiche_mit_bekannten([gruppe], pd.DataFrame(), 2.0, 2.5)[0]["bekannt"] is None

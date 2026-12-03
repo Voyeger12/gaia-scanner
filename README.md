@@ -13,7 +13,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-159%20pytest%20%2B%2029%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-189%20pytest%20%2B%2036%20Vitest-f2a93b)
 ![Sprachen](https://img.shields.io/badge/UI-Deutsch%20%7C%20English-555)
 ![galpy](https://img.shields.io/badge/galpy-Bahnintegration-6a5acd)
 
@@ -28,7 +28,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
 
-**[Projektseite](https://voyeger12.github.io/gaia-scanner/)** · **[Technischer Deep Dive](#technischer-deep-dive)** · **[Engineering-Log](#engineering-log)** · **[Screenshots](#screenshots)** · **[Installation](#installation)** · **[English version](README.en.md)**
+**[▶ Online-Demo – ohne Installation](https://voyeger12.github.io/gaia-scanner/demo/)** · **[Projektseite](https://voyeger12.github.io/gaia-scanner/)** · **[Technischer Deep Dive](#technischer-deep-dive)** · **[Engineering-Log](#engineering-log)** · **[Screenshots](#screenshots)** · **[Installation](#installation)** · **[English version](README.en.md)**
 
 <br><br>
 
@@ -52,11 +52,11 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td align="center" width="16%"><h3>±1 Mrd. J.</h3>Zeitreise im Bahnmodell, berechnet im Vertex-Shader</td>
 <td align="center" width="16%"><h3>12 642 → 494</h3>HR-Fehlalarme nach Methodenwechsel<br><sub>dieselben 925 734 echten Sterne</sub></td>
 <td align="center" width="16%"><h3>137 397 → 266</h3>DR4-Qualitätsfilter, empirisch bestimmt<br><sub>Sterne in 10 pc</sub></td>
-<td align="center" width="16%"><h3>188</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
+<td align="center" width="16%"><h3>225</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
 </tr>
 </table>
 
-**Was dahintersteckt, in vier Sätzen:** Eine eigene Daten-Pipeline lädt den Himmel in 192 HEALPix-Kacheln asynchron aus dem ESA-Archiv – abbrechbar, fortsetzbar, mit Crossmatch zu AllWISE, 2MASS und Bailer-Jones-Entfernungen. Die Kacheln liegen als Parquet-Dateien vor und werden mit DuckDB gefiltert, dedupliziert und deterministisch ausgedünnt. Ein spaltenweises Binärformat bringt die Sterne verlustfrei (19-stellige IDs als 64-Bit-Ganzzahlen) in den Browser, wo eigene GLSL-Shader jede Sternbahn im Epizykel-Modell berechnen. Vier Detektoren mit robuster Statistik markieren Auffälligkeiten, und eine automatische Prüfung mit Gaia-, AllWISE-, 2MASS- und SIMBAD-Daten sortiert Fehlalarme aus. Für einzelne Sterne kommt die Gravitation dazu: numerische Bahnen im Milchstraßen-Potential (galpy, McMillan 2017), die Prüfung, ob zwei Sterne aneinander gebunden sind, und Gaias eigene Doppelstern-Bahnen.
+**Was dahintersteckt, in vier Sätzen:** Eine eigene Daten-Pipeline lädt den Himmel in 192 HEALPix-Kacheln asynchron aus dem ESA-Archiv – abbrechbar, fortsetzbar, mit Crossmatch zu AllWISE, 2MASS und Bailer-Jones-Entfernungen. Die Kacheln liegen als Parquet-Dateien vor und werden mit DuckDB gefiltert, dedupliziert und deterministisch ausgedünnt. Ein spaltenweises Binärformat bringt die Sterne verlustfrei (19-stellige IDs als 64-Bit-Ganzzahlen) in den Browser, wo eigene GLSL-Shader jede Sternbahn im Epizykel-Modell berechnen. Vier Detektoren mit robuster Statistik markieren Auffälligkeiten, und eine automatische Prüfung mit Gaia-, AllWISE-, 2MASS- und SIMBAD-Daten sortiert Fehlalarme aus. Für einzelne Sterne kommt die Gravitation dazu: numerische Bahnen im Milchstraßen-Potential (galpy, McMillan 2017), die Prüfung, ob zwei Sterne aneinander gebunden sind, und Gaias eigene Doppelstern-Bahnen. Eigene Entdeckungen ermöglicht die **Gruppensuche** (HDBSCAN + Konvergenzpunkt-Methode), die Sternhaufen ohne Vorwissen findet – an echten Daten trifft sie die Raumbewegung der Hyaden und Plejaden auf rund 0,5 km/s –, und alle Aussagen berücksichtigen die **Messfehler** (Monte-Carlo).
 
 ---
 
@@ -89,6 +89,9 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Wissenschaftliche Methodik**
+- **Gruppensuche ohne Vorwissen:** HDBSCAN in Ort + Querbewegung, dann Konvergenzpunkt-Methode für perspektivisch richtige Mitglieder; Kontrast- und Zufallskontrolle
+- **Messfehler per Monte-Carlo:** Ziehungen mit Gaias Fehlern *und* Korrelationen → „94 % Mitbeweger“, Bahnfächer
+- Radialgeschwindigkeiten aus **APOGEE DR17 / GALAH DR3** (exakte Gaia-Nummern, Nullpunkt gegen Gaia gemessen)
 - Numerische Bahnen mit **galpy** im Potential McMillan (2017), Einordnung nach Bensby et al. (2014)
 - Gebunden-Prüfung weiter Doppelsterne (El-Badry et al. 2021) mit Perspektiven-Korrektur
 - HR-Ausreißer über **Seltenheit** im Diagramm (k-d-Baum) statt σ-Abstand – 25× weniger Fehlalarme
@@ -102,7 +105,8 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Qualität & Betrieb**
-- 159 pytest- + 29 Vitest-Tests, u. a. simuliertes Archiv und Bahnen Python ↔ TypeScript auf < 1 cm
+- 189 pytest- + 36 Vitest-Tests, u. a. simuliertes Archiv und Bahnen Python ↔ TypeScript auf < 1 cm
+- **[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo/)** auf GitHub Pages: dieselbe Oberfläche ohne Server, 150 000 echte DR3-Sterne
 - **Zweisprachig (Deutsch/Englisch):** 487 Oberflächen-Texte, Server antwortet in der Sprache der Anfrage
 - CI-Matrix Ubuntu/Windows × Python 3.10/3.12 + Frontend-Build
 - Verlustfreie 64-Bit-IDs mit Regressionstest über die ganze Kette
@@ -146,7 +150,7 @@ flowchart LR
   GL <--> PK
 ```
 
-**Prinzipien:** Netzwerk nur in `archiv.py` · Rechnungen nur in `physik.py` · alle Schwellen und Tabellennamen in `config.toml` · ein ausfallender Detektor oder Katalog stoppt nie den Rest · Gaia-IDs werden nie über Kommazahlen geführt.
+**Prinzipien:** Netzwerk nur in `archiv.py` · Rechnungen in `physik.py` (dazu `haufen.py` für die Gruppensuche, `spektren.py` für Radialgeschwindigkeiten) – nie im Web-Teil · alle Schwellen und Tabellennamen in `config.toml` · ein ausfallender Detektor oder Katalog stoppt nie den Rest · Gaia-IDs werden nie über Kommazahlen geführt.
 
 ---
 
@@ -231,6 +235,15 @@ flowchart LR
 
 **Stern-Werkzeuge zum Entdecken**
 
+- **Gruppen finden (Sternhaufen & Bewegungsgruppen, `scanner/haufen.py`):** Sucht im Umkreis eines Sterns ohne Vorwissen nach Sternen, die nah beieinander stehen *und* sich gleich bewegen. Stufe 1: [HDBSCAN](https://scikit-learn.org/stable/modules/clustering.html#hdbscan) (Campello et al. 2013) in Ort + Querbewegung – dasselbe Verfahren wie die Haufen-Durchmusterung von Hunt & Reffert (2023). Stufe 2: Für jeden Kandidaten die gemeinsame 3D-Bewegung per **Konvergenzpunkt-Methode** (aus den Querbewegungen allein, weil die Blickrichtungen verschieden sind) und damit perspektivisch richtige Mitglieder. Zwei ehrliche Kontrollen: **Kontrast** (so viel mehr Sterne mit dieser Bewegung, als bei der Dichte dort zu erwarten) und eine **Kontrollprobe mit vertauschten Bewegungen**. Funde werden mit Hunt & Reffert (2023) abgeglichen – „nicht im Katalog“ heißt ausdrücklich *nicht* „neu entdeckt“.
+
+  | Haufen (echte DR3-Daten) | Mitglieder | Raumbewegung U, V, W (km/s) | Literatur (gerundet) | Kontrollprobe |
+  |---|---:|---|---|---:|
+  | Hyaden | 199 | −42,0 · −19,0 · −1,2 | ≈ −42 · −19 · −1 | 0 |
+  | Plejaden | 1 166 | −6,8 · −28,2 · −14,2 | ≈ −7 · −28 · −14 | 0 |
+  | Coma Berenices (Umgebung) | 43 | −1,5 · −5,3 · −0,8 | ≈ −2 · −5 · −1 | 0 |
+- **Messfehler (Monte-Carlo):** Statt so zu rechnen, als wären die Messwerte exakt, werden je Stern viele mögliche wahre Werte gezogen – mit Gaias Fehlern *und* den Korrelationen zwischen Parallaxe und Eigenbewegung. Mitbeweger bekommen eine Wahrscheinlichkeit („94 % bewegt sich mit“, 200 Ziehungen), gebundene Paare ebenso; die Bahn wird zum **Bahnfächer** mit Spannweiten (16.–84. Perzentil). Die Fehlerspalten werden für ältere Kacheln automatisch nachgeladen.
+- **Radialgeschwindigkeiten aus Spektroskopie (`scanner/spektren.py`):** APOGEE DR17 und GALAH DR3 füllen Lücken, wo Gaia keinen (oder einen ungenaueren) Wert hat – Zuordnung exakt über die Gaia-Nummer, Nullpunkt-Versatz gegen Gaia gemessen und abgezogen (+0,30 bzw. −0,17 km/s aus 32 561 bzw. 9 870 Vergleichssternen). Die 3D-Bewegung wird dafür nicht neu gerechnet: Der fehlende Anteil zeigt genau in Blickrichtung, `v_neu = v_alt + RV · r̂` direkt in der DuckDB-Sicht. Ehrliche Bilanz: +2 850 Sterne (die nahen, lichtschwachen Zwerge hat keine große Durchmusterung gemessen; die *Survey of Surveys* mit LAMOST brächte nur ~1 % mehr bei 660 MB Download).
 - **Genaue Bahn (galpy):** Knopf „Bahn berechnen“ integriert die Bahn des Sterns über ±500 Mio. Jahre numerisch mit [galpy](https://www.galpy.org) (Bovy 2015) im Massenmodell der Milchstraße von McMillan (2017) – Perizentrum, Apozentrum, maximale Höhe, Exzentrizität, Umlaufzeit, Bahn als Linie in der Karte und Position zur gewählten Zeit. Dazu die Zugehörigkeit zu dünner Scheibe, dicker Scheibe, Halo oder Hercules-Strom nach Bensby et al. (2014). Hyaden-Stern HD 25825: 7,3–8,9 kpc, e = 0,10, 98,8 % dünne Scheibe. Rechnung im Hintergrund mit Zwischenspeicher (ohne galpys C-Teil ~25 s, sonst < 1 s).
 - **Gravitativ gebunden?** Jeder Mitbeweger wird wie bei El-Badry et al. (2021) geprüft: gleiche Parallaxe (3σ), Tempo-Unterschied quer zur Blickrichtung (bei gemeinsamer Entfernung, mit Perspektiven-Korrektur) kleiner als die Fluchtgeschwindigkeit √(2GM/s) mit Massen aus der Helligkeit (Pecaut & Mamajek 2013), Abstand innerhalb des Gezeitenradius. Gegenprobe GJ 338 A/B: 103 AE, 2,85 km/s < 4,5 km/s → gebunden.
 - **Mitbeweger:** Sterne im Umkreis mit (fast) gleicher Geschwindigkeit – mit Perspektiv-Korrektur, wenn die Radialgeschwindigkeit fehlt („Kandidat“ statt „bestätigt“), und einer **Kontrollprobe**, wie viele Treffer durch Zufall zu erwarten wären. An echten DR3-Daten: zum Hyaden-Stern HD 25825 **132 Mitbeweger bei ~1,3 zufällig erwarteten** – die Hyaden, per Klick wiedergefunden.
@@ -254,8 +267,8 @@ flowchart LR
 
 - **Eigene Shader-Pipeline** (Three.js, WebGL2): Position (geradlinig über ±300 000 Jahre oder Epizykelbahn), Punktgröße (aus M_G und Entfernung) und Farbe (BP−RP → Temperatur → Schwarzkörperfarbe) entstehen im Vertex-Shader; additive Mischung in Float-Rendertargets, UnrealBloom und **Khronos-PBR-Neutral-Tone-Mapping** (dichte Gebiete werden komprimiert statt weiß abgeschnitten, die Farbe bleibt erhalten).
 - **Verdichtung heller Stellen:** Ein eigener Nachbearbeitungs-Durchgang staucht den hellsten Farbkanal sanft (unter 0,4 unverändert, nie über 0,92). Dichte Haufen werden so nicht weiß, während jeder Einzelstern sichtbar bleibt.
-- **Belichtungsautomatik** (`belichtung.ts`): Alle 250 ms werden höchstens 8 000 Sterne auf den Bildschirm projiziert und je Zelle eines Rasters ihre Leuchtfläche summiert; das 97-%-Quantil der belegten Zellen bestimmt die Helligkeit pro Stern (weich nachgeführt, τ = 0,35 s) – mit einer Untergrenze, damit einzelne Sterne nie verschwinden.
-- **Marker-Durchgang auf geteilten Puffern:** Eine zweite `Points`-Geometrie teilt sich alle GPU-Puffer mit den Sternen und zeichnet über einen Index-Puffer nur die markierten – kein doppelter Speicher. Normale Transparenz statt additiv; Größe (7–15 px) und Deckkraft passen sich der Markerdichte an.
+- **Belichtungsautomatik** (`belichtung.ts`): Alle 250 ms werden höchstens 8 000 Sterne auf den Bildschirm projiziert und je Zelle eines Rasters ihre Leuchtfläche summiert; das 97-%-Quantil der belegten Zellen bestimmt die Helligkeit pro Stern (weich nachgeführt, τ = 0,35 s) – mit einer Untergrenze, damit einzelne Sterne nie verschwinden. Ab extremer Dichte (1,4 Mio. Sterne aus der Ferne) darf die Untergrenze sinken (bis 0,06) und der Leucht-Effekt wird schwächer – sonst verschwimmt alles zu einem strukturlosen Nebel.
+- **Marker-Durchgang auf geteilten Puffern:** Eine zweite `Points`-Geometrie teilt sich alle GPU-Puffer mit den Sternen und zeichnet über einen Index-Puffer nur die markierten – kein doppelter Speicher. Normale Transparenz statt additiv; Größe (9–15 px) und Deckkraft (≥ 55 %) passen sich der Markerdichte an, ein dunkler Saum hebt die Ringe auch vor dichtem Sternfeld ab.
 - **GPU-Color-Picking** (`picking.ts`): Nur ein 21 × 21-Pixel-Ausschnitt um den Zeiger wird (per `camera.setViewOffset`) in ein Offscreen-`WebGLRenderTarget` gezeichnet – jeder Stern mit `gl_VertexID + 1` als 24-Bit-RGB-Farbe, ohne Mischung, mit Tiefentest. Ein `readRenderTargetPixels` liefert den Stern nächst der Mitte.
 
   | Sterne im Bild | CPU-Projektion (vorher) | GPU-Picking | Faktor |
@@ -266,6 +279,7 @@ flowchart LR
   Der Aufwand auf dem Hauptthread bleibt nahezu konstant. Weil derselbe Vertex-Shader benutzt wird, trifft das Picking auch auf der kosmischen Zeitachse exakt (30/30 Stichproben bei +250 Mio. Jahren).
 - **Kamera-Anker** (`kamera.ts`): *mitfliegen*, *mitdrehen* (zusätzlich mit dem Umlauf um das Zentrum – der Anker steht im Bild still, die Galaxis dreht sich vorbei) oder *fest*. Angewendet wird nur die Änderung je Bild, eigene Kamerabewegungen bleiben als Versatz erhalten; einem Stern wird über seine Gaia-Nummer auch über das Nachladen hinweg gefolgt. Gemessen: Bildposition des Ankers über 30 Mio. Jahre konstant auf drei Nachkommastellen.
 - **Helligkeitsregler:** Belichtungskorrektur in Blendenstufen zusätzlich zur Automatik – in der Galaxis-Totale bestimmt sonst der dichte Klumpen um die Sonne die Belichtung und die Scheibe bleibt dunkel.
+- **Online-Demo ohne Server** (`webapp/statisch.py`, `statisch.ts`): `npm run build:demo` baut dieselbe Oberfläche als statische Seite; `python -m webapp.statisch` exportiert eine repräsentative Auswahl (alle seltenen Treffer + Planetensterne + gleichmäßige Stichprobe) mit allen Werten der Infotafel in **eine** spaltenweise Binärdatei. Der Browser baut die Stern-Details selbst; Funktionen mit Server-Rechnung zeigen „nur lokal“. → **[Demo öffnen](https://voyeger12.github.io/gaia-scanner/demo/)**
 - **Gekoppelte 2D/3D-Ansicht:** Ein Rechteck im HR-Diagramm (M_G gegen BP−RP) blendet in der 3D-Karte alle anderen Sterne ab.
 
 </details>
@@ -275,8 +289,8 @@ flowchart LR
 
 <br>
 
-- **159 pytest-Tests:** Sprache je Anfrage und vollständige zweisprachige Tabellen, Bahnen (galpy gegen astropy, Sonnenbahn), Gebunden-Prüfung samt Perspektive, Detektor-Methoden, Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
-- **29 Vitest-Tests:** Sprachpaket (gleiche Schlüssel, Platzhalter und HTML-Tags in beiden Sprachen), Bahnmodell identisch zu Python (< 1 cm nach 333 Mio. Jahren), Picking-Kodierung, Belichtung, Werkzeuge.
+- **189 pytest-Tests:** Gruppensuche (künstlicher Haufen, Hyaden-Perspektive, reiner Zufall ergibt keine Gruppe, Kontrollprobe), Monte-Carlo (gezogene Fehler und Korrelationen, 50-%-Grenzfall, Bahnfächer = Einzelbahn), Spektroskopie-Zuordnung samt 3D-Bewegung, Export der Online-Demo, Sprache je Anfrage und vollständige zweisprachige Tabellen, Bahnen (galpy gegen astropy, Sonnenbahn), Gebunden-Prüfung samt Perspektive, Detektor-Methoden, Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
+- **36 Vitest-Tests:** Online-Demo (Stern-Details im Browser wie auf dem Server), Belichtung bei Millionen Sternen, Sprachpaket (gleiche Schlüssel, Platzhalter und HTML-Tags in beiden Sprachen), Bahnmodell identisch zu Python (< 1 cm nach 333 Mio. Jahren), Picking-Kodierung, Belichtung, Werkzeuge.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 und ein Frontend-Job mit Typprüfung, Tests und Produktions-Build.
 - **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), Passwort weder geloggt noch zurückgegeben (getestet). Filterwerte als SQL-Parameter, Spaltennamen nur aus einer Positivliste, Eingaben mit Pydantic validiert.
 - **Zweisprachigkeit (i18n):** Die Oberfläche holt jeden Text über `t("schlüssel")` aus `texte/de.ts` bzw. `texte/en.ts`; das englische Wörterbuch ist als `Record<Schluessel, string>` getypt, TypeScript meldet also jeden fehlenden Text. Umschalten per Knopf **DE/EN** (gemerkt im Browser) oder `?lang=en`. Der Server setzt die Sprache je Anfrage in eine `ContextVar` – gleichzeitige Anfragen in verschiedenen Sprachen stören sich nicht, Hintergrund-Threads erben sie. Prüfergebnisse werden zweisprachig gespeichert und erst beim Anzeigen lokalisiert.
@@ -313,6 +327,11 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
 | Ein Testlauf rechnete Kacheln des **echten** Katalogs um | ein Test startete die App mit der echten Konfiguration, die Kataloge beim Start pflegt | Tests laufen nur noch in Wegwerf-Ordnern |
 | galpys C-Teil lädt unter Windows nicht | mitgelieferte GSL-Bibliothek nicht ladbar (Fehler 126) | automatischer Rückfall auf `odeint`, Rechnung im Hintergrund mit Zwischenspeicher |
 | Kosmische Zeitachse: grüne Säulen sprangen um das Zentrum | Halo-Sterne auf exzentrischen/steilen Bahnen liefen auf einer Ersatz-Kreisbahn der Epizykel-Näherung | als „nicht darstellbar“ erkannt (auch > 1 kpc senkrechte Schwingung) und ab 2–8 Mio. Jahren ausgeblendet; genaue Bahn per galpy |
+| HDBSCAN fand im reinen Zufall „Gruppen“ | trennt auch große, lockere Bereiche ab (Streuung 4–20 km/s) | Kontrast gegen die Dichte + Kontrollprobe mit vertauschten Bewegungen; in Tests mit reinem Zufall: 0 Gruppen |
+| Hyaden wurden nicht als Haufen erkannt | sie stehen so nah, dass dieselbe Bewegung je nach Blickrichtung bis zu 7 km/s anders aussieht | zweite Stufe mit Konvergenzpunkt-Methode: 199 Mitglieder, Raumbewegung wie in der Literatur |
+| Spektroskopie-Werte drohten falschen Sternen zugeordnet zu werden | Gaia-Nummern aus VizieR wurden über `pd.to_numeric` (Kommazahl) gelesen | exakte Ganzzahl-Umwandlung, vom Test gefunden, bevor echte Daten betroffen waren |
+| Bahnfächer hätte 4–5 Minuten gedauert | galpy ohne C-Teil braucht je Bahn ~20 s; Mehrfach-Bahnen noch langsamer | Hauptbahn sofort, Fächer im Hintergrund nachgeliefert; ohne C-Teil 6 statt 20 Ziehungen |
+| Sterne und Ringe bei 1,4 Mio. Sternen kaum erkennbar | Helligkeits-Untergrenze ließ Hunderte Sterne je Bildpunkt zu Nebel verschmelzen, Ringe verblassten auf 25 % | dichteabhängige Untergrenze, schwächerer Leucht-Effekt, Ringe ≥ 55 % mit dunklem Saum |
 | „Die Sterne laufen bei 0 zusammen und danach in die andere Richtung“ | kein Fehler: geladen sind die *heutigen* Nachbarn; durch differentielle Rotation waren sie früher ein Bogen und werden es wieder (gemessen: 7,3 kpc → 186 pc → 7,3 kpc, Geschwindigkeit bei t = 0 stetig) | Erklärung direkt unter der Zeitachse |
 
 ---
@@ -405,7 +424,7 @@ gaia-scanner/
 │   ├── binaer.py             spaltenweises Binärformat
 │   ├── static/               gebaute Oberfläche (wird mitgeliefert)
 │   └── frontend/src/         karte.ts (GLSL) · bahn.ts · i18n.ts + texte/ (de/en) · picking.ts · belichtung.ts · panel.ts …
-├── tests/                    159 pytest-Tests (ohne Internet)
+├── tests/                    189 pytest-Tests (ohne Internet)
 └── docs/                     Projektseite (GitHub Pages) + Screenshots
 ```
 
@@ -415,11 +434,12 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 159 Tests, ohne Internet
+python -m pytest -v                 # 189 Tests, ohne Internet
 
 cd webapp/frontend                  # Oberfläche (Node.js 18+)
 npm install
-npm test                            # 29 Vitest-Tests
+npm test                            # 36 Vitest-Tests
+npm run build:demo                  # Online-Demo bauen (Daten vorher: python -m webapp.statisch)
 npm run dev                         # Entwicklungsserver (zusätzlich: python -m webapp)
 npm run build                       # Typprüfung + Build nach webapp/static/
 ```
@@ -486,7 +506,9 @@ Entwickelt mit KI-Unterstützung (Claude Code). Anforderungen, Prioritäten und 
 - **Data engineering:** async TAP/UWS jobs with server-side abort · HEALPix tiling via `source_id` integer ranges · multi-catalog crossmatch in one ADQL query (AllWISE, 2MASS, Bailer-Jones, DR4→DR3 bridge) · Parquet + DuckDB with window-function dedup, schema evolution and deterministic SplitMix64 sampling · lossless 64-bit columnar binary transport.
 - **Science:** numerical orbit integration with **galpy** in the McMillan (2017) potential plus Bensby (2014) population membership · wide-binary boundness test (El-Badry 2021) with perspective correction · CMD outliers by k-d-tree local density instead of σ-clipping (12,642 → 494 false alarms on the same 925,734 stars) · Ks−W3 infrared excess · Lindegren (2021) parallax zero-point and GSP-Phot extinction · Gaia DR3 binary orbits (`nss_two_body_orbit`) · epicycle model mirrored in Python, TypeScript and GLSL (±1 Gyr) · TESS TOI matching with proper-motion epoch propagation · batched ADQL vetting.
 - **Graphics:** custom GLSL pipeline · GPU colour picking (8.5× faster than CPU at 226k stars, near-constant cost) · density-based auto-exposure with Khronos PBR Neutral tone mapping · camera anchors for stable time-lapse videos.
-- **Quality:** 159 pytest + 29 Vitest tests (incl. galpy vs. astropy and Python vs. TypeScript orbit agreement < 1 cm), CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; bilingual UI and API (German/English).
+- **Online demo:** the same UI as a static page on GitHub Pages, no installation – https://voyeger12.github.io/gaia-scanner/demo/
+- **Exploration:** cluster and moving-group search (HDBSCAN + convergent-point method; recovers the Hyades' space motion), Monte-Carlo measurement errors, radial velocities from APOGEE/GALAH.
+- **Quality:** 189 pytest + 36 Vitest tests (incl. galpy vs. astropy and Python vs. TypeScript orbit agreement < 1 cm), CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; bilingual UI and API (German/English).
 - **How it was built:** developed with AI assistance (Claude Code); requirements, priorities and testing against real data were mine, large parts of the code were written by the AI.
 
 ---

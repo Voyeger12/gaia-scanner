@@ -371,6 +371,10 @@ export class GalaxisModus {
         suche: (id, radius, dv) => galaxisApi.mitbeweger(q, id, radius, dv),
       },
       bahn: (id) => galaxisApi.bahn(q, id),
+      gruppen: {
+        standard: this.status?.haufen ?? { radius_pc: 40, max_radius_pc: 150 },
+        suche: (id, radius) => galaxisApi.haufen(q, id, radius),
+      },
     };
   }
 

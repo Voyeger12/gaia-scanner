@@ -460,6 +460,151 @@ def integriere_bahn(ra_grad: float, dec_grad: float, distanz_pc: float, pmra: fl
     }
 
 
+def integriere_bahnen(ra_grad: float, dec_grad: float, distanz_pc, pmra, pmdec, radialgeschw, zeitraum_myr: float,
+                      schritte: int, potential: str, sonne_pekuliar_kms, z_sonne_pc: float) -> dict:
+    """Viele Bahnen EINES Sterns auf einmal (Monte-Carlo: gezogene Messwerte, siehe ziehe_messwerte).
+
+    distanz_pc, pmra, pmdec, radialgeschw: Arrays gleicher Länge (eine Ziehung je Eintrag).
+    Rückgabe je Ziehung: rperi_kpc, rapo_kpc, zmax_kpc, exzentrizitaet, und die Spuren x, y, z
+    (Form (Ziehungen, Zeitpunkte), Kartenkoordinaten in pc) zu den Zeiten t_myr.
+    """
+    import astropy.units as u
+    from galpy.orbit import Orbit
+    from galpy.potential import mwpotentials
+    from galpy.util.conversion import get_physical
+
+    pot = getattr(mwpotentials, potential)
+    einheiten = get_physical(pot)
+    U, V, W = (float(v) for v in sonne_pekuliar_kms)
+    d = np.asarray(distanz_pc, float) / 1000.0
+    rv = np.nan_to_num(np.asarray(radialgeschw, float), nan=0.0)
+    start = np.column_stack([np.full(len(d), float(ra_grad)), np.full(len(d), float(dec_grad)), d,
+                             np.asarray(pmra, float), np.asarray(pmdec, float), rv])
+    methode = "dop853_c" if galpy_mit_c() else "odeint"
+    n = max(3, int(schritte) // 2 + 1)
+    teile = []
+    for richtung in (-1.0, 1.0):
+        o = Orbit(start, radec=True, zo=z_sonne_pc / 1000.0, solarmotion=[-U, V, W], **einheiten)
+        zeiten = np.linspace(0.0, richtung * zeitraum_myr, n)
+        o.integrate(zeiten * u.Myr, pot, method=methode)
+        teile.append((zeiten, o))
+    (t_r, o_r), (t_v, o_v) = teile
+    spuren = []
+    for f in ("helioX", "helioY", "helioZ"):
+        r = 1000.0 * np.atleast_2d(getattr(o_r, f)(t_r * u.Myr))
+        v = 1000.0 * np.atleast_2d(getattr(o_v, f)(t_v * u.Myr))
+        spuren.append(np.concatenate([r[:, ::-1], v[:, 1:]], axis=1))
+    rperi = np.minimum(o_r.rperi(), o_v.rperi())
+    rapo = np.maximum(o_r.rap(), o_v.rap())
+    zmax = np.maximum(o_r.zmax(), o_v.zmax())
+    with np.errstate(invalid="ignore", divide="ignore"):
+        e = (rapo - rperi) / (rapo + rperi)
+    return {"t_myr": np.concatenate([t_r[::-1], t_v[1:]]), "x": spuren[0], "y": spuren[1], "z": spuren[2],
+            "rperi_kpc": np.asarray(rperi, float), "rapo_kpc": np.asarray(rapo, float),
+            "zmax_kpc": np.asarray(zmax, float), "exzentrizitaet": np.asarray(e, float)}
+
+
+# ---------------------------------------------------------------- Messfehler: Monte-Carlo
+# Jede Gaia-Messung hat einen Fehler, und Parallaxe und Eigenbewegung hängen zusammen (sie werden
+# gemeinsam aus denselben Beobachtungen bestimmt – Gaia liefert dazu Korrelationskoeffizienten).
+# Statt so zu rechnen, als wären die Werte exakt, ziehen wir viele mögliche "wahre" Werte innerhalb der
+# Fehler (mehrdimensionale Normalverteilung) und rechnen jede Ziehung durch. Ergebnis: Wahrscheinlichkeiten
+# ("94 % Mitbeweger") und Spannweiten statt einer einzigen Zahl.
+
+def ziehe_messwerte(w: dict, n: int, seed: int = 0) -> dict:
+    """n mögliche wahre Werte je Stern.
+
+    w: Arrays je Stern – parallax, parallax_error, parallaxe_nullpunkt, pmra, pmdec, pmra_error, pmdec_error,
+       pmra_pmdec_corr, parallax_pmra_corr, parallax_pmdec_corr, radial_velocity, rv_fehler,
+       distanz_pc, distanz_lo, distanz_hi, distanz_quelle. Fehlende Fehler (NaN) -> keine Streuung.
+    Entfernung: bei "parallaxe" aus der gezogenen Parallaxe (1000/ϖ, ϖ ≤ 0 -> NaN), bei Bailer-Jones aus
+    einer Normalverteilung mit halber Spanne (hi − lo)/2 (dann ohne Korrelation zur Eigenbewegung).
+    Rückgabe: d_pc, pmra, pmdec, rv – Form (Sterne, n); rv NaN, wo keine Radialgeschwindigkeit bekannt ist;
+    fehler_bekannt (je Stern: Eigenbewegungsfehler vorhanden).
+    """
+    def spalte(name, standard=np.nan):
+        return np.asarray(w.get(name, np.full(len(np.atleast_1d(w["pmra"])), standard)), float).reshape(-1)
+
+    plx = spalte("parallax") - np.nan_to_num(spalte("parallaxe_nullpunkt", 0.0))
+    s = np.column_stack([np.nan_to_num(spalte("parallax_error")), np.nan_to_num(spalte("pmra_error")),
+                         np.nan_to_num(spalte("pmdec_error"))])
+    r_ab, r_ac, r_bc = (np.nan_to_num(spalte(k)) for k in ("parallax_pmra_corr", "parallax_pmdec_corr", "pmra_pmdec_corr"))
+    m = len(plx)
+    korr = np.tile(np.eye(3), (m, 1, 1))
+    korr[:, 0, 1] = korr[:, 1, 0] = r_ab
+    korr[:, 0, 2] = korr[:, 2, 0] = r_ac
+    korr[:, 1, 2] = korr[:, 2, 1] = r_bc
+    kov = korr * s[:, :, None] * s[:, None, :] + 1e-12 * np.eye(3)
+    try:
+        l_mat = np.linalg.cholesky(kov)
+    except np.linalg.LinAlgError:              # widersprüchliche Korrelationen (sehr selten): ohne Korrelation
+        l_mat = np.sqrt(np.clip(kov * np.eye(3), 0, None))
+    rng = np.random.default_rng(seed)
+    z = rng.standard_normal((m, n, 3))
+    zug = np.stack([plx, spalte("pmra"), spalte("pmdec")], axis=1)[:, None, :] + np.einsum("mij,mnj->mni", l_mat, z)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        d_plx = np.where(zug[:, :, 0] > 0, 1000.0 / zug[:, :, 0], np.nan)
+    quelle = np.asarray(w.get("distanz_quelle", np.full(m, "parallaxe")), dtype=object).reshape(-1)
+    d0 = spalte("distanz_pc")
+    halb = np.nan_to_num((spalte("distanz_hi") - spalte("distanz_lo")) / 2.0)
+    d_bj = np.maximum(d0[:, None] + halb[:, None] * z[:, :, 0], 1.0)
+    d = np.where((quelle == "parallaxe")[:, None], d_plx, d_bj)
+    rv0, rv_s = spalte("radial_velocity"), np.nan_to_num(spalte("rv_fehler"))
+    rv = rv0[:, None] + rv_s[:, None] * rng.standard_normal((m, n))
+    return {"d_pc": d, "pmra": zug[:, :, 1], "pmdec": zug[:, :, 2], "rv": rv,
+            "fehler_bekannt": np.isfinite(spalte("pmra_error")) & np.isfinite(spalte("pmdec_error"))}
+
+
+def bewegung_aus_ziehungen(ra, dec, richtung: np.ndarray, z: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Ziehungen -> Ort (Sterne, n, 3) in pc und Bewegung (Sterne, n, 3) in km/s, galaktisch, sonnenzentriert.
+    richtung: Einheitsvektor je Stern (galaktisch, aus x, y, z). Ohne Radialgeschwindigkeit nur Querbewegung."""
+    m, n = z["d_pc"].shape
+    flach = lambda a: np.repeat(np.asarray(a, float).reshape(-1), n)       # noqa: E731
+    vx, vy, vz = raumgeschwindigkeit_galaktisch(flach(ra), flach(dec), z["pmra"].reshape(-1), z["pmdec"].reshape(-1),
+                                                z["rv"].reshape(-1), 1000.0 / z["d_pc"].reshape(-1))
+    vel = np.stack([vx, vy, vz], axis=-1).reshape(m, n, 3)
+    pos = np.asarray(richtung, float)[:, None, :] * z["d_pc"][:, :, None]
+    return pos, vel
+
+
+def mitbewegung_wahrscheinlichkeit(ref: dict, nachbarn: dict, max_dv: float, n: int, seed: int = 0) -> np.ndarray:
+    """Wie wahrscheinlich bewegt sich jeder Nachbar mit dem Bezugsstern (Unterschied ≤ max_dv), wenn man die
+    Messfehler BEIDER Sterne berücksichtigt? Anteil der Ziehungen, in denen geschwindigkeitsabstand passt.
+
+    ref/nachbarn: wie ziehe_messwerte, zusätzlich ra, dec, richtung (Einheitsvektor) und rv_bekannt.
+    """
+    z_r = ziehe_messwerte({k: np.atleast_1d(v) for k, v in ref.items() if k != "richtung"}, n, seed)
+    z_n = ziehe_messwerte(nachbarn, n, seed + 1)
+    pos_r, vel_r = bewegung_aus_ziehungen(np.atleast_1d(ref["ra"]), np.atleast_1d(ref["dec"]),
+                                          np.atleast_2d(ref["richtung"]), z_r)
+    pos_n, vel_n = bewegung_aus_ziehungen(nachbarn["ra"], nachbarn["dec"], nachbarn["richtung"], z_n)
+    rv_n = np.asarray(nachbarn["rv_bekannt"], bool)
+    treffer = np.zeros(len(rv_n))
+    gueltig = np.zeros(len(rv_n))
+    for j in range(n):
+        ok = np.isfinite(pos_n[:, j]).all(axis=1) & np.isfinite(vel_r[0, j]).all()
+        abstand, _ = geschwindigkeitsabstand(pos_n[:, j], vel_n[:, j], rv_n, vel_r[0, j], bool(ref["rv_bekannt"]))
+        treffer += ok & (abstand <= max_dv)
+        gueltig += ok
+    return np.where(gueltig > 0, treffer / np.maximum(gueltig, 1), np.nan)
+
+
+def bindung_wahrscheinlichkeit(ref: dict, nachbarn: dict, masse_ref: float, masse_nachbarn, n: int, seed: int = 0) -> np.ndarray:
+    """Anteil der Ziehungen, in denen gebunden_pruefung "gebunden" ergibt (Eigenbewegungen und Entfernung
+    gezogen; die Parallaxen-Gleichheit bleibt ein fester 3σ-Test, er enthält die Fehler schon)."""
+    z_r = ziehe_messwerte({k: np.atleast_1d(v) for k, v in ref.items()}, n, seed)
+    z_n = ziehe_messwerte(nachbarn, n, seed + 1)
+    einzeln = {k: (np.atleast_1d(v)[0] if np.size(v) == 1 else v) for k, v in ref.items()}    # Bezugsstern als Zahlen
+    zaehler = np.zeros(len(np.atleast_1d(nachbarn["pmra"])))
+    for j in range(n):
+        if not np.isfinite(z_r["d_pc"][0, j]):
+            continue
+        r = {**einzeln, "distanz_pc": z_r["d_pc"][0, j], "pmra": z_r["pmra"][0, j], "pmdec": z_r["pmdec"][0, j]}
+        nb = {**nachbarn, "pmra": z_n["pmra"][:, j], "pmdec": z_n["pmdec"][:, j]}
+        zaehler += gebunden_pruefung(r, nb, masse_ref, masse_nachbarn)["gebunden"]
+    return zaehler / n
+
+
 # Kinematische Einordnung nach Bensby, Feltzing & Oey (2014, A&A 562, A71, Tabelle A.1):
 # Anteil X der Sterne in der Sonnenumgebung, Streuungen σU, σV, σW und Nachlauf V_asym (km/s, gegen LSR)
 POPULATIONEN = {

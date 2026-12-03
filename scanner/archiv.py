@@ -82,12 +82,27 @@ def baue_fidelity_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_
 STAUB_SPALTEN = ["g.ag_gspphot AS a_g", "g.ebpminrp_gspphot AS e_bp_rp"]
 
 
-def baue_staub_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
-    """Nur die Staubwerte EINER schon geladenen Kachel (zum Nachtragen)."""
+def _nachtrag_abfrage(spalten: list[str], schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
     zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
-    return (f"SELECT g.source_id, {', '.join(STAUB_SPALTEN)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g\n"
+    return (f"SELECT g.source_id, {', '.join(spalten)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g\n"
             f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"
             + (f"\n  AND ({zusatz})" if zusatz else ""))
+
+
+def baue_staub_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
+    """Nur die Staubwerte EINER schon geladenen Kachel (zum Nachtragen)."""
+    return _nachtrag_abfrage(STAUB_SPALTEN, schicht, konfig_abfrage, von_id, bis_id)
+
+
+# Messfehler und Korrelationen der Gaia-Astrometrie (für die Monte-Carlo-Rechnung). Die Korrelationen
+# sind wichtig: Parallaxe und Eigenbewegung werden gemeinsam aus denselben Messungen bestimmt.
+FEHLER_SPALTEN = ["g.pmra_error", "g.pmdec_error", "g.radial_velocity_error",
+                  "g.pmra_pmdec_corr", "g.parallax_pmra_corr", "g.parallax_pmdec_corr"]
+
+
+def baue_fehler_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
+    """Nur die Messfehler EINER schon geladenen Kachel (zum Nachtragen)."""
+    return _nachtrag_abfrage(FEHLER_SPALTEN, schicht, konfig_abfrage, von_id, bis_id)
 
 
 def baue_adql_abfrage(konfig_abfrage: dict) -> str:
@@ -723,7 +738,7 @@ def baue_kachel_abfrage(schicht: dict, konfig_abfrage: dict, konfig_galaxis: dic
     """ADQL für EINE Kachel einer Schicht (Zahlenbereich der source_id, siehe kacheln.py)."""
     spalten = ["g.source_id", "g.ra", "g.dec", "g.l", "g.b", "g.parallax", "g.parallax_error",
                "g.parallax_over_error", "g.pmra", "g.pmdec", "g.radial_velocity",
-               "g.phot_g_mean_mag", "g.bp_rp", "g.ruwe"]
+               "g.phot_g_mean_mag", "g.bp_rp", "g.ruwe", *FEHLER_SPALTEN]
     if konfig_abfrage.get("mit_staubwerten"):
         spalten += STAUB_SPALTEN
     verbindung = ""
@@ -864,6 +879,27 @@ def parse_vizier_tsv(text: str) -> pd.DataFrame:
     daten = [[w.strip() for w in z.split("\t")] for z in zeilen[3:]]
     daten = [d for d in daten if len(d) == len(kopf)]
     return pd.DataFrame(daten, columns=kopf)
+
+
+def lade_vizier_spalten(quelle: str, spalten: list[str], spiegel: list[str], timeout_s: float = 900) -> pd.DataFrame:
+    """Ganze VizieR-Tabelle, nur die genannten Spalten (Werte als Text). Für große Tabellen
+    (APOGEE: ~730 000 Zeilen) – darum langes Zeitlimit und Download in Stücken."""
+    import requests
+
+    parameter = {"-source": quelle, "-out.max": "unlimited", "-out": ",".join(spalten), "-oc.form": "dec"}
+    fehler_liste = []
+    for url in spiegel:
+        try:
+            with requests.get(url, params=parameter, timeout=(30, timeout_s), stream=True) as antwort:
+                antwort.raise_for_status()
+                text = b"".join(antwort.iter_content(1 << 20)).decode("utf-8", errors="replace")
+            df = parse_vizier_tsv(text)
+            if not df.empty:
+                return df
+            fehler_liste.append(f"{url}: leere Antwort")
+        except Exception as fehler:     # nächsten Spiegel probieren
+            fehler_liste.append(f"{url}: {type(fehler).__name__}")
+    raise RuntimeError(f"Katalog {quelle} nicht erreichbar: " + "; ".join(fehler_liste))
 
 
 def lade_vizier_katalog(objekt: dict, spiegel: list[str], timeout_s: float = 120) -> pd.DataFrame:

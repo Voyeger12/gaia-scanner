@@ -2,6 +2,7 @@
 
 import { dekodiere } from "./binaer";
 import { sprache } from "./i18n";
+import { NurLokal, STATISCH, statischeAntwort, sterneLaden } from "./statisch";
 
 export interface DetektorInfo {
   titel: string;
@@ -74,6 +75,7 @@ export function mitSprache(url: string): string {
 }
 
 async function hole<T>(url: string, optionen?: RequestInit): Promise<T> {
+  if (STATISCH) return statischeAntwort<T>(url);           // Online-Demo: feste Dateien statt Server
   const antwort = await fetch(mitSprache(url), optionen);
   if (!antwort.ok) {
     let text = `${antwort.status} ${antwort.statusText}`;
@@ -165,6 +167,7 @@ export interface GalaxisStatus {
     steigung_kms_pro_pc?: number; z_sonne_pc?: number; max_hoehe_pc?: number; ausblenden_myr?: [number, number] };
   max_punkte: { global: number; detail: number };
   mitbeweger: { radius_pc: number; max_dv_kms: number };
+  haufen?: { radius_pc: number; max_radius_pc: number };
   detektoren: Record<string, DetektorInfo>;
 }
 
@@ -185,8 +188,12 @@ export interface Mitbeweger {
   anzahl: number; geprueft: number; zufall_erwartet: number; radius_pc: number; max_dv_kms: number; hinweis: string | null;
   /** davon vermutlich gravitativ gebunden (weite Doppel-/Mehrfachsterne) */
   gebunden: number; masse_sonnen: number;
+  /** Ziehungen der Monte-Carlo-Rechnung (0 = Messfehler noch nicht geladen); Treffer mit ≥ 90 % Wahrscheinlichkeit */
+  monte_carlo?: number; wahrscheinlich?: number;
   treffer: { source_id: string; x: number; y: number; z: number; abstand_pc: number; dv_kms: number; sicher: boolean;
-    gebunden?: boolean; s_pc?: number; dv_quer_kms?: number; v_flucht_kms?: number }[];
+    gebunden?: boolean; s_pc?: number; dv_quer_kms?: number; v_flucht_kms?: number;
+    /** Wahrscheinlichkeit (0–1) unter Berücksichtigung der Messfehler */
+    wahrscheinlichkeit?: number; p_gebunden?: number }[];
 }
 
 /** Genaue Bahn (galpy) – erst "rechnet", dann "fertig" mit Punkten [t_myr, x, y, z] in Kartenkoordinaten. */
@@ -195,11 +202,29 @@ export interface Bahn {
   punkte?: number[][]; rperi_kpc?: number; rapo_kpc?: number; zmax_kpc?: number; exzentrizitaet?: number;
   umlauf_myr?: number; ohne_radialgeschwindigkeit?: boolean; methode?: string; potential?: string;
   ro_kpc?: number; vo_kms?: number;
+  /** Bahnfächer aus den Messfehlern: erst "rechnet", dann Spannweiten [16 %, 50 %, 84 %] und die Bahnen [x, y, z] */
+  faecher_status?: "rechnet" | "fertig" | "fehler"; monte_carlo?: number; faecher?: number[][][];
+  streuung?: Partial<Record<"rperi_kpc" | "rapo_kpc" | "zmax_kpc" | "exzentrizitaet", [number, number, number]>>;
   population: { wahrscheinlichkeit: Record<string, number>; v_lsr_kms: [number, number, number] } | null;
+}
+
+/** Gruppensuche (HDBSCAN + Konvergenzpunkt) – erst "rechnet", dann "fertig". Nur Gruppen mit deutlichem Kontrast. */
+export interface Haufensuche {
+  status: "rechnet" | "fertig" | "fehler"; meldung?: string; rechenzeit_s?: number;
+  geprueft?: number; radius_pc?: number; radius_effektiv_pc?: number; mitte?: number[];
+  /** kompakte Gruppen in der Kontrollprobe mit vertauschten Bewegungen */
+  zufall_gruppen?: number | null; verworfen?: number; bekannte_im_katalog?: number;
+  gruppen?: {
+    nr: number; anzahl: number; mitte: number[]; entfernung_pc: number; r50_pc: number; streuung_kms: number;
+    /** gemeinsame 3D-Bewegung (U, V, W) – null, wenn der Anteil entlang der Sichtlinie nicht festliegt */
+    v_raum: number[] | null; v_quer: number[]; mit_rv: number; erwartet: number; kontrast: number;
+    bekannt: string | null; bekannt_abstand_pc?: number; bekannt_dv_kms?: number | null; mitglieder: string[];
+  }[];
 }
 
 export const galaxisApi = {
   bahn: (q: Quelle, id: string) => hole<Bahn>(`/api/galaxis/bahn/${id}?quelle=${q}`),
+  haufen: (q: Quelle, id: string, radius: number) => hole<Haufensuche>(`/api/galaxis/haufen/${id}?quelle=${q}&radius=${radius}`),
   mitbeweger: (q: Quelle, id: string, radius: number, dv: number) =>
     hole<Mitbeweger>(`/api/galaxis/mitbeweger/${id}?quelle=${q}&radius=${radius}&dv=${dv}`),
   status: () => hole<GalaxisStatus>("/api/galaxis/status"),
@@ -214,10 +239,17 @@ export const galaxisApi = {
   suche: (q: Quelle, text: string) => hole<GalaxisSuche>(`/api/galaxis/suche?quelle=${q}&q=${encodeURIComponent(text)}`),
 
   async sterne(q: Quelle, filter: GalaxisFilter): Promise<GalaxisSterne> {
-    const antwort = await fetch(mitSprache(`/api/galaxis/sterne?quelle=${q}`), {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(filter) });
-    if (!antwort.ok) throw new Error((await antwort.json().catch(() => ({}))).detail ?? antwort.statusText);
-    const { kopf, spalten: s } = dekodiere(await antwort.arrayBuffer());
+    let kopf, s;
+    if (STATISCH) {
+      // Online-Demo: immer die ganze feste Auswahl (Filter brauchen den Server; "rest_vorhanden" ist
+      // false, darum fragt die Karte beim Hineinzoomen nichts nach)
+      ({ kopf, spalten: s } = await sterneLaden());
+    } else {
+      const antwort = await fetch(mitSprache(`/api/galaxis/sterne?quelle=${q}`), {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(filter) });
+      if (!antwort.ok) throw new Error((await antwort.json().catch(() => ({}))).detail ?? antwort.statusText);
+      ({ kopf, spalten: s } = dekodiere(await antwort.arrayBuffer()));
+    }
     const ids = s.id as BigInt64Array;
     const feld: SternFeld = {
       anzahl: kopf.anzahl,
@@ -234,6 +266,7 @@ export const galaxisApi = {
 
   /** ZIP-Export; geliefert < passend heißt: an der Grenze abgeschnitten. */
   async exportiere(q: Quelle, filter: GalaxisFilter): Promise<{ datei: Blob; geliefert: number; passend: number }> {
+    if (STATISCH) throw new NurLokal();
     const antwort = await fetch(mitSprache(`/api/galaxis/export?quelle=${q}`), {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(filter) });
     if (!antwort.ok) throw new Error(antwort.statusText);

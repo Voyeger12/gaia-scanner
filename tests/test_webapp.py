@@ -31,6 +31,7 @@ def ohne_echte_daten(text: str, ordner: Path) -> str:
         'datenbank             = "daten/pruefliste.sqlite"': f'datenbank = "{(ordner / "pruefliste.sqlite").as_posix()}"',
         'releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }':
             f'releases = {{ dr3 = "{(PROJEKT / "config.toml").as_posix()}", dr4 = "{(PROJEKT / "config_dr4.toml").as_posix()}" }}',
+        "aktiv              = true": "aktiv              = false",      # kein Laden der Spektroskopie-Kataloge
     }
     for a, n in ersetzen.items():
         assert a in text, a

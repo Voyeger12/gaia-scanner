@@ -99,6 +99,13 @@ class GalaxisDienst:
         # Download blockieren noch von ihm blockiert werden
         self._bahn_arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bahnen")
         self._bahnen: dict[str, dict] = {}          # Schlüssel -> {"status": ..., ...}
+        # Gruppensuche (HDBSCAN, ~10–40 s) ebenfalls im eigenen Arbeiter, Ergebnisse wie bei den Bahnen gespeichert
+        self._haufen_arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="haufen")
+        self._haufen: dict[str, dict] = {}
+        # Radialgeschwindigkeiten aus Spektroskopie (APOGEE, GALAH): einmal laden, eigener Thread (VizieR)
+        self.spektren_status: dict = {"status": "wartet"}
+        self._spektren_roh: list[pd.DataFrame] = []
+        threading.Thread(target=self._lade_spektren, name="spektren", daemon=True).start()
 
     def nullpunkt(self, quelle: str) -> float:
         """Parallaxen-Nullpunkt (mas) des Releases; Demo wie DR3 (die Demo-Parallaxen enthalten ihn)."""
@@ -183,6 +190,8 @@ class GalaxisDienst:
                            "ausblenden_myr": list(self.g["bahnmodell_ausblenden_myr"])},
             "mitbeweger": {"radius_pc": self.konfig["mitbeweger"]["radius_pc"],
                            "max_dv_kms": self.konfig["mitbeweger"]["max_dv_kms"]},
+            "haufen": {"radius_pc": self.konfig["haufen"]["radius_pc"], "max_radius_pc": self.konfig["haufen"]["max_radius_pc"]},
+            "spektren": {**self.spektren_status, "kataloge": {q: k.rv_spektro_info() for q, k in self.kataloge.items()}},
             "max_punkte": {"global": self.g["max_punkte_global"], "detail": self.g["max_punkte_detail"]},
             "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in DETEKTOR_BITS.items()},
         }
@@ -237,6 +246,9 @@ class GalaxisDienst:
             liste.append((_z("Qualitätswerte", "quality values"), ["fidelity"], archiv.baue_fidelity_abfrage))
         if konfig_abfrage.get("mit_staubwerten"):
             liste.append((_z("Staubwerte", "dust values"), ["a_g", "e_bp_rp"], archiv.baue_staub_abfrage))
+        # Messfehler für die Monte-Carlo-Rechnung (Spaltennamen = Archiv-Namen ohne "g.")
+        liste.append((_z("Messfehler", "measurement errors"), [s.removeprefix("g.") for s in archiv.FEHLER_SPALTEN],
+                      archiv.baue_fehler_abfrage))
         return liste
 
     def _trage_vertrauen_nach(self, release: str) -> tuple[str, str] | None:
@@ -369,6 +381,64 @@ class GalaxisDienst:
             log.exception("Demo-Galaxis fehlgeschlagen")
             self.demo_status = "fehler"
 
+    # ---------------------------------------------------------------- Radialgeschwindigkeiten aus Spektroskopie
+    def _lade_spektren(self) -> None:
+        """Einmal beim Start (eigener Thread, VizieR statt Gaia-Archiv): APOGEE/GALAH laden bzw. aus dem
+        Zwischenspeicher lesen, dann für jeden Katalog mit Daten zuordnen und die Detektoren neu laufen lassen."""
+        k = self.konfig.get("spektren", {})
+        if not k.get("aktiv"):
+            self.spektren_status = {"status": "aus"}
+            return
+        from scanner import spektren
+        ordner = Path(self.g["katalog_ordner"]).parent / "spektren"
+        ordner.mkdir(parents=True, exist_ok=True)
+        tabellen, fehler = [], {}
+        for eintrag in k["kataloge"]:
+            datei = ordner / f"{eintrag['name']}.parquet"
+            try:
+                if not datei.is_file() or time.time() - datei.stat().st_mtime > float(k["neu_laden_tage"]) * 86400:
+                    self.spektren_status = {"status": "laedt", "katalog": eintrag["name"]}
+                    spalten = [eintrag[s] for s in ("id", "rv", "fehler", "streuung", "besuche") if eintrag.get(s)]
+                    spektren.vereinheitliche(archiv.lade_vizier_spalten(eintrag["quelle"], spalten, self.g["vizier_spiegel"]),
+                                             eintrag).to_parquet(datei, index=False)
+                tabellen.append(pd.read_parquet(datei))
+            except Exception as f:                    # noqa: BLE001 – ein Katalog darf ausfallen
+                log.warning("Spektroskopie-Katalog %s: %s", eintrag["name"], f)
+                fehler[eintrag["name"]] = str(f)
+        self._spektren_roh = tabellen
+        self.spektren_status = {"status": "fertig", "fehler": fehler}
+        for quelle in ("dr3", "dr4"):
+            if self.kataloge[quelle].hat_daten():
+                self._werte_sicher_aus(quelle, vollstaendig=self.ist_vollstaendig(quelle))
+
+    def _aktualisiere_rv(self, quelle: str) -> None:
+        """Spektroskopie-Werte den Sternen dieses Katalogs zuordnen (rv_spektro.parquet). Nur lokal, Sekunden.
+        Nur Sterne, die im Katalog sind – sonst müsste jede Abfrage eine Million fremde Zeilen mitlesen."""
+        tabellen = getattr(self, "_spektren_roh", None)
+        if not tabellen or self._quelle(quelle) == "demo":
+            return
+        from scanner import spektren
+        k, katalog = self.konfig["spektren"], self.katalog(quelle)
+        try:
+            gaia = katalog._df("SELECT dr3_source_id AS source_id, rv_gaia AS radial_velocity FROM sterne "
+                               "WHERE rv_gaia IS NOT NULL AND NOT isnan(rv_gaia)")
+            ids = katalog._df("SELECT dr3_source_id AS source_id FROM sterne")["source_id"]
+            versatz, info = {}, {}
+            for t in tabellen:
+                name = str(t["quelle"].iloc[0]) if len(t) else "?"
+                versatz[name], paare = spektren.nullpunkt(t, gaia, int(k["min_vergleich"]))
+                eintrag = next((e for e in k["kataloge"] if e["name"] == name), {})
+                info[name] = {"titel": eintrag.get("titel", name), "sterne": int(len(t)),
+                              "versatz_kms": round(versatz[name], 3), "vergleichssterne": paare}
+            alle = spektren.kombiniere(tabellen, versatz)
+            alle = alle[alle["source_id"].isin(ids)]
+            ohne_gaia = ~alle["source_id"].isin(gaia["source_id"])
+            katalog.speichere_rv_spektro(alle.reset_index(drop=True), {
+                "erstellt_am": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kataloge": info,
+                "im_katalog": int(len(alle)), "neu_ohne_gaia": int(ohne_gaia.sum())})
+        except Exception:                             # noqa: BLE001 – darf die Auswertung nie verhindern
+            log.exception("Zuordnung der Spektroskopie-Werte fehlgeschlagen (%s)", quelle)
+
     # ---------------------------------------------------------------- Detektoren
     def _werte_sicher_aus(self, release: str, vollstaendig: bool) -> None:
         """Auswertung während des Downloads: ein Fehler darf den Download NICHT stoppen."""
@@ -389,6 +459,7 @@ class GalaxisDienst:
 
     def _werte_aus(self, quelle: str, vollstaendig: bool) -> int:
         katalog = self.katalog(quelle)
+        self._aktualisiere_rv(quelle)              # neue Kacheln -> auch ihre Sterne bekommen Spektroskopie-Werte
         roh = katalog.daten_fuer_detektoren()
         if roh.empty:
             return 0
@@ -480,10 +551,15 @@ class GalaxisDienst:
             for o in self.g["objekte"]:
                 datei = cache / f"{o['typ']}.parquet"
                 try:
+                    df = None
                     if datei.is_file() and time.time() - datei.stat().st_mtime < max_alter:
                         df = pd.read_parquet(datei)
                         df["extra"] = df["extra"].map(json.loads)
-                    else:
+                        # Neue Zusatzspalten in config.toml -> alter Zwischenspeicher hat sie nicht: neu laden
+                        vorhanden = set().union(*df["extra"]) if len(df) else set()
+                        if not set(o.get("extra", [])) <= vorhanden:
+                            df = None
+                    if df is None:
                         roh = archiv.lade_vizier_katalog(o, self.g["vizier_spiegel"])
                         df = vereinheitliche(roh, o)
                         speicher = df.copy()
@@ -604,6 +680,23 @@ class GalaxisDienst:
                         "dv_quer_kms": round(float(bindung["dv_quer_kms"][j]), 3),
                         "v_flucht_kms": round(float(bindung["v_flucht_kms"][j]), 3)} if bindung else {})}
                    for j in reihenfolge]
+        # Messfehler: Wie sicher ist jeder Treffer? (Monte-Carlo, physik.mitbewegung_wahrscheinlichkeit)
+        n_mc = int(k.get("monte_carlo", 0))
+        mit_fehlern = False
+        if n_mc and treffer:
+            auswahl = nah.iloc[[passt[j] for j in reihenfolge]].reset_index(drop=True)
+            w_n, w_r = self._mc_werte(auswahl), self._mc_werte(pd.DataFrame([ref]))
+            mit_fehlern = bool(np.isfinite(w_r["pmra_error"]).all())
+            if mit_fehlern:
+                w_r1 = {s: v[0] for s, v in w_r.items()}
+                p = physik.mitbewegung_wahrscheinlichkeit(w_r1, w_n, dv, n_mc)
+                masse_ref = float(self._masse(ref["abs_g"], ref["bp_rp"]))
+                p_bindung = physik.bindung_wahrscheinlichkeit(
+                    w_r1, w_n, masse_ref, self._masse(auswahl["abs_g"].to_numpy(float), auswahl["bp_rp"].to_numpy(float)), n_mc)
+                for t, pw, pb, fehler_da in zip(treffer, p, p_bindung, w_n["fehler_bekannt"]):
+                    if fehler_da:
+                        t["wahrscheinlichkeit"] = round(float(pw), 3)
+                        t["p_gebunden"] = round(float(pb), 3)
         hinweis = None
         if int(ref.get("flags") or 0) & QUALITAET_BIT:
             hinweis = sprache.text(_z("Achtung: Die Messung des gewählten Sterns gilt als unzuverlässig.",
@@ -614,7 +707,24 @@ class GalaxisDienst:
         return {"anzahl": int(len(passt)), "geprueft": int(len(nah)), "zufall_erwartet": round(zufall, 1),
                 "gebunden": int(bindung["gebunden"].sum()) if bindung else 0,
                 "masse_sonnen": round(float(self._masse(ref["abs_g"], ref["bp_rp"])), 2),
-                "radius_pc": radius, "max_dv_kms": dv, "treffer": treffer, "hinweis": hinweis}
+                "radius_pc": radius, "max_dv_kms": dv, "treffer": treffer, "hinweis": hinweis,
+                "monte_carlo": n_mc if mit_fehlern else 0,
+                "wahrscheinlich": sum(1 for t in treffer if t.get("wahrscheinlichkeit", 0) >= 0.9)}
+
+    @staticmethod
+    def _mc_werte(df: pd.DataFrame) -> dict:
+        """Tabelle -> Spalten-Arrays für physik.ziehe_messwerte (+ Blickrichtung aus x, y, z, rv_bekannt)."""
+        spalten = ("ra", "dec", "parallax", "parallax_error", "parallaxe_nullpunkt", "pmra", "pmdec", "pmra_error",
+                   "pmdec_error", "pmra_pmdec_corr", "parallax_pmra_corr", "parallax_pmdec_corr", "radial_velocity",
+                   "rv_fehler", "distanz_pc", "distanz_lo", "distanz_hi")
+        w = {s: pd.to_numeric(df[s], errors="coerce").to_numpy(float) if s in df else np.full(len(df), np.nan) for s in spalten}
+        w["parallaxe_nullpunkt"] = np.nan_to_num(w["parallaxe_nullpunkt"])
+        w["distanz_quelle"] = df["distanz_quelle"].astype(str).to_numpy() if "distanz_quelle" in df else np.full(len(df), "parallaxe")
+        pos = df[["x", "y", "z"]].to_numpy(float)
+        w["richtung"] = pos / np.maximum(np.linalg.norm(pos, axis=1, keepdims=True), 1e-12)
+        w["rv_bekannt"] = np.isfinite(w["radial_velocity"])
+        w["fehler_bekannt"] = np.isfinite(w["pmra_error"]) & np.isfinite(w["pmdec_error"])
+        return w
 
     # ---------------------------------------------------------------- Bahn eines Sterns (galpy)
     def bahn(self, quelle: str, source_id: int) -> dict:
@@ -625,14 +735,21 @@ class GalaxisDienst:
         if zeile is None:
             raise KeyError(source_id)
         werte = {k: json_wert(zeile.get(k)) for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec", "radial_velocity",
-                                                      "vx", "vy", "vz", "flags")}
+                                                      "vx", "vy", "vz", "flags", "x", "y", "z",
+                                                      # Messfehler für den Bahnfächer (Monte-Carlo)
+                                                      "parallax", "parallax_error", "parallaxe_nullpunkt", "pmra_error",
+                                                      "pmdec_error", "pmra_pmdec_corr", "parallax_pmra_corr",
+                                                      "parallax_pmdec_corr", "rv_fehler", "distanz_lo", "distanz_hi",
+                                                      "distanz_quelle")}
         if any(werte[k] is None for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec")):
             raise ValueError(sprache.text(_z("Für diesen Stern fehlen Entfernung oder Eigenbewegung – keine Bahn möglich.",
                                              "Distance or proper motion missing for this star – no orbit possible.")))
         kb = self.konfig["bahnen"]
         einstellung = {"potential": kb["potential"], "zeitraum_myr": float(kb["zeitraum_myr"]),
                        "schritte": int(kb["schritte"]), "sonne_pekuliar_kms": list(self.konfig["geschwindigkeit"]["sonne_pekuliar_kms"]),
-                       "z_sonne_pc": float(self.g["z_sonne_pc"])}
+                       "z_sonne_pc": float(self.g["z_sonne_pc"]),
+                       "monte_carlo": int(kb.get("monte_carlo", 0) if physik.galpy_mit_c() else kb.get("monte_carlo_ohne_c", 0)),
+                       "monte_carlo_schritte": int(kb.get("monte_carlo_schritte", 201))}
         schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "s": int(source_id), "w": werte, "e": einstellung},
                                                          sort_keys=True, default=str))
         datei = self.katalog(quelle).ordner / "bahnen" / f"{schluessel}.json"
@@ -654,13 +771,125 @@ class GalaxisDienst:
                         "punkte": [[round(float(t), 3), round(float(x), 2), round(float(y), 2), round(float(z), 2)]
                                    for t, x, y, z in zip(b["t_myr"], b["x"], b["y"], b["z"])],
                         **{k: json_wert(v) for k, v in b.items() if k not in ("t_myr", "x", "y", "z")}}
-            datei.parent.mkdir(parents=True, exist_ok=True)
-            datei.write_text(json.dumps(ergebnis), encoding="utf-8")
         except Exception as fehler:                   # noqa: BLE001
             log.exception("Bahnberechnung fehlgeschlagen")
-            ergebnis = {"status": "fehler", "meldung": str(fehler)}
+            with self._sperre:
+                self._bahnen[schluessel] = {"status": "fehler", "meldung": str(fehler)}
+            return
+        fehler_da = w.get("pmra_error") is not None and w.get("pmdec_error") is not None
+        if e.get("monte_carlo") and fehler_da:
+            ergebnis["faecher_status"] = "rechnet"           # Hauptbahn schon zeigen, Fächer folgt
         with self._sperre:
             self._bahnen[schluessel] = ergebnis
+        if ergebnis.get("faecher_status"):
+            try:
+                ergebnis = {**ergebnis, **self._bahn_faecher(w, e), "faecher_status": "fertig"}
+            except Exception as fehler:               # noqa: BLE001 – die Hauptbahn bleibt gültig
+                log.exception("Bahnfächer fehlgeschlagen")
+                ergebnis = {**ergebnis, "faecher_status": "fehler", "faecher_meldung": str(fehler)}
+        datei.parent.mkdir(parents=True, exist_ok=True)
+        datei.write_text(json.dumps(ergebnis), encoding="utf-8")
+        with self._sperre:
+            self._bahnen[schluessel] = ergebnis
+
+    def _bahn_faecher(self, w: dict, e: dict) -> dict:
+        """Messfehler -> mehrere mögliche Bahnen (Monte-Carlo). Spannweite (16./50./84. Perzentil, entspricht ±1σ)
+        und die Bahnen selbst (ausgedünnt) für die Karte. Einzeln nacheinander gerechnet: galpy ohne C-Teil
+        braucht für mehrere Bahnen auf einmal unverhältnismäßig lange."""
+        start = time.time()
+        z = physik.ziehe_messwerte({k: np.atleast_1d(np.nan if v is None else v) for k, v in w.items()},
+                                   int(e["monte_carlo"]), seed=0)
+        kennzahlen = {k: [] for k in ("rperi_kpc", "rapo_kpc", "zmax_kpc", "exzentrizitaet")}
+        faecher = []
+        for j in range(int(e["monte_carlo"])):
+            d = float(z["d_pc"][0, j])
+            if not np.isfinite(d):
+                continue
+            b = physik.integriere_bahn(w["ra"], w["dec"], d, float(z["pmra"][0, j]), float(z["pmdec"][0, j]),
+                                       float(z["rv"][0, j]), e["zeitraum_myr"], e["monte_carlo_schritte"], e["potential"],
+                                       e["sonne_pekuliar_kms"], e["z_sonne_pc"])
+            for k in kennzahlen:
+                kennzahlen[k].append(float(b[k]))
+            faecher.append([[round(float(x), 1), round(float(y), 1), round(float(zz), 1)] for x, y, zz in zip(b["x"], b["y"], b["z"])])
+        streuung = {k: [round(float(p), 4) for p in np.percentile(v, [16, 50, 84])] for k, v in kennzahlen.items() if v}
+        return {"streuung": streuung, "faecher": faecher, "monte_carlo": len(faecher),
+                "faecher_zeit_s": round(time.time() - start, 1)}
+
+    # ---------------------------------------------------------------- Gruppen finden (HDBSCAN)
+    def haufen(self, quelle: str, source_id: int, radius_pc: float | None) -> dict:
+        """Sternhaufen/Bewegungsgruppen im Umkreis eines Sterns. Wie bei den Bahnen: Der erste Aufruf
+        startet die Rechnung im Hintergrund ({"status": "rechnet"}), danach kommt das gespeicherte Ergebnis."""
+        k = self.konfig["haufen"]
+        radius = float(radius_pc if radius_pc is not None else k["radius_pc"])
+        if not 0 < radius <= float(k["max_radius_pc"]):
+            raise ValueError(sprache.text(_z(f"Umkreis bis {k['max_radius_pc']:g} pc.", f"Radius up to {k['max_radius_pc']:g} pc.")))
+        quelle = self._quelle(quelle)
+        katalog = self.katalog(quelle)
+        ref = katalog.stern(source_id)
+        if ref is None:
+            raise KeyError(source_id)
+        mitte = [round(float(ref[a]), 2) for a in ("x", "y", "z")]
+        einstellung = {s: k[s] for s in ("max_sterne", "min_parallaxe_snr", "skala_ort_pc", "skala_tempo_kms", "min_groesse",
+                                         "min_dichte", "max_anteil_gruppe", "mitglied_max_abw_kms", "mitglied_radius_faktor",
+                                         "min_kontrast", "max_ausdehnung_anteil", "abgleich_faktor", "abgleich_dv_kms")}
+        # Der Sternbestand gehört zum Schlüssel: Nach neuen Kacheln wird neu gesucht
+        bestand = katalog.statistik()["sterne"]
+        schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "m": mitte, "r": radius, "e": einstellung, "n": bestand},
+                                                         sort_keys=True))
+        datei = katalog.ordner / "haufen" / f"{schluessel}.json"
+        with self._sperre:
+            stand = self._haufen.get(schluessel)
+            if stand is None and datei.is_file():
+                stand = self._haufen[schluessel] = json.loads(datei.read_text(encoding="utf-8"))
+            if stand is None:
+                stand = self._haufen[schluessel] = {"status": "rechnet"}
+                self._haufen_arbeiter.submit(contextvars.copy_context().run, self._rechne_haufen, schluessel, datei,
+                                             quelle, mitte, radius, einstellung)
+        return stand
+
+    def _rechne_haufen(self, schluessel: str, datei: Path, quelle: str, mitte: list[float], radius: float, e: dict) -> None:
+        from scanner import haufen
+
+        start = time.time()
+        try:
+            nah = self.katalog(quelle).umgebung(*mitte, radius, ohne_bits=QUALITAET_BIT)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                snr = nah["parallax"].to_numpy(float) / nah["parallax_error"].to_numpy(float)
+            nah = nah[(snr >= float(e["min_parallaxe_snr"])) & np.isfinite(nah[["vx", "vy", "vz"]].to_numpy(float)).all(axis=1)]
+            pos = nah[["x", "y", "z"]].to_numpy(float)
+            abstand = np.linalg.norm(pos - np.array(mitte), axis=1)
+            radius_effektiv = radius
+            if len(nah) > int(e["max_sterne"]):
+                # Zu viele: die nächsten max_sterne behalten (kleinerer Umkreis, aber vollständig)
+                auswahl = np.argsort(abstand)[: int(e["max_sterne"])]
+                radius_effektiv = float(abstand[auswahl[-1]])
+                nah, pos = nah.iloc[np.sort(auswahl)].reset_index(drop=True), pos[np.sort(auswahl)]
+            ergebnis = haufen.finde_gruppen(pos, nah[["vx", "vy", "vz"]].to_numpy(float), nah["rv_bekannt"].to_numpy(bool), e)
+            bekannte = haufen.bekannte_aus_objekten(self.objekte()["objekte"])
+            # Gezeigt werden nur Gruppen mit deutlichem Kontrast; die übrigen Kandidaten werden nur gezählt
+            gruppen = haufen.vergleiche_mit_bekannten([g for g in ergebnis["gruppen"] if g["kompakt"]], bekannte,
+                                                      e["abgleich_faktor"], e["abgleich_dv_kms"])
+            ids = nah["source_id"].to_numpy(np.int64)
+            for g in gruppen:
+                g["mitglieder"] = [str(int(i)) for i in ids[ergebnis["labels"] == g["nr"]]]
+                for s in ("entfernung_pc", "r50_pc", "streuung_kms", "erwartet", "kontrast", "bekannt_abstand_pc", "bekannt_dv_kms"):
+                    if g.get(s) is not None:
+                        g[s] = round(float(g[s]), 3)
+                for s in ("mitte", "v_quer", "v_raum"):
+                    if g.get(s) is not None:
+                        g[s] = [round(w, 2) for w in g[s]]
+            stand = {"status": "fertig", "rechenzeit_s": round(time.time() - start, 1), "geprueft": int(len(nah)),
+                     "radius_pc": radius, "radius_effektiv_pc": round(radius_effektiv, 2), "mitte": mitte,
+                     "zufall_gruppen": ergebnis["zufall_gruppen"], "gruppen": gruppen,
+                     "verworfen": len(ergebnis["gruppen"]) - len(gruppen),
+                     "bekannte_im_katalog": int(len(bekannte)), "einstellung": e}
+            datei.parent.mkdir(parents=True, exist_ok=True)
+            datei.write_text(json.dumps(stand), encoding="utf-8")
+        except Exception as fehler:                   # noqa: BLE001
+            log.exception("Gruppensuche fehlgeschlagen")
+            stand = {"status": "fehler", "meldung": str(fehler)}
+        with self._sperre:
+            self._haufen[schluessel] = stand
 
     def _population(self, w: dict) -> dict | None:
         """Dünne/dicke Scheibe/Halo nach Bensby et al. (2014) – nur mit voller 3D-Geschwindigkeit."""

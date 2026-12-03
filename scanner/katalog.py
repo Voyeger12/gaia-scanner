@@ -37,6 +37,9 @@ KATALOG_SPALTEN = {
     "fidelity": "float64",        # Vertrauen in die Messung (0..1); leer = noch nicht nachgetragen
     "a_g": "float64", "e_bp_rp": "float64",   # Staub: Abschwächung in G, Rötung in BP−RP (mag; GSP-Phot)
     "parallaxe_nullpunkt": "float64",         # abgezogener Parallaxen-Nullpunkt (mas); 0 = keine Korrektur
+    # Messfehler und Korrelationen (für die Monte-Carlo-Rechnung, physik.ziehe_messwerte); Gaia-Archiv-Namen
+    "pmra_error": "float64", "pmdec_error": "float64", "radial_velocity_error": "float64",
+    "pmra_pmdec_corr": "float64", "parallax_pmra_corr": "float64", "parallax_pmdec_corr": "float64",
     "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
     "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",
     "vx": "float32", "vy": "float32", "vz": "float32", "abs_g": "float32",
@@ -240,6 +243,9 @@ class Katalog:
         return self._df("""
             SELECT source_id, x, y, z, vx, vy, vz, flags, ra, dec, pmra, pmdec, parallax, parallax_error,
                    abs_g, bp_rp,
+                   -- für die Monte-Carlo-Rechnung (physik.ziehe_messwerte)
+                   parallaxe_nullpunkt, pmra_error, pmdec_error, pmra_pmdec_corr, parallax_pmra_corr, parallax_pmdec_corr,
+                   radial_velocity, rv_fehler, distanz_pc, distanz_lo, distanz_hi, distanz_quelle,
                    (radial_velocity IS NOT NULL AND NOT isnan(radial_velocity)) AS rv_bekannt
             FROM sterne
             WHERE x BETWEEN ? AND ? AND y BETWEEN ? AND ? AND z BETWEEN ? AND ?
@@ -329,14 +335,54 @@ class Katalog:
         if fehlend:
             leer = ", ".join(f"NULL::{_SQL_TYP[KATALOG_SPALTEN[s]]} AS {s}" for s in fehlend)
             quelle = f"SELECT *, {leer} FROM ({quelle})"
+        rv_join, rv_spalten = self._rv_sicht()
         con.execute(f"""
             CREATE VIEW sterne AS
-            SELECT k.*, {flags_spalte}::INTEGER AS flags
+            SELECT k.* {rv_spalten}, {flags_spalte}::INTEGER AS flags
             FROM (
               {quelle}
               QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY CASE schicht {fall} ELSE 99 END) = 1
-            ) AS k {flags_join}""")
+            ) AS k {flags_join} {rv_join}""")
         return con.execute(abfrage, parameter or [])
+
+    def _rv_sicht(self) -> tuple[str, str]:
+        """Beste Radialgeschwindigkeit je Stern: Gaia oder Spektroskopie (rv_spektro.parquet, siehe spektren.py).
+
+        Spektroskopie gilt, wenn Gaia keinen Wert hat oder einen ungenaueren (nur wenn Gaias Fehler bekannt ist).
+        Dann wird auch die gespeicherte 3D-Bewegung angepasst – ohne Neuberechnung der Kachel, denn der Anteil
+        entlang der Sichtlinie zeigt genau in Richtung des Sterns:  v_neu = v_alt + (RV_neu − RV_alt) · (x, y, z) / d.
+        Die Spalte radial_velocity ist in der Sicht darum der BESTE Wert; Gaias eigener Wert steht in rv_gaia,
+        die Herkunft in rv_quelle ('gaia', 'apogee_dr17', …), der Fehler in rv_fehler.
+        """
+        gaia_ok = "(k.radial_velocity IS NOT NULL AND NOT isnan(k.radial_velocity))"
+        datei = self.ordner / "rv_spektro.parquet"
+        if not datei.is_file():
+            return "", (f", k.radial_velocity AS rv_gaia, CASE WHEN {gaia_ok} THEN 'gaia' END AS rv_quelle, "
+                        f"k.radial_velocity_error AS rv_fehler")
+        nimm = f"(r.rv IS NOT NULL AND (NOT {gaia_ok} OR r.rv_fehler < coalesce(k.radial_velocity_error, 0)))"
+        plus = f"(r.rv - CASE WHEN {gaia_ok} THEN k.radial_velocity ELSE 0 END)"
+        ersetze = ", ".join(f"CASE WHEN {nimm} THEN k.v{a} + {plus} * k.{a} / k.distanz_pc ELSE k.v{a} END AS v{a}"
+                            for a in "xyz")
+        spalten = (f" REPLACE (CASE WHEN {nimm} THEN r.rv ELSE k.radial_velocity END AS radial_velocity, {ersetze}), "
+                   f"k.radial_velocity AS rv_gaia, "
+                   f"CASE WHEN {nimm} THEN r.quelle WHEN {gaia_ok} THEN 'gaia' END AS rv_quelle, "
+                   f"CASE WHEN {nimm} THEN r.rv_fehler ELSE k.radial_velocity_error END AS rv_fehler")
+        return f"LEFT JOIN read_parquet('{datei.as_posix()}') AS r ON r.source_id = k.dr3_source_id", spalten
+
+    def speichere_rv_spektro(self, df: pd.DataFrame, meta: dict) -> None:
+        """Ergebnis von spektren.kombiniere (+ Beschreibung) im Katalogordner ablegen."""
+        self.ordner.mkdir(parents=True, exist_ok=True)
+        self._schreibe_sicher(df, self.ordner / "rv_spektro.parquet")
+        (self.ordner / "rv_spektro.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def rv_spektro_info(self) -> dict | None:
+        datei = self.ordner / "rv_spektro.json"
+        if not (datei.is_file() and (self.ordner / "rv_spektro.parquet").is_file()):
+            return None
+        try:
+            return json.loads(datei.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
 
     @staticmethod
     def baue_bedingung(filter_: dict) -> tuple[str, list]:

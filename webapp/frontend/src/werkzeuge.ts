@@ -12,7 +12,8 @@ export interface WerkzeugKontext {
   hebeHervor: (indizes: Set<number> | null) => void;
   verbinde: (mitte: Verbindungspunkt, andere: Verbindungspunkt[]) => void;
   waehleStern: (i: number) => void;
-  zeigeOrt: (pos: [number, number, number], name: string) => void;
+  /** Ort markieren und hinfliegen; abstand = Kameraabstand in pc (Standard: 5 % der Entfernung) */
+  zeigeOrt: (pos: [number, number, number], name: string, abstand?: number) => void;
   meldung: (text: string, fehler?: boolean) => void;
 }
 
@@ -56,13 +57,16 @@ function zeigeMitbeweger(el: HTMLElement, feld: SternFeld, selbst: number, r: Mi
       <div class="t">${t("mb.anzahl", { n: ganz(r.anzahl) })}<span class="mono">${t("mb.zufall", { n: zahl(r.zufall_erwartet, 1) })}</span></div>
       <p>${t("mb.sicher", { sicher: ganz(sicher), kandidaten: ganz(r.treffer.length - sicher), geprueft: ganz(r.geprueft) })}</p>
       ${r.gebunden ? `<p>${t("mb.gebunden", { n: ganz(r.gebunden), m: zahl(r.masse_sonnen, 2) })}</p>` : ""}
+      ${r.monte_carlo ? `<p>${t("mb.monteCarlo", { n: ganz(r.wahrscheinlich ?? 0), alle: ganz(r.treffer.length), z: ganz(r.monte_carlo) })}</p>` : ""}
       <p>${t(r.anzahl === 0 ? "mb.niemand" : deutlich ? "mb.deutlich" : "mb.kaum")}</p>
       ${r.hinweis ? `<p><b>${esc(r.hinweis)}</b></p>` : ""}
     </div>
     <div class="liste">${r.treffer.slice(0, 60).map((tr, n) => `
       <div class="zeile" data-n="${n}"><span class="id">${esc(tr.source_id)}</span><span class="wert">${zahl(tr.dv_kms, 1)} km/s</span>
-      <span class="neben">${t("mb.entfernt", { n: zahl(tr.abstand_pc, 2) })} · ${t(tr.sicher ? "mb.bestaetigt" : "mb.kandidat")}${tr.gebunden
-        ? ` · <b style="color:var(--ok)">${t("mb.gebundenKurz")}</b> (${zahl(tr.dv_quer_kms, 2)} < ${zahl(tr.v_flucht_kms, 2)} km/s)` : ""}</span></div>`).join("")}</div>
+      <span class="neben">${t("mb.entfernt", { n: zahl(tr.abstand_pc, 2) })} · ${t(tr.sicher ? "mb.bestaetigt" : "mb.kandidat")}${
+        tr.wahrscheinlichkeit !== undefined ? ` · ${t("mb.prozent", { p: ganz(100 * tr.wahrscheinlichkeit) })}` : ""}${tr.gebunden
+        ? ` · <b style="color:var(--ok)">${t("mb.gebundenKurz")}</b> (${zahl(tr.dv_quer_kms, 2)} < ${zahl(tr.v_flucht_kms, 2)} km/s${
+          tr.p_gebunden !== undefined ? `, ${t("mb.prozent", { p: ganz(100 * tr.p_gebunden) })}` : ""})` : ""}</span></div>`).join("")}</div>
     ${r.anzahl > 60 ? `<p class="kleingedruckt">${t("mb.gezeigt", { n: ganz(60), alle: ganz(r.treffer.length) })}</p>` : ""}`;
   el.querySelectorAll<HTMLElement>("[data-n]").forEach((z) => z.addEventListener("click", () => {
     const tr = r.treffer[Number(z.dataset.n)], i = stellen.get(tr.source_id);

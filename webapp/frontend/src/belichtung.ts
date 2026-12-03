@@ -24,6 +24,8 @@ export interface BelichtungsEingabe {
   pixelRatio: number;
   breite: number;           // Bildgröße in CSS-Pixeln
   hoehe: number;
+  /** Position zur aktuellen Animationszeit (Zeitreise). Ohne Angabe gelten die heutigen Positionen. */
+  ort?: (i: number, ziel: THREE.Vector3) => THREE.Vector3;
 }
 
 /**
@@ -43,10 +45,14 @@ export function schaetzeBedeckung(e: BelichtungsEingabe, stichprobe = 8000, rast
   const ansicht = e.kamera.matrixWorldInverse.elements;
   const proj = e.kamera.projectionMatrix.elements;
   let gezaehlt = 0;
+  const jetzt = new THREE.Vector3();
   for (let i = 0; i < e.anzahl; i += schritt) {
     gezaehlt++;
     if (e.sicht[i] <= 0) continue;
-    const x = e.pos[i * 3], y = e.pos[i * 3 + 1], z = e.pos[i * 3 + 2];
+    // Bei der Zeitreise zählen die Positionen von "jetzt": Verteilen sich die Sterne, wird wieder heller
+    if (e.ort) e.ort(i, jetzt);
+    else jetzt.set(e.pos[i * 3], e.pos[i * 3 + 1], e.pos[i * 3 + 2]);
+    const x = jetzt.x, y = jetzt.y, z = jetzt.z;
     // Kamera-Koordinaten (nur z und die Bildposition werden gebraucht)
     const vx = ansicht[0] * x + ansicht[4] * y + ansicht[8] * z + ansicht[12];
     const vy = ansicht[1] * x + ansicht[5] * y + ansicht[9] * z + ansicht[13];
@@ -98,6 +104,11 @@ export function quantil(sortiert: number[], q: number): number {
 export function zielHelligkeit(bedeckung: number, ziel = 0.5, minimum = 0.004): number {
   if (bedeckung <= ziel) return 1;
   return Math.max(minimum, ziel / bedeckung);
+}
+
+/** Belichtungskorrektur des Nutzers auf den Automatik-Wert anwenden (nie über volle Helligkeit). */
+export function korrigiere(automatik: number, faktor: number): number {
+  return Math.min(1, automatik * faktor);
 }
 
 /** Weiche Annäherung an den Zielwert (dt in Sekunden, 'traegheit' = Zeitkonstante). */

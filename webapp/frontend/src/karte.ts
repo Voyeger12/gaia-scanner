@@ -13,7 +13,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { GpuPicker, PICK_FRAGMENT } from "./picking";
 import { fuehreNach, winkelUm } from "./kamera";
-import { NAEHE_MAX, NAEHE_MIN, naehere, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
+import { korrigiere, NAEHE_MAX, NAEHE_MIN, naehere, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { Objekt, Planet, SternFeld } from "./api";
@@ -339,6 +339,7 @@ export class SternKarte {
   private hell: Float32Array = new Float32Array(0);
   // Belichtungsautomatik: Ziel wird ab und zu geschätzt, die Helligkeit folgt weich
   private belichtungZiel = 1;
+  private belichtungKorrektur = 1;     // Regler "Helligkeit" (1 = reine Automatik)
   private belichtungZeit = 0;
   private belichtungSofort = true;
   private ringZiel = { pixel: 15, deckkraft: 0.9 };     // nach dem Laden: Zielwert direkt setzen (kein weißes Aufblitzen)
@@ -829,6 +830,8 @@ export class SternKarte {
   // ---------------------------------------------------------------- Einstellungen
   setzeGroesse(f: number): void { this.material.uniforms.uGroesse.value = f; }
   setzeLeuchten(f: number): void { this.bloom.strength = f; }
+  /** Belichtungskorrektur in Blendenstufen: 0 = Automatik, +1 = doppelt so hell, −1 = halb. */
+  setzeHelligkeit(stufen: number): void { this.belichtungKorrektur = 2 ** stufen; this.belichtungSofort = true; this.belichtungZeit = 0; }
   setzeRaster(an: boolean): void { this.raster.visible = an; }
   setzeMilchstrasse(f: number): void { (this.himmel.material as THREE.ShaderMaterial).uniforms.uStaerke.value = f; }
   setzeAutoRotation(an: boolean): void { this.steuerung.autoRotate = an; }
@@ -1106,8 +1109,9 @@ export class SternKarte {
         pos: this.pos, hell: this.hell, sicht: this.sicht, marker: this.marker, anzahl: this.anzahl, kamera: this.kamera,
         uRef: u.uRef.value, uGroesse: u.uGroesse.value, pixelRatio: u.uPixelRatio.value,
         breite: this.behaelter.clientWidth, hoehe: this.behaelter.clientHeight,
+        ort: this.zeitJahre !== 0 ? (i, ziel) => this.positionVon(i, ziel) : undefined,
       });
-      this.belichtungZiel = zielHelligkeit(bedeckung.sterne);
+      this.belichtungZiel = korrigiere(zielHelligkeit(bedeckung.sterne), this.belichtungKorrektur);
       this.ringZiel = ringDarstellung(bedeckung.ringe);
       if (this.belichtungSofort) {
         u.uHell.value = this.belichtungZiel;

@@ -1,7 +1,7 @@
 // Tests für die reine Logik von GPU-Picking und Belichtungsautomatik (ohne Grafikkarte).
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { naehere, quantil, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
+import { korrigiere, naehere, quantil, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
 import { fuehreNach, winkelUm } from "./kamera";
 import { dekodiereId, kodiereId, MAX_PICK_ID, naechsterTreffer } from "./picking";
 
@@ -32,6 +32,12 @@ describe("Belichtungsautomatik", () => {
     expect(zielHelligkeit(0.1)).toBe(1);
     expect(zielHelligkeit(1.0)).toBeCloseTo(0.5);
     expect(zielHelligkeit(1e6)).toBe(0.004);
+  });
+
+  it("Helligkeitsregler: verstärkt die Automatik, höchstens volle Helligkeit", () => {
+    expect(korrigiere(0.02, 1)).toBeCloseTo(0.02);
+    expect(korrigiere(0.02, 8)).toBeCloseTo(0.16);
+    expect(korrigiere(0.4, 16)).toBe(1);
   });
 
   it("nähert sich weich und ohne Überschwingen an", () => {
@@ -69,6 +75,10 @@ describe("Belichtungsautomatik", () => {
     expect(r.pixel).toBe(7);
     expect(r.deckkraft).toBe(0.25);
     expect(ringDarstellung(0.1)).toEqual({ pixel: 15, deckkraft: 0.9 });   // wenige Ringe: volle Größe
+
+    // Zeitreise: Der Haufen hat sich verteilt -> geringere Bedeckung -> Sterne wieder heller
+    const verteilt = schaetzeBedeckung({ ...eingabe, ort: (i, ziel) => ziel.set((i % 200) - 100, Math.floor(i / 200) - 50, 0) });
+    expect(zielHelligkeit(verteilt.sterne)).toBeGreaterThan(3 * zielHelligkeit(schaetzeBedeckung(eingabe).sterne));
 
     eingabe.sicht.fill(0);                            // alles ausgefiltert -> nichts zu regeln
     expect(schaetzeBedeckung(eingabe).sterne).toBe(0);

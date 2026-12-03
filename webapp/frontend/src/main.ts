@@ -484,6 +484,7 @@ $<HTMLSelectElement>("#farbmodus").addEventListener("change", (e) => {
   zeigeLegende();
   if (zustand.ansicht) karte.setzeFarben(berechneFarben());
 });
+$<HTMLInputElement>("#r-helligkeit").addEventListener("input", (e) => karte.setzeHelligkeit(Number((e.target as HTMLInputElement).value)));
 $<HTMLInputElement>("#r-groesse").addEventListener("input", (e) => karte.setzeGroesse(Number((e.target as HTMLInputElement).value)));
 $<HTMLInputElement>("#r-leuchten").addEventListener("input", (e) => karte.setzeLeuchten(Number((e.target as HTMLInputElement).value)));
 $<HTMLInputElement>("#r-milchstrasse").addEventListener("input", (e) => karte.setzeMilchstrasse(Number((e.target as HTMLInputElement).value)));

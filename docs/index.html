@@ -84,6 +84,14 @@
       Das Werkzeug hilft, Kandidaten systematisch auszusortieren.</div>
   </section>
 
+  <h2 id="video">Video</h2>
+  <figure>
+    <video class="bild" controls muted loop playsinline preload="metadata" poster="video/poster.jpg" style="width:100%;height:auto">
+      <source src="video/gaia-scanner.mp4" type="video/mp4" />
+    </video>
+    <figcaption>27 Sekunden: Galaxis in 3D und 500 Millionen Jahre im Zeitraffer (Demo-Galaxie, künstliche Sterne), danach echte Gaia-DR3-Messungen und ein angeklickter Infrarot-Treffer.</figcaption>
+  </figure>
+
   <h2 id="funktionen"><i>01</i>Funktionen</h2>
   <div class="raster">
     <div class="zelle"><b>Galaxis-Karte</b><span>Gaia DR3 oder DR4 (oder Demo mit identischen Funktionen), Mittelpunkt Sonne oder Sgr A*, alle geladenen Sterne gleichzeitig (Lasttest: 4,9 Mio.).</span></div>
@@ -107,7 +115,7 @@
     <div class="zelle"><b>GPU-Color-Picking</b><span>21×21-Pixel-Ausschnitt per <code>setViewOffset</code>, ID = <code>gl_VertexID</code> als 24-Bit-Farbe, ein <code>readPixels</code>. Gemessen: 0,34 ms statt 2,89 ms bei 226 000 Sternen, Aufwand nahezu konstant.</span></div>
     <div class="zelle"><b>Belichtung &amp; Tone Mapping</b><span>Bildschirm-Raster, Leuchtfläche je Zelle aus einer Stichprobe, 97-%-Quantil → Helligkeit pro Stern; Khronos-PBR-Neutral erhält die Farbe in dichten Gebieten. Detektor-Ringe als eigener Durchgang auf denselben GPU-Puffern.</span></div>
     <div class="zelle"><b>Kamera-Anker</b><span>Für Videos: Die Kamera dreht mit dem Umlauf um das Zentrum mit, der Anker steht still im Bild; eigene Kamerabewegungen bleiben als Versatz erhalten.</span></div>
-    <div class="zelle"><b>Qualität</b><span>114 pytest- + 8 Vitest-Tests (Physik-Invarianten, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
+    <div class="zelle"><b>Qualität</b><span>114 pytest- + 9 Vitest-Tests (Physik-Invarianten, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
   </div>
   <p class="hinweis" style="margin-top:12px">Ausführlich mit Architektur-Diagramm: <a href="https://github.com/Voyeger12/gaia-scanner#technischer-deep-dive">Technischer Deep Dive im README</a>.</p>
 

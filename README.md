@@ -11,7 +11,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-114%20pytest%20%2B%208%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-114%20pytest%20%2B%209%20Vitest-f2a93b)
 
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
@@ -25,6 +25,12 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![GitHub Actions](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
 
 **[Projektseite](https://voyeger12.github.io/gaia-scanner/)** · **[Technischer Deep Dive](#technischer-deep-dive)** · **[Engineering-Log](#engineering-log)** · **[Screenshots](#screenshots)** · **[Installation](#installation)** · **[English summary](#english-summary)**
+
+<br><br>
+
+<a href="https://voyeger12.github.io/gaia-scanner/#video"><img src="docs/video/vorschau.webp" alt="Kamerafahrt: 500 Millionen Jahre im Zeitraffer und echte Gaia-DR3-Sterne in Bewegung" width="100%"></a>
+
+**[▶ Ganzes Video ansehen (27 s)](https://voyeger12.github.io/gaia-scanner/#video)** · <sub>Zeitraffer mit der Demo-Galaxie, danach echte Gaia-DR3-Messungen (Teilkatalog)</sub>
 
 </div>
 
@@ -42,7 +48,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td align="center" width="16%"><h3>±1 Mrd. J.</h3>Zeitreise im Bahnmodell, berechnet im Vertex-Shader</td>
 <td align="center" width="16%"><h3>1,5 s</h3>vier Detektoren über 388 750 Sterne</td>
 <td align="center" width="16%"><h3>137 397 → 266</h3>DR4-Qualitätsfilter, empirisch bestimmt<br><sub>Sterne in 10 pc</sub></td>
-<td align="center" width="16%"><h3>122</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
+<td align="center" width="16%"><h3>123</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
 </tr>
 </table>
 
@@ -89,7 +95,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Qualität & Betrieb**
-- 114 pytest- + 8 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
+- 114 pytest- + 9 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
 - CI-Matrix Ubuntu/Windows × Python 3.10/3.12 + Frontend-Build
 - Verlustfreie 64-Bit-IDs mit Regressionstest über die ganze Kette
 - Zugangsdaten nur lokal, Passwort nie geloggt (per Test geprüft)
@@ -216,6 +222,7 @@ flowchart LR
 
   Der Aufwand auf dem Hauptthread bleibt nahezu konstant. Weil derselbe Vertex-Shader benutzt wird, trifft das Picking auch auf der kosmischen Zeitachse exakt (30/30 Stichproben bei +250 Mio. Jahren).
 - **Kamera-Anker** (`kamera.ts`): *mitfliegen*, *mitdrehen* (zusätzlich mit dem Umlauf um das Zentrum – der Anker steht im Bild still, die Galaxis dreht sich vorbei) oder *fest*. Angewendet wird nur die Änderung je Bild, eigene Kamerabewegungen bleiben als Versatz erhalten; einem Stern wird über seine Gaia-Nummer auch über das Nachladen hinweg gefolgt. Gemessen: Bildposition des Ankers über 30 Mio. Jahre konstant auf drei Nachkommastellen.
+- **Helligkeitsregler:** Belichtungskorrektur in Blendenstufen zusätzlich zur Automatik – in der Galaxis-Totale bestimmt sonst der dichte Klumpen um die Sonne die Belichtung und die Scheibe bleibt dunkel.
 - **Gekoppelte 2D/3D-Ansicht:** Ein Rechteck im HR-Diagramm (M_G gegen BP−RP) blendet in der 3D-Karte alle anderen Sterne ab.
 
 </details>
@@ -226,7 +233,7 @@ flowchart LR
 <br>
 
 - **114 pytest-Tests:** Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
-- **8 Vitest-Tests:** Picking-Kodierung, Belichtung, Kamera-Anker.
+- **9 Vitest-Tests:** Picking-Kodierung, Belichtung, Helligkeitsregler, Kamera-Anker.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 und ein Frontend-Job mit Typprüfung, Tests und Produktions-Build.
 - **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), Passwort weder geloggt noch zurückgegeben (getestet). Filterwerte als SQL-Parameter, Spaltennamen nur aus einer Positivliste, Eingaben mit Pydantic validiert.
 - **Betrieb:** `start.bat`/`start.sh` legen die virtuelle Umgebung an, prüfen die Python-Version und öffnen den Browser. Eine Demo-Galaxis (Anomalien, Demo-TESS-Kandidaten, 2MASS-Werte) verhält sich in allen Funktionen wie echte Daten.
@@ -310,7 +317,7 @@ Caches, Kataloge, Prüfliste und Zugangsdaten landen lokal in `daten/` bzw. `zug
 4. **Empfohlen: Archiv-Konto.** Ohne Anmeldung teilen sich alle eine Warteschlange (Fehler 429). Kostenlos: [ESA Cosmos](https://www.cosmos.esa.int/web/gaia-users/register), dann oben rechts **Anmelden**.
 5. **Kandidaten prüfen:** Treffer anklicken → *Zur Prüfliste* oder Reiter **Prüfung** → *IR übernehmen* → *Prüfen*.
 
-**Bedienung:** linke Maustaste drehen · rechte verschieben · Mausrad zoomen · Klick = Details · Doppelklick = hinfliegen · `/` Suche · `Leertaste` Zeitachse · `R` zurücksetzen · `Esc` Auswahl aufheben.
+**Bedienung:** Reiter *Ebenen* → Regler **Helligkeit** (z. B. +3, um bei der kosmischen Zeitachse die Scheibe zu sehen) · linke Maustaste drehen · rechte verschieben · Mausrad zoomen · Klick = Details · Doppelklick = hinfliegen · `/` Suche · `Leertaste` Zeitachse · `R` zurücksetzen · `Esc` Auswahl aufheben.
 **Teilbare Ansichten:** `http://127.0.0.1:8000/?quelle=demo&zentrum=sgra&zeitmodus=kosmisch&zeit=250000000` (Parameter: `quelle`, `zentrum`, `demo=1`, `suche`, `reiter`, `zeitmodus`, `zeit`, `drehen=0`, `panel=0`).
 
 ---
@@ -352,7 +359,7 @@ python -m pytest -v                 # 114 Tests, ohne Internet
 
 cd webapp/frontend                  # Oberfläche (Node.js 18+)
 npm install
-npm test                            # 8 Vitest-Tests
+npm test                            # 9 Vitest-Tests
 npm run dev                         # Entwicklungsserver (zusätzlich: python -m webapp)
 npm run build                       # Typprüfung + Build nach webapp/static/
 ```
@@ -410,7 +417,7 @@ Entwickelt mit KI-Unterstützung (Claude Code). Anforderungen, Prioritäten und 
 - **Data engineering:** async TAP/UWS jobs with server-side abort · HEALPix tiling via `source_id` integer ranges · multi-catalog crossmatch in one ADQL query (AllWISE, 2MASS, Bailer-Jones, DR4→DR3 bridge) · Parquet + DuckDB with window-function dedup, schema evolution and deterministic SplitMix64 sampling · lossless 64-bit columnar binary transport.
 - **Science:** robust z-scores (median/MAD) per colour bin · epicycle orbit model mirrored in Python, TypeScript and GLSL (±1 Gyr) · TESS TOI matching with proper-motion epoch propagation · batched ADQL vetting incl. `CONTAINS` neighbour search.
 - **Graphics:** custom GLSL pipeline · GPU colour picking (8.5× faster than CPU at 226k stars, near-constant cost) · density-based auto-exposure with Khronos PBR Neutral tone mapping · camera anchors for stable time-lapse videos.
-- **Quality:** 114 pytest + 8 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
+- **Quality:** 114 pytest + 9 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
 - **How it was built:** developed with AI assistance (Claude Code); requirements, priorities and testing against real data were mine, large parts of the code were written by the AI.
 
 ---

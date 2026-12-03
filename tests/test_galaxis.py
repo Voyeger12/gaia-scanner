@@ -419,12 +419,15 @@ def test_anhalten_mitten_in_einer_kachel(tmp_path, monkeypatch):
     """Der Anhalten-Knopf muss auch während einer langen Kachel sofort wirken."""
     from webapp.galaxis import GalaxisDienst
     k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    import threading
     gestartet = {"ja": False}
+    weiter = threading.Event()          # hält die simulierte Abfrage an, bis der Test geprüft hat
 
     def lange_kachel(adql, abbrechen=None, **kw):
         gestartet["ja"] = True
         while not abbrechen():                         # simuliert eine 30-Minuten-Abfrage
             time.sleep(0.01)
+        weiter.wait(10)
         raise archiv.DownloadAbgebrochen("abgebrochen")
 
     monkeypatch.setattr(archiv, "lade_kachel", lange_kachel)
@@ -433,6 +436,7 @@ def test_anhalten_mitten_in_einer_kachel(tmp_path, monkeypatch):
     warte(lambda: gestartet["ja"])
     g.stoppe_download("dr3")
     assert g.status()["downloads"]["dr3"]["stopp_angefordert"] is True    # sofort sichtbar
+    weiter.set()
     warte(lambda: g.downloads["dr3"].status == "angehalten", max_s=3)
     assert g.kataloge["dr3"].vorhandene_kacheln("nah") == set()           # halbe Kachel nicht gespeichert
     assert g.status()["downloads"]["dr3"]["stopp_angefordert"] is False

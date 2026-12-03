@@ -42,6 +42,11 @@ max_distanz_pc    = 60   # 60 statt 50, damit die Hyaden (~47 pc) vollständig d
 # Feldern übernehmen viele Quellen die Messung eines Nachbarn ('winning_source_id_astro').
 zusatz_bedingung  = "g.unreliable_astrometry = 'False' AND g.winning_source_id_astro = g.source_id"
 
+# Doppelstern-Bahnen, die Gaia selbst bestimmt hat (Gaia DR3, "Non-Single Stars"; Spalten live
+# geprüft 03.12.2026). Abgefragt über die DR3-Nummer beim Öffnen eines Sterns. Leer = aus.
+nss_tabelle           = "gaiadr3.nss_two_body_orbit"
+binaer_massen_tabelle = "gaiadr3.binary_masses"
+
 # Nur Sterne mit gut gemessener Entfernung (Parallaxe / Fehler).
 min_parallaxe_snr = 10
 
@@ -77,19 +82,45 @@ min_sterne_pro_bin = 20
 erlaubte_qualitaet = ["A", "B"]
 # Sehr helle Sterne überbelichten die WISE-Kamera (W1 < ~8 mag) -> verfälschte Farben.
 w1_saettigung_mag  = 8.0
+# Bezugsfarbe: "ks" = Ks − W3 / Ks − W4 (2MASS, 2,2 µm) – unabhängig von W1, das bei hellen Sternen
+# oft verfälscht ist. Sterne ohne gutes Ks werden wie bisher über W1 verglichen.  "w1" = nur W1.
+basis              = "ks"
+tmass_erlaubte_qualitaet = ["A", "B"]   # 2MASS ph_qual des Ks-Bandes (3. Zeichen)
+ks_saettigung_mag  = 4.5                # heller überbelichtet 2MASS
 
 [ruwe]
 # RUWE > 1.4 deutet auf einen unsichtbaren Begleiter hin (Doppelstern, Brauner Zwerg,
 # evtl. Schwarzes Loch) oder auf eine gestörte Messung.
 schwelle = 1.4
+# Helle Sterne haben auch als Einzelsterne höhere RUWE-Werte (Gaia misst sie anders).
+# Darum gilt je Helligkeitsklasse: auffällig erst über max(schwelle, Median + sigma · Streuung).
+je_helligkeit      = true
+helligkeit_bin_mag = 0.5
+sigma              = 5.0
+min_sterne_pro_bin = 50
 
 [geschwindigkeit]
 # Tangentialgeschwindigkeit in km/s. Sterne der Scheibe: meist < 100 km/s.
 halo_schwelle_kms     = 200          # typisch für alte Halo-Sterne
 extrem_schwelle_kms   = 500          # außergewöhnlich schnell
+# Gemessen gegen den lokalen Ruhestandard (LSR, Ruhesystem der Sterne um uns), nicht gegen die Sonne:
+# Die Eigenbewegung der Sonne wird herausgerechnet (U zum Zentrum; Schönrich et al. 2010).
+# Mit Radialgeschwindigkeit: volle 3D-Geschwindigkeit, sonst nur quer zur Blickrichtung (Untergrenze).
+sonne_pekuliar_kms    = [11.1, 12.24, 7.25]
 
 [hr_diagramm]
 # Sterne, deren Helligkeit stark vom Normalwert für ihre Farbe abweicht.
+# methode "dichte": auffällig ist, wer im Farben-Helligkeits-Diagramm (fast) allein steht – bekannte
+# Gruppen (Riesen, Doppelstern-Band, Weiße Zwerge) sind dicht besetzt und zählen dadurch nicht.
+# methode "sigma": alte Variante (Abstand vom Median der Farbklasse).
+methode            = "dichte"
+dichte_farbe_mag   = 0.08      # "Nachbar" im Diagramm: höchstens so viel andere Farbe …
+dichte_hell_mag    = 0.30      # … und so viel andere Helligkeit (Ellipse)
+# Auffällig, wenn weniger als dieser ANTEIL aller Sterne ähnlich ist (3 pro Million). Relativ, damit das
+# Ergebnis nicht davon abhängt, wie viele Kacheln schon geladen sind.
+max_anteil_nachbarn = 3e-6
+min_nachbarn       = 2         # Untergrenze: höchstens EIN ähnlicher Stern zählt immer als selten (seltene Paare)
+min_sterne_dichte  = 20000     # darunter ist die Dichte zu ungenau -> methode "sigma"
 sigma_schwelle     = 5.0
 farb_bin_breite    = 0.25
 min_sterne_pro_bin = 20

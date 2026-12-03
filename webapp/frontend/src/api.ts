@@ -54,7 +54,17 @@ export interface LiveDaten {
     hauptname?: string; objekttyp?: string; objekttyp_text?: string;
     spektraltyp?: string; namen?: string[]; unbekannt?: boolean;
   } | null;
+  /** Gaias eigene Doppelstern-Bahnen (null = nicht abgefragt, [] = keine) */
+  doppelstern?: DoppelsternBahn[] | null;
   fehler?: Record<string, string>;
+}
+
+export interface DoppelsternBahn {
+  nss_solution_type: string; typ_text: string;
+  period: number | null; period_error: number | null; eccentricity: number | null; eccentricity_error: number | null;
+  inclination: number | null; mass_ratio: number | null; semi_amplitude_primary: number | null; significance: number | null;
+  m1: number | null; m1_lower: number | null; m1_upper: number | null;
+  m2: number | null; m2_lower: number | null; m2_upper: number | null; fluxratio: number | null; combination_method: string | null;
 }
 
 async function hole<T>(url: string, optionen?: RequestInit): Promise<T> {
@@ -167,10 +177,23 @@ export interface GalaxisSterne { feld: SternFeld; gesamt: number; grenze: number
 
 export interface Mitbeweger {
   anzahl: number; geprueft: number; zufall_erwartet: number; radius_pc: number; max_dv_kms: number; hinweis: string | null;
-  treffer: { source_id: string; x: number; y: number; z: number; abstand_pc: number; dv_kms: number; sicher: boolean }[];
+  /** davon vermutlich gravitativ gebunden (weite Doppel-/Mehrfachsterne) */
+  gebunden: number; masse_sonnen: number;
+  treffer: { source_id: string; x: number; y: number; z: number; abstand_pc: number; dv_kms: number; sicher: boolean;
+    gebunden?: boolean; s_pc?: number; dv_quer_kms?: number; v_flucht_kms?: number }[];
+}
+
+/** Genaue Bahn (galpy) – erst "rechnet", dann "fertig" mit Punkten [t_myr, x, y, z] in Kartenkoordinaten. */
+export interface Bahn {
+  status: "rechnet" | "fertig" | "fehler"; meldung?: string; c_teil?: boolean; rechenzeit_s?: number;
+  punkte?: number[][]; rperi_kpc?: number; rapo_kpc?: number; zmax_kpc?: number; exzentrizitaet?: number;
+  umlauf_myr?: number; ohne_radialgeschwindigkeit?: boolean; methode?: string; potential?: string;
+  ro_kpc?: number; vo_kms?: number;
+  population: { wahrscheinlichkeit: Record<string, number>; v_lsr_kms: [number, number, number] } | null;
 }
 
 export const galaxisApi = {
+  bahn: (q: Quelle, id: string) => hole<Bahn>(`/api/galaxis/bahn/${id}?quelle=${q}`),
   mitbeweger: (q: Quelle, id: string, radius: number, dv: number) =>
     hole<Mitbeweger>(`/api/galaxis/mitbeweger/${id}?quelle=${q}&radius=${radius}&dv=${dv}`),
   status: () => hole<GalaxisStatus>("/api/galaxis/status"),

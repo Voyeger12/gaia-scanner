@@ -55,6 +55,9 @@ function zeigeMitbeweger(el: HTMLElement, feld: SternFeld, selbst: number, r: Mi
       <div class="t">${ganz(r.anzahl)} Mitbeweger<span class="mono">Zufall: ~${zahl(r.zufall_erwartet, 1)}</span></div>
       <p>${ganz(sicher)} mit voller 3D-Geschwindigkeit bestätigt, ${ganz(r.treffer.length - sicher)} Kandidaten (Radialgeschwindigkeit fehlt).
       Geprüft: ${ganz(r.geprueft)} Sterne im Umkreis.</p>
+      ${r.gebunden ? `<p><b>${ganz(r.gebunden)} davon vermutlich gravitativ gebunden</b> – ein weiter Doppel- oder Mehrfachstern:
+        gleiche Entfernung, und der Tempo-Unterschied ist kleiner als die Fluchtgeschwindigkeit (Masse grob aus der Helligkeit:
+        ${zahl(r.masse_sonnen, 2)} Sonnenmassen). Die übrigen haben nur eine gemeinsame Herkunft.</p>` : ""}
       <p>${r.anzahl === 0 ? "Niemand bewegt sich mit – vermutlich ein Einzelgänger (oder der Katalog ist hier noch lückenhaft)."
         : deutlich ? "Deutlich mehr als durch Zufall zu erwarten: Das spricht für eine echte Gruppe (z. B. Sternhaufen oder Doppelstern)."
         : "Kaum mehr als durch Zufall zu erwarten – nicht überbewerten."}</p>
@@ -62,7 +65,8 @@ function zeigeMitbeweger(el: HTMLElement, feld: SternFeld, selbst: number, r: Mi
     </div>
     <div class="liste">${r.treffer.slice(0, 60).map((t, n) => `
       <div class="zeile" data-n="${n}"><span class="id">${esc(t.source_id)}</span><span class="wert">${zahl(t.dv_kms, 1)} km/s</span>
-      <span class="neben">${zahl(t.abstand_pc, 2)} pc entfernt · ${t.sicher ? "3D bestätigt" : "Kandidat"}</span></div>`).join("")}</div>
+      <span class="neben">${zahl(t.abstand_pc, 2)} pc entfernt · ${t.sicher ? "3D bestätigt" : "Kandidat"}${t.gebunden
+        ? ` · <b style="color:var(--ok)">gebunden</b> (${zahl(t.dv_quer_kms, 2)} < ${zahl(t.v_flucht_kms, 2)} km/s)` : ""}</span></div>`).join("")}</div>
     ${r.anzahl > 60 ? `<p class="kleingedruckt">Gezeigt: die ${ganz(60)} nächsten in der Liste; alle ${ganz(r.treffer.length)} in der Karte.</p>` : ""}`;
   el.querySelectorAll<HTMLElement>("[data-n]").forEach((z) => z.addEventListener("click", () => {
     const t = r.treffer[Number(z.dataset.n)], i = stellen.get(t.source_id);

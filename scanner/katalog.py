@@ -238,7 +238,8 @@ class Katalog:
         """Alle Sterne im Umkreis (3D) eines Punktes. ohne_bits: Sterne mit diesen Flags weglassen."""
         r = float(radius_pc)
         return self._df("""
-            SELECT source_id, x, y, z, vx, vy, vz, flags,
+            SELECT source_id, x, y, z, vx, vy, vz, flags, ra, dec, pmra, pmdec, parallax, parallax_error,
+                   abs_g, bp_rp,
                    (radial_velocity IS NOT NULL AND NOT isnan(radial_velocity)) AS rv_bekannt
             FROM sterne
             WHERE x BETWEEN ? AND ? AND y BETWEEN ? AND ? AND z BETWEEN ? AND ?

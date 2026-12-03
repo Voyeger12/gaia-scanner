@@ -87,3 +87,20 @@ TOI_STATUS = {
     "FP": "kein Planet (False Positive, z. B. Doppelstern)",
     "FA": "Fehlalarm (Messartefakt)",
 }
+
+
+# Art der Doppelstern-Lösung in Gaia DR3 (Spalte nss_solution_type der Tabelle nss_two_body_orbit)
+NSS_TYPEN = {
+    "Orbital": "Astrometrische Bahn – Gaia sieht den Stern um den gemeinsamen Schwerpunkt kreisen",
+    "OrbitalAlternative": "Astrometrische Bahn (alternative Lösung)",
+    "OrbitalAlternativeValidated": "Astrometrische Bahn (alternative Lösung, geprüft)",
+    "OrbitalTargetedSearch": "Astrometrische Bahn aus gezielter Suche (z. B. nach Braunen Zwergen, Planeten)",
+    "OrbitalTargetedSearchValidated": "Astrometrische Bahn aus gezielter Suche (geprüft)",
+    "AstroSpectroSB1": "Astrometrische und spektroskopische Bahn zugleich",
+    "SB1": "Spektroskopisch: die Radialgeschwindigkeit schwankt periodisch (ein Stern sichtbar)",
+    "SB1C": "Spektroskopisch, Kreisbahn (ein Stern sichtbar)",
+    "SB2": "Spektroskopisch: beide Sterne im Spektrum sichtbar",
+    "SB2C": "Spektroskopisch, Kreisbahn (beide Sterne sichtbar)",
+    "EclipsingBinary": "Bedeckungsveränderlicher: die Sterne verdecken sich gegenseitig",
+    "EclipsingSpectro": "Bedeckungsveränderlicher mit spektroskopischer Bahn",
+}

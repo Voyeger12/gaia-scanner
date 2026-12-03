@@ -236,8 +236,12 @@ def test_detektoren_finden_eingebaute_anomalien(demo, konfig):
     assert erg["infrarot_ueberschuss"]["auf_hauptreihe"].sum() == ANZAHL_IR_ANOMALIEN
     assert len(erg["schnelllaeufer"]) == ANZAHL_SCHNELLE
     assert (erg["schnelllaeufer"]["kategorie"] == "extrem schnell").all()
-    assert len(erg["hr_sonderlinge"]) == ANZAHL_VERDUNKELTE
-    assert (erg["hr_sonderlinge"]["richtung"] == "zu lichtschwach").all()
+    # Die eingebauten (verdunkelten) Sterne sind die drei mit der größten Abweichung nach unten – und alle
+    # gefunden. Daneben darf die Dichte-Methode einzelne echt seltene Demo-Sterne melden.
+    hr = erg["hr_sonderlinge"]
+    verdunkelt = demo.nlargest(ANZAHL_VERDUNKELTE, "hr_z")["source_id"]
+    assert set(verdunkelt) <= set(hr["source_id"]) and len(hr) <= 3 * ANZAHL_VERDUNKELTE
+    assert (hr[hr["source_id"].isin(verdunkelt)]["richtung"] == "zu lichtschwach").all()
     assert (erg["unsichtbare_begleiter"]["ruwe"] > konfig["ruwe"]["schwelle"]).all()
 
     mehrfach = detektoren.mehrfach_auffaellige(erg, demo)
@@ -794,3 +798,122 @@ def test_unzuverlaessige_messungen_werden_ausgeklammert():
     assert len(a.daten) == len(roh) - schlecht.sum()
     assert not detektoren.ist_unzuverlaessig(roh.drop(columns=["fidelity"]), 0.5).any()
     assert not detektoren.ist_unzuverlaessig(roh.assign(fidelity=np.nan), 0.5).any()   # unbekannt != verdächtig
+
+
+# ---------------------------------------------------------------- Genaue Bahn (galpy) und Population
+def test_galpy_bahn_beginnt_an_der_gemessenen_position():
+    from astropy import units as u
+    from astropy.coordinates import SkyCoord
+    b = physik.integriere_bahn(66.37, 17.03, 47.2, 100.0, -28.0, 39.0, 20.0, 41, "McMillan17", (11.1, 12.24, 7.25), 20.8)
+    heute = int(np.flatnonzero(b["t_myr"] == 0)[0])
+    erwartet = SkyCoord(ra=66.37 * u.deg, dec=17.03 * u.deg, distance=47.2 * u.pc).galactic.cartesian
+    assert [b["x"][heute], b["y"][heute], b["z"][heute]] == pytest.approx(
+        [erwartet.x.value, erwartet.y.value, erwartet.z.value], abs=1e-6)
+    assert b["t_myr"][0] == -20 and b["t_myr"][-1] == 20 and np.all(np.diff(b["t_myr"]) > 0)
+    # Kurz nach "heute" passt die Bewegung zur gemessenen Geschwindigkeit (Ruhesystem der Milchstraße)
+    assert b["rperi_kpc"] < 8.21 < b["rapo_kpc"] and not b["ohne_radialgeschwindigkeit"]
+
+
+def test_galpy_sonnenbahn_wie_in_der_literatur():
+    b = physik.integriere_bahn(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 120.0, 121, "McMillan17", (11.1, 12.24, 7.25), 20.8)
+    assert 0.04 < b["exzentrizitaet"] < 0.08                # Sonnenbahn: e ≈ 0,06
+    assert 200 < b["umlauf_myr"] < 240                      # ~220 Mio. Jahre
+    assert 0.05 < b["zmax_kpc"] < 0.15                      # ~100 pc über die Scheibe
+
+
+def test_population_nach_bensby():
+    p = physik.populations_wahrscheinlichkeit(*physik.geschwindigkeit_lsr([-42.0, 0.0, 30.0], [-19.0, -12.0, -260.0],
+                                                                          [-1.0, -7.0, 90.0], (11.1, 12.24, 7.25)))
+    summe = sum(p.values())
+    assert np.allclose(summe, 1.0)
+    assert p["duenne_scheibe"][0] > 0.9 and p["duenne_scheibe"][1] > 0.9    # Hyaden, ruhender LSR-Stern
+    assert p["halo"][2] > 0.99                                              # 250 km/s Nachlauf -> Halo
+
+
+# ---------------------------------------------------------------- Gravitativ gebunden?
+def _paar(ra2, dec2, v_bahn_kms=(0.0, 0.0), plx2=20.0, rv_ref=25.0):
+    """Bezugsstern bei 50 pc; Nachbar mit derselben 3D-Bewegung (+ kleiner Bahnbewegung quer)."""
+    d = 50.0
+    r1, o1, n1 = physik._icrs_achsen(60.0, 20.0)
+    k = physik.KMS_PRO_AE_PRO_JAHR * d / 1000.0
+    v = rv_ref * r1 + k * 120.0 * o1 + k * (-40.0) * n1
+    _, o2, n2 = physik._icrs_achsen(ra2, dec2)
+    pmra2 = (o2 @ v + v_bahn_kms[0]) / k
+    pmdec2 = (n2 @ v + v_bahn_kms[1]) / k
+    ref = {"ra": 60.0, "dec": 20.0, "pmra": 120.0, "pmdec": -40.0, "parallax": 20.0, "parallax_error": 0.02,
+           "distanz_pc": d, "radial_velocity": rv_ref}
+    nachbar = {"ra": np.array([ra2]), "dec": np.array([dec2]), "pmra": np.array([pmra2]), "pmdec": np.array([pmdec2]),
+               "parallax": np.array([plx2]), "parallax_error": np.array([0.02])}
+    return physik.gebunden_pruefung(ref, nachbar, 1.0, np.array([0.8]))
+
+
+def test_weiter_doppelstern_ist_gebunden():
+    # 40" Abstand bei 50 pc = 2000 AE ≈ 0,0097 pc; Fluchtgeschwindigkeit dort ~1,3 km/s
+    b = _paar(60.0 + 40 / 3600 / np.cos(np.radians(20)), 20.0, v_bahn_kms=(0.3, 0.2))
+    assert b["s_pc"][0] == pytest.approx(0.0097, rel=0.02)
+    assert 1.0 < b["v_flucht_kms"][0] < 1.6 and b["gebunden"][0]
+    assert not _paar(60.0 + 40 / 3600, 20.0, v_bahn_kms=(3.0, 0.0))["gebunden"][0]      # zu schnell
+    assert not _paar(60.0 + 40 / 3600, 20.0, plx2=19.5)["gebunden"][0]                  # andere Entfernung
+    weit = _paar(65.0, 20.0)                               # ~4 pc: weit jenseits des Gezeitenradius (~1,6 pc)
+    assert weit["s_pc"][0] > 2 * weit["gezeitenradius_pc"][0] and not weit["gebunden"][0]
+
+
+def test_perspektive_wird_herausgerechnet():
+    # Gleiche 3D-Bewegung, 1° auseinander: die Eigenbewegungen unterscheiden sich sichtbar,
+    # trotzdem darf KEIN Tempo-Unterschied herauskommen
+    b = _paar(61.0, 20.5)
+    assert b["dv_quer_kms"][0] == pytest.approx(0.0, abs=1e-9)
+    # Gegenprobe: Einfach die Eigenbewegungen abziehen (ohne Perspektive) ergäbe einen falschen Unterschied,
+    # viel größer als die Fluchtgeschwindigkeit dort – das Paar würde fälschlich als "nicht gebunden" gelten
+    r1, o1, n1 = physik._icrs_achsen(60.0, 20.0)
+    k = physik.KMS_PRO_AE_PRO_JAHR * 50.0 / 1000.0
+    v = 25.0 * r1 + k * 120.0 * o1 - k * 40.0 * n1
+    _, o2, n2 = physik._icrs_achsen(61.0, 20.5)
+    naiv = np.hypot(o2 @ v - k * 120.0, n2 @ v + k * 40.0)
+    assert naiv > 4 * b["v_flucht_kms"][0]                  # ~0,6 km/s gegen 0,13 km/s Fluchtgeschwindigkeit
+
+
+def test_masse_aus_helligkeit():
+    m = physik.masse_aus_helligkeit([4.6, 9.5, 13.0, np.nan], [0.8, 2.0, 0.2, 1.0], 3.0, 9.5)
+    assert m[0] == pytest.approx(1.0) and m[1] == pytest.approx(0.45)
+    assert m[2] == pytest.approx(physik.MASSE_WEISSER_ZWERG) and m[3] == 1.0
+
+
+# ---------------------------------------------------------------- Paket B: bessere Detektoren
+def test_nachbarn_im_diagramm():
+    rng = np.random.default_rng(1)
+    farbe = np.concatenate([rng.normal(1.0, 0.02, 500), [3.0, np.nan]])      # dichte Gruppe + Einzelgänger + ohne Wert
+    hell = np.concatenate([rng.normal(6.0, 0.05, 500), [2.0, 5.0]])
+    n = physik.nachbarn_im_diagramm(farbe, hell, 0.08, 0.3)
+    assert (n[:500] > 100).all() and n[500] == 0 and n[501] == -1
+
+
+def test_ruwe_schwelle_je_helligkeit():
+    rng = np.random.default_rng(2)
+    g = np.concatenate([rng.uniform(6, 7, 400), rng.uniform(14, 15, 400)])
+    ruwe = np.concatenate([rng.normal(1.3, 0.1, 400), rng.normal(1.0, 0.03, 400)])   # helle Sterne streuen mehr
+    s = physik.robuste_schwelle_je_klasse(g, ruwe, 0.5, 5.0, 1.4, 50)
+    assert (s[:400] > 1.7).all()                         # hell: höhere Schwelle
+    assert (s[400:] == 1.4).all()                        # lichtschwach: Untergrenze 1,4 gilt
+
+
+def test_tempo_gegen_den_lokalen_ruhestandard():
+    sonne = (11.1, 12.24, 7.25)
+    # Ein Stern, der im LSR ruht, bewegt sich relativ zur Sonne genau entgegengesetzt zu ihr
+    v, voll = physik.tempo_gegen_lsr([30.0], [10.0], [-11.1], [-12.24], [-7.25], [True], sonne)
+    assert v[0] == pytest.approx(0.0, abs=1e-9) and voll[0]
+    # Ohne Radialgeschwindigkeit zählt nur der Teil quer zur Blickrichtung (Blick entlang x)
+    v, voll = physik.tempo_gegen_lsr([0.0], [0.0], [0.0], [200.0], [0.0], [False], sonne)
+    assert v[0] == pytest.approx(np.hypot(200.0 + 12.24, 7.25)) and not voll[0]
+
+
+def test_infrarot_vergleicht_ueber_ks(konfig):
+    roh = archiv.normalisiere(erzeuge_demo_daten(60, seed=4))
+    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"])
+    erg = detektoren.finde_infrarot_ueberschuss(d, konfig["infrarot"])
+    assert set(erg["ir_basis"]) <= {"Ks", "W1"} and len(erg) >= ANZAHL_IR_ANOMALIEN
+    ohne_ks = detektoren.finde_infrarot_ueberschuss(d, dict(konfig["infrarot"], basis="w1"))
+    assert (ohne_ks["ir_basis"] == "W1").all()
+    sauber = detektoren.tmass_ks_sauber(pd.DataFrame({"ks_m": [9.0, 3.0, 9.0, np.nan], "tmass_ph_qual": ["AAA", "AAA", "AAC", "AAA"]}),
+                                        ["A", "B"], 4.5)
+    assert sauber.tolist() == [True, False, False, False]          # gut | überbelichtet | schlechte Qualität | fehlt

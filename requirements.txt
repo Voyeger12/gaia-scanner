@@ -13,3 +13,5 @@ httpx>=0.25          # nur für die Tests der Web-Schnittstelle
 # Galaxis-Karte
 duckdb>=1.0           # schnelle Filter-Abfragen auf den Parquet-Dateien
 pyarrow>=14           # Parquet-Dateien lesen/schreiben
+# Bahnen im Milchstraßen-Potential (Bovy 2015) – numerische Integration, Modell McMillan 2017
+galpy>=1.9

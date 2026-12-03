@@ -900,3 +900,61 @@ def test_export_meldet_abschneiden(api):
         meta = json.loads(z.read("metadaten.json"))
         assert meta["abgeschnitten"] is True and "max_export_sterne" in meta["hinweis"]
         assert len(pd.read_csv(z.open("sterne.csv"))) == 5
+
+
+def test_api_bahn_rechnet_im_hintergrund(api):
+    _, s = hole_sterne(api, {"nur_mit_rv": True, "bereiche": {"distanz_pc": [None, 40]}})
+    sid = str(int(s["id"][0]))
+    galaxis = api.app.state.galaxis
+    alt = dict(galaxis.konfig["bahnen"])
+    galaxis.konfig["bahnen"].update(zeitraum_myr=10, schritte=21)          # schnell für den Test
+    try:
+        erste = api.get(f"/api/galaxis/bahn/{sid}?quelle=demo").json()
+        assert erste["status"] in ("rechnet", "fertig") and erste["population"] is not None
+        warte(lambda: api.get(f"/api/galaxis/bahn/{sid}?quelle=demo").json()["status"] != "rechnet", 120)
+        b = api.get(f"/api/galaxis/bahn/{sid}?quelle=demo").json()
+    finally:
+        galaxis.konfig["bahnen"].clear(); galaxis.konfig["bahnen"].update(alt)
+    assert b["status"] == "fertig", b
+    assert len(b["punkte"]) == 21 and b["punkte"][10][0] == 0 and b["potential"] == "McMillan17"
+    d = api.get(f"/api/galaxis/stern/{sid}?quelle=demo").json()["werte"]
+    assert b["punkte"][10][1:] == pytest.approx([d["x"], d["y"], d["z"]], abs=0.02)   # heute = Kartenposition
+    assert abs(sum(b["population"]["wahrscheinlichkeit"].values()) - 1) < 1e-3
+    assert api.get("/api/galaxis/bahn/1?quelle=demo").status_code == 404
+
+
+def test_api_mitbeweger_mit_bindungspruefung(api):
+    _, s = hole_sterne(api, {"bereiche": {"distanz_pc": [None, 60]}})
+    r = api.get(f"/api/galaxis/mitbeweger/{int(s['id'][0])}?quelle=demo&radius=20&dv=5").json()
+    assert isinstance(r["gebunden"], int) and r["masse_sonnen"] > 0
+    assert all({"gebunden", "s_pc", "v_flucht_kms"} <= set(t) for t in r["treffer"])
+    assert r["gebunden"] == sum(t["gebunden"] for t in r["treffer"]) or len(r["treffer"]) < r["anzahl"]
+
+
+def test_gebundener_partner_auch_jenseits_der_tempo_grenze(tmp_path):
+    """Enges Paar: Bahnbewegung ~2 km/s > Tempo-Grenze 0,5 km/s – trotzdem als (gebundener) Mitbeweger gemeldet."""
+    from scanner import physik
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    roh = bj_kachel(30, seed=5).reset_index(drop=True)
+    roh.loc[0, ["ra", "dec", "parallax", "pmra", "pmdec", "radial_velocity", "phot_g_mean_mag", "bp_rp"]] = \
+        [100.0, 30.0, 50.0, 200.0, -100.0, 20.0, 5.0, 0.8]
+    # Partner 20" daneben (400 AE bei 20 pc), gleiche Entfernung, Bahnbewegung 2 km/s nach Osten
+    _, ost, nord = physik._icrs_achsen(100.0 + 20 / 3600 / np.cos(np.radians(30)), 30.0)
+    r1, o1, n1 = physik._icrs_achsen(100.0, 30.0)
+    kf = physik.KMS_PRO_AE_PRO_JAHR * 20.0 / 1000.0
+    v = 20.0 * r1 + kf * 200.0 * o1 - kf * 100.0 * n1
+    roh.loc[1, ["ra", "dec", "parallax", "pmra", "pmdec", "radial_velocity", "phot_g_mean_mag", "bp_rp"]] = \
+        [100.0 + 20 / 3600 / np.cos(np.radians(30)), 30.0, 50.0, (ost @ v + 2.0) / kf, (nord @ v) / kf, 20.0, 6.0, 1.0]
+    roh["parallax_error"] = 0.02
+    roh["l"], roh["b"] = 180.0, 10.0
+    from astropy import units as u
+    from astropy.coordinates import SkyCoord
+    gal = SkyCoord(ra=roh["ra"].to_numpy() * u.deg, dec=roh["dec"].to_numpy() * u.deg).galactic
+    roh["l"], roh["b"] = gal.l.deg, gal.b.deg
+    g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0))
+    sid_a, sid_b = int(roh.loc[0, "source_id"]), int(roh.loc[1, "source_id"])
+    r = g.mitbeweger("dr3", sid_a, 5.0, 0.5)
+    partner = [t for t in r["treffer"] if t["source_id"] == str(sid_b)]
+    assert partner and partner[0]["gebunden"] and partner[0]["dv_kms"] > 0.5 and r["gebunden"] == 1

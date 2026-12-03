@@ -383,3 +383,220 @@ def zufalls_mitbeweger(pos, vel, rv_bekannt, v_ref, ref_rv_bekannt: bool, max_dv
             abstand, _ = geschwindigkeitsabstand(pos, vel, rv_bekannt, verschoben, ref_rv_bekannt)
             zahlen.append(int((abstand <= max_dv).sum()))
     return float(np.mean(zahlen))
+
+
+# ---------------------------------------------------------------- Bahnen im Milchstraßen-Potential (galpy)
+# Genaue Bahn EINES Sterns: numerische Integration in einem veröffentlichten Massenmodell der
+# Milchstraße. Dafür nutzen wir das etablierte Paket galpy (Bovy 2015, ApJS 216, 29) – keine eigene
+# Physik. Standardmodell: McMillan (2017, MNRAS 465, 76): Scheiben, Bulge, Gas und dunkle Materie.
+# McMillan17 bringt eigene Grundwerte mit (R0 = 8,21 kpc, v0 = 233,1 km/s); galpy verlangt, dass die
+# Bahn dieselben benutzt. Die Kartenkoordinaten (sonnenzentriert) hängen davon praktisch nicht ab.
+
+def galpy_mit_c() -> bool:
+    """Ist galpys schneller C-Teil verfügbar? (Auf manchen Windows-Rechnern nicht -> langsamer.)"""
+    try:
+        from galpy.util._load_extension_libs import load_libgalpy
+        return bool(load_libgalpy()[1])
+    except Exception:                       # noqa: BLE001
+        return False
+
+
+def integriere_bahn(ra_grad: float, dec_grad: float, distanz_pc: float, pmra: float, pmdec: float,
+                    radialgeschw: float | None, zeitraum_myr: float, schritte: int, potential: str,
+                    sonne_pekuliar_kms, z_sonne_pc: float) -> dict:
+    """Bahn eines Sterns über ±zeitraum_myr mit galpy integrieren.
+
+    Rückgabe: Zeiten (Myr) und Positionen in KARTENKOORDINATEN (pc, sonnenzentriert, Ruhesystem der
+    Milchstraße – wie die kosmische Zeitachse), dazu Perizentrum, Apozentrum, maximale Höhe,
+    Exzentrizität und Umlaufzeit. Fehlt die Radialgeschwindigkeit, wird 0 angenommen (Hinweis!).
+    """
+    import astropy.units as u
+    from galpy.orbit import Orbit
+    from galpy.potential import mwpotentials
+    from galpy.util.conversion import get_physical
+
+    pot = getattr(mwpotentials, potential)
+    einheiten = get_physical(pot)
+    U, V, W = (float(v) for v in sonne_pekuliar_kms)
+    vlos = 0.0 if radialgeschw is None or not np.isfinite(radialgeschw) else float(radialgeschw)
+    start = [float(ra_grad), float(dec_grad), float(distanz_pc) / 1000.0, float(pmra), float(pmdec), vlos]
+    methode = "dop853_c" if galpy_mit_c() else "odeint"
+    n = max(3, int(schritte) // 2 + 1)
+    teile = []
+    for richtung in (-1.0, 1.0):                         # erst rückwärts, dann vorwärts in der Zeit
+        o = Orbit(start, radec=True, zo=z_sonne_pc / 1000.0, solarmotion=[-U, V, W], **einheiten)
+        zeiten = np.linspace(0.0, richtung * zeitraum_myr, n)
+        o.integrate(zeiten * u.Myr, pot, method=methode)
+        teile.append((zeiten, o))
+    (t_r, o_r), (t_v, o_v) = teile
+    zeiten = np.concatenate([t_r[::-1], t_v[1:]])
+    def spur(o, t):
+        return [1000.0 * np.atleast_1d(f(t * u.Myr)) for f in (o.helioX, o.helioY, o.helioZ)]
+    xr, yr, zr = spur(o_r, t_r)
+    xv, yv, zv = spur(o_v, t_v)
+    x = np.concatenate([xr[::-1], xv[1:]])
+    y = np.concatenate([yr[::-1], yv[1:]])
+    z = np.concatenate([zr[::-1], zv[1:]])
+    rperi = min(float(o_r.rperi()), float(o_v.rperi()))
+    rapo = max(float(o_r.rap()), float(o_v.rap()))
+    zmax = max(float(o_r.zmax()), float(o_v.zmax()))
+    # Umlaufzeit aus dem überstrichenen Winkel um das Zentrum
+    phi = np.unwrap(np.concatenate([np.atleast_1d(o_r.phi(t_r[::-1] * u.Myr)), np.atleast_1d(o_v.phi(t_v[1:] * u.Myr))]))
+    winkel = abs(phi[-1] - phi[0])
+    return {
+        "t_myr": zeiten, "x": x, "y": y, "z": z,
+        "rperi_kpc": rperi, "rapo_kpc": rapo, "zmax_kpc": zmax,
+        "exzentrizitaet": (rapo - rperi) / (rapo + rperi) if rapo + rperi > 0 else float("nan"),
+        "umlauf_myr": 2 * np.pi * (zeiten[-1] - zeiten[0]) / winkel if winkel > 0 else float("nan"),
+        "ohne_radialgeschwindigkeit": radialgeschw is None or not np.isfinite(radialgeschw),
+        "methode": methode, "potential": potential, "ro_kpc": einheiten["ro"], "vo_kms": einheiten["vo"],
+    }
+
+
+# Kinematische Einordnung nach Bensby, Feltzing & Oey (2014, A&A 562, A71, Tabelle A.1):
+# Anteil X der Sterne in der Sonnenumgebung, Streuungen σU, σV, σW und Nachlauf V_asym (km/s, gegen LSR)
+POPULATIONEN = {
+    "duenne_scheibe": (0.85, 35.0, 20.0, 16.0, -15.0),
+    "dicke_scheibe": (0.09, 67.0, 38.0, 35.0, -46.0),
+    "halo": (0.0015, 160.0, 90.0, 90.0, -220.0),
+    "hercules_strom": (0.06, 26.0, 9.0, 17.0, -48.0),
+}
+
+
+def geschwindigkeit_lsr(vx, vy, vz, sonne_pekuliar_kms) -> tuple:
+    """Geschwindigkeit relativ zum lokalen Ruhestandard (LSR): relativ zur Sonne + Eigenbewegung der Sonne."""
+    U, V, W = (float(v) for v in sonne_pekuliar_kms)
+    return np.asarray(vx, float) + U, np.asarray(vy, float) + V, np.asarray(vz, float) + W
+
+
+def populations_wahrscheinlichkeit(u_lsr, v_lsr, w_lsr) -> dict[str, np.ndarray]:
+    """Wahrscheinlichkeit je Population (summiert 1) aus der 3D-Geschwindigkeit gegen den LSR.
+
+    Jede Population ist eine Gauß-Verteilung der Geschwindigkeiten (Bensby et al. 2014); gewichtet
+    mit ihrem Anteil in der Sonnenumgebung. Braucht die VOLLE 3D-Geschwindigkeit (mit Radialgeschw.).
+    """
+    u_, v_, w_ = (np.asarray(a, float) for a in (u_lsr, v_lsr, w_lsr))
+    dichte = {}
+    for name, (anteil, su, sv, sw, vasym) in POPULATIONEN.items():
+        k = 1.0 / ((2 * np.pi) ** 1.5 * su * sv * sw)
+        dichte[name] = anteil * k * np.exp(-u_ ** 2 / (2 * su ** 2) - (v_ - vasym) ** 2 / (2 * sv ** 2) - w_ ** 2 / (2 * sw ** 2))
+    summe = sum(dichte.values())
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return {n: d / summe for n, d in dichte.items()}
+
+
+# ---------------------------------------------------------------- Gravitativ gebunden? (weite Doppelsterne)
+G_PC_KMS2_PRO_MSONNE = 4.30091e-3          # Gravitationskonstante in pc · (km/s)² / Sonnenmasse
+
+# Masse auf der Hauptreihe aus der absoluten Helligkeit M_G (grob, nach der Tabelle von
+# Pecaut & Mamajek 2013, "A Modern Mean Dwarf Stellar Color and Effective Temperature Sequence").
+# Genauigkeit etwa ±15 % – für die Fluchtgeschwindigkeit (∝ √M) also ±7 %.
+HAUPTREIHE_M_G = np.array([0.5, 1.5, 2.5, 3.5, 4.6, 5.6, 6.8, 8.0, 9.5, 11.0, 12.5, 14.0])
+HAUPTREIHE_MASSE = np.array([2.5, 2.0, 1.6, 1.3, 1.0, 0.85, 0.72, 0.62, 0.45, 0.30, 0.18, 0.10])
+MASSE_WEISSER_ZWERG = 0.6                  # typische Masse eines Weißen Zwergs
+
+
+def masse_aus_helligkeit(abs_g, bp_rp, wd_steigung: float, wd_achsenabschnitt: float) -> np.ndarray:
+    """Grobe Sternmasse (Sonnenmassen): Hauptreihen-Tabelle, Weiße Zwerge 0,6. Unbekannt -> 1,0."""
+    g = np.asarray(abs_g, float)
+    m = np.interp(g, HAUPTREIHE_M_G, HAUPTREIHE_MASSE)
+    weisser_zwerg = g > wd_steigung * np.asarray(bp_rp, float) + wd_achsenabschnitt
+    return np.where(~np.isfinite(g), 1.0, np.where(weisser_zwerg, MASSE_WEISSER_ZWERG, m))
+
+
+def _icrs_achsen(ra_grad, dec_grad):
+    """Einheitsvektoren Blickrichtung, Ost, Nord (ICRS) an einer Himmelsposition."""
+    a, d = np.radians(np.asarray(ra_grad, float)), np.radians(np.asarray(dec_grad, float))
+    r = np.stack([np.cos(d) * np.cos(a), np.cos(d) * np.sin(a), np.sin(d)], axis=-1)
+    ost = np.stack([-np.sin(a), np.cos(a), np.zeros_like(a)], axis=-1)
+    nord = np.stack([-np.sin(d) * np.cos(a), -np.sin(d) * np.sin(a), np.cos(d)], axis=-1)
+    return r, ost, nord
+
+
+def gebunden_pruefung(ref: dict, nachbarn: dict, masse_ref: float, masse_nachbarn) -> dict:
+    """Sind Nachbarn mit dem Bezugsstern gravitativ gebunden? (Verfahren wie El-Badry et al. 2021)
+
+    ref / nachbarn: ra, dec (Grad), pmra, pmdec (mas/Jahr), parallax, parallax_error (mas, korrigiert);
+    ref zusätzlich distanz_pc und radial_velocity (darf fehlen). Drei Bedingungen:
+      1. Parallaxen gleich (|Δϖ| < 3σ) – beide Sterne gleich weit weg
+      2. Tempo-Unterschied quer zur Blickrichtung < Fluchtgeschwindigkeit √(2 G M / s).
+         Gerechnet bei GEMEINSAMER Entfernung (sonst vergrößert der Parallaxenfehler den Unterschied
+         künstlich) und mit Perspektive: Was müsste der Nachbar zeigen, wenn er sich exakt wie der
+         Bezugsstern bewegte? Die Abweichung davon ist die Bahnbewegung.
+      3. Projizierter Abstand s < Gezeitenradius ~1,7 pc · (M/2 M☉)^(1/3) (Jiang & Tremaine 2010)
+    Ohne Radialgeschwindigkeit des Bezugssterns fehlt ein Teil der Perspektiven-Korrektur (Hinweis).
+    """
+    d_pc = float(ref["distanz_pc"])
+    r1, o1, n1 = _icrs_achsen(ref["ra"], ref["dec"])
+    rv = ref.get("radial_velocity")
+    rv = 0.0 if rv is None or not np.isfinite(rv) else float(rv)
+    k = KMS_PRO_AE_PRO_JAHR * d_pc / 1000.0                          # mas/Jahr -> km/s bei Entfernung d
+    v_ref = rv * r1 + k * float(ref["pmra"]) * o1 + k * float(ref["pmdec"]) * n1     # 3D-Bewegung (ICRS)
+    r2, o2, n2 = _icrs_achsen(nachbarn["ra"], nachbarn["dec"])
+    erwartet_ost, erwartet_nord = o2 @ v_ref, n2 @ v_ref              # so sähe "gleiche Bewegung" dort aus
+    dv = np.hypot(k * np.asarray(nachbarn["pmra"], float) - erwartet_ost,
+                  k * np.asarray(nachbarn["pmdec"], float) - erwartet_nord)
+    winkel = np.arccos(np.clip(r2 @ r1, -1.0, 1.0))
+    s = winkel * d_pc                                                # projizierter Abstand (pc)
+    m_ges = float(masse_ref) + np.asarray(masse_nachbarn, float)
+    with np.errstate(divide="ignore"):
+        v_flucht = np.sqrt(2.0 * G_PC_KMS2_PRO_MSONNE * m_ges / np.maximum(s, 1e-9))
+    fehler = np.hypot(float(ref["parallax_error"]), np.asarray(nachbarn["parallax_error"], float))
+    plx_gleich = np.abs(np.asarray(nachbarn["parallax"], float) - float(ref["parallax"])) < 3.0 * fehler
+    gezeiten = 1.7 * (m_ges / 2.0) ** (1.0 / 3.0)
+    return {"s_pc": s, "dv_quer_kms": dv, "v_flucht_kms": v_flucht, "parallaxe_gleich": plx_gleich,
+            "gezeitenradius_pc": gezeiten,
+            "gebunden": plx_gleich & (dv < v_flucht) & (s < gezeiten)}
+
+
+# ---------------------------------------------------------------- Seltenheit im Farben-Helligkeits-Diagramm
+def nachbarn_im_diagramm(farbe, hell, farb_radius: float, hell_radius: float) -> np.ndarray:
+    """Wie viele ANDERE Sterne liegen im Diagramm in einer Ellipse um jeden Stern?
+
+    Ellipse: (ΔFarbe/farb_radius)² + (ΔHelligkeit/hell_radius)² ≤ 1. Gezählt mit einem k-d-Baum
+    (scipy.spatial.cKDTree) – auch bei Millionen Sternen in Sekunden. Ohne Werte: −1.
+    """
+    from scipy.spatial import cKDTree
+    f, h = np.asarray(farbe, float), np.asarray(hell, float)
+    ok = np.isfinite(f) & np.isfinite(h)
+    ergebnis = np.full(len(f), -1, dtype=np.int64)
+    if ok.sum() == 0:
+        return ergebnis
+    punkte = np.column_stack([f[ok] / farb_radius, h[ok] / hell_radius])
+    baum = cKDTree(punkte)
+    ergebnis[ok] = baum.query_ball_point(punkte, r=1.0, return_length=True) - 1     # sich selbst nicht zählen
+    return ergebnis
+
+
+def robuste_schwelle_je_klasse(klasse_wert, wert, bin_breite: float, n_sigma: float, untergrenze: float,
+                               min_sterne: int) -> np.ndarray:
+    """Schwelle je Klasse: max(untergrenze, Median + n_sigma · robuste Streuung). Zu kleine Klassen: untergrenze."""
+    k, w = np.asarray(klasse_wert, float), np.asarray(wert, float)
+    schwelle = np.full(len(w), float(untergrenze))
+    ok = np.isfinite(k) & np.isfinite(w)
+    klassen = np.floor(k[ok] / bin_breite).astype(np.int64)
+    stellen = np.flatnonzero(ok)
+    for kl in np.unique(klassen):
+        drin = stellen[klassen == kl]
+        if len(drin) < min_sterne:
+            continue
+        median, sigma = robuste_statistik(w[drin])
+        schwelle[drin] = max(float(untergrenze), median + n_sigma * sigma)
+    return schwelle
+
+
+def tempo_gegen_lsr(l_grad, b_grad, vx, vy, vz, rv_bekannt, sonne_pekuliar_kms) -> tuple[np.ndarray, np.ndarray]:
+    """Geschwindigkeit gegen den lokalen Ruhestandard (km/s) und ob sie VOLL (3D) ist.
+
+    vx, vy, vz: relativ zur Sonne (galaktisch); ohne Radialgeschwindigkeit nur die Querbewegung.
+    Dann wird auch nach Addieren der Sonnenbewegung nur der Teil QUER zur Blickrichtung genommen –
+    eine Untergrenze der wahren Geschwindigkeit.
+    """
+    u_, v_, w_ = geschwindigkeit_lsr(np.nan_to_num(np.asarray(vx, float)), np.nan_to_num(np.asarray(vy, float)),
+                                     np.nan_to_num(np.asarray(vz, float)), sonne_pekuliar_kms)
+    voll = np.asarray(rv_bekannt, bool)
+    v = np.stack([u_, v_, w_], axis=-1)
+    lr, br = np.radians(np.asarray(l_grad, float)), np.radians(np.asarray(b_grad, float))
+    r = np.stack([np.cos(br) * np.cos(lr), np.cos(br) * np.sin(lr), np.sin(br)], axis=-1)
+    quer = v - np.sum(v * r, axis=-1, keepdims=True) * r
+    return np.where(voll, np.linalg.norm(v, axis=-1), np.linalg.norm(quer, axis=-1)), voll

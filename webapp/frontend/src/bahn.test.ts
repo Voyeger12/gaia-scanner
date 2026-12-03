@@ -1,7 +1,7 @@
 // Das Bahnmodell der Oberfläche muss EXAKT dieselben Bahnen liefern wie scanner/physik.py.
 // Die Vergleichswerte wurden mit physik.epizykel_position erzeugt (gleiche Parameter wie config.toml).
 import { describe, expect, it } from "vitest";
-import { bahnParameter, bahnPunkt, fuehrungsradius, kreisgeschwindigkeit, mittelebeneZ, type Bahnmodell } from "./bahn";
+import { aufBahn, bahnParameter, bahnPunkt, fuehrungsradius, kreisgeschwindigkeit, mittelebeneZ, type Bahnmodell } from "./bahn";
 
 const M: Bahnmodell = {
   sgra: { x: 8178, y: -8, z: -6.6 }, vSonne: [11.1, 248.5, 7.25], vKreis: 236.3, steigung: -0.0017,
@@ -40,5 +40,16 @@ describe("Bahnmodell (kosmische Zeitachse)", () => {
     expect(rg * kreisgeschwindigkeit(rg, M)).toBeCloseTo(8000 * 240, 6);
     expect(mittelebeneZ(M.sgra.x, M)).toBeCloseTo(M.sgra.z, 9);
     expect(mittelebeneZ(0, M)).toBeCloseTo(-M.zSonne, 9);
+  });
+});
+
+describe("Position auf der genauen Bahn (galpy)", () => {
+  const punkte = [[-10, 0, 0, 0], [0, 10, 0, 0], [10, 10, 20, 0]];
+  it("linear zwischen Nachbarpunkten, außerhalb des Zeitraums nichts", () => {
+    expect(aufBahn(punkte, -5)).toEqual({ x: 5, y: 0, z: 0 });
+    expect(aufBahn(punkte, 0)).toEqual({ x: 10, y: 0, z: 0 });
+    expect(aufBahn(punkte, 7.5)).toEqual({ x: 10, y: 15, z: 0 });
+    expect(aufBahn(punkte, 11)).toBeNull();
+    expect(aufBahn([], 0)).toBeNull();
   });
 });

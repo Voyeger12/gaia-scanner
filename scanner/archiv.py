@@ -613,6 +613,33 @@ def lade_stern_details(gaia_tabelle: str, source_id: int) -> dict:
             for k, v in zeile.items()}
 
 
+# Doppelstern-Bahnen (Gaia DR3 Non-Single Stars) – Spalten live geprüft am 03.12.2026
+DOPPELSTERN_SPALTEN = ["o.nss_solution_type", "o.period", "o.period_error", "o.eccentricity", "o.eccentricity_error",
+                       "o.inclination", "o.inclination_error", "o.mass_ratio", "o.semi_amplitude_primary",
+                       "o.significance", "o.goodness_of_fit",
+                       "m.m1", "m.m1_lower", "m.m1_upper", "m.m2", "m.m2_lower", "m.m2_upper", "m.fluxratio",
+                       "m.combination_method"]
+
+
+def baue_doppelstern_abfrage(dr3_id: int, konfig_abfrage: dict) -> str:
+    """Bahnlösung(en) eines Sterns + (falls vorhanden) die daraus bestimmten Massen beider Sterne."""
+    return (f"SELECT {', '.join(DOPPELSTERN_SPALTEN)}\nFROM {konfig_abfrage['nss_tabelle']} AS o\n"
+            f"LEFT OUTER JOIN {konfig_abfrage['binaer_massen_tabelle']} AS m ON o.source_id = m.source_id\n"
+            f"WHERE o.source_id = {int(dr3_id)}")
+
+
+def lade_doppelstern_bahn(dr3_id: int, konfig_abfrage: dict) -> list[dict]:
+    """Gaias eigene Doppelstern-Bahn(en) für einen Stern. Leere Liste = Gaia hat keine bestimmt."""
+    adql = baue_doppelstern_abfrage(dr3_id, konfig_abfrage)
+    try:
+        tabelle = mit_sitzungs_erneuerung(lambda Gaia: Gaia.launch_job(adql).get_results())
+    except Exception as fehler:
+        raise RuntimeError(erklaere_archivfehler(fehler)) from fehler
+    df = tabelle.to_pandas()
+    df.columns = [str(c).lower() for c in df.columns]
+    return [{k: _python_wert(v) for k, v in zeile.items()} for _, zeile in df.iterrows()]
+
+
 def frage_sesame(name: str, konfig_simbad: dict) -> dict | None:
     """Fragt SIMBAD (über den CDS-Dienst Sesame) nach einem Objekt.
 

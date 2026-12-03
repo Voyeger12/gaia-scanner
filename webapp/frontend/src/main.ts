@@ -8,7 +8,7 @@ import "./style.css";
 import * as THREE from "three";
 import {
   api, type Kandidat, type KandidatQuelle, type Konfig, type LiveDaten, type Objekt, type Planet,
-  kandidatenApi, type Mitbeweger, type SternDetails, type SternFeld,
+  kandidatenApi, type Bahn, type Mitbeweger, type SternDetails, type SternFeld,
 } from "./api";
 import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe, sternFarbe } from "./farben";
 import { esc, ganz, jahrText, zahl } from "./format";
@@ -18,6 +18,7 @@ import { punktInVieleck } from "./auswahl";
 import { EIGENSCHAFTEN, eigenschaft, farbenFuer, groessenFuer, type Bereich } from "./eigenschaften";
 import { Lasso } from "./lasso";
 import { auswahlTafel, mitbewegerAbschnitt } from "./werkzeuge";
+import { bahnAbschnitt } from "./bahnanzeige";
 import { HrDiagramm } from "./hr";
 import { SternKarte, type KameraAnker } from "./karte";
 import { OBJEKT_TITEL, zeigeObjekt, zeigePlanet, zeigeStern } from "./panel";
@@ -47,6 +48,7 @@ export interface Ansicht {
   live: (id: string) => Promise<LiveDaten>;
   kandidatQuelle: KandidatQuelle;   // damit die Prüfliste den Stern auf dem Server findet
   mitbeweger: { standard: { radius_pc: number; max_dv_kms: number }; suche: (id: string, radius: number, dv: number) => Promise<Mitbeweger> };
+  bahn: (id: string) => Promise<Bahn>;
 }
 
 export interface AnsichtOptionen {
@@ -130,6 +132,7 @@ function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   karte.ladeSterne(d, a.radius, berechneFarben(), groessenFuer(d, zustand.groessenmodus), opt.kamera);
   zustand.hervorgehoben = null;
   karte.zeigeVerbindungen(null);
+  karte.zeigeBahn(null);
   $("#hr-reset").classList.add("versteckt");
   aktualisiereMarker();
   hr.setzeDaten(d, (i) => hrFarbe(d.bp_rp[i], d.flags[i]));
@@ -359,6 +362,11 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
       waehleStern: (j) => waehleStern(j, true),
       zeigeOrt: (pos, name) => { const v = new THREE.Vector3(...pos); karte.zeigeOrt(v, name); karte.fliegeZuPunkt(v, Math.max(v.length() * 0.05, 3)); },
     });
+    const bahnEl = panel.querySelector<HTMLElement>("#p-bahn");
+    if (bahnEl) bahnAbschnitt(bahnEl, () => a.bahn(d.id[i]), {
+      zeige: (punkte) => karte.zeigeBahn(punkte),
+      aktiv: () => token === zustand.auswahlToken,
+    });
     if (planetName) {
       const p = planeten.find((x) => x.pl_name.toLowerCase() === planetName.toLowerCase());
       if (p) waehlePlanet(p);
@@ -409,6 +417,7 @@ function schliessePanel(): void {
   zustand.auswahl = -1;
   zustand.auswahlToken++;
   karte.waehle(-1);
+  karte.zeigeBahn(null);
   karte.versteckeSystem();
   hr.setzeAuswahl(-1);
   $("#rechts").classList.add("versteckt");

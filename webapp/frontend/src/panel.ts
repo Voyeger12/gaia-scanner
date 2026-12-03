@@ -1,6 +1,6 @@
 // Detail-Paneel rechts: zeigt alles über einen Stern oder einen Planeten.
 
-import type { LiveDaten, Planet, SternDetails, Treffer } from "./api";
+import type { DoppelsternBahn, LiveDaten, Planet, SternDetails, Treffer } from "./api";
 import { DETEKTOR_FARBEN, PLANETEN_FARBE, planetenFarbe } from "./farben";
 import { esc, ganz, LICHTJAHRE_PRO_PC, zahl } from "./format";
 
@@ -29,9 +29,11 @@ function trefferKennzahl(t: Treffer): string {
     case "unsichtbare_begleiter":
       return `RUWE ${zahl(w.ruwe, 2)}`;
     case "schnelllaeufer":
-      return `${ganz(w.v_tan_kms)} km/s`;
+      return `${ganz(w.v_lsr_kms ?? w.v_tan_kms)} km/s`;
     case "hr_sonderlinge":
-      return `${zahl(w.hr_z, 1)} σ ${w.richtung === "zu lichtschwach" ? "↓" : "↑"}`;
+      return w.nachbarn_im_diagramm !== null && w.nachbarn_im_diagramm !== undefined
+        ? `${ganz(w.nachbarn_im_diagramm)} Nachbarn ${w.richtung === "zu lichtschwach" ? "↓" : w.richtung === "zu hell" ? "↑" : ""}`
+        : `${zahl(w.hr_z, 1)} σ ${w.richtung === "zu lichtschwach" ? "↓" : "↑"}`;
     default:
       return "";
   }
@@ -41,13 +43,23 @@ function trefferDetails(t: Treffer): string {
   const w = t.werte;
   if (t.detektor === "infrarot_ueberschuss") {
     const teile = [];
-    if (w.z_w1_w3 !== null) teile.push(`W1−W3 = ${zahl(w.w1_w3)} mag (${zahl(w.z_w1_w3, 1)} σ)`);
-    if (w.z_w1_w4 !== null) teile.push(`W1−W4 = ${zahl(w.w1_w4)} mag (${zahl(w.z_w1_w4, 1)} σ)`);
+    if (w.z_ks_w3 !== null && w.z_ks_w3 !== undefined) teile.push(`Ks−W3 = ${zahl(w.ks_w3)} mag (${zahl(w.z_ks_w3, 1)} σ)`);
+    if (w.z_ks_w4 !== null && w.z_ks_w4 !== undefined) teile.push(`Ks−W4 = ${zahl(w.ks_w4)} mag (${zahl(w.z_ks_w4, 1)} σ)`);
+    if (w.z_w1_w3 !== null && w.z_w1_w3 !== undefined) teile.push(`W1−W3 = ${zahl(w.w1_w3)} mag (${zahl(w.z_w1_w3, 1)} σ)`);
+    if (w.z_w1_w4 !== null && w.z_w1_w4 !== undefined) teile.push(`W1−W4 = ${zahl(w.w1_w4)} mag (${zahl(w.z_w1_w4, 1)} σ)`);
+    if (w.ir_basis) teile.push(`verglichen über ${esc(w.ir_basis)}`);
     teile.push(w.auf_hauptreihe ? "liegt auf der Hauptreihe" : "liegt NICHT auf der Hauptreihe");
     return teile.join(" · ");
   }
-  if (t.detektor === "schnelllaeufer") return `Kategorie: ${esc(w.kategorie)}`;
-  if (t.detektor === "hr_sonderlinge") return `${esc(w.richtung)} für seine Farbe`;
+  if (t.detektor === "schnelllaeufer") {
+    return `Kategorie: ${esc(w.kategorie)} · gegen den lokalen Ruhestandard${w.v_lsr_3d ? " (volle 3D-Geschwindigkeit)" : " (nur quer gemessen – Untergrenze)"}`;
+  }
+  if (t.detektor === "unsichtbare_begleiter" && w.ruwe_schwelle) return `Schwelle für diese Helligkeit: RUWE ${zahl(w.ruwe_schwelle, 2)}`;
+  if (t.detektor === "hr_sonderlinge") {
+    return w.nachbarn_im_diagramm !== null && w.nachbarn_im_diagramm !== undefined
+      ? `${esc(w.richtung)} · im Farben-Helligkeits-Diagramm nur ${ganz(w.nachbarn_im_diagramm)} ähnliche Sterne (Staub herausgerechnet)`
+      : `${esc(w.richtung)} für seine Farbe`;
+  }
   return "";
 }
 
@@ -105,6 +117,8 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
       <div class="abschnitt" id="p-pruefung"></div>
 
       <div class="abschnitt" id="p-mitbeweger"></div>
+
+      <div class="abschnitt" id="p-bahn"></div>
 
       ${d.planeten.length ? `<div class="abschnitt"><h3>Bekannte Planeten</h3>${d.planeten.map((p, i) => `
         <div class="planet-zeile" data-planet="${i}" style="color:${planetenFarbe(p.pl_eqt)}">
@@ -205,11 +219,40 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
         <div class="namen">${Object.entries(g).filter(([, v]) => v !== null).map(([k, v]) =>
           `<code>${esc(k)}</code>${esc(typeof v === "number" ? (Number.isInteger(v) ? v : v.toPrecision(6)) : v)}`).join("<br>")}</div></details>`);
     }
+    if (live.doppelstern?.length) teile.push(doppelsternHtml(live.doppelstern));
+    else if (live.doppelstern && (w.ruwe as number) > 1.4) {
+      teile.push(`<p class="kleingedruckt" style="margin-top:8px">Gaia hat für diesen Stern <b>keine</b> Doppelstern-Bahn veröffentlicht –
+        der hohe RUWE kann trotzdem von einem Begleiter kommen (Bahn zu lang/kurz oder noch nicht ausgewertet).</p>`);
+    }
     for (const [quelle, text] of Object.entries(live.fehler ?? {})) {
-      teile.push(`<div class="hinweis">${esc(quelle === "gaia" ? "Gaia-Archiv" : "SIMBAD")}: ${esc(text.split("\n").slice(0, 3).join(" "))}</div>`);
+      teile.push(`<div class="hinweis">${esc(quelle === "gaia" ? "Gaia-Archiv" : quelle === "doppelstern" ? "Doppelstern-Bahn" : "SIMBAD")}: ${esc(text.split("\n").slice(0, 3).join(" "))}</div>`);
     }
     ziel.innerHTML = teile.join("");
   };
+}
+
+/** Gaias eigene Doppelstern-Lösung(en): Umlauf, Bahnform, Massen beider Sterne. */
+function doppelsternHtml(bahnen: DoppelsternBahn[]): string {
+  const spanne = (w: number | null, lo: number | null, hi: number | null) =>
+    w === null ? "–" : `${zahl(w, 2)}${lo !== null && hi !== null ? ` <small>(${zahl(lo, 2)}–${zahl(hi, 2)})</small>` : ""}`;
+  return `<h3 style="margin-top:12px">Doppelstern-Bahn (Gaia DR3)</h3>` + bahnen.map((b) => {
+    const dunkel = b.m2_lower !== null && b.m1 !== null && b.m2_lower > b.m1 && (b.fluxratio ?? 0) < 0.1;
+    return `<div class="treffer-karte" style="color:var(--signal)">
+      <div class="t">${esc(b.nss_solution_type)}<span class="mono">${b.significance !== null ? `Signifikanz ${zahl(b.significance, 0)}` : ""}</span></div>
+      <p>${esc(b.typ_text)}</p>
+      <div class="werte" style="margin-top:8px">
+        ${kachel("Umlaufzeit", b.period === null ? "–" : zahl(b.period, b.period < 10 ? 3 : 1), b.period === null ? "" : `Tage${b.period_error !== null ? ` ± ${zahl(b.period_error, 2)}` : ""}`)}
+        ${kachel("Exzentrizität", zahl(b.eccentricity, 3), "0 = Kreis")}
+        ${b.inclination !== null ? kachel("Bahnneigung", zahl(b.inclination, 1), "°") : ""}
+        ${b.mass_ratio !== null ? kachel("Massenverhältnis", zahl(b.mass_ratio, 2), "M₂/M₁") : ""}
+        ${b.m1 !== null ? kachel("Masse sichtbarer Stern", spanne(b.m1, b.m1_lower, b.m1_upper), "M☉") : ""}
+        ${b.m2 !== null || b.m2_lower !== null ? kachel("Masse Begleiter", spanne(b.m2 ?? b.m2_lower, b.m2_lower, b.m2_upper), b.m2 === null ? "M☉ (Mindestmasse)" : "M☉") : ""}
+      </div>
+      ${dunkel ? `<p><b>Begleiter schwerer als der sichtbare Stern, aber kaum Licht</b> – Kandidat für einen dunklen Begleiter
+        (Weißer Zwerg, Neutronenstern, Schwarzes Loch – so wurde Gaia BH1 gefunden). Viele solche Lösungen erweisen sich
+        bei Nachbeobachtung als fehlerhaft.</p>` : ""}
+    </div>`;
+  }).join("");
 }
 
 export function zeigePlanet(el: HTMLElement, p: Planet, sternName: string, a: PanelAktionen): void {

@@ -16,7 +16,8 @@ import logging
 import numpy as np
 import pandas as pd
 
-from .physik import (absolute_helligkeit, distanz_pc, tangentialgeschwindigkeit,
+from .physik import (absolute_helligkeit, distanz_pc, nachbarn_im_diagramm, raumgeschwindigkeit_galaktisch,
+                     robuste_schwelle_je_klasse, tangentialgeschwindigkeit, tempo_gegen_lsr,
                      z_werte_in_farbklassen)
 
 log = logging.getLogger(__name__)
@@ -67,6 +68,9 @@ def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0) -
     df["distanz_pc"] = distanz_pc(p)
     df["abs_g"] = absolute_helligkeit(df["phot_g_mean_mag"], p)
     df["v_tan_kms"] = tangentialgeschwindigkeit(df["pmra"], df["pmdec"], p)
+    # 3D-Bewegung (relativ zur Sonne) aus denselben, korrigierten Werten – für den Schnellläufer-Detektor
+    df["vx"], df["vy"], df["vz"] = raumgeschwindigkeit_galaktisch(df["ra"], df["dec"], df["pmra"], df["pmdec"],
+                                                                  df["radial_velocity"], p)
     df["bp_rp0"], df["abs_g0"] = staub_bereinigt(df, bool(konfig_hr.get("staub_korrektur", False)))
     df["ist_weisser_zwerg"] = (
         df["abs_g0"] > konfig_hr["wd_steigung"] * df["bp_rp0"] + konfig_hr["wd_achsenabschnitt"]
@@ -96,6 +100,15 @@ def wise_band_sauber(df: pd.DataFrame, band: str, erlaubte_qualitaet: list[str])
 
 
 # ------------------------------------------------------------------ Detektoren
+def tmass_ks_sauber(df: pd.DataFrame, erlaubte_qualitaet: list[str], saettigung_mag: float) -> pd.Series:
+    """True, wenn das 2MASS-Ks gemessen, gut (A/B) und nicht überbelichtet ist."""
+    if "ks_m" not in df.columns or "tmass_ph_qual" not in df.columns:
+        return pd.Series(False, index=df.index)
+    qual = df["tmass_ph_qual"].map(lambda c: isinstance(c, str) and len(c) == 3 and c[2] in erlaubte_qualitaet)
+    ks = pd.to_numeric(df["ks_m"], errors="coerce")
+    return (qual.astype(bool) & ks.notna() & (ks > saettigung_mag)).astype(bool)
+
+
 def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     """Sterne, die im mittleren Infrarot heller leuchten als erwartet.
 
@@ -110,32 +123,43 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     erlaubt = list(konfig["erlaubte_qualitaet"])
     # W1 muss sauber UND nicht überbelichtet sein
     w1_ok = wise_band_sauber(df, "w1", erlaubt) & (df["w1mpro"] > konfig["w1_saettigung_mag"])
+    ks_ok = (tmass_ks_sauber(df, list(konfig.get("tmass_erlaubte_qualitaet", ["A", "B"])), float(konfig.get("ks_saettigung_mag", 4.5)))
+             if konfig.get("basis", "w1") == "ks" else pd.Series(False, index=df.index))
     ergebnis = df.copy()
-    ergebnis["w1_w3"] = ergebnis["w1mpro"] - ergebnis["w3mpro"]
-    ergebnis["w1_w4"] = ergebnis["w1mpro"] - ergebnis["w4mpro"]
-    ergebnis["z_w1_w3"] = np.nan
-    ergebnis["z_w1_w4"] = np.nan
+    ks = pd.to_numeric(ergebnis["ks_m"], errors="coerce") if "ks_m" in ergebnis.columns else pd.Series(np.nan, index=ergebnis.index)
+    for nah_ir in ("w1", "ks"):
+        start = ergebnis["w1mpro"] if nah_ir == "w1" else ks
+        for band in ("w3", "w4"):
+            ergebnis[f"{nah_ir}_{band}"] = start - ergebnis[f"{band}mpro"]
+            ergebnis[f"z_{nah_ir}_{band}"] = np.nan
 
-    # Vergleichsgruppe nach der Farbe OHNE Staub (Staub rötet BP−RP, W1−W3 kaum)
+    # Vergleichsgruppe nach der Farbe OHNE Staub (Staub rötet BP−RP, W1−W3 kaum).
+    # Sterne mit gutem Ks werden über Ks verglichen (unabhängige Messung der Sternoberfläche),
+    # die übrigen über W1 – jede Gruppe mit EIGENER Statistik.
     gaia_farbe = "bp_rp0" if "bp_rp0" in ergebnis.columns else "bp_rp"
-    for band, farbe, z_spalte in (("w3", "w1_w3", "z_w1_w3"), ("w4", "w1_w4", "z_w1_w4")):
-        maske = w1_ok & wise_band_sauber(df, band, erlaubt)
-        if maske.sum() < konfig["min_sterne_pro_bin"]:
-            log.warning("Zu wenige saubere WISE-%s-Messungen für eine Statistik.", band.upper())
-            continue
-        ergebnis.loc[maske, z_spalte] = z_werte_in_farbklassen(
-            ergebnis.loc[maske, gaia_farbe], ergebnis.loc[maske, farbe],
-            konfig["farb_bin_breite"], konfig["min_sterne_pro_bin"],
-        )
+    for nah_ir, gruppe in (("ks", ks_ok), ("w1", w1_ok & ~ks_ok)):
+        for band in ("w3", "w4"):
+            maske = gruppe & wise_band_sauber(df, band, erlaubt)
+            if maske.sum() < konfig["min_sterne_pro_bin"]:
+                if nah_ir == "w1" or konfig.get("basis") == "ks":
+                    log.info("Zu wenige saubere %s/%s-Messungen für eine Statistik.", nah_ir.upper(), band.upper())
+                continue
+            ergebnis.loc[maske, f"z_{nah_ir}_{band}"] = z_werte_in_farbklassen(
+                ergebnis.loc[maske, gaia_farbe], ergebnis.loc[maske, f"{nah_ir}_{band}"],
+                konfig["farb_bin_breite"], konfig["min_sterne_pro_bin"],
+            )
 
     schwelle = konfig["sigma_schwelle"]
-    treffer = (ergebnis["z_w1_w3"] > schwelle) | (ergebnis["z_w1_w4"] > schwelle)
-    kandidaten = ergebnis[treffer].copy()
+    z_spalten = ["z_ks_w3", "z_ks_w4", "z_w1_w3", "z_w1_w4"]
+    staerke = ergebnis[z_spalten].max(axis=1)
+    kandidaten = ergebnis[staerke > schwelle].copy()
     # Besonders interessant: normale Hauptreihensterne (keine Riesen, keine Weißen Zwerge)
     kandidaten["auf_hauptreihe"] = (~kandidaten["ist_weisser_zwerg"]) & (kandidaten["hr_z"].abs() < 3)
-    kandidaten["staerke_sigma"] = kandidaten[["z_w1_w3", "z_w1_w4"]].max(axis=1)
-    spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "w1_w3", "z_w1_w3",
-               "w1_w4", "z_w1_w4", "staerke_sigma", "auf_hauptreihe", "ruwe", "l", "b"]
+    kandidaten["staerke_sigma"] = kandidaten[z_spalten].max(axis=1)
+    kandidaten["ir_basis"] = np.where(kandidaten[["z_ks_w3", "z_ks_w4"]].notna().any(axis=1), "Ks", "W1")
+    spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4",
+               "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4", "ir_basis",
+               "staerke_sigma", "auf_hauptreihe", "ruwe", "l", "b"]
     return kandidaten[spalten].sort_values("staerke_sigma", ascending=False)
 
 
@@ -146,8 +170,12 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     Natürliche Erklärungen: Doppelsterne, Braune Zwerge, Riesenplaneten,
     selten: Schwarze Löcher (Gaia BH1–BH3 wurden so gefunden!).
     """
-    kandidaten = df[df["ruwe"] > konfig["schwelle"]].copy()
-    spalten = ["source_id", "distanz_pc", "ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
+    schwelle = (robuste_schwelle_je_klasse(df["phot_g_mean_mag"], df["ruwe"], float(konfig["helligkeit_bin_mag"]),
+                                           float(konfig["sigma"]), float(konfig["schwelle"]), int(konfig["min_sterne_pro_bin"]))
+                if konfig.get("je_helligkeit") else np.full(len(df), float(konfig["schwelle"])))
+    kandidaten = df[df["ruwe"].to_numpy(float) > schwelle].copy()
+    kandidaten["ruwe_schwelle"] = schwelle[df["ruwe"].to_numpy(float) > schwelle]
+    spalten = ["source_id", "distanz_pc", "ruwe", "ruwe_schwelle", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
     return kandidaten[spalten].sort_values("ruwe", ascending=False)
 
 
@@ -156,23 +184,44 @@ def finde_schnelllaeufer(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
 
     Natürliche Erklärungen: alte Halo-Sterne, aus Doppelsternen geschleuderte
     Sterne (Supernova), Begegnungen mit dem Schwarzen Loch im Zentrum.
-    Hinweis: Das ist nur die Querkomponente – die echte Geschwindigkeit ist >= v_tan.
+    Gemessen gegen den lokalen Ruhestandard (LSR) – die Eigenbewegung der Sonne ist herausgerechnet.
+    Mit Radialgeschwindigkeit die volle 3D-Geschwindigkeit, sonst nur quer (Untergrenze).
     """
-    kandidaten = df[df["v_tan_kms"] > konfig["halo_schwelle_kms"]].copy()
+    rv_bekannt = pd.to_numeric(df["radial_velocity"], errors="coerce").notna().to_numpy()
+    tempo, voll = tempo_gegen_lsr(df["l"], df["b"], df["vx"], df["vy"], df["vz"], rv_bekannt, konfig["sonne_pekuliar_kms"])
+    ergebnis = df.assign(v_lsr_kms=tempo, v_lsr_3d=voll)
+    kandidaten = ergebnis[ergebnis["v_lsr_kms"] > konfig["halo_schwelle_kms"]].copy()
     kandidaten["kategorie"] = np.where(
-        kandidaten["v_tan_kms"] > konfig["extrem_schwelle_kms"], "extrem schnell", "Halo-Stern")
-    spalten = ["source_id", "distanz_pc", "v_tan_kms", "radial_velocity", "kategorie",
+        kandidaten["v_lsr_kms"] > konfig["extrem_schwelle_kms"], "extrem schnell", "Halo-Stern")
+    spalten = ["source_id", "distanz_pc", "v_tan_kms", "v_lsr_kms", "v_lsr_3d", "radial_velocity", "kategorie",
                "phot_g_mean_mag", "bp_rp", "l", "b"]
-    return kandidaten[spalten].sort_values("v_tan_kms", ascending=False)
+    return kandidaten[spalten].sort_values("v_lsr_kms", ascending=False)
 
 
 def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     """Sterne, die für ihre Farbe viel zu hell oder viel zu lichtschwach sind.
 
+    Standard (methode "dichte"): Stern steht im Farben-Helligkeits-Diagramm (fast) allein.
     'zu lichtschwach' wäre AUCH das, was eine teilweise Dyson-Sphäre bewirkt
     (sie verdeckt Sternlicht). Natürliche Erklärungen: metallarme Unterzwerge,
     Staub, fehlerhafte Parallaxen. 'zu hell': Riesen, unaufgelöste Doppelsterne.
     """
+    farbe_ok = (df["bp_rp0"] if "bp_rp0" in df.columns else df["bp_rp"]).notna()
+    if konfig.get("methode", "sigma") == "dichte" and int(farbe_ok.sum()) >= int(konfig["min_sterne_dichte"]):
+        # Auffällig ist, wer im Diagramm (fast) allein steht. Bekannte, dicht besetzte Gruppen – Riesenast,
+        # Doppelstern-Band über der Hauptreihe, Weiße Zwerge – fallen dadurch NICHT auf.
+        farbe = df["bp_rp0"] if "bp_rp0" in df.columns else df["bp_rp"]
+        hell = df["abs_g0"] if "abs_g0" in df.columns else df["abs_g"]
+        nachbarn = nachbarn_im_diagramm(farbe, hell, float(konfig["dichte_farbe_mag"]), float(konfig["dichte_hell_mag"]))
+        ergebnis = df.assign(nachbarn_im_diagramm=nachbarn)
+        grenze = max(float(konfig["min_nachbarn"]),                                     # relativ zur Stichprobe,
+                     float(konfig["max_anteil_nachbarn"]) * int((nachbarn >= 0).sum()))  # aber nie strenger als das
+        kandidaten = ergebnis[(nachbarn >= 0) & (nachbarn < grenze)].copy()
+        # Richtung: über oder unter dem Normalwert seiner Farbe (hr_z; Weiße Zwerge haben keinen -> "Weißer Zwerg")
+        kandidaten["richtung"] = np.where(kandidaten["ist_weisser_zwerg"], "Weißer-Zwerg-Bereich",
+                                          np.where(kandidaten["hr_z"] > 0, "zu lichtschwach", "zu hell"))
+        spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "hr_z", "nachbarn_im_diagramm", "richtung", "ruwe", "l", "b"]
+        return kandidaten[spalten].sort_values("nachbarn_im_diagramm")
     schwelle = konfig["sigma_schwelle"]
     kandidaten = df[df["hr_z"].abs() > schwelle].copy()
     kandidaten["richtung"] = np.where(kandidaten["hr_z"] > 0, "zu lichtschwach", "zu hell")

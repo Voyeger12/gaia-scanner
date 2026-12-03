@@ -368,6 +368,7 @@ export class GalaxisModus {
         standard: this.status?.mitbeweger ?? { radius_pc: 10, max_dv_kms: 3 },
         suche: (id, radius, dv) => galaxisApi.mitbeweger(q, id, radius, dv),
       },
+      bahn: (id) => galaxisApi.bahn(q, id),
     };
   }
 

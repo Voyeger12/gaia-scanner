@@ -98,3 +98,25 @@ def test_startseite_wird_nicht_veraltet_zwischengespeichert(client):
     # Nach einem Update muss der Browser die neue Oberfläche bekommen
     antwort = client.get("/")
     assert antwort.status_code == 200 and antwort.headers.get("cache-control") == "no-cache"
+
+
+def test_doppelstern_bahn_in_den_live_daten(monkeypatch):
+    """G3: Gaias eigene Doppelstern-Bahn kommt (über die DR3-Nummer) in die Live-Daten; Ausfall stört nichts."""
+    from scanner.konfiguration import lade_konfiguration
+    from webapp.dienst import live_daten
+    k = lade_konfiguration(PROJEKT / "config.toml")
+    adql = archiv.baue_doppelstern_abfrage(4373465352415301632, k["abfrage"])
+    assert "gaiadr3.nss_two_body_orbit AS o" in adql and "LEFT OUTER JOIN gaiadr3.binary_masses AS m" in adql
+    assert "WHERE o.source_id = 4373465352415301632" in adql and "m.m2_lower" in adql
+    monkeypatch.setattr(archiv, "lade_stern_details", lambda t, s: {"source_id": s})
+    monkeypatch.setattr(archiv, "frage_sesame", lambda n, k: None)
+    monkeypatch.setattr(archiv, "lade_doppelstern_bahn",
+                        lambda sid, k: [{"nss_solution_type": "Orbital", "period": 185.6, "m1": 0.93, "m2": 9.6}])
+    d = live_daten(k, 1, "4373465352415301632")
+    assert d["doppelstern"][0]["period"] == 185.6 and "Schwerpunkt" in d["doppelstern"][0]["typ_text"]
+
+    def kaputt(sid, k):
+        raise RuntimeError("Archiv überlastet")
+    monkeypatch.setattr(archiv, "lade_doppelstern_bahn", kaputt)
+    d = live_daten(k, 1, "4373465352415301632")
+    assert d["doppelstern"] is None and "überlastet" in d["fehler"]["doppelstern"] and d["gaia"] == {"source_id": 1}

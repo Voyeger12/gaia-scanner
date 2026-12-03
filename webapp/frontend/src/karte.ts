@@ -14,7 +14,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GpuPicker, PICK_FRAGMENT } from "./picking";
 import { fuehreNach, winkelUm } from "./kamera";
-import { bahnParameter, bahnPunkt, type Bahnmodell as BahnDaten } from "./bahn";
+import { aufBahn, bahnParameter, bahnPunkt, type Bahnmodell as BahnDaten } from "./bahn";
 import { fokusAnteil, korrigiere, mindestGroesse, NAEHE_MAX, NAEHE_MIN, naehere, sterneImKreis, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
@@ -384,6 +384,7 @@ export class SternKarte {
   private ringZiel = { pixel: 15, deckkraft: 0.9 };
   private verbindungen: { linien: THREE.LineSegments; mitte: Linienpunkt; andere: Linienpunkt[] } | null = null;
   private verbindungsZeit = 0;
+  private genaueBahn: { linie: THREE.Line; punkt: THREE.Points; punkte: number[][] } | null = null;
   private minZiel = 1.1;     // nach dem Laden: Zielwert direkt setzen (kein weißes Aufblitzen)
   private anzahl = 0;
   private radius = 60;
@@ -839,6 +840,45 @@ export class SternKarte {
     return gefunden;
   }
 
+  /** Genaue Bahn (galpy) als Linie: blau = Vergangenheit, orange = Zukunft. null = entfernen. */
+  zeigeBahn(punkte: number[][] | null): void {
+    if (this.genaueBahn) {
+      for (const o of [this.genaueBahn.linie, this.genaueBahn.punkt]) { this.szene.remove(o); o.geometry.dispose(); }
+      this.genaueBahn = null;
+    }
+    if (!punkte || punkte.length < 2) return;
+    const pos = new Float32Array(punkte.length * 3), farbe = new Float32Array(punkte.length * 3);
+    const t0 = punkte[0][0], t1 = punkte[punkte.length - 1][0];
+    punkte.forEach((q, n) => {
+      pos.set([q[1], q[2], q[3]], n * 3);
+      const zukunft = q[0] >= 0, s = zukunft ? q[0] / (t1 || 1) : q[0] / (t0 || -1);    // 0 heute … 1 Rand
+      const hell = 1 - 0.65 * s;                                                        // zum Rand hin blasser
+      farbe.set(zukunft ? [1.0 * hell, 0.62 * hell, 0.25 * hell] : [0.35 * hell, 0.62 * hell, 1.0 * hell], n * 3);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(farbe, 3));
+    const linie = new THREE.Line(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthTest: false }));
+    const pgeo = new THREE.BufferGeometry();
+    pgeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3), 3));
+    const punkt = new THREE.Points(pgeo, new THREE.PointsMaterial({ color: 0xffffff, size: 9, sizeAttenuation: false, depthTest: false }));
+    for (const o of [linie, punkt]) { o.frustumCulled = false; o.renderOrder = 9; this.szene.add(o); }
+    this.genaueBahn = { linie, punkt, punkte };
+    this.fuehreBahnPunktNach();
+  }
+
+  /** Weißer Punkt = genaue Position zur gewählten Zeit (nur auf der kosmischen Zeitachse sinnvoll). */
+  private fuehreBahnPunktNach(): void {
+    const b = this.genaueBahn;
+    if (!b) return;
+    const p = this.kosmisch ? aufBahn(b.punkte, this.zeitJahre / 1e6) : null;
+    b.punkt.visible = !!p;
+    if (p) {
+      (b.punkt.geometry.getAttribute("position") as THREE.BufferAttribute).setXYZ(0, p.x, p.y, p.z);
+      b.punkt.geometry.getAttribute("position").needsUpdate = true;
+    }
+  }
+
   /** Linien von einem Stern zu anderen (Mitbeweger). null = entfernen. Läuft mit der Zeitachse mit. */
   zeigeVerbindungen(v: { mitte: Linienpunkt; andere: Linienpunkt[] } | null): void {
     if (this.verbindungen) {
@@ -1253,6 +1293,7 @@ export class SternKarte {
     this.himmel.position.copy(this.kamera.position);
     this.regleBelichtung(jetzt, dt);
     if (this.verbindungen && this.verbindungsZeit !== this.zeitJahre) { this.verbindungsZeit = this.zeitJahre; this.fuehreVerbindungenNach(); }
+    this.fuehreBahnPunktNach();
 
     // Kosmische Zeitachse: Sonne wandert um das Zentrum; Objektkataloge haben keine
     // Geschwindigkeiten -> ab 1 Mio. Jahren ausblenden (sie würden sonst falsch stehen bleiben)

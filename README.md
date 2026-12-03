@@ -194,10 +194,10 @@ flowchart LR
 
 | Detektor | Kriterium | Wahrscheinlichste natürliche Erklärung |
 |---|---|---|
-| **Infrarot-Überschuss** | W1−W3 / W1−W4 > 5σ über Sternen gleicher Farbe; nur `ph_qual` A/B, `cc_flags` = 0, W1 ungesättigt (angelehnt an *Project Hephaistos*, Suazo et al. 2024) | Staub-/Trümmerscheibe, junger Stern, Hintergrundgalaxie im unscharfen WISE-Bild |
-| **Unsichtbarer Begleiter** | RUWE > 1,4 | Doppelstern, Brauner Zwerg, großer Planet |
-| **Schnellläufer** | v_tan > 200 km/s (> 500 km/s: extrem) | Halo-Stern, aus Doppelsystem geschleudert |
-| **HR-Sonderling** | \|z(M_G)\| > 5σ je Farbklasse; Weiße Zwerge über Trennlinie abgegrenzt | Unterzwerg, unaufgelöster Doppelstern, fehlerhafte Parallaxe |
+| **Infrarot-Überschuss** | **Ks−W3 / Ks−W4** (2MASS, unabhängig vom oft verfälschten W1) > 5σ über Sternen gleicher staubfreier Farbe; Sterne ohne gutes Ks über W1−W3/W1−W4, jede Gruppe mit eigener Statistik; nur `ph_qual` A/B, `cc_flags` = 0, ungesättigt (angelehnt an *Project Hephaistos*, Suazo et al. 2024) | Staub-/Trümmerscheibe, junger Stern, Hintergrundgalaxie im unscharfen WISE-Bild |
+| **Unsichtbarer Begleiter** | RUWE über max(1,4; Median + 5σ) **je Helligkeitsklasse** (helle Sterne streuen auch als Einzelsterne stärker); in der Infotafel zusätzlich Gaias eigene Doppelstern-Bahn (`nss_two_body_orbit`, `binary_masses`) | Doppelstern, Brauner Zwerg, großer Planet |
+| **Schnellläufer** | Tempo **gegen den lokalen Ruhestandard** > 200 km/s (> 500: extrem); mit Radialgeschwindigkeit voll 3D, sonst nur quer (Untergrenze) | Halo-Stern, aus Doppelsystem geschleudert |
+| **HR-Sonderling** | **Seltenheit im Farben-Helligkeits-Diagramm** (staubfrei): weniger als 3 von einer Million Sternen in einer Ellipse von ±0,08 mag Farbe / ±0,3 mag Helligkeit (k-d-Baum, `scipy`) – Riesenast, Doppelstern-Band und Weiße Zwerge sind dicht besetzt und zählen nicht | Unterzwerg, unaufgelöster Doppelstern, fehlerhafte Parallaxe |
 
 **Qualitätsfilter für Fehlmessungen.** Jeder DR3-Stern bekommt den Vertrauenswert `fidelity_v2` (Rybizki et al. 2022, `external.gaiaedr3_spurious`). Unter 0,5 wird er grau gekennzeichnet (nicht gelöscht), ist ausblendbar und zählt weder bei Detektoren noch in deren Vergleichswerten. Schon geladene Kacheln werden nachgetragen. **Befund an echten Daten** (Kachel Richtung Milchstraßenzentrum):
 
@@ -209,8 +209,19 @@ flowchart LR
 
 62 323 Sterne (75 %) waren Scheinnachbarn – nach dem Filter verhält sich die Kachel wie alle anderen.
 
+**Bessere Detektoren – Vorher/Nachher auf denselben 925 734 echten Sternen:**
+
+| Detektor | vorher | nachher | Änderung |
+|---|---:|---:|---|
+| HR-Sonderling | 12 642 (1,37 %) | **494** (0,05 %) | Dichte statt σ-Abstand: bekannte Gruppen (Doppelstern-Band, Riesen, Unterzwerge) zählen nicht mehr |
+| Unsichtbarer Begleiter | 105 340 (11,4 %) | **89 403** (9,7 %) | Schwelle je Helligkeit |
+| Infrarot-Überschuss | 6 490 | 7 697 | 4 609 jetzt über Ks verglichen (unabhängig von W1) |
+| Schnellläufer | 2 413 | 2 540 | gegen den LSR; 1 072 mit voller 3D-Geschwindigkeit |
+
 **Stern-Werkzeuge zum Entdecken**
 
+- **Genaue Bahn (galpy):** Knopf „Bahn berechnen“ integriert die Bahn des Sterns über ±500 Mio. Jahre numerisch mit [galpy](https://www.galpy.org) (Bovy 2015) im Massenmodell der Milchstraße von McMillan (2017) – Perizentrum, Apozentrum, maximale Höhe, Exzentrizität, Umlaufzeit, Bahn als Linie in der Karte und Position zur gewählten Zeit. Dazu die Zugehörigkeit zu dünner Scheibe, dicker Scheibe, Halo oder Hercules-Strom nach Bensby et al. (2014). Hyaden-Stern HD 25825: 7,3–8,9 kpc, e = 0,10, 98,8 % dünne Scheibe. Rechnung im Hintergrund mit Zwischenspeicher (ohne galpys C-Teil ~25 s, sonst < 1 s).
+- **Gravitativ gebunden?** Jeder Mitbeweger wird wie bei El-Badry et al. (2021) geprüft: gleiche Parallaxe (3σ), Tempo-Unterschied quer zur Blickrichtung (bei gemeinsamer Entfernung, mit Perspektiven-Korrektur) kleiner als die Fluchtgeschwindigkeit √(2GM/s) mit Massen aus der Helligkeit (Pecaut & Mamajek 2013), Abstand innerhalb des Gezeitenradius. Gegenprobe GJ 338 A/B: 103 AE, 2,85 km/s < 4,5 km/s → gebunden.
 - **Mitbeweger:** Sterne im Umkreis mit (fast) gleicher Geschwindigkeit – mit Perspektiv-Korrektur, wenn die Radialgeschwindigkeit fehlt („Kandidat“ statt „bestätigt“), und einer **Kontrollprobe**, wie viele Treffer durch Zufall zu erwarten wären. An echten DR3-Daten: zum Hyaden-Stern HD 25825 **132 Mitbeweger bei ~1,3 zufällig erwarteten** – die Hyaden, per Klick wiedergefunden.
 - **Lasso:** Gruppe in der 3D-Karte umkreisen (331 000 Sterne in ~0,5 s), Hervorhebung im HR-Diagramm, Kennzahlen, CSV-Export, Übernahme in die Prüfliste.
 - **Freies Einfärben:** Farbe und Größe nach Entfernung, Tempo, Leuchtkraft, Farbindex, Infrarot (W1−W3), Höhe, RUWE oder Vertrauen; Skala über das 2.–98. Perzentil.

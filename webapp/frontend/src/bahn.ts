@@ -90,3 +90,13 @@ export function bahnPunkt(A: ArrayLike<number>, B: ArrayLike<number>, ia: number
   const x = R * Math.cos(phi) + m.sgra.x;
   return { x, y: R * Math.sin(phi) + m.sgra.y, z: B[ia + 2] * Math.cos(nt) + B[ia + 3] * Math.sin(nt) + mittelebeneZ(x, m) };
 }
+
+/** Position auf einer berechneten Bahn (Punkte [t, x, y, z], nach t sortiert) zur Zeit t – linear
+ *  zwischen den Nachbarpunkten. null außerhalb des berechneten Zeitraums. */
+export function aufBahn(punkte: number[][], tMyr: number): Punkt3 | null {
+  if (!punkte.length || tMyr < punkte[0][0] || tMyr > punkte[punkte.length - 1][0]) return null;
+  let lo = 0, hi = punkte.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (punkte[m][0] <= tMyr) lo = m; else hi = m; }
+  const a = punkte[lo], b = punkte[hi], f = b[0] > a[0] ? (tMyr - a[0]) / (b[0] - a[0]) : 0;
+  return { x: a[1] + f * (b[1] - a[1]), y: a[2] + f * (b[2] - a[2]), z: a[3] + f * (b[3] - a[3]) };
+}

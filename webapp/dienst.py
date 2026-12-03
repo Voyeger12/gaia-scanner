@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from scanner import archiv
-from scanner.objekttypen import DETEKTOR_INFO, TOI_STATUS, objekttyp_text
+from scanner.objekttypen import DETEKTOR_INFO, NSS_TYPEN, TOI_STATUS, objekttyp_text
 from scanner.physik import partner_im_umkreis, position_zur_epoche
 
 log = logging.getLogger(__name__)
@@ -125,11 +125,18 @@ def live_daten(konfig: dict, source_id: int, dr3: str | None) -> dict:
 
     Jede Quelle einzeln abgesichert – fällt eine aus, kommt die andere trotzdem.
     """
-    ergebnis: dict = {"gaia": None, "simbad": None, "fehler": {}}
+    ergebnis: dict = {"gaia": None, "simbad": None, "doppelstern": None, "fehler": {}}
     try:
         ergebnis["gaia"] = archiv.lade_stern_details(konfig["abfrage"]["gaia_tabelle"], source_id)
     except Exception as fehler:            # noqa: BLE001
         ergebnis["fehler"]["gaia"] = str(fehler)
+    if dr3 and str(konfig["abfrage"].get("nss_tabelle", "")).strip():
+        try:
+            bahnen = archiv.lade_doppelstern_bahn(int(dr3), konfig["abfrage"])
+            ergebnis["doppelstern"] = [{**b, "typ_text": NSS_TYPEN.get(str(b.get("nss_solution_type")), b.get("nss_solution_type"))}
+                                       for b in bahnen]
+        except Exception as fehler:        # noqa: BLE001
+            ergebnis["fehler"]["doppelstern"] = str(fehler)
     if dr3:
         try:
             info = archiv.frage_sesame(f"Gaia DR3 {dr3}", konfig["simbad"])

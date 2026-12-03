@@ -38,8 +38,9 @@ from .dienst import (DETEKTOR_BITS, QUALITAET_BIT, ZITIERHINWEIS, TessKatalog, j
 log = logging.getLogger(__name__)
 
 # Zusatzwerte der Detektoren, die pro Stern gespeichert werden (für die Infotafel)
-DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "auf_hauptreihe",
-                  "hr_z", "richtung", "kategorie"]
+DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4",
+                  "ir_basis", "auf_hauptreihe", "hr_z", "nachbarn_im_diagramm", "richtung", "kategorie",
+                  "v_lsr_kms", "v_lsr_3d", "ruwe_schwelle"]
 
 
 @dataclass
@@ -82,6 +83,10 @@ class GalaxisDienst:
         # Kacheln aus älteren Versionen auf den Stand bringen – im selben Arbeiter wie die Downloads,
         # damit nie zwei Stellen gleichzeitig dieselbe Datei schreiben
         self._arbeiter.submit(self._pflege_kataloge)
+        # Bahnberechnung (galpy) eigener Arbeiter: dauert ohne C-Teil ~10 s und soll weder den
+        # Download blockieren noch von ihm blockiert werden
+        self._bahn_arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bahnen")
+        self._bahnen: dict[str, dict] = {}          # Schlüssel -> {"status": ..., ...}
 
     def nullpunkt(self, quelle: str) -> float:
         """Parallaxen-Nullpunkt (mas) des Releases; Demo wie DR3 (die Demo-Parallaxen enthalten ihn)."""
@@ -389,11 +394,12 @@ class GalaxisDienst:
             if zusatz:
                 werte = werte.merge(tabelle[["source_id", *zusatz]], on="source_id", how="left")
         ergebnis = flags.merge(werte, on="source_id", how="left")
-        for spalte in ("richtung", "kategorie"):
+        for spalte in ("richtung", "kategorie", "ir_basis"):
             if spalte in ergebnis:
                 ergebnis[spalte] = ergebnis[spalte].astype("string")
-        if "auf_hauptreihe" in ergebnis:
-            ergebnis["auf_hauptreihe"] = ergebnis["auf_hauptreihe"].astype("boolean")
+        for spalte in ("auf_hauptreihe", "v_lsr_3d"):
+            if spalte in ergebnis:
+                ergebnis[spalte] = ergebnis[spalte].astype("boolean")
         verdaechtig = katalog.unzuverlaessige_ids(grenze)
         if len(verdaechtig):
             zusatz = pd.DataFrame({"source_id": verdaechtig, "flags": QUALITAET_BIT})
@@ -561,20 +567,98 @@ class GalaxisDienst:
             zufall = physik.zufalls_mitbeweger(pos, vel, nah["rv_bekannt"].to_numpy(bool), v_ref, ref_rv, dv)
         else:
             abstand_v, sicher, zufall = np.array([]), np.array([], bool), 0.0
-        passt = np.flatnonzero(abstand_v <= dv)
+        # Gebunden-Prüfung für ALLE Nachbarn: Ein gebundener Partner bewegt sich per Definition mit, auch
+        # wenn seine Bahnbewegung (bei engen Paaren einige km/s) über der Tempo-Grenze für Haufen liegt
+        alle_bindung = self._bindung(ref, nah) if len(nah) else None
+        gebunden_alle = alle_bindung["gebunden"] if alle_bindung else np.zeros(len(nah), bool)
+        passt = np.flatnonzero((abstand_v <= dv) | gebunden_alle)
+        bindung = {s: w[passt] for s, w in alle_bindung.items()} if alle_bindung and len(passt) else None
         entfernung = np.linalg.norm(pos[passt] - np.array(mitte), axis=1) if len(passt) else np.array([])
         reihenfolge = np.argsort(entfernung)[: int(k["max_treffer"])]
         treffer = [{"source_id": str(int(nah["source_id"].iloc[passt[j]])),
                     "x": float(pos[passt[j], 0]), "y": float(pos[passt[j], 1]), "z": float(pos[passt[j], 2]),
                     "abstand_pc": round(float(entfernung[j]), 3), "dv_kms": round(float(abstand_v[passt[j]]), 2),
-                    "sicher": bool(sicher[passt[j]])} for j in reihenfolge]
+                    "sicher": bool(sicher[passt[j]]),
+                    **({"gebunden": bool(bindung["gebunden"][j]), "s_pc": round(float(bindung["s_pc"][j]), 4),
+                        "dv_quer_kms": round(float(bindung["dv_quer_kms"][j]), 3),
+                        "v_flucht_kms": round(float(bindung["v_flucht_kms"][j]), 3)} if bindung else {})}
+                   for j in reihenfolge]
         hinweis = None
         if int(ref.get("flags") or 0) & QUALITAET_BIT:
             hinweis = "Achtung: Die Messung des gewählten Sterns gilt als unzuverlässig."
         elif not ref_rv:
             hinweis = "Dem gewählten Stern fehlt die Radialgeschwindigkeit – alle Treffer sind nur Kandidaten."
         return {"anzahl": int(len(passt)), "geprueft": int(len(nah)), "zufall_erwartet": round(zufall, 1),
+                "gebunden": int(bindung["gebunden"].sum()) if bindung else 0,
+                "masse_sonnen": round(float(self._masse(ref["abs_g"], ref["bp_rp"])), 2),
                 "radius_pc": radius, "max_dv_kms": dv, "treffer": treffer, "hinweis": hinweis}
+
+    # ---------------------------------------------------------------- Bahn eines Sterns (galpy)
+    def bahn(self, quelle: str, source_id: int) -> dict:
+        """Genaue Bahn im Milchstraßen-Potential. Erster Aufruf startet die Rechnung im Hintergrund
+        ({"status": "rechnet"}); danach kommt das Ergebnis aus dem Zwischenspeicher."""
+        quelle = self._quelle(quelle)
+        zeile = self.katalog(quelle).stern(source_id)
+        if zeile is None:
+            raise KeyError(source_id)
+        werte = {k: json_wert(zeile.get(k)) for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec", "radial_velocity",
+                                                      "vx", "vy", "vz", "flags")}
+        if any(werte[k] is None for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec")):
+            raise ValueError("Für diesen Stern fehlen Entfernung oder Eigenbewegung – keine Bahn möglich.")
+        kb = self.konfig["bahnen"]
+        einstellung = {"potential": kb["potential"], "zeitraum_myr": float(kb["zeitraum_myr"]),
+                       "schritte": int(kb["schritte"]), "sonne_pekuliar_kms": list(self.konfig["geschwindigkeit"]["sonne_pekuliar_kms"]),
+                       "z_sonne_pc": float(self.g["z_sonne_pc"])}
+        schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "s": int(source_id), "w": werte, "e": einstellung},
+                                                         sort_keys=True, default=str))
+        datei = self.katalog(quelle).ordner / "bahnen" / f"{schluessel}.json"
+        with self._sperre:
+            stand = self._bahnen.get(schluessel)
+            if stand is None and datei.is_file():
+                stand = self._bahnen[schluessel] = json.loads(datei.read_text(encoding="utf-8"))
+            if stand is None:
+                stand = self._bahnen[schluessel] = {"status": "rechnet", "c_teil": physik.galpy_mit_c()}
+                self._bahn_arbeiter.submit(self._rechne_bahn, schluessel, datei, werte, einstellung)
+        return {**stand, "population": self._population(werte)}
+
+    def _rechne_bahn(self, schluessel: str, datei: Path, w: dict, e: dict) -> None:
+        start = time.time()
+        try:
+            b = physik.integriere_bahn(w["ra"], w["dec"], w["distanz_pc"], w["pmra"], w["pmdec"], w["radial_velocity"],
+                                       e["zeitraum_myr"], e["schritte"], e["potential"], e["sonne_pekuliar_kms"], e["z_sonne_pc"])
+            ergebnis = {"status": "fertig", "rechenzeit_s": round(time.time() - start, 1),
+                        "punkte": [[round(float(t), 3), round(float(x), 2), round(float(y), 2), round(float(z), 2)]
+                                   for t, x, y, z in zip(b["t_myr"], b["x"], b["y"], b["z"])],
+                        **{k: json_wert(v) for k, v in b.items() if k not in ("t_myr", "x", "y", "z")}}
+            datei.parent.mkdir(parents=True, exist_ok=True)
+            datei.write_text(json.dumps(ergebnis), encoding="utf-8")
+        except Exception as fehler:                   # noqa: BLE001
+            log.exception("Bahnberechnung fehlgeschlagen")
+            ergebnis = {"status": "fehler", "meldung": str(fehler)}
+        with self._sperre:
+            self._bahnen[schluessel] = ergebnis
+
+    def _population(self, w: dict) -> dict | None:
+        """Dünne/dicke Scheibe/Halo nach Bensby et al. (2014) – nur mit voller 3D-Geschwindigkeit."""
+        if w.get("radial_velocity") is None or any(w.get(k) is None for k in ("vx", "vy", "vz")):
+            return None
+        u_, v_, w_ = physik.geschwindigkeit_lsr(w["vx"], w["vy"], w["vz"], self.konfig["geschwindigkeit"]["sonne_pekuliar_kms"])
+        p = physik.populations_wahrscheinlichkeit(u_, v_, w_)
+        return {"wahrscheinlichkeit": {n: round(float(v), 4) for n, v in p.items()},
+                "v_lsr_kms": [round(float(u_), 1), round(float(v_), 1), round(float(w_), 1)]}
+
+    def _masse(self, abs_g, bp_rp):
+        hr = self.konfig["hr_diagramm"]
+        return physik.masse_aus_helligkeit(abs_g, bp_rp, hr["wd_steigung"], hr["wd_achsenabschnitt"])
+
+    def _bindung(self, ref: dict, nachbarn: pd.DataFrame) -> dict | None:
+        """Gravitativ gebunden? (physik.gebunden_pruefung) – None, wenn Messwerte fehlen."""
+        noetig = ("ra", "dec", "pmra", "pmdec", "parallax", "parallax_error", "distanz_pc")
+        if any(ref.get(s) is None or pd.isna(ref.get(s)) for s in noetig):
+            return None
+        spalten = {s: nachbarn[s].to_numpy(float) for s in ("ra", "dec", "pmra", "pmdec", "parallax", "parallax_error")}
+        return physik.gebunden_pruefung(ref, spalten, float(self._masse(ref.get("abs_g"), ref.get("bp_rp"))),
+                                        self._masse(nachbarn["abs_g"].to_numpy(float), nachbarn["bp_rp"].to_numpy(float)))
 
     def _demo_toi(self) -> pd.DataFrame:
         """Künstliche TESS-Kandidaten zur Demo-Galaxis (einmal erzeugt, als Datei gespeichert)."""

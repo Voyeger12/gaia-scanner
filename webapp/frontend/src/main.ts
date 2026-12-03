@@ -781,6 +781,7 @@ function richteStatischEin(): void {
 $("#w-galaxis").addEventListener("click", () => starteGalaxis());
 $("#w-demo").addEventListener("click", () => { galaxis.setzeQuelle("demo"); starteGalaxis(); });
 document.body.classList.add("rechts-zu", "modus-galaxis", "ohne-daten");
+if (STATISCH) document.body.classList.add("statisch");      // Server-Knöpfe sofort ausblenden, nicht erst nach dem Laden
 
 (async () => {
   try {

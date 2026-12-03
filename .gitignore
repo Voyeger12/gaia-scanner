@@ -9,6 +9,8 @@ zugang_gaia.txt
 daten/
 *.sqlite
 *.parquet
+# Ausnahme: öffentliche Daten der Online-Demo (python -m webapp.statisch, ohne persönliche Angaben)
+!docs/demo/daten/
 
 # Ergebnisse von Läufen (werden lokal erzeugt)
 ergebnisse/

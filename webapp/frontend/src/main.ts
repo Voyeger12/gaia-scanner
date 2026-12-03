@@ -51,7 +51,6 @@ export interface AnsichtOptionen {
 const zustand = {
   konfig: null as Konfig | null,
   ansicht: null as Ansicht | null,
-  idZuIndex: new Map<string, number>(),
   planetenJeStern: new Map<string, Planet[]>(),
   // RUWE ist standardmäßig AUS: ~8 % aller Sterne sind Doppelsterne -> zu viele Ringe,
   // die seltenen Treffer würden darin untergehen. Lässt sich im Reiter "Ebenen" einschalten.
@@ -94,6 +93,16 @@ function zeigeReiter(name: string): void {
   $$("[data-inhalt]").forEach((k) => k.classList.toggle("aktiv", k.dataset.inhalt === name));
 }
 
+/**
+ * Stelle eines Sterns in der aktuellen Ansicht (über die Gaia-Nummer). Bewusst eine Suche statt
+ * einer Nachschlagetabelle: Bei Millionen Sternen würde die Tabelle hunderte MB belegen, die
+ * Suche dauert nur Millisekunden und wird nur bei Klicks gebraucht.
+ */
+function indexVon(id: string): number | undefined {
+  const i = zustand.ansicht?.feld.id.indexOf(id) ?? -1;
+  return i >= 0 ? i : undefined;
+}
+
 // ------------------------------------------------------------------ Ansicht anzeigen
 function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   const altId = !opt.kamera && zustand.auswahl >= 0 && zustand.ansicht ? zustand.ansicht.feld.id[zustand.auswahl] : null;
@@ -101,7 +110,6 @@ function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   zustand.ansicht = a;
   if (herkunftNeu) pruef.ansichtGewechselt();       // Prüfliste passend zur Datenquelle filtern
   const d = a.feld;
-  zustand.idZuIndex = new Map(d.id.map((id, i) => [id, i]));
   zustand.planetenJeStern = new Map();
   for (const p of a.planeten) {
     const liste = zustand.planetenJeStern.get(p.stern_id) ?? [];
@@ -118,7 +126,7 @@ function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   zustand.hrBereich = null;
   $("#hr-reset").classList.add("versteckt");
   aktualisiereMarker();
-  hr.setzeDaten(d, Array.from(d.bp_rp, (f, i) => hrFarbe(f, d.flags[i])));
+  hr.setzeDaten(d, (i) => hrFarbe(d.bp_rp[i], d.flags[i]));
 
   if (opt.kamera) {
     karte.setzeZentrum(opt.zentrum ?? new THREE.Vector3(), opt.rasterRadius ?? a.radius, opt.mitRichtungen ?? true);
@@ -126,7 +134,7 @@ function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
     setzeZeit(0);
   } else {
     zustand.auswahl = -1;
-    const neu = altId ? zustand.idZuIndex.get(altId) : undefined;
+    const neu = altId ? indexVon(altId) : undefined;
     if (neu !== undefined) {
       zustand.auswahl = neu;
       karte.waehle(neu);
@@ -153,7 +161,7 @@ const galaxis = new GalaxisModus({
   zeigeAnsicht,
   waehleStern: (i, fliegen, planet) => waehleStern(i, fliegen, planet),
   waehleObjekt: (o, fliegen) => waehleObjekt(o, fliegen),
-  indexVon: (id) => zustand.idZuIndex.get(id),
+  indexVon,
   meldung,
   plakette: (html, demo) => setzePlakette(html, demo),
   aktiv: () => true,
@@ -170,7 +178,7 @@ const pruef = new PruefUI({
     return { ids, quelle: a.kandidatQuelle };
   },
   waehleId: (id) => {
-    const i = zustand.idZuIndex.get(id);
+    const i = indexVon(id);
     if (i === undefined) return false;
     waehleStern(i, true);
     return true;
@@ -363,7 +371,7 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
 }
 
 function waehlePlanet(p: Planet): void {
-  const i = zustand.idZuIndex.get(p.stern_id);
+  const i = indexVon(p.stern_id);
   if (i === undefined) return;
   if (zustand.auswahl !== i) { waehleStern(i, true, p.pl_name); return; }
   zustand.auswahlToken++;

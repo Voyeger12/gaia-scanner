@@ -7,10 +7,13 @@ import type { SternFeld } from "./api";
 const FARBE_MIN = -0.6, FARBE_MAX = 4.6;    // BP-RP
 const HELL_MIN = -3, HELL_MAX = 17;         // M_G (oben hell, unten lichtschwach)
 
+const MAX_PUNKTE = 150_000;      // höchstens so viele normale Punkte zeichnen
+const MAX_MARKIERTE = 40_000;    // höchstens so viele markierte
+
 export class HrDiagramm {
   private ctx: CanvasRenderingContext2D;
   private daten: SternFeld | null = null;
-  private farben: string[] = [];
+  private farbeVon: (i: number) => string = () => "#fff";
   private hintergrund: HTMLCanvasElement | null = null;   // vorgezeichnete Punktwolke
   private auswahl = -1;
   private rechteck: { x0: number; y0: number; x1: number; y1: number } | null = null;
@@ -25,8 +28,8 @@ export class HrDiagramm {
     new ResizeObserver(() => { this.vorzeichnen(); this.zeichne(); }).observe(canvas);
   }
 
-  setzeDaten(d: SternFeld, punktFarben: string[]): void {
-    this.daten = d; this.farben = punktFarben;
+  setzeDaten(d: SternFeld, farbeVon: (i: number) => string): void {
+    this.daten = d; this.farbeVon = farbeVon;
     this.rechteck = null;
     this.vorzeichnen(); this.zeichne();
   }
@@ -77,18 +80,24 @@ export class HrDiagramm {
     const d = this.daten;
     const markiert: number[] = [];
     g.globalAlpha = 0.55;
+    // Das Diagramm ist nur wenige hundert Pixel groß: Bei Millionen Sternen reicht jeder n-te
+    // (die Liste ist zufällig gemischt). Klick und Rechteck-Auswahl prüfen weiterhin ALLE.
+    const schritt = Math.max(1, Math.ceil(d.anzahl / MAX_PUNKTE));
     for (let i = 0; i < d.anzahl; i++) {
       const f = d.bp_rp[i], m = d.abs_g[i];
       if (!Number.isFinite(f) || !Number.isFinite(m)) continue;
       // Nur SELTENE Treffer groß zeichnen (Infrarot, Schnellläufer, HR = Bits 1, 4, 8).
       // RUWE (Bit 2) ist so häufig, dass große Punkte alles verdecken würden.
       if (d.flags[i] & 0b1101) { markiert.push(i); continue; }
-      g.fillStyle = this.farben[i];
+      if (i % schritt) continue;
+      g.fillStyle = this.farbeVon(i);
       g.fillRect(this.xVon(f), this.yVon(m), 1.2, 1.2);
     }
     g.globalAlpha = 1;
-    for (const i of markiert) {
-      g.fillStyle = this.farben[i];
+    const schrittM = Math.max(1, Math.ceil(markiert.length / MAX_MARKIERTE));
+    for (let k = 0; k < markiert.length; k += schrittM) {
+      const i = markiert[k];
+      g.fillStyle = this.farbeVon(i);
       g.beginPath(); g.arc(this.xVon(d.bp_rp[i]), this.yVon(d.abs_g[i]), 2.1, 0, Math.PI * 2); g.fill();
     }
     this.hintergrund = c;

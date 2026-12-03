@@ -285,7 +285,9 @@ class Katalog:
         return "(" + " OR ".join(teile) + ")", werte
 
     def abfrage(self, filter_: dict, limit: int, uebersicht: bool = False) -> tuple[pd.DataFrame, int, float | None]:
-        """Gefilterte Stichprobe. Rückgabe: (Sterne, Anzahl insgesamt, Zufallsgrenze).
+        """Gefilterte Sterne. Rückgabe: (Sterne, Anzahl insgesamt, Zufallsgrenze).
+
+        limit <= 0: kein Limit, ALLE Treffer.
 
         uebersicht=True: nur der Übersichts-Anteil jeder Schicht, sortiert nach Zufallswert.
         Die Zufallsgrenze ist der größte Zufallswert der gelieferten Sterne (None = alle
@@ -299,6 +301,8 @@ class Katalog:
         ueb, ueb_werte = self._uebersicht_bedingung()
         # Passen ohnehin alle Treffer in die Übersicht (z. B. bei engen Filtern),
         # werden sie vollständig geliefert – der Anteil gilt nur bei zu vielen Sternen.
+        if limit <= 0:
+            limit = gesamt                       # kein Limit
         if uebersicht and gesamt <= limit:
             uebersicht = False
         if uebersicht:
@@ -312,7 +316,7 @@ class Katalog:
                    (radial_velocity IS NOT NULL AND NOT isnan(radial_velocity))::INTEGER AS rv_bekannt,
                    zufall
             FROM sterne WHERE {bedingung} ORDER BY zufall LIMIT ?""", werte + [int(limit)])
-        grenze = float(df["zufall"].max()) if len(df) == limit else None   # None = alles geliefert
+        grenze = float(df["zufall"].max()) if len(df) == limit < gesamt else None   # None = alles geliefert
         return df.drop(columns="zufall"), gesamt, grenze
 
     def stern(self, source_id: int) -> dict | None:

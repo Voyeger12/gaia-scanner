@@ -138,7 +138,9 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     @app.post("/api/galaxis/sterne")
     async def galaxis_sterne(f: GalaxisFilter, quelle: str = "echt"):
         daten = await run_in_threadpool(pruefe, galaxis.sterne_binaer, quelle, f.model_dump())
-        return Response(daten, media_type="application/octet-stream")
+        # NICHT komprimieren: Bei Millionen Sternen (hunderte MB) würde GZip viele Sekunden rechnen –
+        # auf dem eigenen Rechner ist das unkomprimierte Senden viel schneller.
+        return Response(daten, media_type="application/octet-stream", headers={"Content-Encoding": "identity"})
 
     @app.get("/api/galaxis/objekte")
     async def galaxis_objekte():

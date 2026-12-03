@@ -315,7 +315,8 @@ class GalaxisDienst:
         df, gesamt, grenze = katalog.abfrage(filter_, limit, uebersicht=not detail)
         planeten = self._planeten_je_stern(quelle)
         # Planeten hängen an DR3-Nummern (NASA-Katalog) -> über dr3_source_id zuordnen (auch für DR4)
-        anzahl_planeten = (df["dr3_source_id"].astype("float64").map(planeten).fillna(0).astype("uint8")
+        # Int64, NICHT float64: Kommazahlen würden die 19-stelligen Nummern runden
+        anzahl_planeten = (df["dr3_source_id"].astype("Int64").map(planeten).fillna(0).astype("uint8")
                            if len(df) else df["source_id"])
         quelle = self._quelle(quelle)
         meta = {"anzahl": int(len(df)), "gesamt": gesamt,

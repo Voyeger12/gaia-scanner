@@ -86,7 +86,7 @@
 
   <h2 id="funktionen"><i>01</i>Funktionen</h2>
   <div class="raster">
-    <div class="zelle"><b>Galaxis-Karte</b><span>Gaia DR3 oder DR4 (oder Demo mit identischen Funktionen), Mittelpunkt Sonne oder Sgr A*, bis 600 000 Sterne gleichzeitig + Nachladen beim Zoomen.</span></div>
+    <div class="zelle"><b>Galaxis-Karte</b><span>Gaia DR3 oder DR4 (oder Demo mit identischen Funktionen), Mittelpunkt Sonne oder Sgr A*, alle geladenen Sterne gleichzeitig (Lasttest: 4,9 Mio.).</span></div>
     <div class="zelle"><b>Mehr Wellenlängen</b><span>AllWISE W1–W4, 2MASS J/H/Ks, Bailer-Jones-Entfernungen und TESS-Planetenkandidaten am Ort jedes Sterns.</span></div>
     <div class="zelle"><b>Vier Detektoren</b><span>Infrarot-Überschuss (WISE), unsichtbare Begleiter (RUWE), Schnellläufer, HR-Diagramm-Sonderlinge – jeweils mit natürlicher Erklärung.</span></div>
     <div class="zelle"><b>Kandidaten-Prüfung</b><span>SIMBAD-Typ, ausgedehnte WISE-Quelle, mehrdeutige Zuordnung, Signalstärke, helle Nachbarn, Gaia-Klassifikation, 2MASS-Gegenprobe – plus Status und Notizen.</span></div>
@@ -107,7 +107,7 @@
     <div class="zelle"><b>GPU-Color-Picking</b><span>21×21-Pixel-Ausschnitt per <code>setViewOffset</code>, ID = <code>gl_VertexID</code> als 24-Bit-Farbe, ein <code>readPixels</code>. Gemessen: 0,34 ms statt 2,89 ms bei 226 000 Sternen, Aufwand nahezu konstant.</span></div>
     <div class="zelle"><b>Belichtung &amp; Tone Mapping</b><span>Bildschirm-Raster, Leuchtfläche je Zelle aus einer Stichprobe, 97-%-Quantil → Helligkeit pro Stern; Khronos-PBR-Neutral erhält die Farbe in dichten Gebieten. Detektor-Ringe als eigener Durchgang auf denselben GPU-Puffern.</span></div>
     <div class="zelle"><b>Kamera-Anker</b><span>Für Videos: Die Kamera dreht mit dem Umlauf um das Zentrum mit, der Anker steht still im Bild; eigene Kamerabewegungen bleiben als Versatz erhalten.</span></div>
-    <div class="zelle"><b>Qualität</b><span>111 pytest- + 8 Vitest-Tests (Physik-Invarianten, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
+    <div class="zelle"><b>Qualität</b><span>114 pytest- + 8 Vitest-Tests (Physik-Invarianten, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
   </div>
   <p class="hinweis" style="margin-top:12px">Ausführlich mit Architektur-Diagramm: <a href="https://github.com/Voyeger12/gaia-scanner#technischer-deep-dive">Technischer Deep Dive im README</a>.</p>
 
@@ -143,7 +143,7 @@
 </main>
 
 <footer>
-  <div class="breite">Gaia Scanner · Open Source (MIT) · Lern- und Hobbyprojekt, nicht mit der ESA verbunden. Screenshots zeigen Demo-Daten und öffentliche Kataloge.</div>
+  <div class="breite">Gaia Scanner · Open Source (MIT) · Lern- und Hobbyprojekt, nicht mit der ESA verbunden. Entwickelt mit KI-Unterstützung (Claude Code). Screenshots zeigen Demo-Daten und öffentliche Kataloge.</div>
 </footer>
 </body>
 </html>

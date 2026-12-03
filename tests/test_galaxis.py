@@ -536,3 +536,28 @@ def test_alte_kacheln_ohne_2mass_spalten(tmp_path, konfig):
     k.speichere_kachel("nah", 0, alt)
     zeile = k.stern(int(alt["source_id"].iloc[0]))
     assert "ks_m" in zeile and (zeile["ks_m"] is None or pd.isna(zeile["ks_m"]))
+
+
+# ---------------------------------------------------------------- Kein Sternlimit
+def test_ohne_limit_kommen_alle_sterne(katalog):
+    alle, gesamt, grenze = katalog.abfrage({}, 0, uebersicht=True)
+    assert len(alle) == gesamt > 0 and grenze is None          # nichts abgeschnitten, nichts nachzuladen
+    wenige, gesamt2, grenze2 = katalog.abfrage({}, 5, uebersicht=True)
+    assert len(wenige) == 5 and gesamt2 == gesamt and grenze2 is not None
+
+
+def test_config_hat_kein_sternlimit_und_sternliste_unkomprimiert(api, konfig):
+    assert konfig["galaxis"]["max_punkte_global"] == 0
+    antwort = api.post("/api/galaxis/sterne?quelle=demo", json={})
+    assert antwort.headers["content-encoding"] == "identity"
+    kopf, _ = binaer.dekodiere(antwort.content)
+    assert kopf["anzahl"] == kopf["gesamt"] and not kopf["rest_vorhanden"]
+
+
+def test_planetenzahl_mit_19_stelligen_ids_exakt():
+    """Zwei Nachbar-IDs, die als Kommazahl gleich wären, dürfen nicht verwechselt werden."""
+    basis = (4472832130942575872 // 512) * 512            # Kommazahlen sind hier nur auf 512 genau
+    a, b = basis + 1, basis + 2
+    assert float(a) == float(b)
+    spalte = pd.Series([a, b, None], dtype="Int64")
+    assert spalte.astype("Int64").map({a: 3}).fillna(0).tolist() == [3, 0, 0]

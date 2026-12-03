@@ -133,7 +133,8 @@ katalog_ordner     = "daten/katalog"
 # Vorteil: kleine Abfragen, Abbruch jederzeit möglich, Fortsetzen ohne Neuladen.
 kachel_stufe       = 2
 # So viele Sterne schickt der Server höchstens auf einmal an den Browser:
-max_punkte_global  = 600000      # Übersicht; erst darüber gleichmäßige Zufalls-Stichprobe
+max_punkte_global  = 0           # 0 = KEIN Limit: alle geladenen Sterne. Auf schwachen Rechnern z. B. 600000
+                                 # eintragen (dann Stichprobe + Nachladen beim Hineinzoomen)
 max_punkte_detail  = 300000      # Nachladen beim Hineinzoomen
 # Detektoren schon WÄHREND des Downloads auswerten (Zwischenstand), damit echte Sterne
 # nicht erst nach allen Kacheln markiert werden: alle N neu geladenen Kacheln.

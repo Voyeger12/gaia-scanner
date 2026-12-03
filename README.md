@@ -11,7 +11,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-111%20pytest%20%2B%208%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-114%20pytest%20%2B%208%20Vitest-f2a93b)
 
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
@@ -37,12 +37,12 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 
 <table>
 <tr>
-<td align="center" width="16%"><h3>432 859</h3>echte DR3-Sterne gleichzeitig in WebGL</td>
+<td align="center" width="16%"><h3>4,9 Mio.</h3>Sterne gleichzeitig in WebGL, ~150 Bilder/s<br><sub>Lasttest, künstliche Daten</sub></td>
 <td align="center" width="16%"><h3>0,34 ms</h3>GPU-Picking pro Mausbewegung<br><sub>CPU vorher: 2,89 ms</sub></td>
 <td align="center" width="16%"><h3>±1 Mrd. J.</h3>Zeitreise im Bahnmodell, berechnet im Vertex-Shader</td>
 <td align="center" width="16%"><h3>1,5 s</h3>vier Detektoren über 388 750 Sterne</td>
 <td align="center" width="16%"><h3>137 397 → 266</h3>DR4-Qualitätsfilter, empirisch bestimmt<br><sub>Sterne in 10 pc</sub></td>
-<td align="center" width="16%"><h3>119</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
+<td align="center" width="16%"><h3>122</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
 </tr>
 </table>
 
@@ -89,7 +89,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Qualität & Betrieb**
-- 111 pytest- + 8 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
+- 114 pytest- + 8 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
 - CI-Matrix Ubuntu/Windows × Python 3.10/3.12 + Frontend-Build
 - Verlustfreie 64-Bit-IDs mit Regressionstest über die ganze Kette
 - Zugangsdaten nur lokal, Passwort nie geloggt (per Test geprüft)
@@ -158,8 +158,8 @@ flowchart LR
 - **HEALPix-Partitionierung über die `source_id`.** Gaia kodiert die Himmelsposition in der ID: `source_id // 2^35` ist der HEALPix-Index auf Stufe 12. Eine Kachel auf Stufe 2 (192 = 12·4²) ist deshalb ein reiner Ganzzahlbereich
   `source_id BETWEEN k·4¹⁰·2³⁵ AND (k+1)·4¹⁰·2³⁵ − 1` – keine sphärischen Polygon-Abfragen, keine Überlappung, beliebig unterbrech- und fortsetzbar (Abdeckung lückenlos getestet).
 - **Lokaler Katalog: Parquet + DuckDB.** Eine Parquet-Datei pro Kachel; DuckDB fragt sie direkt per `read_parquet(…, union_by_name = true)` ab. Sterne aus mehreren Schichten werden per `QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY <Priorität>) = 1` dedupliziert. **Schema-Evolution:** Spalten, die alte Kacheln noch nicht haben (z. B. 2MASS), ergänzt die View als typisierte `NULL`. Schreiben atomar (temporäre Datei + `replace`), Statistik-Cache über einen Datei-Fingerabdruck.
-- **Deterministische Stichprobe & Level of Detail.** Jeder Stern bekommt beim Einlesen einen festen Pseudo-Zufallswert aus seiner ID (**SplitMix64**, vektorisiert in NumPy). Übersicht = `ORDER BY zufall LIMIT N` (gleichmäßig, reproduzierbar); beim Hineinzoomen werden in einer Box um das Blickziel genau die Sterne mit `zufall > Grenze` nachgeladen – ohne Duplikate oder Lücken. Bis 600 000 Sterne zeigt die Übersicht vollständig.
-- **Binärer Transport.** `[u32 Kopflänge][JSON-Kopf][Spalten, 8-Byte-ausgerichtet]` mit `f4/i8/u1/i4`; der Browser legt `Float32Array`/`BigInt64Array`/`Uint8Array` direkt auf den Puffer. 400 000 Sterne: ~15 MB statt ~40 MB JSON, zusätzlich GZip. 19-stellige IDs bleiben **verlustfrei** (JavaScript-Zahlen sind ab 2⁵³ ungenau).
+- **Deterministische Stichprobe & Level of Detail.** Jeder Stern bekommt beim Einlesen einen festen Pseudo-Zufallswert aus seiner ID (**SplitMix64**, vektorisiert in NumPy). Übersicht = `ORDER BY zufall LIMIT N` (gleichmäßig, reproduzierbar); beim Hineinzoomen werden in einer Box um das Blickziel genau die Sterne mit `zufall > Grenze` nachgeladen – ohne Duplikate oder Lücken. **Ohne Sternlimit:** Die Übersicht zeigt alle geladenen Sterne (Lasttest mit 4,87 Mio. auf dem Entwicklungsrechner: 5 s Ladezeit, ~150 Bilder/s, Browser-Speicher unter 2,7 GB von 4,4 GB). Auf schwächeren Rechnern lässt sich `max_punkte_global` setzen – dann greift Stichprobe + Nachladen.
+- **Binärer Transport.** `[u32 Kopflänge][JSON-Kopf][Spalten, 8-Byte-ausgerichtet]` mit `f4/i8/u1/i4`; der Browser legt `Float32Array`/`BigInt64Array`/`Uint8Array` direkt auf den Puffer. 4,87 Mio. Sterne sind 248 MB und in 2,1 s vom Server geliefert – bewusst ohne GZip, das lokal länger rechnen würde als das Senden dauert. 19-stellige IDs bleiben **verlustfrei** (JavaScript-Zahlen sind ab 2⁵³ ungenau).
 - **Inkrementelle Auswertung.** Die Detektoren laufen alle *N* neuen Kacheln und beim Anhalten (388 750 Sterne in ~1,5 s); die Oberfläche kennzeichnet das als „Zwischenstand“, weil sich die Vergleichsstatistik mit mehr Daten noch verschiebt.
 
 </details>
@@ -225,7 +225,7 @@ flowchart LR
 
 <br>
 
-- **111 pytest-Tests:** Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
+- **114 pytest-Tests:** Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
 - **8 Vitest-Tests:** Picking-Kodierung, Belichtung, Kamera-Anker.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 und ein Frontend-Job mit Typprüfung, Tests und Produktions-Build.
 - **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), Passwort weder geloggt noch zurückgegeben (getestet). Filterwerte als SQL-Parameter, Spaltennamen nur aus einer Positivliste, Eingaben mit Pydantic validiert.
@@ -250,6 +250,7 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
 | Dichte Gebiete weiß | additive Überlagerung vieler Punkte, ACES zieht Lichter ins Weiße | Belichtungsautomatik (Raster + 97-%-Quantil) + Neutral-Tone-Mapping |
 | Schwarze Vielecke am Himmel | near/far bis 1 : 25 Mio. → Himmelsdreiecke an der Fernebene abgeschnitten; dazu `pow(x, 2.0)` mit x < 0 (in GLSL undefiniert) | Tiefe der Himmelskugel fest setzen, Quadrate als Multiplikation |
 | Kamera „verlor“ den Stern auf der Zeitachse | Nachladen beim Zoomen setzte das Folgen zurück | Folgen über die Gaia-Nummer, Kamera-Anker mit Delta-Nachführung |
+| Browser-Speicher knapp bei Millionen Sternen | eine zweite Nachschlagetabelle über alle 19-stelligen IDs | Suche statt Tabelle (nur bei Klicks nötig), HR-Diagramm zeichnet eine Stichprobe – Spitze von 3,2 auf 2,7 GB, Start von bis zu 3,2 auf 0,9 GB |
 | Hover kostete mit der Sternzahl wachsend Zeit | CPU projizierte alle Sterne pro Mausbewegung | GPU-Color-Picking (8,5× schneller bei 226 000 Sternen) |
 
 ---
@@ -337,7 +338,7 @@ gaia-scanner/
 │   ├── binaer.py             spaltenweises Binärformat
 │   ├── static/               gebaute Oberfläche (wird mitgeliefert)
 │   └── frontend/src/         karte.ts (GLSL) · picking.ts · belichtung.ts · kamera.ts · galaxis.ts · panel.ts …
-├── tests/                    111 pytest-Tests (ohne Internet)
+├── tests/                    114 pytest-Tests (ohne Internet)
 └── docs/                     Projektseite (GitHub Pages) + Screenshots
 ```
 
@@ -347,7 +348,7 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 111 Tests, ohne Internet
+python -m pytest -v                 # 114 Tests, ohne Internet
 
 cd webapp/frontend                  # Oberfläche (Node.js 18+)
 npm install
@@ -396,6 +397,12 @@ Kommandozeile ohne Oberfläche: `python main.py --demo` (Probelauf) · `python m
 
 ---
 
+## Entstehung
+
+Entwickelt mit KI-Unterstützung (Claude Code). Anforderungen, Prioritäten und die Tests an echten Daten kamen von mir; große Teile des Codes hat die KI geschrieben.
+
+---
+
 ## English summary
 
 **Gaia Scanner** is a decoupled full-stack platform for exploring ESA Gaia DR3/DR4 in an interactive 3D Milky Way and screening stars for anomalies — infrared excess as a possible waste-heat signature, hidden companions, high-velocity and HR-diagram outliers — with automated false-positive vetting (Gaia, AllWISE, 2MASS, SIMBAD) and the most likely natural explanation for every hit.
@@ -403,7 +410,8 @@ Kommandozeile ohne Oberfläche: `python main.py --demo` (Probelauf) · `python m
 - **Data engineering:** async TAP/UWS jobs with server-side abort · HEALPix tiling via `source_id` integer ranges · multi-catalog crossmatch in one ADQL query (AllWISE, 2MASS, Bailer-Jones, DR4→DR3 bridge) · Parquet + DuckDB with window-function dedup, schema evolution and deterministic SplitMix64 sampling · lossless 64-bit columnar binary transport.
 - **Science:** robust z-scores (median/MAD) per colour bin · epicycle orbit model mirrored in Python, TypeScript and GLSL (±1 Gyr) · TESS TOI matching with proper-motion epoch propagation · batched ADQL vetting incl. `CONTAINS` neighbour search.
 - **Graphics:** custom GLSL pipeline · GPU colour picking (8.5× faster than CPU at 226k stars, near-constant cost) · density-based auto-exposure with Khronos PBR Neutral tone mapping · camera anchors for stable time-lapse videos.
-- **Quality:** 111 pytest + 8 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
+- **Quality:** 114 pytest + 8 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
+- **How it was built:** developed with AI assistance (Claude Code); requirements, priorities and testing against real data were mine, large parts of the code were written by the AI.
 
 ---
 

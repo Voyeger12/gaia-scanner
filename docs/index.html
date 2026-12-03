@@ -68,11 +68,12 @@
 
 <main class="breite">
   <section class="held">
-    <i>v2 · ESA Gaia DR3/DR4 · AllWISE · VizieR · NASA Exoplanet Archive · Open Source (MIT)</i>
+    <i>v2 · ESA Gaia DR3/DR4 · AllWISE · 2MASS · galpy · NASA Exoplanet Archive · Open Source (MIT)</i>
     <h1>Die Milchstraße in 3D –<br />mit einer skeptischen Suche nach Technosignaturen</h1>
     <p class="einleitung">Gaia Scanner zeigt echte Messungen der ESA-Raumsonde Gaia als interaktive Karte, sucht mit vier Detektoren
       nach statistischen Auffälligkeiten (z. B. Infrarot-Überschuss, wie ihn die Abwärme einer Dyson-Sphäre erzeugen würde) –
-      und prüft jeden Treffer automatisch auf die wahrscheinlichste natürliche Erklärung.</p>
+      und prüft jeden Treffer automatisch auf die wahrscheinlichste natürliche Erklärung. Für einzelne Sterne rechnet es die genaue
+      Bahn durch die Milchstraße, prüft, ob Nachbarn gravitativ gebunden sind, und zeigt Gaias eigene Doppelstern-Bahnen.</p>
     <div class="knoepfe">
       <a class="knopf haupt" href="https://github.com/Voyeger12/gaia-scanner/archive/refs/heads/main.zip">Download (ZIP)</a>
       <a class="knopf" href="https://github.com/Voyeger12/gaia-scanner">Quellcode auf GitHub</a>
@@ -96,7 +97,8 @@
   <div class="raster">
     <div class="zelle"><b>Galaxis-Karte</b><span>Gaia DR3 oder DR4 (oder Demo mit identischen Funktionen), Mittelpunkt Sonne oder Sgr A*, alle geladenen Sterne gleichzeitig (Lasttest: 4,9 Mio.).</span></div>
     <div class="zelle"><b>Mehr Wellenlängen</b><span>AllWISE W1–W4, 2MASS J/H/Ks, Bailer-Jones-Entfernungen und TESS-Planetenkandidaten am Ort jedes Sterns.</span></div>
-    <div class="zelle"><b>Vier Detektoren</b><span>Infrarot-Überschuss (WISE), unsichtbare Begleiter (RUWE), Schnellläufer, HR-Diagramm-Sonderlinge – jeweils mit natürlicher Erklärung.</span></div>
+    <div class="zelle"><b>Vier Detektoren</b><span>Infrarot-Überschuss (Ks − W3), unsichtbare Begleiter (RUWE je Helligkeit), Schnellläufer (gegen den lokalen Ruhestandard), seltene Sterne im HR-Diagramm – jeweils mit natürlicher Erklärung.</span></div>
+    <div class="zelle"><b>Gravitation</b><span>Genaue Bahn eines Sterns über ±500 Mio. Jahre (galpy, McMillan 2017), dünne/dicke Scheibe oder Halo (Bensby 2014), gebundene Doppelsterne (El-Badry 2021), Gaias eigene Doppelstern-Bahnen.</span></div>
     <div class="zelle"><b>Kandidaten-Prüfung</b><span>SIMBAD-Typ, ausgedehnte WISE-Quelle, mehrdeutige Zuordnung, Signalstärke, helle Nachbarn, Gaia-Klassifikation, 2MASS-Gegenprobe – plus Status und Notizen.</span></div>
     <div class="zelle"><b>Kosmische Zeitachse</b><span>±300 000 Jahre geradlinig oder ±1 Mrd. Jahre im Bahnmodell; Kamera mitfliegen, mitdrehen (Video) oder fest.</span></div>
     <div class="zelle"><b>Stern-Werkzeuge</b><span>Mitbeweger finden (mit Zufalls-Kontrollprobe), Lasso-Auswahl mit HR-Diagramm und CSV, freies Einfärben, Fokus unter der Maus.</span></div>
@@ -112,16 +114,21 @@
     <div class="zelle"><b>Binärer Transport</b><span>Spaltenweise, 8-Byte-ausgerichtet; der Browser legt <code>Float32Array</code>/<code>BigInt64Array</code> direkt auf den Puffer. 19-stellige IDs verlustfrei – mit Regressionstest über die ganze Kette.</span></div>
     <div class="zelle"><b>Bahnmodell auf der GPU</b><span>Epizykel-Näherung (L<sub>z</sub>, R<sub>g</sub>, κ² = 2Ω²(1 + dln v/dln R) bei leicht fallender Rotationskurve, vertikale Schwingung um die gekippte Mittelebene) identisch in Python, TypeScript und GLSL – Zeitreise über ±1 Mrd. Jahre ohne CPU-Last.</span></div>
     <div class="zelle"><b>TESS mit Epochen-Korrektur</b><span>Gaia-Position mit der Eigenbewegung auf J2000 zurückgerechnet, Haversine-Abgleich innerhalb 2″ – ohne Korrektur läge ein schneller Stern nach 16 Jahren 16″ daneben.</span></div>
+    <div class="zelle"><b>Bahnintegration</b><span>galpy integriert die Bewegungsgleichung im Potential von McMillan (2017); Ergebnis in Kartenkoordinaten, gegen astropy geprüft (10⁻¹² pc). Hintergrund-Rechnung mit Zwischenspeicher.</span></div>
+    <div class="zelle"><b>Gebunden-Prüfung</b><span>Parallaxe gleich (3σ), Tempo-Unterschied bei gemeinsamer Entfernung &lt; √(2GM/s), Gezeitenradius – mit Perspektiven-Korrektur. Gegenprobe GJ 338 A/B: 103 AE, gebunden.</span></div>
+    <div class="zelle"><b>Seltenheit statt σ</b><span>HR-Ausreißer über die lokale Dichte im Farben-Helligkeits-Diagramm (k-d-Baum, <code>scipy</code>): 12 642 → 494 Treffer auf denselben 925 734 Sternen.</span></div>
     <div class="zelle"><b>Robuste Statistik &amp; Vetting</b><span>z = (x − Median)/(1,4826·MAD) je Farbklasse; Prüfung mit zwei gebündelten ADQL-Abfragen (u. a. <code>CONTAINS(POINT, CIRCLE)</code>-Nachbarsuche) und SIMBAD, Rangfolge Artefakt &gt; natürlich &gt; unvollständig &gt; ungeklärt.</span></div>
     <div class="zelle"><b>GPU-Color-Picking</b><span>21×21-Pixel-Ausschnitt per <code>setViewOffset</code>, ID = <code>gl_VertexID</code> als 24-Bit-Farbe, ein <code>readPixels</code>. Gemessen: 0,34 ms statt 2,89 ms bei 226 000 Sternen, Aufwand nahezu konstant.</span></div>
     <div class="zelle"><b>Belichtung &amp; Tone Mapping</b><span>Bildschirm-Raster, Leuchtfläche je Zelle aus einer Stichprobe, 97-%-Quantil → Helligkeit pro Stern; Khronos-PBR-Neutral erhält die Farbe in dichten Gebieten. Detektor-Ringe als eigener Durchgang auf denselben GPU-Puffern.</span></div>
     <div class="zelle"><b>Kamera-Anker</b><span>Für Videos: Die Kamera dreht mit dem Umlauf um das Zentrum mit, der Anker steht still im Bild; eigene Kamerabewegungen bleiben als Versatz erhalten.</span></div>
-    <div class="zelle"><b>Qualität</b><span>130 pytest- + 20 Vitest-Tests (Physik-Invarianten, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
+    <div class="zelle"><b>Qualität</b><span>155 pytest- + 25 Vitest-Tests (Physik-Invarianten, Bahnen Python ↔ TypeScript, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
   </div>
   <p class="hinweis" style="margin-top:12px">Ausführlich mit Architektur-Diagramm: <a href="https://github.com/Voyeger12/gaia-scanner#technischer-deep-dive">Technischer Deep Dive im README</a>.</p>
 
   <h2 id="bilder"><i>03</i>Bilder</h2>
   <div class="galerie">
+    <figure><img class="bild" src="bilder/09_bahn_galpy.png" alt="Genaue Bahn eines Sterns mit galpy" loading="lazy" /><figcaption>Echte DR3-Daten: galpy-Bahn von BD+13 4571 über ±500 Mio. Jahre als Rosette um Sgr A*, mit Population nach Bensby.</figcaption></figure>
+    <figure><img class="bild" src="bilder/10_doppelstern_bahn.png" alt="Gaia-Doppelsternbahn" loading="lazy" style="max-height:640px;width:auto" /><figcaption>Gaias eigene Doppelstern-Bahn: 1 164 Tage, 0,84 + 0,78 Sonnenmassen – die Erklärung für RUWE 51.</figcaption></figure>
     <figure><img class="bild" src="bilder/04_kosmische_zeitachse.png" alt="Kosmische Zeitachse nach 250 Millionen Jahren" loading="lazy" /><figcaption>Kosmische Zeitachse: +250 Mio. Jahre – Sterngruppen werden durch die differentielle Rotation zu Bögen.</figcaption></figure>
     <figure><img class="bild" src="bilder/06_kandidaten_pruefung.png" alt="Kandidaten-Prüfung" loading="lazy" /><figcaption>Kandidaten-Prüfung: Treffer, natürliche Erklärung, Einzelprüfungen, Entscheidung.</figcaption></figure>
     <figure><img class="bild" src="bilder/03_plejaden.png" alt="Infotafel der Plejaden" loading="lazy" /><figcaption>Objekt-Infotafel: die Plejaden aus dem Katalog von Hunt &amp; Reffert (2023).</figcaption></figure>
@@ -148,11 +155,11 @@
   <h2><i>05</i>Quellen</h2>
   <p style="color:var(--text-2);font-size:14px">Daten: ESA Gaia (DPAC), NASA WISE/AllWISE, Bailer-Jones et al. 2021, Hunt &amp; Reffert 2023, Harris (2010),
     Reid et al. 2019, ATNF-Pulsarkatalog, NASA Exoplanet Archive, SIMBAD/VizieR (CDS Strasbourg). Methode angelehnt an Project Hephaistos
-    (Suazo et al. 2024). Vollständige Zitierhinweise im <a href="https://github.com/Voyeger12/gaia-scanner#quellen-und-zitierhinweise">README</a>.</p>
+    (Suazo et al. 2024). Bahnen: galpy (Bovy 2015), McMillan (2017), Bensby et al. (2014); Doppelsterne: El-Badry et al. (2021), Gaia NSS (Arenou et al. 2023). Vollständige Zitierhinweise im <a href="https://github.com/Voyeger12/gaia-scanner#quellen-und-zitierhinweise">README</a>.</p>
 </main>
 
 <footer>
-  <div class="breite">Gaia Scanner · Open Source (MIT) · Lern- und Hobbyprojekt, nicht mit der ESA verbunden. Entwickelt mit KI-Unterstützung (Claude Code). Screenshots zeigen Demo-Daten und öffentliche Kataloge.</div>
+  <div class="breite">Gaia Scanner · Open Source (MIT) · Lern- und Hobbyprojekt, nicht mit der ESA verbunden. Entwickelt mit KI-Unterstützung (Claude Code). Screenshots zeigen Demo-Daten, öffentliche Kataloge und echte Gaia-DR3-Messungen.</div>
 </footer>
 </body>
 </html>

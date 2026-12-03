@@ -11,7 +11,8 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-130%20pytest%20%2B%2020%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-155%20pytest%20%2B%2025%20Vitest-f2a93b)
+![galpy](https://img.shields.io/badge/galpy-Bahnintegration-6a5acd)
 
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
@@ -46,13 +47,13 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td align="center" width="16%"><h3>4,9 Mio.</h3>Sterne gleichzeitig in WebGL, ~150 Bilder/s<br><sub>Lasttest, künstliche Daten</sub></td>
 <td align="center" width="16%"><h3>0,34 ms</h3>GPU-Picking pro Mausbewegung<br><sub>CPU vorher: 2,89 ms</sub></td>
 <td align="center" width="16%"><h3>±1 Mrd. J.</h3>Zeitreise im Bahnmodell, berechnet im Vertex-Shader</td>
-<td align="center" width="16%"><h3>1,5 s</h3>vier Detektoren über 388 750 Sterne</td>
+<td align="center" width="16%"><h3>12 642 → 494</h3>HR-Fehlalarme nach Methodenwechsel<br><sub>dieselben 925 734 echten Sterne</sub></td>
 <td align="center" width="16%"><h3>137 397 → 266</h3>DR4-Qualitätsfilter, empirisch bestimmt<br><sub>Sterne in 10 pc</sub></td>
-<td align="center" width="16%"><h3>150</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
+<td align="center" width="16%"><h3>180</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
 </tr>
 </table>
 
-**Was dahintersteckt, in vier Sätzen:** Eine eigene Daten-Pipeline lädt den Himmel in 192 HEALPix-Kacheln asynchron aus dem ESA-Archiv – abbrechbar, fortsetzbar, mit Crossmatch zu AllWISE, 2MASS und Bailer-Jones-Entfernungen. Die Kacheln liegen als Parquet-Dateien vor und werden mit DuckDB gefiltert, dedupliziert und deterministisch ausgedünnt. Ein spaltenweises Binärformat bringt die Sterne verlustfrei (19-stellige IDs als 64-Bit-Ganzzahlen) in den Browser, wo eigene GLSL-Shader jede Sternbahn im Epizykel-Modell berechnen. Vier Detektoren mit robuster Statistik markieren Auffälligkeiten, und eine automatische Prüfung mit Gaia-, AllWISE-, 2MASS- und SIMBAD-Daten sortiert Fehlalarme aus.
+**Was dahintersteckt, in vier Sätzen:** Eine eigene Daten-Pipeline lädt den Himmel in 192 HEALPix-Kacheln asynchron aus dem ESA-Archiv – abbrechbar, fortsetzbar, mit Crossmatch zu AllWISE, 2MASS und Bailer-Jones-Entfernungen. Die Kacheln liegen als Parquet-Dateien vor und werden mit DuckDB gefiltert, dedupliziert und deterministisch ausgedünnt. Ein spaltenweises Binärformat bringt die Sterne verlustfrei (19-stellige IDs als 64-Bit-Ganzzahlen) in den Browser, wo eigene GLSL-Shader jede Sternbahn im Epizykel-Modell berechnen. Vier Detektoren mit robuster Statistik markieren Auffälligkeiten, und eine automatische Prüfung mit Gaia-, AllWISE-, 2MASS- und SIMBAD-Daten sortiert Fehlalarme aus. Für einzelne Sterne kommt die Gravitation dazu: numerische Bahnen im Milchstraßen-Potential (galpy, McMillan 2017), die Prüfung, ob zwei Sterne aneinander gebunden sind, und Gaias eigene Doppelstern-Bahnen.
 
 ---
 
@@ -85,17 +86,20 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Wissenschaftliche Methodik**
-- Robuste z-Werte (Median/MAD) je Farbklasse statt Mittelwert/σ
+- Numerische Bahnen mit **galpy** im Potential McMillan (2017), Einordnung nach Bensby et al. (2014)
+- Gebunden-Prüfung weiter Doppelsterne (El-Badry et al. 2021) mit Perspektiven-Korrektur
+- HR-Ausreißer über **Seltenheit** im Diagramm (k-d-Baum) statt σ-Abstand – 25× weniger Fehlalarme
+- Parallaxen-Nullpunkt (Lindegren 2021) und Staubkorrektur (GSP-Phot)
 - Positionsabgleich mit Eigenbewegungs-Rückrechnung (TESS, J2000)
 - Falsch-Positiv-Prüfung: zwei gebündelte ADQL-Abfragen + SIMBAD
-- 2MASS-Gegenprobe (Ks − W3) gegen W1-Messfehler
+- Infrarot über Ks − W3 (2MASS), unabhängig von W1-Messfehlern
 - Feste Urteils-Rangfolge, ehrlich „unvollständig“, wenn Daten fehlen
 
 </td>
 <td width="50%" valign="top">
 
 **Qualität & Betrieb**
-- 130 pytest- + 20 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
+- 155 pytest- + 25 Vitest-Tests, u. a. simuliertes Archiv und Bahnen Python ↔ TypeScript auf < 1 cm
 - CI-Matrix Ubuntu/Windows × Python 3.10/3.12 + Frontend-Build
 - Verlustfreie 64-Bit-IDs mit Regressionstest über die ganze Kette
 - Zugangsdaten nur lokal, Passwort nie geloggt (per Test geprüft)
@@ -181,6 +185,9 @@ flowchart LR
 - **Staubkorrektur (interstellare Extinktion).** A_G und E(BP−RP) aus Gaias eigener Sternanalyse (GSP-Phot) werden mitgeladen bzw. in ältere Kacheln nachgetragen; der HR-Vergleich und die Farbklassen des Infrarot-Detektors arbeiten mit M_G − A_G und (BP−RP) − E(BP−RP). Ohne Wert bleibt ein Stern unkorrigiert.
 - **Analytisches Bahnmodell (Epizykel-Näherung, Binney & Tremaine).** Je Stern: Drehimpuls L_z, Führungszentrum R_g aus R_g · v_c(R_g) = |L_z| mit leicht fallender Rotationskurve v_c(R) = 236,3 km/s − 1,7 km/s/kpc · (R − R₀) (Eilers et al. 2019), Ω = v_c / R_g, Epizykelfrequenz κ² = 2Ω²(1 + dln v_c / dln R), Amplituden a = R − R_g und b = v_R / κ, tangentiale Auslenkung mit γ = 2Ω/κ, vertikale Frequenz ν(R) = ν⊙ · exp(−(R_g − R₀) / 2h_R). Stabilitäts-Rückfall auf Kreisbahnen bei großen Amplituden oder R_g < 1 kpc. Sonnenbewegung in sich stimmig: 248,5 km/s in Drehrichtung aus der Eigenbewegung von Sgr A\* (Reid & Brunthaler 2020) = v_c + 12,2 km/s Eigenbewegung (Schönrich et al. 2010). Die vertikale Schwingung läuft um die **wahre Mittelebene** (durch Sgr A\*, z⊙ unter der Sonne, ~0,1° gegen b = 0 gekippt). Tests prüfen Invarianten: Position bei t = 0 exakt, Kreisbahnen bleiben Kreise, Sonnenumlauf ≈ 225 Mio. Jahre, Exzentrizität der Sonnenbahn ≈ 0,06, vertikale Periode ≈ 85 Mio. Jahre, und dass TypeScript dieselben Bahnen liefert wie Python (Abweichung < 1 cm nach 333 Mio. Jahren).
 - **Dieselben Formeln auf drei Ebenen:** Python (Referenz + Tests), TypeScript (Bahnparameter beim Laden) und **GLSL** (Position je Stern und Bild im Vertex-Shader).
+- **Numerische Bahnintegration für einzelne Sterne** (`physik.integriere_bahn`): Die schnelle Epizykel-Näherung bewegt Millionen Sterne gleichzeitig; für die *genaue* Bahn eines Sterns integriert [galpy](https://www.galpy.org) (Bovy 2015) die Bewegungsgleichung im Massenmodell von McMillan (2017) – Scheiben, Bulge, Gas, dunkler Halo. Ergebnis in Kartenkoordinaten (Ruhesystem der Milchstraße, sonnenzentriert), geprüft gegen eine unabhängige astropy-Transformation (Abweichung bei t = 0: 10⁻¹² pc). Läuft im Hintergrund mit Zwischenspeicher; nutzt galpys C-Integrator, wo er lädt, sonst `odeint`.
+- **Kinematische Population** (Bensby et al. 2014): Wahrscheinlichkeit für dünne Scheibe, dicke Scheibe, Halo und Hercules-Strom aus der 3D-Geschwindigkeit gegen den lokalen Ruhestandard.
+- **Gravitativ gebunden?** (`physik.gebunden_pruefung`, nach El-Badry et al. 2021): gleiche Parallaxe (3σ), Tempo-Unterschied quer zur Blickrichtung bei *gemeinsamer* Entfernung kleiner als die Fluchtgeschwindigkeit √(2GM/s), Abstand innerhalb des Gezeitenradius (Jiang & Tremaine 2010). Die **Perspektive** wird herausgerechnet: Zwei Sterne mit identischer 3D-Bewegung zeigen 1° auseinander verschiedene Eigenbewegungen – naiv wären das 0,6 km/s, fast fünfmal die Fluchtgeschwindigkeit (Test). Massen grob aus M_G (Pecaut & Mamajek 2013).
 - **Crossmatch mit Epochen-Korrektur (TESS).** Die TOI-Tabelle hat keine Gaia-ID. Die Gaia-Position (Epoche 2016,0; DR4: 2017,5) wird mit der Eigenbewegung auf J2000 zurückgerechnet (μα\* korrekt durch cos δ geteilt) und per Haversine-Abstand (numerisch stabil, mit Deklinations-Vorfilter) innerhalb 2″ zugeordnet. Ohne Korrektur läge ein Stern mit 1″/Jahr nach 16 Jahren 16″ daneben – als Test festgehalten.
 
 </details>
@@ -190,7 +197,7 @@ flowchart LR
 
 <br>
 
-**Vier unabhängige Detektoren** (`scanner/detektoren.py`) – Ergebnis als Bitmaske je Stern, Mehrfachtreffer separat. Überall robuste z-Werte: **z = (x − Median) / (1,4826 · MAD)** je BP−RP-Farbklasse (0,25 mag, mindestens 20 Sterne) – Ausreißer verschieben die Referenz nicht, obwohl genau sie gesucht werden.
+**Vier unabhängige Detektoren** (`scanner/detektoren.py`) – Ergebnis als Bitmaske je Stern, Mehrfachtreffer separat. Vergleichswerte als robuste z-Werte: **z = (x − Median) / (1,4826 · MAD)** je BP−RP-Farbklasse (0,25 mag, mindestens 20 Sterne) – Ausreißer verschieben die Referenz nicht, obwohl genau sie gesucht werden.
 
 | Detektor | Kriterium | Wahrscheinlichste natürliche Erklärung |
 |---|---|---|
@@ -264,8 +271,8 @@ flowchart LR
 
 <br>
 
-- **130 pytest-Tests:** Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
-- **20 Vitest-Tests:** Picking-Kodierung, Belichtung, Helligkeitsregler, Kamera-Anker.
+- **155 pytest-Tests:** Bahnen (galpy gegen astropy, Sonnenbahn), Gebunden-Prüfung samt Perspektive, Detektor-Methoden, Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
+- **25 Vitest-Tests:** Bahnmodell identisch zu Python (< 1 cm nach 333 Mio. Jahren), Picking-Kodierung, Belichtung, Werkzeuge.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 und ein Frontend-Job mit Typprüfung, Tests und Produktions-Build.
 - **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), Passwort weder geloggt noch zurückgegeben (getestet). Filterwerte als SQL-Parameter, Spaltennamen nur aus einer Positivliste, Eingaben mit Pydantic validiert.
 - **Betrieb:** `start.bat`/`start.sh` legen die virtuelle Umgebung an, prüfen die Python-Version und öffnen den Browser. Eine Demo-Galaxis (Anomalien, Demo-TESS-Kandidaten, 2MASS-Werte) verhält sich in allen Funktionen wie echte Daten.
@@ -294,6 +301,12 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
 | Kamera „verlor“ den Stern auf der Zeitachse | Nachladen beim Zoomen setzte das Folgen zurück | Folgen über die Gaia-Nummer, Kamera-Anker mit Delta-Nachführung |
 | Browser-Speicher knapp bei Millionen Sternen | eine zweite Nachschlagetabelle über alle 19-stelligen IDs | Suche statt Tabelle (nur bei Klicks nötig), HR-Diagramm zeichnet eine Stichprobe – Spitze von 3,2 auf 2,7 GB, Start von bis zu 3,2 auf 0,9 GB |
 | Hover kostete mit der Sternzahl wachsend Zeit | CPU projizierte alle Sterne pro Mausbewegung | GPU-Color-Picking (8,5× schneller bei 226 000 Sternen) |
+| 12 642 „HR-Sonderlinge“ (1,4 %) bei einer 5σ-Schwelle | die Verteilung hat schwere Ränder: Doppelstern-Band, Riesen, Unterzwerge sind *normal*, liegen aber weit vom Median | Seltenheit im Diagramm (k-d-Baum) statt σ-Abstand → 494 |
+| Neue Dichte-Methode meldete bei kleinen Stichproben fast alles | feste Nachbarzahl hängt von der Zahl geladener Sterne ab | Grenze relativ zur Stichprobe (3 pro Million), Untergrenze für seltene Paare; σ-Methode unter 20 000 Sternen |
+| Bekannter Doppelstern GJ 338 A/B fehlte unter den Mitbewegern | seine Bahnbewegung (3,2 km/s) lag über der Tempo-Grenze für Sternhaufen | gebundene Partner erscheinen unabhängig von der Grenze |
+| Sonne pendelte im Bahnmodell zu weit | Kreisgeschwindigkeit (230) und Sonnentempo (245 km/s) stammten aus verschiedenen Quellen | stimmiges Paar aus Reid & Brunthaler 2020 + Schönrich 2010; Exzentrizität 0,07 → 0,06 |
+| Ein Testlauf rechnete Kacheln des **echten** Katalogs um | ein Test startete die App mit der echten Konfiguration, die Kataloge beim Start pflegt | Tests laufen nur noch in Wegwerf-Ordnern |
+| galpys C-Teil lädt unter Windows nicht | mitgelieferte GSL-Bibliothek nicht ladbar (Fehler 126) | automatischer Rückfall auf `odeint`, Rechnung im Hintergrund mit Zwischenspeicher |
 
 ---
 
@@ -312,9 +325,13 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
 <td width="50%"><img src="docs/bilder/05_planetensystem.png" alt="Planetensystem"><br><b>Planetensysteme</b> – anklickbare Planeten (Bahnen schematisch)</td>
 <td width="50%"><img src="docs/bilder/07_filter.png" alt="Filter"><br><b>Filter</b> – Vorlagen, Schichten, Wertebereiche, Detektor-Treffer</td>
 </tr>
+<tr>
+<td width="50%"><img src="docs/bilder/09_bahn_galpy.png" alt="Genaue Bahn eines Sterns mit galpy"><br><b>Bahn im Milchstraßen-Potential</b> – BD+13 4571 (echte DR3-Daten): galpy-Bahn über ±500 Mio. Jahre als Rosette um Sgr A*, Kennzahlen und Population nach Bensby</td>
+<td width="50%"><img src="docs/bilder/10_doppelstern_bahn.png" alt="Gaia-Doppelsternbahn in der Infotafel" width="60%"><br><b>Gaias eigene Doppelstern-Bahn</b> – 1 164 Tage Umlauf, Massen 0,84 + 0,78 M☉: erklärt den RUWE von 51</td>
+</tr>
 </table>
 
-<sub>Alle Screenshots zeigen die Demo-Galaxis (künstliche Sterne) mit echten, öffentlichen Objektkatalogen.</sub>
+<sub>Bilder 01–08 zeigen die Demo-Galaxis mit echten, öffentlichen Objektkatalogen; 09–10 echte Gaia-DR3-Daten.</sub>
 
 ---
 
@@ -366,7 +383,7 @@ gaia-scanner/
 ├── config.toml               alle Einstellungen (DR3) · config_dr4.toml (DR4)
 ├── scanner/                  Domäne – ohne HTTP, gut testbar
 │   ├── archiv.py             EINZIGES Modul mit Netzwerkzugriff (Gaia, VizieR, NASA, SIMBAD)
-│   ├── physik.py             Koordinaten, Kinematik, robuste Statistik, Epizykel, Crossmatch
+│   ├── physik.py             Koordinaten, Kinematik, Statistik, Epizykel, galpy-Bahnen, Bindung, Crossmatch
 │   ├── detektoren.py         die vier Detektoren
 │   ├── pruefung.py           Regeln der Falsch-Positiv-Prüfung
 │   ├── kacheln.py            HEALPix-Kacheln über die source_id
@@ -379,8 +396,8 @@ gaia-scanner/
 │   ├── pruefliste.py         Prüfliste (SQLite) + Prüfläufe
 │   ├── binaer.py             spaltenweises Binärformat
 │   ├── static/               gebaute Oberfläche (wird mitgeliefert)
-│   └── frontend/src/         karte.ts (GLSL) · picking.ts · belichtung.ts · kamera.ts · galaxis.ts · panel.ts …
-├── tests/                    130 pytest-Tests (ohne Internet)
+│   └── frontend/src/         karte.ts (GLSL) · bahn.ts · bahnanzeige.ts · picking.ts · belichtung.ts · panel.ts …
+├── tests/                    155 pytest-Tests (ohne Internet)
 └── docs/                     Projektseite (GitHub Pages) + Screenshots
 ```
 
@@ -390,11 +407,11 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 130 Tests, ohne Internet
+python -m pytest -v                 # 155 Tests, ohne Internet
 
 cd webapp/frontend                  # Oberfläche (Node.js 18+)
 npm install
-npm test                            # 20 Vitest-Tests
+npm test                            # 25 Vitest-Tests
 npm run dev                         # Entwicklungsserver (zusätzlich: python -m webapp)
 npm run build                       # Typprüfung + Build nach webapp/static/
 ```
@@ -413,6 +430,7 @@ Kommandozeile ohne Oberfläche: `python main.py --demo` (Probelauf) · `python m
 | `start.bat` meldet Fehler | Python 3.10+ mit *„Add to PATH“* installieren, `.venv` löschen, neu starten. |
 | Objektkataloge fehlen | VizieR kurz nicht erreichbar – Spiegelserver werden probiert, sonst alle 10 Minuten erneut. |
 | Ältere Kacheln ohne 2MASS | Kacheln aus der Zeit vor 2MASS zeigen „–“; neu geladene Kacheln enthalten J/H/Ks. |
+| „Bahn berechnen“ dauert ~25 s | galpys C-Teil lädt auf diesem Rechner nicht (Windows); das Ergebnis wird gespeichert, der zweite Aufruf ist sofort da. |
 
 </details>
 
@@ -422,7 +440,9 @@ Kommandozeile ohne Oberfläche: `python main.py --demo` (Probelauf) · `python m
 
 - Gaia sieht nur **~1 % der Sterne der Milchstraße**; genaue Entfernungen gibt es nur in einer „Blase“ von einigen tausend Lichtjahren. Die andere Seite der Galaxis liegt hinter Staub.
 - Das **Schema der Milchstraße** (Spiralarme, Balken) ist ein **Modell zur Orientierung, keine Messung**. Gemessene Spiralarme zeigen die Maser.
-- Das **Bahnmodell** kennt keine Spiralarme, keinen Balken, keine Störungen; für Halo-Sterne ist es ungenau. Es zeigt das Prinzip, keine exakte Vorhersage.
+- Das **Bahnmodell der Karte** (Epizykel) ist eine Näherung für Scheibensterne. Die **genaue Bahn** (galpy) gilt für jeden Stern, das Potential von McMillan (2017) ist aber ebenfalls achsensymmetrisch: Balken, Spiralarme und Begegnungen mit Gaswolken fehlen. Fehlt die Radialgeschwindigkeit, ist die Bahn nur *eine* Möglichkeit.
+- **Gebunden** heißt: mit den Messwerten verträglich. Die Massen sind grob geschätzt (±15 %), sehr weite Paare können Zufallsbegegnungen sein.
+- Gaias **Doppelstern-Lösungen** mit dunklem, schwerem Begleiter erweisen sich bei Nachbeobachtung oft als fehlerhaft – die App sagt das dazu.
 - WISE ist **unscharf** (6–12″): Infrarot-Licht von Nachbarn oder Hintergrundgalaxien kann einem Stern zugeschrieben werden – genau dafür gibt es die Prüfung.
 - Lern- und Hobbyprojekt, **nicht mit der ESA verbunden**.
 
@@ -437,6 +457,9 @@ Kommandozeile ohne Oberfläche: `python main.py --demo` (Probelauf) · `python m
 - **Exoplaneten:** NASA Exoplanet Archive (Caltech/IPAC). **Objektnamen:** SIMBAD und Sesame, CDS Strasbourg.
 - **Qualität der Astrometrie:** Rybizki et al. 2022, MNRAS 510, 2597 (`fidelity_v2`).
 - **Methode Infrarot-Überschuss:** angelehnt an *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695. **Bahnmodell:** Binney & Tremaine, *Galactic Dynamics*.
+- **Bahnen:** galpy – Bovy 2015, ApJS 216, 29; Potential McMillan 2017, MNRAS 465, 76; Rotationskurve Eilers et al. 2019, ApJ 871, 120; Sonnenbewegung Schönrich et al. 2010, MNRAS 403, 1829 und Reid & Brunthaler 2020, ApJ 892, 39. **Populationen:** Bensby et al. 2014, A&A 562, A71.
+- **Weite Doppelsterne:** El-Badry et al. 2021, MNRAS 506, 2269; Gezeitenradius Jiang & Tremaine 2010, MNRAS 401, 977; Massen nach Pecaut & Mamajek 2013, ApJS 208, 9. **Gaia-Doppelsternbahnen:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
+- **Parallaxen-Nullpunkt:** Lindegren et al. 2021, A&A 649, A4. **Staubwerte (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.
 
 ---
 
@@ -451,9 +474,9 @@ Entwickelt mit KI-Unterstützung (Claude Code). Anforderungen, Prioritäten und 
 **Gaia Scanner** is a decoupled full-stack platform for exploring ESA Gaia DR3/DR4 in an interactive 3D Milky Way and screening stars for anomalies — infrared excess as a possible waste-heat signature, hidden companions, high-velocity and HR-diagram outliers — with automated false-positive vetting (Gaia, AllWISE, 2MASS, SIMBAD) and the most likely natural explanation for every hit.
 
 - **Data engineering:** async TAP/UWS jobs with server-side abort · HEALPix tiling via `source_id` integer ranges · multi-catalog crossmatch in one ADQL query (AllWISE, 2MASS, Bailer-Jones, DR4→DR3 bridge) · Parquet + DuckDB with window-function dedup, schema evolution and deterministic SplitMix64 sampling · lossless 64-bit columnar binary transport.
-- **Science:** robust z-scores (median/MAD) per colour bin · epicycle orbit model mirrored in Python, TypeScript and GLSL (±1 Gyr) · TESS TOI matching with proper-motion epoch propagation · batched ADQL vetting incl. `CONTAINS` neighbour search.
+- **Science:** numerical orbit integration with **galpy** in the McMillan (2017) potential plus Bensby (2014) population membership · wide-binary boundness test (El-Badry 2021) with perspective correction · CMD outliers by k-d-tree local density instead of σ-clipping (12,642 → 494 false alarms on the same 925,734 stars) · Ks−W3 infrared excess · Lindegren (2021) parallax zero-point and GSP-Phot extinction · Gaia DR3 binary orbits (`nss_two_body_orbit`) · epicycle model mirrored in Python, TypeScript and GLSL (±1 Gyr) · TESS TOI matching with proper-motion epoch propagation · batched ADQL vetting.
 - **Graphics:** custom GLSL pipeline · GPU colour picking (8.5× faster than CPU at 226k stars, near-constant cost) · density-based auto-exposure with Khronos PBR Neutral tone mapping · camera anchors for stable time-lapse videos.
-- **Quality:** 130 pytest + 20 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
+- **Quality:** 155 pytest + 25 Vitest tests (incl. galpy vs. astropy and Python vs. TypeScript orbit agreement < 1 cm), CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
 - **How it was built:** developed with AI assistance (Claude Code); requirements, priorities and testing against real data were mine, large parts of the code were written by the AI.
 
 ---

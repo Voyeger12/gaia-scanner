@@ -54,6 +54,24 @@ def tmass_verbindung(konfig_abfrage: dict, dr3_schluessel: str) -> tuple[list[st
     return spalten, join
 
 
+def fidelity_verbindung(konfig_abfrage: dict, dr3_schluessel: str) -> tuple[list[str], str]:
+    """Spalte + JOIN-Text für den Vertrauenswert der Messung. Leer, wenn nicht konfiguriert."""
+    tabelle = str(konfig_abfrage.get("fidelity_tabelle", "")).strip()
+    if not tabelle:
+        return [], ""
+    return (["q.fidelity_v2 AS fidelity"],
+            f"\nLEFT OUTER JOIN {tabelle} AS q ON {dr3_schluessel} = q.source_id")
+
+
+def baue_fidelity_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
+    """Nur die Vertrauenswerte EINER schon geladenen Kachel (zum Nachtragen, nur DR3)."""
+    zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
+    return (f"SELECT g.source_id, q.fidelity_v2 AS fidelity\nFROM {konfig_abfrage['gaia_tabelle']} AS g\n"
+            f"JOIN {konfig_abfrage['fidelity_tabelle']} AS q ON g.source_id = q.source_id\n"
+            f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"
+            + (f"\n  AND ({zusatz})" if zusatz else ""))
+
+
 def baue_adql_abfrage(konfig_abfrage: dict) -> str:
     """Erzeugt die ADQL-Abfrage (SQL-Dialekt der Astronomie).
 
@@ -86,6 +104,11 @@ LEFT OUTER JOIN {konfig_abfrage['wise_crossmatch']} AS x
     tmass_spalten, tmass_join = tmass_verbindung(konfig_abfrage, "n.dr3_source_id" if bruecke else "g.source_id")
     if tmass_spalten:
         zusatz_spalten += ",\n       " + ", ".join(tmass_spalten)
+
+    q_spalten, q_join = fidelity_verbindung(konfig_abfrage, "n.dr3_source_id" if bruecke else "g.source_id")
+    if q_spalten:
+        zusatz_spalten += ",\n       " + ", ".join(q_spalten)
+    tmass_join += q_join
 
     # Zusätzliche Qualitätsbedingung aus der Konfiguration (z. B. für DR4, siehe config_dr4.toml)
     extra = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
@@ -661,6 +684,9 @@ def baue_kachel_abfrage(schicht: dict, konfig_abfrage: dict, konfig_galaxis: dic
         # INNER JOIN: nur Sterne, für die es eine Entfernungsschätzung gibt
         spalten += ["d.r_med_geo", "d.r_lo_geo", "d.r_hi_geo"]
         verbindung += f"\nJOIN {konfig_galaxis['bailer_jones_tabelle']} AS d ON {dr3_schluessel} = d.source_id"
+    q_spalten, q_join = fidelity_verbindung(konfig_abfrage, dr3_schluessel)
+    spalten += q_spalten
+    verbindung += q_join
     zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
     return (f"SELECT {', '.join(spalten)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g{verbindung}\n"
             f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"

@@ -32,6 +32,7 @@ KATALOG_SPALTEN = {
     "ruwe": "float64", "w1mpro": "float64", "w2mpro": "float64", "w3mpro": "float64",
     "w4mpro": "float64", "ph_qual": "string", "cc_flags": "string",
     "j_m": "float64", "h_m": "float64", "ks_m": "float64", "tmass_ph_qual": "string",   # 2MASS
+    "fidelity": "float64",        # Vertrauen in die Messung (0..1); leer = noch nicht nachgetragen
     "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
     "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",
     "vx": "float32", "vy": "float32", "vz": "float32", "abs_g": "float32",
@@ -54,6 +55,7 @@ FILTER_SPALTEN = {
     "radial_velocity": "Radialgeschwindigkeit [km/s]",
     "ruwe": "RUWE",
     "parallax_over_error": "Parallaxe S/N",
+    "fidelity": "Vertrauen in die Messung (0–1)",
 }
 
 # Was an den Browser geht (Reihenfolge = Reihenfolge im Binärformat)
@@ -180,6 +182,33 @@ class Katalog:
 
     def speichere_kachel(self, schicht: str, kachel: int, df: pd.DataFrame) -> None:
         self._schreibe_sicher(df, self.kachel_datei(schicht, kachel))
+
+    def kacheln_ohne_spalte(self, schicht: str, spalte: str) -> list[int]:
+        """Kacheln aus einer älteren Version, denen eine Spalte ganz fehlt – größte zuerst
+        (die übervollen Felder brauchen den Vertrauenswert am dringendsten)."""
+        import pyarrow.parquet as pq
+        fehlend = []
+        for nr in self.vorhandene_kacheln(schicht):
+            datei = self.kachel_datei(schicht, nr)
+            if spalte not in pq.read_schema(datei).names:
+                fehlend.append((-datei.stat().st_size, nr))
+        return [nr for _, nr in sorted(fehlend)]
+
+    def trage_nach(self, schicht: str, kachel: int, werte: pd.DataFrame, spalte: str) -> None:
+        """Eine Spalte in eine vorhandene Kachel ergänzen (Zuordnung über die exakte source_id)."""
+        df = pd.read_parquet(self.kachel_datei(schicht, kachel))
+        neu = pd.Series(pd.to_numeric(werte[spalte], errors="coerce").to_numpy(dtype=float),
+                        index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))
+        neu = neu[~neu.index.duplicated()]
+        df[spalte] = neu.reindex(pd.Index(df["source_id"].to_numpy(dtype=np.int64))).to_numpy()
+        self.speichere_kachel(schicht, kachel, df)
+
+    def unzuverlaessige_ids(self, min_vertrauen: float) -> np.ndarray:
+        """Nummern aller Sterne (alle Schichten) mit einem Vertrauenswert unter der Grenze."""
+        if not self.hat_daten():
+            return np.array([], dtype=np.int64)
+        df = self._df("SELECT source_id FROM sterne WHERE fidelity < ?", [float(min_vertrauen)])
+        return df["source_id"].to_numpy(dtype=np.int64)
 
     def hat_daten(self) -> bool:
         return any(self.ordner.glob("*/kachel_*.parquet"))

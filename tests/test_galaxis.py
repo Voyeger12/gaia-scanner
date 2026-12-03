@@ -667,3 +667,67 @@ def test_netz_zeitlimit_gilt_fuer_neue_verbindungen(konfig):
 def test_standard_wertet_nach_jeder_kachel_aus(konfig):
     """Neue Kuchenstücke sollen nicht lange ohne Markierungen bleiben."""
     assert konfig["galaxis"]["auswerten_alle_kacheln"] == 1
+
+
+# ---------------------------------------------------------------- Qualitätsfilter (Vertrauenswert)
+def test_abfragen_mit_vertrauenswert(konfig, konfig_dr4):
+    nah = schicht(konfig, "nah")
+    adql = archiv.baue_kachel_abfrage(nah, konfig["abfrage"], konfig["galaxis"], 0, 10)
+    assert "external.gaiaedr3_spurious AS q ON g.source_id = q.source_id" in adql and "q.fidelity_v2 AS fidelity" in adql
+    assert "spurious" not in archiv.baue_kachel_abfrage(nah, konfig_dr4["abfrage"], konfig["galaxis"], 0, 10)
+    nur = archiv.baue_fidelity_abfrage(nah, konfig["abfrage"], 5, 9)
+    assert "BETWEEN 5 AND 9" in nur and nah["bedingung"] in nur and "allwise" not in nur
+
+
+def test_unzuverlaessige_zaehlen_bei_keinem_detektor(tmp_path, monkeypatch):
+    from webapp.dienst import QUALITAET_BIT
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    roh = bj_kachel(300)
+    roh["fidelity"] = 0.99
+    schlecht = roh["source_id"].iloc[:40]
+    roh.loc[roh["source_id"].isin(schlecht), ["fidelity", "ruwe"]] = [0.05, 9.0]      # sonst RUWE-Treffer
+    g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, k["galaxis"]["schichten"][0], 8178.0))
+    g.werte_detektoren_aus("dr3")
+    df, _, _ = g.kataloge["dr3"].abfrage({}, 0)
+    schlechte = df[df["source_id"].isin(schlecht)]
+    assert (schlechte["flags"] == QUALITAET_BIT).all()               # gekennzeichnet, kein Detektor-Treffer
+    assert (df[~df["source_id"].isin(schlecht)]["flags"] & QUALITAET_BIT).eq(0).all()
+    meta = g.kataloge["dr3"].auswertung()
+    assert meta["unzuverlaessig"] == 40 and meta["sterne"] == 260 and meta["ohne_vertrauenswert"] == 0
+    sid = int(schlecht.iloc[0])
+    w = g.stern_json("dr3", sid)["werte"]
+    assert w["unzuverlaessig"] is True and w["fidelity"] == pytest.approx(0.05)
+
+
+def test_vertrauenswert_wird_in_alte_kacheln_nachgetragen(tmp_path, monkeypatch):
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]
+    g = GalaxisDienst(k)
+    kat = g.kataloge["dr3"]
+    basis = 4472832130942575872                                     # 19 Stellen: exakt zuordnen!
+    for nr in range(12):
+        roh = bj_kachel(4, seed=nr)
+        roh["source_id"] = [basis + nr * 1000 + i for i in range(len(roh))]
+        alt = bereite_kachel_auf(roh, k["galaxis"]["schichten"][0], 8178.0)
+        kat.speichere_kachel("nah", nr, alt.drop(columns=["fidelity"]) if nr < 2 else alt)
+    assert sorted(kat.kacheln_ohne_spalte("nah", "fidelity")) == [0, 1]
+    abfragen = []
+
+    def ersatz(adql, **kw):
+        abfragen.append(adql)
+        nr = 0 if len(abfragen) == 1 else 1
+        nr = kat.kacheln_ohne_spalte("nah", "fidelity")[0]
+        return pd.DataFrame({"source_id": [basis + nr * 1000 + 1, basis + nr * 1000], "fidelity": [0.1, 0.9]})
+
+    monkeypatch.setattr(archiv, "lade_kachel", ersatz)
+    g.starte_download("dr3")
+    warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"))
+    assert g.downloads["dr3"].status == "fertig" and len(abfragen) == 2
+    assert all("fidelity_v2" in a and "allwise" not in a for a in abfragen)   # nur nachgetragen
+    assert kat.kacheln_ohne_spalte("nah", "fidelity") == []
+    zeile = kat.stern(basis + 1000 + 1)
+    assert zeile["fidelity"] == pytest.approx(0.1) and kat.stern(basis + 1000)["fidelity"] == pytest.approx(0.9)
+    assert pd.isna(kat.stern(basis + 1000 + 2)["fidelity"])          # ohne Wert bleibt leer

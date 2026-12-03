@@ -38,7 +38,7 @@ STATUS = {
 SNAPSHOT_FELDER = ["ra", "dec", "l", "b", "x", "y", "z", "distanz_pc", "distanz_quelle", "phot_g_mean_mag",
                    "bp_rp", "abs_g", "ruwe", "hr_z", "ph_qual", "cc_flags", "w1mpro", "w2mpro", "w3mpro",
                    "w4mpro", "v_tan_kms", "parallax", "parallax_over_error",
-                   "j_m", "h_m", "ks_m", "tmass_ph_qual", "tess"]
+                   "j_m", "h_m", "ks_m", "tmass_ph_qual", "tess", "fidelity"]
 
 
 def _jetzt() -> str:
@@ -135,7 +135,7 @@ class PruefDienst:
 
     def __init__(self, konfig: dict, liste: Pruefliste):
         self.konfig = konfig
-        self.k = konfig["pruefung"]
+        self.k = {**konfig["pruefung"], "min_vertrauen": konfig["qualitaet"]["min_vertrauen"]}
         self.liste = liste
         self.zustand = {"laeuft": False, "meldung": "", "fertig": 0, "gesamt": 0}
         self._arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pruefung")

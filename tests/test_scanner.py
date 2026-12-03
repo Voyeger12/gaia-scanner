@@ -737,3 +737,15 @@ def test_abgelaufene_sitzung_wird_genau_einmal_erneuert(monkeypatch):
         archiv.mit_sitzungs_erneuerung(anderer_fehler)
     assert len(versuche) == 1                                  # andere Fehler: kein neuer Versuch
     assert archiv.ist_sitzung_abgelaufen(abgelaufen) and not archiv.ist_sitzung_abgelaufen(RuntimeError("401 falsches Passwort x"))
+
+
+def test_unzuverlaessige_messungen_werden_ausgeklammert():
+    from scanner.pipeline import analysiere
+    k = lade_konfiguration(PROJEKT / "config.toml")
+    roh = archiv.normalisiere(erzeuge_demo_daten(30))
+    schlecht = detektoren.ist_unzuverlaessig(roh, k["qualitaet"]["min_vertrauen"])
+    assert 0 < schlecht.sum() < 0.1 * len(roh)
+    a = analysiere(roh, k)
+    assert len(a.daten) == len(roh) - schlecht.sum()
+    assert not detektoren.ist_unzuverlaessig(roh.drop(columns=["fidelity"]), 0.5).any()
+    assert not detektoren.ist_unzuverlaessig(roh.assign(fidelity=np.nan), 0.5).any()   # unbekannt != verdächtig

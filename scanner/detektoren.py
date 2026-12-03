@@ -26,6 +26,17 @@ WISE_BAND_INDEX = {"w1": 0, "w2": 1, "w3": 2, "w4": 3}
 
 
 # ------------------------------------------------------------------ Vorbereitung
+def ist_unzuverlaessig(df: pd.DataFrame, min_vertrauen: float) -> pd.Series:
+    """True für Sterne, deren Messung laut Vertrauenswert (fidelity) nicht glaubwürdig ist.
+
+    Typisch: In übervollen Himmelsgegenden verschwimmen Sterne, die Parallaxe wird falsch und
+    ein ferner Stern wirkt nah. Ohne Wert (noch nicht nachgetragen, DR4) gilt: nicht verdächtig.
+    """
+    if "fidelity" not in df.columns:
+        return pd.Series(False, index=df.index)
+    return pd.to_numeric(df["fidelity"], errors="coerce").astype(float) < float(min_vertrauen)
+
+
 def bereite_vor(df: pd.DataFrame, konfig_hr: dict) -> pd.DataFrame:
     """Berechnet abgeleitete Größen, die mehrere Detektoren brauchen."""
     df = df.copy()

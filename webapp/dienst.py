@@ -93,6 +93,9 @@ DETEKTOR_BITS = {
     "hr_sonderlinge": 8,
 }
 
+# Kein Detektor, sondern eine Warnung: Der Messung dieses Sterns ist nicht zu trauen.
+QUALITAET_BIT = 16
+
 ZITIERHINWEIS = (
     "This work has made use of data from the European Space Agency (ESA) mission Gaia "
     "(https://www.cosmos.esa.int/gaia), processed by the Gaia Data Processing and Analysis "

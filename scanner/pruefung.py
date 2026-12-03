@@ -95,6 +95,14 @@ def lokale_pruefungen(w: dict, k: dict) -> list[dict]:
         else:
             ergebnis.append(_check("wise_qualitaet", "WISE-Messqualität", "artefakt", "ok", f"Qualität W3/W4 = {w3}/{w4}."))
     ergebnis.append(pruefe_ks_gegenprobe(w, k))
+    vertrauen = w.get("fidelity")
+    if vertrauen is not None and "min_vertrauen" in k:
+        if vertrauen < float(k["min_vertrauen"]):
+            ergebnis.append(_check("vertrauen", "Messung glaubwürdig?", "artefakt", "warnung",
+                                   f"Vertrauenswert {vertrauen:.2f} (Rybizki et al. 2022): Parallaxe vermutlich falsch – "
+                                   "der Stern ist wahrscheinlich nicht dort, wo er erscheint."))
+        else:
+            ergebnis.append(_check("vertrauen", "Messung glaubwürdig?", "artefakt", "ok", f"Vertrauenswert {vertrauen:.2f}."))
     return ergebnis
 
 

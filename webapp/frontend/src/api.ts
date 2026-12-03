@@ -116,6 +116,8 @@ export interface Auswertung {
   ausgewertet_am: string;
   sterne: number;
   vollstaendig?: boolean;          // false = Zwischenstand während des Downloads
+  unzuverlaessig?: number;         // Sterne mit unglaubwürdiger Messung (ausgeklammert)
+  ohne_vertrauenswert?: number;    // Sterne, deren Qualitätswert noch fehlt
   treffer: Record<string, number>;
 }
 

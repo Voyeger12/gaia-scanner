@@ -249,6 +249,7 @@ export class GalaxisModus {
     const auswertung = !kat.sterne ? "" : a
       ? `<div class="kleingedruckt"><b>Detektoren:</b> ${ganz(a.sterne)} Sterne mit WISE ausgewertet · `
         + `${ganz(Object.values(a.treffer).reduce((s, n) => s + n, 0))} Markierungen · `
+        + (a.unzuverlaessig !== undefined ? `${ganz(a.unzuverlaessig)} mit unzuverlässiger Messung (ausgeklammert)` + (a.ohne_vertrauenswert ? `, ${ganz(a.ohne_vertrauenswert)} noch ungeprüft` : "") + " · " : "")
         + `${esc(a.ausgewertet_am.replace("T", " ").replace("+00:00", " UTC"))}`
         + (a.vollstaendig === false ? ` · <span style="color:var(--gelb)">Zwischenstand</span> (Schwellen hängen von der Stichprobe ab – kann sich mit mehr Kacheln noch ändern)` : "")
         + `</div>`

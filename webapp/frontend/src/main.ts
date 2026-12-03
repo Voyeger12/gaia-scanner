@@ -26,6 +26,10 @@ const $$ = <T extends HTMLElement = HTMLElement>(sel: string) => [...document.qu
 // Reihenfolge = Index der Ringfarbe im Shader
 export const DETEKTOR_REIHE = ["infrarot_ueberschuss", "unsichtbare_begleiter", "schnelllaeufer", "hr_sonderlinge"];
 const MARKER_MEHRFACH = 4, MARKER_PLANET = 5;
+/** Bit im Flag-Byte: Messung unzuverlässig (kein Detektor, wie QUALITAET_BIT auf dem Server). */
+export const QUALITAET_BIT = 16;
+const DETEKTOR_MASKE = 15;
+const FARBE_UNZUVERLAESSIG: [number, number, number] = [0.36, 0.34, 0.33];
 const SPEICHER_GESTARTET = "gaia-scanner:gestartet";   // Startbildschirm nur beim ersten Besuch
 
 export interface Ansicht {
@@ -56,6 +60,7 @@ const zustand = {
   // die seltenen Treffer würden darin untergehen. Lässt sich im Reiter "Ebenen" einschalten.
   ebenen: new Set<string>(["infrarot_ueberschuss", "schnelllaeufer", "hr_sonderlinge", "planeten"]),
   nurMarkierte: false,
+  unzuverlaessigAus: false,
   hrBereich: null as Set<number> | null,
   farbmodus: "stern",
   auswahl: -1,
@@ -243,12 +248,14 @@ function berechneFarben(): Float32Array {
       case "ruwe": rgb = skalenFarbe(((Number.isFinite(d.ruwe[i]) ? d.ruwe[i] : 1) - 0.8) / 2.2); break;
       default: rgb = sternFarbe(d.bp_rp[i]);
     }
+    if (d.flags[i] & QUALITAET_BIT) rgb = FARBE_UNZUVERLAESSIG;      // grau: dieser Position nicht trauen
     f.set(rgb, i * 3);
   }
   return f;
 }
 
 function hrFarbe(bpRp: number, flags: number): string {
+  if (flags & QUALITAET_BIT) return "rgb(105,100,96)";
   // RUWE (k = 1) bekommt keine eigene Farbe – zu häufig, würde das Diagramm einfärben
   for (let k = 0; k < DETEKTOR_REIHE.length; k++) {
     if (k !== 1 && flags & (1 << k)) return DETEKTOR_FARBEN[DETEKTOR_REIHE[k]];
@@ -289,6 +296,7 @@ function aktualisiereMarker(): void {
     let s = 1;
     if (zustand.hrBereich) s = zustand.hrBereich.has(i) ? 1 : 0.1;
     else if (zustand.nurMarkierte) s = m >= 0 ? 1 : 0.1;
+    if (zustand.unzuverlaessigAus && d.flags[i] & QUALITAET_BIT) s = 0;
     sicht[i] = s;
   }
   karte.setzeMarker(marker, sicht);
@@ -299,7 +307,7 @@ function baueEbenen(): void {
   const k = zustand.konfig, d = zustand.ansicht?.feld;
   if (!k || !d) return;
   const anzahl = (bit: number) => { let n = 0; for (let i = 0; i < d.anzahl; i++) if (d.flags[i] & bit) n++; return n; };
-  const mehrfach = (() => { let n = 0; for (let i = 0; i < d.anzahl; i++) { const f = d.flags[i]; if (f & (f - 1)) n++; } return n; })();
+  const mehrfach = (() => { let n = 0; for (let i = 0; i < d.anzahl; i++) { const f = d.flags[i] & DETEKTOR_MASKE; if (f & (f - 1)) n++; } return n; })();
   const eintraege = [
     ...DETEKTOR_REIHE.map((n, b) => ({ id: n, titel: k.detektoren[n].titel, farbe: DETEKTOR_FARBEN[n], anzahl: anzahl(1 << b), info: k.detektoren[n].natuerlich })),
     { id: "planeten", titel: "Sterne mit Planeten", farbe: PLANETEN_FARBE, anzahl: zustand.planetenJeStern.size, info: "Bekannte Exoplaneten aus dem NASA Exoplanet Archive." },
@@ -313,6 +321,8 @@ function baueEbenen(): void {
     </div>`).join("")
     + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:${MEHRFACH_FARBE}"></span><span>Mehrfach auffällig</span><span class="anzahl">${ganz(mehrfach)}</span><span></span>
        <div class="ebene-info">Weißer Ring: mehrere eingeschaltete Detektoren gleichzeitig.</div></div>`
+    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:#8f8780"></span><span>Messung unzuverlässig (grau)</span><span class="anzahl">${ganz(anzahl(QUALITAET_BIT))}</span><span></span>
+       <div class="ebene-info">Position vermutlich falsch (Vertrauenswert zu niedrig). Zählt bei keinem Detektor mit. Ausblendbar unter „Darstellung“.</div></div>`
     + `<p class="kleingedruckt">Zahlen = Treffer unter den gerade geladenen Sternen. Detektoren laufen nur in der Schicht „Sonnenumgebung“ (genaue Entfernungen + Infrarot) – alle Treffer zeigt Filter → „Nur Auffällige“.</p>`;
   $$("[data-ebene]").forEach((el) => el.addEventListener("click", (ev) => {
     ev.preventDefault();
@@ -478,6 +488,7 @@ $("#hr-klein").addEventListener("click", () => {
 });
 
 // ------------------------------------------------------------------ Darstellung
+$<HTMLInputElement>("#s-unzuverlaessig").addEventListener("change", (e) => { zustand.unzuverlaessigAus = (e.target as HTMLInputElement).checked; aktualisiereMarker(); });
 $<HTMLInputElement>("#nur-markierte").addEventListener("change", (e) => { zustand.nurMarkierte = (e.target as HTMLInputElement).checked; aktualisiereMarker(); });
 $<HTMLSelectElement>("#farbmodus").addEventListener("change", (e) => {
   zustand.farbmodus = (e.target as HTMLSelectElement).value;

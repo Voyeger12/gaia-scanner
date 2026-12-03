@@ -9,6 +9,8 @@
 gaia_tabelle      = "gaiadr3.gaia_source"
 wise_crossmatch   = "gaiadr3.allwise_best_neighbour"
 wise_katalog      = "gaiadr1.allwise_original_valid"
+# Vertrauenswert je Messung (fidelity_v2, Rybizki et al. 2022), 0 = unglaubwürdig, 1 = solide.
+fidelity_tabelle  = "external.gaiaedr3_spurious"
 # 2MASS (Nahinfrarot J/H/Ks) über die offizielle Gaia-Zuordnung. Weg (live geprüft 02.12.2026):
 #   gaia -> tmass_psc_xsc_best_neighbour (clean_tmass_psc_xsc_oid) -> tmass_psc_xsc_join
 #        -> tmass_original_valid (designation = original_psc_source_id)
@@ -52,6 +54,11 @@ zugangsdaten_datei = "zugang_gaia.txt"
 anzahl_laengen_sektoren = 8          # 360° / 8 = 45° pro Sektor
 breiten_grenzen_grad    = [-90, -30, 30, 90]
 distanz_schalen_pc      = [0, 10, 20, 30, 40, 50, 60]
+
+[qualitaet]
+# Unter diesem Vertrauenswert gilt eine Messung als unzuverlässig: Der Stern wird
+# gekennzeichnet (nicht gelöscht) und aus den Detektoren und ihren Vergleichswerten herausgehalten.
+min_vertrauen = 0.5
 
 [infrarot]
 # Suche nach Infrarot-Überschuss (Abwärme, wie bei einer Dyson-Sphäre erwartet).

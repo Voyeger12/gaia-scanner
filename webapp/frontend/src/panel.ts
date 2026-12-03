@@ -78,6 +78,7 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
     ...d.treffer.map((t) => `<span style="color:${DETEKTOR_FARBEN[t.detektor]}">${esc(t.titel)}</span>`),
     d.planeten.length ? `<span style="color:${PLANETEN_FARBE}">${d.planeten.length} Planet${d.planeten.length > 1 ? "en" : ""}</span>` : "",
     w.ist_weisser_zwerg ? `<span style="color:#cfd8ff">Weißer Zwerg</span>` : "",
+    w.unzuverlaessig ? `<span style="color:#b0a79e">Messung unzuverlässig</span>` : "",
     tess?.some((t) => t.status !== "FP" && t.status !== "FA") ? `<span style="color:${PLANETEN_FARBE}">TESS-Kandidat</span>` : "",
   ].join("");
 
@@ -109,6 +110,9 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
           <span class="neben">${p.pl_orbsmax !== null ? `${zahl(p.pl_orbsmax, 3)} AE` : ""}</span>
         </div>`).join("")}</div>` : ""}
 
+      ${w.unzuverlaessig ? `<div class="hinweis"><b>Dieser Messung ist nicht zu trauen</b> (Vertrauenswert ${zahl(w.fidelity, 2)} von 1, Rybizki et al. 2022).
+        Die Parallaxe ist vermutlich falsch – der Stern ist wahrscheinlich viel weiter weg, als er hier erscheint. Er zählt bei keinem Detektor mit.</div>` : ""}
+
       ${tessAbschnitt(tess)}
 
       <div class="abschnitt"><h3>Position & Bewegung</h3><div class="werte">
@@ -121,6 +125,7 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
         ${kachel("v quer (tangential)", zahl(w.v_tan_kms, 1), "km/s")}
         ${kachel("v radial", vRad === null ? "unbekannt" : zahl(vRad, 1), vRad === null ? "" : "km/s")}
         ${kachel("RUWE", zahl(w.ruwe, 2), (w.ruwe as number) > 1.4 ? "auffällig" : "normal")}
+        ${kachel("Vertrauen in die Messung", w.fidelity === null || w.fidelity === undefined ? "–" : zahl(w.fidelity, 2), w.fidelity === null || w.fidelity === undefined ? "noch nicht geladen" : w.unzuverlaessig ? "unzuverlässig" : "solide")}
         ${kachel("HR-Abweichung", w.hr_z === null ? "–" : zahl(w.hr_z, 1), w.hr_z === null ? "" : "σ")}
       </div></div>
 

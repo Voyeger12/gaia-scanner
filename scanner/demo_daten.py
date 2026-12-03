@@ -25,6 +25,17 @@ def _wise_qualitaet(mag: np.ndarray, grenze_a: float, grenze_b: float) -> np.nda
     return np.where(mag < grenze_a, "A", np.where(mag < grenze_b, "B", "U"))
 
 
+def _demo_vertrauen(n: int, seed: int, geschuetzt=(), anteil_schlecht: float = 0.03) -> np.ndarray:
+    """Künstliche Vertrauenswerte: fast alle solide, wenige unglaubwürdig (eigener Zufallsgenerator,
+    damit sich an den übrigen Demo-Werten nichts ändert)."""
+    zufall = np.random.default_rng(seed + 1000)
+    wert = zufall.uniform(0.9, 1.0, n)
+    schlecht = zufall.random(n) < anteil_schlecht
+    wert[schlecht] = zufall.uniform(0.0, 0.4, int(schlecht.sum()))
+    wert[np.asarray(geschuetzt, dtype=int)] = 0.99          # eingebaute Anomalien bleiben prüfbar
+    return wert
+
+
 def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.06,
                        seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
@@ -122,6 +133,7 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
         "w1mpro": w1, "w2mpro": w2, "w3mpro": w3, "w4mpro": w4,
         "ph_qual": ph_qual.astype(object), "cc_flags": cc_flags.astype(object),
         "j_m": j, "h_m": h, "ks_m": ks,
+        "fidelity": _demo_vertrauen(n, seed, geschuetzt=np.r_[i_ir, i_dunkel, i_schnell]),
         # 2MASS-Qualität: A bis ~14,3 mag (Ks), darüber nur noch Obergrenzen (U)
         "tmass_ph_qual": np.where(ks < 14.3, "AAA", "AAU").astype(object),
     })

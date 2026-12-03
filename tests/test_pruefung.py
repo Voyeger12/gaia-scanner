@@ -225,3 +225,11 @@ def test_ks_gegenprobe(k):
     assert c["ks_gegenprobe"]["stufe"] == "unbekannt"
     _, c = urteil(w={k_: v for k_, v in SAUBERER_STERN.items() if k_ != "ks_m"}, k_=k)
     assert c["ks_gegenprobe"]["stufe"] == "unbekannt"
+
+
+def test_unglaubwuerdige_messung_ist_artefakt(k):
+    mit = {**k, "min_vertrauen": 0.5}
+    u, c = urteil(w={**SAUBERER_STERN, "fidelity": 0.05}, k_=mit)
+    assert u["kategorie"] == "wahrscheinlich_artefakt" and c["vertrauen"]["stufe"] == "warnung"
+    u, c = urteil(w={**SAUBERER_STERN, "fidelity": 0.99}, k_=mit)
+    assert c["vertrauen"]["stufe"] == "ok" and u["kategorie"] == "ungeklaert"

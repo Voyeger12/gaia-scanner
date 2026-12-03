@@ -32,7 +32,7 @@ from scanner.objekte import planetensysteme, vereinheitliche
 from scanner.objekttypen import DETEKTOR_INFO
 
 from . import binaer
-from .dienst import (DETEKTOR_BITS, ZITIERHINWEIS, TessKatalog, json_wert, links, live_daten,
+from .dienst import (DETEKTOR_BITS, QUALITAET_BIT, ZITIERHINWEIS, TessKatalog, json_wert, links, live_daten,
                      planeten_als_json)
 
 log = logging.getLogger(__name__)
@@ -179,6 +179,41 @@ class GalaxisDienst:
             self._werte_sicher_aus(release, vollstaendig=False)
         d.status, d.meldung = status, meldung
 
+    def _trage_vertrauen_nach(self, release: str) -> tuple[str, str] | None:
+        """Ältere Kacheln ohne Vertrauenswert ergänzen. None = weiter mit dem normalen Download."""
+        d, katalog, konfig_abfrage = self.downloads[release], self.kataloge[release], self.abfrage[release]
+        if not str(konfig_abfrage.get("fidelity_tabelle", "")).strip():
+            return None
+        stufe = int(self.g["kachel_stufe"])
+        alle_n = max(1, int(self.g["auswerten_alle_kacheln"]))
+        offen = [(s, nr) for s in self.g["schichten"] for nr in katalog.kacheln_ohne_spalte(s["name"], "fidelity")]
+        fehler_in_folge = 0
+        for i, (schicht, nr) in enumerate(offen):
+            if d.stopp:
+                return "angehalten", "Angehalten – 'Fortsetzen' macht weiter."
+            d.meldung = f"Qualitätswerte nachtragen: Kachel {i + 1}/{len(offen)}"
+            adql = archiv.baue_fidelity_abfrage(schicht, konfig_abfrage, *kachel_bereich(stufe, nr))
+            try:
+                werte = archiv.lade_kachel(adql, abbrechen=lambda: d.stopp,
+                                           zeitlimit_s=60 * float(self.g["kachel_zeitlimit_min"]))
+                fehler_in_folge = 0
+            except archiv.DownloadAbgebrochen:
+                return "angehalten", "Angehalten – 'Fortsetzen' macht weiter."
+            except archiv.ArchivUeberlastet as fehler:
+                return "pausiert", str(fehler)
+            except Exception as fehler:               # noqa: BLE001
+                fehler_in_folge += 1
+                log.warning("Qualitätswerte für Kachel %s/%d fehlgeschlagen: %s", schicht["name"], nr, fehler)
+                if fehler_in_folge >= 3:
+                    return "fehler", f"3 Fehler in Folge, angehalten. Letzter: {fehler}"
+                continue
+            katalog.trage_nach(schicht["name"], nr, werte, "fidelity")
+            self._neu_seit_auswertung += 1
+            if self._neu_seit_auswertung >= alle_n:
+                self._werte_sicher_aus(release, vollstaendig=False)
+                self._neu_seit_auswertung = 0
+        return None
+
     def _lade_schleife(self, release: str) -> tuple[str, str]:
         """Lädt alle fehlenden Kacheln. Gibt (Endstatus, Meldung) zurück."""
         d, katalog = self.downloads[release], self.kataloge[release]
@@ -186,6 +221,9 @@ class GalaxisDienst:
         stufe = int(self.g["kachel_stufe"])
         alle_n = max(1, int(self.g["auswerten_alle_kacheln"]))
         fehler_in_folge = 0
+        ende = self._trage_vertrauen_nach(release)     # erst die Qualität des Vorhandenen sichern
+        if ende:
+            return ende
         for schicht in self.g["schichten"]:
             d.schicht = schicht["name"]
             fertig = katalog.vorhandene_kacheln(schicht["name"])
@@ -283,7 +321,13 @@ class GalaxisDienst:
         roh = katalog.daten_fuer_detektoren()
         if roh.empty:
             return 0
-        daten = detektoren.bereite_vor(roh, self.konfig["hr_diagramm"])
+        grenze = float(self.konfig["qualitaet"]["min_vertrauen"])
+        # Unglaubwürdige Messungen aus Detektoren UND Vergleichswerten heraushalten
+        schlecht = detektoren.ist_unzuverlaessig(roh, grenze)
+        ohne_wert = int(roh["fidelity"].isna().sum()) if "fidelity" in roh else len(roh)
+        if schlecht.all():
+            return 0
+        daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"])
         ergebnisse = detektoren.fuehre_alle_aus(daten, self.konfig)
         flags = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "flags": 0})
         # hr_z für ALLE Sterne (nicht nur Treffer) – wird in der Infotafel angezeigt
@@ -302,13 +346,21 @@ class GalaxisDienst:
                 ergebnis[spalte] = ergebnis[spalte].astype("string")
         if "auf_hauptreihe" in ergebnis:
             ergebnis["auf_hauptreihe"] = ergebnis["auf_hauptreihe"].astype("boolean")
+        verdaechtig = katalog.unzuverlaessige_ids(grenze)
+        if len(verdaechtig):
+            zusatz = pd.DataFrame({"source_id": verdaechtig, "flags": QUALITAET_BIT})
+            ergebnis = pd.concat([ergebnis[~ergebnis["source_id"].isin(verdaechtig)], zusatz], ignore_index=True)
+            ergebnis["source_id"] = ergebnis["source_id"].astype("int64")
+            ergebnis["flags"] = ergebnis["flags"].astype("int64")
         katalog.speichere_flags(ergebnis, {
+            "unzuverlaessig": int(len(verdaechtig)),
+            "ohne_vertrauenswert": ohne_wert,
             "ausgewertet_am": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "sterne": int(len(daten)),
             "vollstaendig": bool(vollstaendig),
             "treffer": {n: int(len(t)) for n, t in ergebnisse.items()},
         })
-        return int((flags["flags"] > 0).sum())
+        return int((flags["flags"] > 0).sum())      # Detektor-Treffer
 
     # ---------------------------------------------------------------- Sterne
     def sterne_binaer(self, quelle: str, filter_: dict) -> bytes:
@@ -419,6 +471,8 @@ class GalaxisDienst:
             + self.konfig["hr_diagramm"]["wd_achsenabschnitt"])
         zusatz = self._detektor_werte(quelle, source_id)
         werte["hr_z"] = zusatz.get("hr_z")
+        v = werte.get("fidelity")
+        werte["unzuverlaessig"] = bool(v is not None and v < float(self.konfig["qualitaet"]["min_vertrauen"]))
         treffer = [{"detektor": n, **DETEKTOR_INFO[n], "werte": {**werte, **zusatz}}
                    for n, bit in DETEKTOR_BITS.items() if int(werte.get("flags") or 0) & bit]
         planeten = [p for p in self.planeten_im_katalog(quelle) if p["stern_id"] == str(source_id)]

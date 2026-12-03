@@ -11,7 +11,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-121%20pytest%20%2B%2012%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-126%20pytest%20%2B%2012%20Vitest-f2a93b)
 
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
@@ -48,7 +48,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td align="center" width="16%"><h3>±1 Mrd. J.</h3>Zeitreise im Bahnmodell, berechnet im Vertex-Shader</td>
 <td align="center" width="16%"><h3>1,5 s</h3>vier Detektoren über 388 750 Sterne</td>
 <td align="center" width="16%"><h3>137 397 → 266</h3>DR4-Qualitätsfilter, empirisch bestimmt<br><sub>Sterne in 10 pc</sub></td>
-<td align="center" width="16%"><h3>133</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
+<td align="center" width="16%"><h3>138</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
 </tr>
 </table>
 
@@ -95,7 +95,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Qualität & Betrieb**
-- 121 pytest- + 12 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
+- 126 pytest- + 12 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
 - CI-Matrix Ubuntu/Windows × Python 3.10/3.12 + Frontend-Build
 - Verlustfreie 64-Bit-IDs mit Regressionstest über die ganze Kette
 - Zugangsdaten nur lokal, Passwort nie geloggt (per Test geprüft)
@@ -197,6 +197,16 @@ flowchart LR
 | **Schnellläufer** | v_tan > 200 km/s (> 500 km/s: extrem) | Halo-Stern, aus Doppelsystem geschleudert |
 | **HR-Sonderling** | \|z(M_G)\| > 5σ je Farbklasse; Weiße Zwerge über Trennlinie abgegrenzt | Unterzwerg, unaufgelöster Doppelstern, fehlerhafte Parallaxe |
 
+**Qualitätsfilter für Fehlmessungen.** Jeder DR3-Stern bekommt den Vertrauenswert `fidelity_v2` (Rybizki et al. 2022, `external.gaiaedr3_spurious`). Unter 0,5 wird er grau gekennzeichnet (nicht gelöscht), ist ausblendbar und zählt weder bei Detektoren noch in deren Vergleichswerten. Schon geladene Kacheln werden nachgetragen. **Befund an echten Daten** (Kachel Richtung Milchstraßenzentrum):
+
+| | vor dem Filter | glaubwürdiger Rest | übrige Kacheln |
+|---|---:|---:|---:|
+| Sterne in der Kachel | 83 133 | **20 810** | ~18 200 |
+| RUWE (Median) | 1,58 | 1,02 | 1,03 |
+| „HR-Sonderlinge“ | 30 % | **2,6 %** | 2 % |
+
+62 323 Sterne (75 %) waren Scheinnachbarn – nach dem Filter verhält sich die Kachel wie alle anderen.
+
 **Automatische Falsch-Positiv-Prüfung** (`scanner/pruefung.py`), getrennt von der menschlichen Entscheidung gespeichert (SQLite):
 
 - **Lokal:** Lage zur Milchstraßen-Ebene (|b| < 10°), Entwicklungsstand, Doppelstern (RUWE), WISE-Qualität und die **2MASS-Gegenprobe** – zeigt sich der Überschuss auch in Ks − W3 (≥ 0,5 mag) oder nur gegenüber W1?
@@ -234,7 +244,7 @@ flowchart LR
 
 <br>
 
-- **121 pytest-Tests:** Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
+- **126 pytest-Tests:** Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
 - **12 Vitest-Tests:** Picking-Kodierung, Belichtung, Helligkeitsregler, Kamera-Anker.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 und ein Frontend-Job mit Typprüfung, Tests und Produktions-Build.
 - **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), Passwort weder geloggt noch zurückgegeben (getestet). Filterwerte als SQL-Parameter, Spaltennamen nur aus einer Positivliste, Eingaben mit Pydantic validiert.
@@ -258,6 +268,7 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
 | DR4 lieferte 137 397 Sterne in 10 pc | Quellen übernehmen in dichten Feldern die Astrometrie eines Nachbarn | Bedingung auf `winning_source_id_astro` / `unreliable_astrometry` → 266 |
 | Markierungen erst nach 576 Kacheln | Detektoren liefen nur am Ende des Downloads | Zwischen-Auswertung alle *N* Kacheln und beim Anhalten |
 | Geladene Sterne praktisch unsichtbar | die Belichtungsautomatik dunkelte wegen des dichten Zentrums *alle* Sterne ab; sichtbar blieben nur die Markierungs-Ringe | Untergrenze für die Sternhelligkeit + Stauch-Durchgang für dichte Stellen |
+| Eine Himmelskachel mit 4,6-mal so vielen „nahen“ Sternen | Fehlmessungen der Parallaxe im überfüllten Feld Richtung Milchstraßenzentrum | Vertrauenswert `fidelity_v2` laden und nachtragen, 62 323 Sterne ausgeklammert – danach unauffällig |
 | Dichte Gebiete weiß | additive Überlagerung vieler Punkte, ACES zieht Lichter ins Weiße | Belichtungsautomatik (Raster + 97-%-Quantil) + Neutral-Tone-Mapping |
 | Schwarze Vielecke am Himmel | near/far bis 1 : 25 Mio. → Himmelsdreiecke an der Fernebene abgeschnitten; dazu `pow(x, 2.0)` mit x < 0 (in GLSL undefiniert) | Tiefe der Himmelskugel fest setzen, Quadrate als Multiplikation |
 | Kamera „verlor“ den Stern auf der Zeitachse | Nachladen beim Zoomen setzte das Folgen zurück | Folgen über die Gaia-Nummer, Kamera-Anker mit Delta-Nachführung |
@@ -349,7 +360,7 @@ gaia-scanner/
 │   ├── binaer.py             spaltenweises Binärformat
 │   ├── static/               gebaute Oberfläche (wird mitgeliefert)
 │   └── frontend/src/         karte.ts (GLSL) · picking.ts · belichtung.ts · kamera.ts · galaxis.ts · panel.ts …
-├── tests/                    121 pytest-Tests (ohne Internet)
+├── tests/                    126 pytest-Tests (ohne Internet)
 └── docs/                     Projektseite (GitHub Pages) + Screenshots
 ```
 
@@ -359,7 +370,7 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 121 Tests, ohne Internet
+python -m pytest -v                 # 126 Tests, ohne Internet
 
 cd webapp/frontend                  # Oberfläche (Node.js 18+)
 npm install
@@ -404,6 +415,7 @@ Kommandozeile ohne Oberfläche: `python main.py --demo` (Probelauf) · `python m
 - **Entfernungen:** Bailer-Jones et al. 2021, AJ 161, 147. **TESS-TOIs:** Guerrero et al. 2021, ApJS 254, 39; NASA Exoplanet Archive.
 - **Sternhaufen:** Hunt & Reffert 2023, A&A 673, A114. **Kugelsternhaufen:** Harris 1996 (2010 edition). **Maser:** Reid et al. 2019, ApJ 885, 131. **Pulsare:** ATNF, Manchester et al. 2005, AJ 129, 1993.
 - **Exoplaneten:** NASA Exoplanet Archive (Caltech/IPAC). **Objektnamen:** SIMBAD und Sesame, CDS Strasbourg.
+- **Qualität der Astrometrie:** Rybizki et al. 2022, MNRAS 510, 2597 (`fidelity_v2`).
 - **Methode Infrarot-Überschuss:** angelehnt an *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695. **Bahnmodell:** Binney & Tremaine, *Galactic Dynamics*.
 
 ---
@@ -421,7 +433,7 @@ Entwickelt mit KI-Unterstützung (Claude Code). Anforderungen, Prioritäten und 
 - **Data engineering:** async TAP/UWS jobs with server-side abort · HEALPix tiling via `source_id` integer ranges · multi-catalog crossmatch in one ADQL query (AllWISE, 2MASS, Bailer-Jones, DR4→DR3 bridge) · Parquet + DuckDB with window-function dedup, schema evolution and deterministic SplitMix64 sampling · lossless 64-bit columnar binary transport.
 - **Science:** robust z-scores (median/MAD) per colour bin · epicycle orbit model mirrored in Python, TypeScript and GLSL (±1 Gyr) · TESS TOI matching with proper-motion epoch propagation · batched ADQL vetting incl. `CONTAINS` neighbour search.
 - **Graphics:** custom GLSL pipeline · GPU colour picking (8.5× faster than CPU at 226k stars, near-constant cost) · density-based auto-exposure with Khronos PBR Neutral tone mapping · camera anchors for stable time-lapse videos.
-- **Quality:** 121 pytest + 12 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
+- **Quality:** 126 pytest + 12 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
 - **How it was built:** developed with AI assistance (Claude Code); requirements, priorities and testing against real data were mine, large parts of the code were written by the AI.
 
 ---

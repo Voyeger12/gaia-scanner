@@ -8,11 +8,16 @@ garantiert dieselben Ergebnisse.
 
 from __future__ import annotations
 
+import logging
+
 from dataclasses import dataclass
 
 import pandas as pd
 
 from . import detektoren, sektoren
+
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -27,6 +32,11 @@ class Auswertung:
 
 def analysiere(rohdaten: pd.DataFrame, konfig: dict) -> Auswertung:
     """Aufbereiten -> Sektoren -> Detektoren. Keine Ein-/Ausgabe, kein Netzwerk."""
+    # Unglaubwürdige Messungen gar nicht erst auswerten (sie verfälschen auch die Vergleichswerte)
+    schlecht = detektoren.ist_unzuverlaessig(rohdaten, konfig["qualitaet"]["min_vertrauen"])
+    if schlecht.any():
+        log.info("%d Sterne mit unzuverlässiger Messung ausgeklammert.", int(schlecht.sum()))
+        rohdaten = rohdaten[~schlecht]
     daten = detektoren.bereite_vor(rohdaten, konfig["hr_diagramm"])
     daten = sektoren.ordne_sektoren_zu(daten, konfig["sektoren"])
     dichte = sektoren.dichte_tabelle(daten, konfig["sektoren"])

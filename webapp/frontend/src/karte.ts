@@ -14,7 +14,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GpuPicker, PICK_FRAGMENT } from "./picking";
 import { fuehreNach, winkelUm } from "./kamera";
-import { korrigiere, NAEHE_MAX, NAEHE_MIN, naehere, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
+import { korrigiere, mindestGroesse, NAEHE_MAX, NAEHE_MIN, naehere, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { Objekt, Planet, SternFeld } from "./api";
@@ -59,6 +59,7 @@ const STERN_VERTEX = /* glsl */ `
   uniform float uZeit;        // Jahre relativ zur Gaia-Epoche 2016
   uniform float uRingPx;      // Mindestgröße markierter Sterne (Ring), siehe belichtung.ringDarstellung
   uniform float uPixelRatio;
+  uniform float uMinPx;       // Mindestgröße eines Sterns (siehe belichtung.mindestGroesse)
   uniform float uGroesse;     // Regler "Sterngröße"
   uniform float uRef;         // Bezugsabstand (wächst mit dem Kamera-Abstand)
   uniform float uModus;       // 0 = "nah" (geradlinig, Ruhesystem der Sonne), 1 = "kosmisch" (Bahnmodell)
@@ -93,7 +94,7 @@ const STERN_VERTEX = /* glsl */ `
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     float abstand = max(-mv.z, 1e-6);
-    float kern = max(aHell * uGroesse * clamp(uRef / abstand, ${NAEHE_MIN.toFixed(2)}, ${NAEHE_MAX.toFixed(2)}), 1.1);
+    float kern = max(aHell * uGroesse * clamp(uRef / abstand, ${NAEHE_MIN.toFixed(2)}, ${NAEHE_MAX.toFixed(2)}), uMinPx);
     float gesamt = kern * 2.4;
     if (aMarker >= 0.0) gesamt = max(gesamt, uRingPx);
     vKern = kern / gesamt;
@@ -361,7 +362,8 @@ export class SternKarte {
   private belichtungKorrektur = 1;     // Regler "Helligkeit" (1 = reine Automatik)
   private belichtungZeit = 0;
   private belichtungSofort = true;
-  private ringZiel = { pixel: 15, deckkraft: 0.9 };     // nach dem Laden: Zielwert direkt setzen (kein weißes Aufblitzen)
+  private ringZiel = { pixel: 15, deckkraft: 0.9 };
+  private minZiel = 1.1;     // nach dem Laden: Zielwert direkt setzen (kein weißes Aufblitzen)
   private anzahl = 0;
   private radius = 60;
   private objekte: Objekt[] = [];
@@ -434,7 +436,7 @@ export class SternKarte {
       vertexShader: STERN_VERTEX, fragmentShader: STERN_FRAGMENT,
       uniforms: {
         uZeit: { value: 0 }, uPixelRatio: { value: this.renderer.getPixelRatio() },
-        uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 }, uRingPx: { value: 15 }, uRingDeckkraft: { value: 0.9 },
+        uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 }, uMinPx: { value: 1.1 }, uRingPx: { value: 15 }, uRingDeckkraft: { value: 0.9 },
         uModus: { value: 0 }, uZeitMyr: { value: 0 }, uSgra: { value: new THREE.Vector3(8178, -8, -6.6) },
         uMarkerFarben: { value: Array.from({ length: 6 }, () => new THREE.Color()) },
       },
@@ -447,7 +449,7 @@ export class SternKarte {
         vertexShader: STERN_VERTEX, fragmentShader: RING_FRAGMENT,
         uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
           uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uMarkerFarben: u.uMarkerFarben,
-          uRingPx: u.uRingPx, uRingDeckkraft: u.uRingDeckkraft },
+          uRingPx: u.uRingPx, uMinPx: u.uMinPx, uRingDeckkraft: u.uRingDeckkraft },
         transparent: true, depthWrite: false, depthTest: false, blending: THREE.NormalBlending,
       });
     }
@@ -457,7 +459,7 @@ export class SternKarte {
       this.picker = new GpuPicker(this.renderer, new THREE.ShaderMaterial({
         vertexShader: PICK_VERTEX, fragmentShader: PICK_FRAGMENT,
         uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
-          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uRingPx: u.uRingPx },
+          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uRingPx: u.uRingPx, uMinPx: u.uMinPx },
         depthTest: true, depthWrite: true, blending: THREE.NoBlending,
       }));
     } catch (fehler) {
@@ -1133,13 +1135,16 @@ export class SternKarte {
       });
       this.belichtungZiel = korrigiere(zielHelligkeit(bedeckung.sterne), this.belichtungKorrektur);
       this.ringZiel = ringDarstellung(bedeckung.ringe);
+      this.minZiel = mindestGroesse(bedeckung.sterne);
       if (this.belichtungSofort) {
         u.uHell.value = this.belichtungZiel;
         u.uRingPx.value = this.ringZiel.pixel; u.uRingDeckkraft.value = this.ringZiel.deckkraft;
+        u.uMinPx.value = this.minZiel;
         this.belichtungSofort = false;
       }
     }
     u.uHell.value = naehere(u.uHell.value, this.belichtungZiel, dt);
+    u.uMinPx.value = naehere(u.uMinPx.value, this.minZiel, dt);
     u.uRingPx.value = naehere(u.uRingPx.value, this.ringZiel.pixel, dt);
     u.uRingDeckkraft.value = naehere(u.uRingDeckkraft.value, this.ringZiel.deckkraft, dt);
   }

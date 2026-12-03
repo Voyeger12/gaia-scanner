@@ -130,6 +130,15 @@ export function korrigiere(automatik: number, faktor: number): number {
   return Math.min(1, automatik * faktor);
 }
 
+/**
+ * Mindestgröße eines Sterns in Pixeln: Sind nur wenige im Bild (Nahansicht), werden sie größer
+ * gezeichnet, damit man sie sieht; in dichten Ansichten bleiben sie klein.
+ */
+export function mindestGroesse(bedeckung: number): number {
+  const dicht = Math.min(1, Math.max(0, (bedeckung - 0.03) / 0.47));       // 0 = leer, 1 = dicht
+  return 2.6 - 1.5 * dicht;
+}
+
 /** Weiche Annäherung an den Zielwert (dt in Sekunden, 'traegheit' = Zeitkonstante). */
 export function naehere(aktuell: number, ziel: number, dt: number, traegheit = 0.35): number {
   const k = 1 - Math.exp(-dt / traegheit);

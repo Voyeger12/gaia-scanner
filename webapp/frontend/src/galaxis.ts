@@ -1,6 +1,7 @@
 // Galaxis-Modus: Katalog laden (echt/Demo), Filter, Objekt-Ebenen, Mittelpunkt,
 // Nachladen beim Hineinzoomen ("Level of Detail"), Suche und Export.
 
+import { nachfrageAbstand } from "./nachfragen";
 import * as THREE from "three";
 import {
   galaxisApi, verbinde, type DetektorInfo, type GalaxisFilter, type GalaxisStatus, type Objekt,
@@ -67,6 +68,7 @@ export class GalaxisModus {
   private gesamt = 0;
   private neueSterne = 0;                  // seit dem letzten Nachladen dazugekommen
   private neueSterneSeit = 0;
+  private serverWeg = false;
   private rest = false;                    // gibt es Sterne, die (noch) nicht gezeigt werden?
   private detailBox: { mitte: THREE.Vector3; halb: number } | null = null;
   private detailToken = 0;
@@ -177,12 +179,22 @@ export class GalaxisModus {
   }
 
   private async aktualisiereStatus(): Promise<void> {
-    try { this.status = await galaxisApi.status(); } catch (e) { this.k.meldung(`Status: ${(e as Error).message}`, true); return; }
+    clearTimeout(this.pollTimer);
+    try {
+      this.status = await galaxisApi.status();
+    } catch (e) {
+      // Server kurz weg (z. B. Neustart): einmal melden, aber IMMER weiter nachfragen
+      if (!this.serverWeg) this.k.meldung(`Server nicht erreichbar – versuche es weiter (${(e as Error).message})`, true);
+      this.serverWeg = true;
+      this.pollTimer = window.setTimeout(() => this.pollen(), nachfrageAbstand(false, true));
+      return;
+    }
+    if (this.serverWeg) { this.serverWeg = false; this.k.meldung("Server wieder erreichbar."); }
     this.zeigeKatalog();
     const laeuft = Object.values(this.status.downloads).some((d) => d.status === "laeuft" || d.status === "wartet")
       || this.status.demo_status === "laeuft";
-    clearTimeout(this.pollTimer);
-    if (laeuft) this.pollTimer = window.setTimeout(() => this.pollen(), 2000);
+    // Auch ohne laufenden Download ab und zu nachsehen (er kann in einem anderen Fenster gestartet werden)
+    this.pollTimer = window.setTimeout(() => this.pollen(), nachfrageAbstand(laeuft, false));
   }
 
   private async pollen(): Promise<void> {

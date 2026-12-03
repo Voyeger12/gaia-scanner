@@ -1,7 +1,8 @@
 // Tests für die reine Logik von GPU-Picking und Belichtungsautomatik (ohne Grafikkarte).
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { korrigiere, MIN_HELLIGKEIT, naehere, stauche, STAUCHUNG, quantil, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
+import { korrigiere, mindestGroesse, MIN_HELLIGKEIT, naehere, stauche, STAUCHUNG, quantil, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
+import { nachfrageAbstand } from "./nachfragen";
 import { fuehreNach, winkelUm } from "./kamera";
 import { dekodiereId, kodiereId, MAX_PICK_ID, naechsterTreffer } from "./picking";
 
@@ -114,5 +115,19 @@ describe("Kamera-Anker (Zeitachse)", () => {
     const v = kam.clone().sub(a1);
     const erwartet = new THREE.Vector3(0, -300, 100).applyAxisAngle(new THREE.Vector3(0, 0, 1), 0.3);
     expect(v.distanceTo(erwartet)).toBeCloseTo(0, 6);
+  });
+});
+
+describe("Nahansicht und Nachfragen", () => {
+  it("wenige Sterne werden größer gezeichnet, dichte Ansichten bleiben fein", () => {
+    expect(mindestGroesse(0)).toBeCloseTo(2.6);
+    expect(mindestGroesse(5)).toBeCloseTo(1.1);
+    expect(mindestGroesse(0.2)).toBeLessThan(2.6);
+  });
+
+  it("die Statusabfrage hört nie auf, auch nicht nach einem Server-Neustart", () => {
+    expect(nachfrageAbstand(true, false)).toBe(2000);
+    expect(nachfrageAbstand(false, false)).toBe(15000);
+    expect(nachfrageAbstand(true, true)).toBe(5000);
   });
 });

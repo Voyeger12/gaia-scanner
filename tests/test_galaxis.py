@@ -21,7 +21,7 @@ sys.path.insert(0, str(PROJEKT))
 
 from scanner import archiv, kacheln, objekte  # noqa: E402
 from scanner.demo_daten import erzeuge_demo_daten  # noqa: E402
-from scanner.katalog import Katalog, bereite_kachel_auf, zufallswert  # noqa: E402
+from scanner.katalog import Katalog, bereite_kachel_auf, werte_je_id, zufallswert  # noqa: E402
 from scanner.konfiguration import lade_konfiguration  # noqa: E402
 from webapp import binaer  # noqa: E402
 
@@ -560,4 +560,6 @@ def test_planetenzahl_mit_19_stelligen_ids_exakt():
     a, b = basis + 1, basis + 2
     assert float(a) == float(b)
     spalte = pd.Series([a, b, None], dtype="Int64")
-    assert spalte.astype("Int64").map({a: 3}).fillna(0).tolist() == [3, 0, 0]
+    assert werte_je_id(spalte, {a: 3}).tolist() == [3, 0, 0]
+    assert werte_je_id(spalte, {b: 2, a: 3, 5: 1}).tolist() == [3, 2, 0]
+    assert werte_je_id(spalte, {}).tolist() == [0, 0, 0]

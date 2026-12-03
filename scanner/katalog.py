@@ -61,6 +61,22 @@ AUSGABE_SPALTEN = ["source_id", "x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g
                    "distanz_pc", "ruwe", "flags", "rv_bekannt"]
 
 
+def werte_je_id(ids: pd.Series, zuordnung: dict[int, int]) -> np.ndarray:
+    """Wert je Gaia-Nummer (0, wenn die Nummer nicht vorkommt) – rein mit 64-Bit-Ganzzahlen.
+
+    Bewusst ohne pandas .map(): Ältere pandas-Versionen rechnen dabei intern über
+    Kommazahlen, dann werden benachbarte 19-stellige Nummern verwechselt.
+    """
+    if not zuordnung or not len(ids):
+        return np.zeros(len(ids), dtype=np.int64)
+    gesucht = ids.astype("Int64").fillna(-1).to_numpy(dtype=np.int64)       # -1 = keine Nummer
+    paare = sorted(zuordnung.items())
+    schluessel = np.array([k for k, _ in paare], dtype=np.int64)
+    werte = np.array([v for _, v in paare], dtype=np.int64)
+    stelle = np.minimum(np.searchsorted(schluessel, gesucht), len(schluessel) - 1)
+    return np.where(schluessel[stelle] == gesucht, werte[stelle], 0)
+
+
 def zufallswert(source_ids) -> np.ndarray:
     """Fester 'Zufallswert' 0..1 pro Stern (aus der ID berechnet, immer gleich).
 

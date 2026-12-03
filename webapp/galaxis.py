@@ -26,7 +26,7 @@ import pandas as pd
 from scanner import archiv, detektoren
 from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
 from scanner.kacheln import anzahl_kacheln, kachel_bereich
-from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf
+from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, werte_je_id
 from scanner.konfiguration import lade_konfiguration
 from scanner.objekte import planetensysteme, vereinheitliche
 from scanner.objekttypen import DETEKTOR_INFO
@@ -315,8 +315,7 @@ class GalaxisDienst:
         df, gesamt, grenze = katalog.abfrage(filter_, limit, uebersicht=not detail)
         planeten = self._planeten_je_stern(quelle)
         # Planeten hängen an DR3-Nummern (NASA-Katalog) -> über dr3_source_id zuordnen (auch für DR4)
-        # Int64, NICHT float64: Kommazahlen würden die 19-stelligen Nummern runden
-        anzahl_planeten = (df["dr3_source_id"].astype("Int64").map(planeten).fillna(0).astype("uint8")
+        anzahl_planeten = (werte_je_id(df["dr3_source_id"], planeten).astype("uint8")
                            if len(df) else df["source_id"])
         quelle = self._quelle(quelle)
         meta = {"anzahl": int(len(df)), "gesamt": gesamt,
@@ -399,7 +398,7 @@ class GalaxisDienst:
         # DR3-Nummer des Gastgebersterns -> source_id im gewählten Katalog (DR3 oder DR4)
         zuordnung = self.katalog(quelle).zuordnung_dr3([int(i) for i in p["dr3_source_id"].unique()])
         p = p[p["dr3_source_id"].astype("int64").isin(zuordnung)]
-        p = p.assign(stern_id=p["dr3_source_id"].astype("int64").map(zuordnung))
+        p = p.assign(stern_id=werte_je_id(p["dr3_source_id"], zuordnung))   # alle vorhanden (isin oben)
         return planeten_als_json(p)
 
     # ---------------------------------------------------------------- Einzelner Stern

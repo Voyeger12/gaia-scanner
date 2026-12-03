@@ -12,6 +12,7 @@ import {
 } from "./api";
 import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe, sternFarbe } from "./farben";
 import { esc, ganz, jahrText, zahl } from "./format";
+import { setzeSprache, sprache, t, uebersetzeSeite } from "./i18n";
 import { richteAnmeldungEin } from "./anmeldung";
 import { GalaxisModus } from "./galaxis";
 import { punktInVieleck } from "./auswahl";
@@ -75,6 +76,9 @@ const zustand = {
   auswahlToken: 0,
   zeitSpielt: false,
 };
+
+uebersetzeSeite();                                   // statische Texte (data-i18n) in der gewählten Sprache
+$("#sprache-knopf").addEventListener("click", () => setzeSprache(sprache === "de" ? "en" : "de"));
 
 const karte = new SternKarte($("#karte"));
 karte.setzeMarkerFarben([...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRFACH_FARBE, PLANETEN_FARBE]);
@@ -159,7 +163,7 @@ function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   $<HTMLInputElement>("#suchfeld").disabled = false;
   let ohneRv = 0;
   for (let i = 0; i < d.anzahl; i++) if (!d.rv_bekannt[i]) ohneRv++;
-  zeitHinweisNah = `${Math.round((ohneRv / Math.max(1, d.anzahl)) * 100)} % der Sterne ohne gemessene Radialgeschwindigkeit – bei ihnen ist nur die Querbewegung enthalten.`;
+  zeitHinweisNah = t("zeit.hinweisNah", { p: Math.round((ohneRv / Math.max(1, d.anzahl)) * 100) });
   zeigeZeitHinweis();
   baueEbenen();
 }
@@ -199,7 +203,7 @@ const pruef = new PruefUI({
       karte.zeigeOrt(pos, k.name ?? k.source_id);
       karte.fliegeZuPunkt(pos, Math.max(pos.length() * 0.05, 5));
     }
-    meldung("Dieser Kandidat ist in der aktuellen Ansicht nicht geladen (anderer Katalog oder Filter) – zeige seine Position.");
+    meldung(t("meldung.kandidatNichtGeladen"));
   },
   meldung,
   detektorTitel: (n) => zustand.konfig?.detektoren[n]?.titel ?? n,
@@ -257,14 +261,14 @@ function hrFarbe(bpRp: number, flags: number): string {
 function zeigeLegende(bereich: Bereich | null): void {
   const el = $("#legende"), e = eigenschaft(zustand.farbmodus);
   if (!e || !bereich) {
-    el.innerHTML = `<div class="balken" style="background:linear-gradient(90deg,#9bb0ff,#fff,#ffd27a,#ff8a3c,#ff5a3a)"></div><div class="achse"><span>heiß · blau</span><span>kühl · rot</span></div>`;
+    el.innerHTML = `<div class="balken" style="background:linear-gradient(90deg,#9bb0ff,#fff,#ffd27a,#ff8a3c,#ff5a3a)"></div><div class="achse"><span>${t("legende.heiss")}</span><span>${t("legende.kuehl")}</span></div>`;
     return;
   }
   const stops = Array.from({ length: 6 }, (_, i) => { const [r, g, b] = skalenFarbe(i / 5); return `rgb(${r * 255},${g * 255},${b * 255})`; });
   const stellen = Math.abs(bereich.bis) >= 100 ? 0 : 2;
   el.innerHTML = `<div class="balken" style="background:linear-gradient(90deg,${stops.join(",")})"></div>
-    <div class="achse"><span>${zahl(bereich.von, stellen)} ${e.einheit}</span><span>${e.log ? "logarithmisch" : ""}</span><span>${zahl(bereich.bis, stellen)} ${e.einheit}</span></div>
-    <p class="kleingedruckt">${esc(e.titel)} · dunkelgrau = unbekannt · Skala: 2.–98. Perzentil</p>`;
+    <div class="achse"><span>${zahl(bereich.von, stellen)} ${e.einheit}</span><span>${e.log ? t("legende.log") : ""}</span><span>${zahl(bereich.bis, stellen)} ${e.einheit}</span></div>
+    <p class="kleingedruckt">${esc(e.titel)} · ${t("legende.unbekannt")}</p>`;
 }
 
 /** Ringe (welcher Detektor) und Sichtbarkeit (Filter) für jeden Stern berechnen. */
@@ -297,20 +301,20 @@ function baueEbenen(): void {
   const mehrfach = (() => { let n = 0; for (let i = 0; i < d.anzahl; i++) { const f = d.flags[i] & DETEKTOR_MASKE; if (f & (f - 1)) n++; } return n; })();
   const eintraege = [
     ...DETEKTOR_REIHE.map((n, b) => ({ id: n, titel: k.detektoren[n].titel, farbe: DETEKTOR_FARBEN[n], anzahl: anzahl(1 << b), info: k.detektoren[n].natuerlich })),
-    { id: "planeten", titel: "Sterne mit Planeten", farbe: PLANETEN_FARBE, anzahl: zustand.planetenJeStern.size, info: "Bekannte Exoplaneten aus dem NASA Exoplanet Archive." },
+    { id: "planeten", titel: t("ebenen.planeten"), farbe: PLANETEN_FARBE, anzahl: zustand.planetenJeStern.size, info: t("ebenen.planetenInfo") },
   ];
   $("#ebenen-liste").innerHTML = eintraege.map((e) => `
     <div class="ebene ${zustand.ebenen.has(e.id) ? "" : "aus"}" data-ebene="${e.id}" title="${esc(e.info)}">
       <span class="farbpunkt" style="color:${e.farbe}"></span><span>${esc(e.titel)}</span>
       <span class="anzahl">${ganz(e.anzahl)}</span>
       <label class="schalter"><input type="checkbox" ${zustand.ebenen.has(e.id) ? "checked" : ""}/><span></span></label>
-      <div class="ebene-info">Natürlich meist: ${esc(e.info)}</div>
+      <div class="ebene-info">${t("ebenen.natuerlichMeist")} ${esc(e.info)}</div>
     </div>`).join("")
-    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:${MEHRFACH_FARBE}"></span><span>Mehrfach auffällig</span><span class="anzahl">${ganz(mehrfach)}</span><span></span>
-       <div class="ebene-info">Weißer Ring: mehrere eingeschaltete Detektoren gleichzeitig.</div></div>`
-    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:#8f8780"></span><span>Messung unzuverlässig (grau)</span><span class="anzahl">${ganz(anzahl(QUALITAET_BIT))}</span><span></span>
-       <div class="ebene-info">Position vermutlich falsch (Vertrauenswert zu niedrig). Zählt bei keinem Detektor mit. Ausblendbar unter „Darstellung“.</div></div>`
-    + `<p class="kleingedruckt">Zahlen = Treffer unter den gerade geladenen Sternen. Detektoren laufen nur in der Schicht „Sonnenumgebung“ (genaue Entfernungen + Infrarot) – alle Treffer zeigt Filter → „Nur Auffällige“.</p>`;
+    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:${MEHRFACH_FARBE}"></span><span>${t("ebenen.mehrfach")}</span><span class="anzahl">${ganz(mehrfach)}</span><span></span>
+       <div class="ebene-info">${t("ebenen.mehrfachInfo")}</div></div>`
+    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:#8f8780"></span><span>${t("ebenen.unzuverlaessig")}</span><span class="anzahl">${ganz(anzahl(QUALITAET_BIT))}</span><span></span>
+       <div class="ebene-info">${t("ebenen.unzuverlaessigInfo")}</div></div>`
+    + `<p class="kleingedruckt">${t("ebenen.zahlenInfo")}</p>`;
   $$("[data-ebene]").forEach((el) => el.addEventListener("click", (ev) => {
     ev.preventDefault();
     const id = el.dataset.ebene!;
@@ -344,7 +348,7 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
   if (fliegen) karte.fliegeZu(i, planeten.length ? karte.systemGroesse * 3 : undefined);
 
   const panel = oeffnePanel();
-  panel.innerHTML = `<div class="kopfbereich"><div class="objekt-art">Stern</div><div class="objekt-name">${esc(sternTitel(i))}</div><div class="lade-text">lade Details …</div></div>`;
+  panel.innerHTML = `<div class="kopfbereich"><div class="objekt-art">${t("panel.stern")}</div><div class="objekt-name">${esc(sternTitel(i))}</div><div class="lade-text">${t("panel.ladeDetails")}</div></div>`;
 
   try {
     const details = await a.stern(d.id[i]);
@@ -443,12 +447,12 @@ karte.onHover = (i, x, y) => {
   const dist = d.dist[i] >= 1000 ? `${zahl(d.dist[i] / 1000, 2)} kpc` : `${zahl(d.dist[i], 1)} pc`;
   zeigeTooltip(`<b>${esc(sternTitel(i))}</b><br>
     <span class="mono">${dist} · M<sub>G</sub> ${zahl(d.abs_g[i], 1)} · BP−RP ${zahl(d.bp_rp[i], 2)}</span>
-    ${d.planeten[i] ? `<br><span style="color:${PLANETEN_FARBE}">● ${d.planeten[i]} Planet${d.planeten[i] > 1 ? "en" : ""}</span>` : ""}
+    ${d.planeten[i] ? `<br><span style="color:${PLANETEN_FARBE}">● ${t(d.planeten[i] > 1 ? "tooltip.planeten" : "tooltip.planet", { n: d.planeten[i] })}</span>` : ""}
     ${treffer ? "<br>" + treffer : ""}`, x, y);
 };
 karte.onHoverPlanet = (p, x, y) => {
   if (!p) return;
-  zeigeTooltip(`<b>${esc(p.pl_name)}</b><br><span class="mono">${zahl(p.pl_orbsmax, 3)} AE · ${zahl(p.pl_orbper, 1)} Tage · ${zahl(p.pl_rade, 1)} R⊕</span>`, x, y);
+  zeigeTooltip(`<b>${esc(p.pl_name)}</b><br><span class="mono">${zahl(p.pl_orbsmax, 3)} ${t("einheit.ae")} · ${zahl(p.pl_orbper, 1)} ${t("einheit.tage")} · ${zahl(p.pl_rade, 1)} R⊕</span>`, x, y);
 };
 karte.onHoverObjekt = (o, x, y) => {
   if (!o) return;
@@ -477,7 +481,7 @@ karte.onKameraRuhe = () => { galaxis.kameraRuhe(); };
 hr.onWaehle = (i) => waehleStern(i, true);
 hr.onBereich = (menge) => {
   hebeHervor(menge && menge.size ? menge : null);
-  if (menge?.size) meldung(`${ganz(menge.size)} Sterne im HR-Bereich hervorgehoben.`);
+  if (menge?.size) meldung(t("meldung.hrBereich", { n: ganz(menge.size) }));
 };
 /** Eine Gruppe in Karte und HR-Diagramm hervorheben (HR-Rechteck, Lasso, Mitbeweger); null = alles zeigen. */
 function hebeHervor(menge: Set<number> | null): void {
@@ -496,9 +500,9 @@ $("#hr-klein").addEventListener("click", () => {
 // ------------------------------------------------------------------ Darstellung
 $<HTMLInputElement>("#s-unzuverlaessig").addEventListener("change", (e) => { zustand.unzuverlaessigAus = (e.target as HTMLInputElement).checked; aktualisiereMarker(); });
 $<HTMLInputElement>("#nur-markierte").addEventListener("change", (e) => { zustand.nurMarkierte = (e.target as HTMLInputElement).checked; aktualisiereMarker(); });
-$<HTMLSelectElement>("#farbmodus").innerHTML = `<option value="stern">Sternfarbe (wie fürs Auge)</option>`
+$<HTMLSelectElement>("#farbmodus").innerHTML = `<option value="stern">${t("ebenen.sternfarbe")}</option>`
   + EIGENSCHAFTEN.map((e) => `<option value="${e.id}">${esc(e.titel)}</option>`).join("");
-$<HTMLSelectElement>("#groessenmodus").innerHTML = `<option value="helligkeit">Leuchtkraft (Standard)</option><option value="gleich">alle gleich groß</option>`
+$<HTMLSelectElement>("#groessenmodus").innerHTML = `<option value="helligkeit">${t("ebenen.groesseLeuchtkraft")}</option><option value="gleich">${t("ebenen.groesseGleich")}</option>`
   + EIGENSCHAFTEN.filter((e) => e.id !== "leuchtkraft").map((e) => `<option value="${e.id}">${esc(e.titel)}</option>`).join("");
 $<HTMLSelectElement>("#farbmodus").addEventListener("change", (e) => {
   zustand.farbmodus = (e.target as HTMLSelectElement).value;
@@ -522,7 +526,7 @@ const lasso = new Lasso($("#buehne"), $("#lasso-knopf"), (vieleck) => {
   const a = zustand.ansicht;
   if (!a) return;
   const indizes = karte.sterneIm((x, y) => punktInVieleck(x, y, vieleck));
-  if (!indizes.length) { meldung("Im Lasso liegt kein sichtbarer Stern."); return; }
+  if (!indizes.length) { meldung(t("meldung.lassoLeer")); return; }
   schliessePanel();
   hebeHervor(new Set(indizes));
   auswahlTafel(oeffnePanel(), a.feld, indizes, {
@@ -531,7 +535,7 @@ const lasso = new Lasso($("#buehne"), $("#lasso-knopf"), (vieleck) => {
     zurPruefliste: async (ids) => {
       try {
         const r = await kandidatenApi.hinzufuegen(ids, a.kandidatQuelle);
-        meldung(`${r.neu} neu in der Prüfliste${r.vorhanden ? `, ${r.vorhanden} waren schon drin` : ""}.`);
+        meldung(t(r.vorhanden ? "meldung.prueflisteNeuVorhanden" : "meldung.prueflisteNeu", { neu: r.neu, vorhanden: r.vorhanden }));
         await pruef.laden();
       } catch (e) { meldung((e as Error).message, true); }
     },
@@ -559,15 +563,15 @@ zeigeLegende(null);
 const ZEIT_MODI = {
   nah: {
     max: 3e5, standard: 1e4,
-    tempi: [[2e3, "2 000 J/s"], [1e4, "10 000 J/s"], [4e4, "40 000 J/s"]] as [number, string][],
-    skala: ["−300 000", "−150 000", "0", "+150 000", "+300 000"],
-    bezug: "relativ zu J2016.0 · Ruhesystem der Sonne",
+    tempi: [[2e3, t("zeit.tempoNah", { n: ganz(2000) })], [1e4, t("zeit.tempoNah", { n: ganz(10000) })], [4e4, t("zeit.tempoNah", { n: ganz(40000) })]] as [number, string][],
+    skala: [`−${ganz(300000)}`, `−${ganz(150000)}`, "0", `+${ganz(150000)}`, `+${ganz(300000)}`],
+    bezug: t("zeit.bezugNah"),
   },
   kosmisch: {
     max: 1e9, standard: 1e7,
-    tempi: [[1e6, "1 Mio. J/s"], [1e7, "10 Mio. J/s"], [5e7, "50 Mio. J/s"]] as [number, string][],
-    skala: ["−1 Mrd.", "−500 Mio.", "0", "+500 Mio.", "+1 Mrd."],
-    bezug: "Ruhesystem der Milchstraße · Bahnmodell",
+    tempi: [[1e6, t("zeit.tempoMio", { n: 1 })], [1e7, t("zeit.tempoMio", { n: 10 })], [5e7, t("zeit.tempoMio", { n: 50 })]] as [number, string][],
+    skala: [t("zeit.skalaMrd", { v: "−1" }), t("zeit.skalaMio", { v: "−500" }), "0", t("zeit.skalaMio", { v: "+500" }), t("zeit.skalaMrd", { v: "+1" })],
+    bezug: t("zeit.bezugKosmisch"),
   },
 };
 let zeitModus: "nah" | "kosmisch" = "nah";
@@ -606,10 +610,7 @@ function setzeZeitModus(modus: "nah" | "kosmisch"): void {
 let zeitHinweisNah = "";
 function zeigeZeitHinweis(): void {
   $("#zeit-hinweis").textContent = zeitModus === "kosmisch"
-    ? "Gezeigt sind die Sterne, die HEUTE um die Sonne stehen: Mit leicht verschiedenen Umlaufzeiten waren sie früher über die Galaxis "
-      + "verteilt und laufen künftig wieder auseinander – darum treffen sie sich bei 0. Modell: Epizykel-Näherung (leicht fallende "
-      + "Rotationskurve), ohne Spiralarme/Balken. Sterne auf stark exzentrischen oder steilen Bahnen (meist Halo, ~2 %) kann sie nicht darstellen; sie werden ausgeblendet – "
-      + "ihre genaue Bahn zeigt „Bahn berechnen“. Objekte ohne Bewegungsdaten ab 1 Mio. Jahren ausgeblendet."
+    ? t("zeit.hinweisKosmisch")
     : zeitHinweisNah;
 }
 $$("[data-zeitmodus]").forEach((b) => b.addEventListener("click", () => setzeZeitModus(b.dataset.zeitmodus as "nah" | "kosmisch")));
@@ -693,7 +694,7 @@ function entfernungText(pc: number): string {
   const stellen = (v: number) => (Number.isInteger(Math.round(v * 100) / 100) ? 0 : v >= 10 ? 1 : 2);
   if (pc >= 1000) return `${zahl(pc / 1000, stellen(pc / 1000))} kpc`;
   if (pc >= 1) return `${zahl(pc, pc >= 100 ? 0 : stellen(pc))} pc`;
-  return `${ganz(pc * 206265)} AE`;          // 1 pc = 206 265 Astronomische Einheiten
+  return `${ganz(pc * 206265)} ${t("einheit.ae")}`;          // 1 pc = 206 265 Astronomische Einheiten
 }
 function richtungLB(v: THREE.Vector3): [number, number] {
   const r = v.length() || 1;
@@ -710,7 +711,7 @@ function hudSchleife(): void {
   const ziel = karte.ziel, abstand = karte.kameraAbstand;
   const d = ziel.length();
   const sgra = galaxis.sgraPosition;
-  if (d < 1e-3) hud.ziel.textContent = "SONNE";
+  if (d < 1e-3) hud.ziel.textContent = t("hud.sonne");
   else if (ziel.distanceTo(sgra) < 1) hud.ziel.textContent = "SGR A*";
   else { const [l, b] = richtungLB(ziel); hud.ziel.textContent = `l ${zahl(l, 2)}° b ${zahl(b, 2)}° · ${entfernungText(d)}`; }
   hud.abstand.textContent = entfernungText(abstand);
@@ -731,9 +732,9 @@ requestAnimationFrame(hudSchleife);
 // Uhr (UTC) und Epoche in der Kopfleiste
 setInterval(() => {
   $("#st-utc").textContent = new Date().toISOString().slice(11, 19);
-  const t = karte.zeitJahre;
+  const jahre = karte.zeitJahre;
   // Jahreszahl ohne Tausenderpunkt (J2016.0); große Zeiträume als Abstand zu 2016
-  $("#st-epoche").textContent = t === 0 ? "J2016.0" : Math.abs(t) < 1e5 ? `J${Math.round(2016 + t)}` : `J2016 ${jahrText(t).replace(" Jahre", "")}`;
+  $("#st-epoche").textContent = jahre === 0 ? "J2016.0" : Math.abs(jahre) < 1e5 ? `J${Math.round(2016 + jahre)}` : `J2016 ${jahrText(jahre, true)}`;
 }, 250);
 
 // ------------------------------------------------------------------ Start
@@ -745,7 +746,7 @@ document.body.classList.add("rechts-zu", "modus-galaxis", "ohne-daten");
   try {
     zustand.konfig = await api.konfig();
   } catch (e) {
-    meldung(`Server nicht erreichbar: ${(e as Error).message}`, true);
+    meldung(t("meldung.serverWeg", { fehler: (e as Error).message }), true);
     return;
   }
   $("#zitierhinweis").textContent = zustand.konfig.zitierhinweis;

@@ -253,6 +253,7 @@ name        = "nah"
 anteil_uebersicht = 1.0   # alle Sterne zeigen (die Belichtungsautomatik verhindert das Überstrahlen);
                           # kleiner als 1 nur, wenn ein Rechner zu langsam ist (Rest kommt beim Hineinzoomen)
 titel       = "Sonnenumgebung (< 250 pc, genau gemessen)"
+titel_en    = "Solar neighbourhood (< 250 pc, precisely measured)"
 bedingung   = "g.parallax > 4.0 AND g.parallax_over_error > 10"
 entfernung  = "parallaxe"
 mit_wise    = true               # nur hier laufen auch die Anomalie-Detektoren
@@ -261,6 +262,7 @@ mit_wise    = true               # nur hier laufen auch die Anomalie-Detektoren
 name        = "hell"
 anteil_uebersicht = 1.0
 titel       = "Helle Sterne (G < 9) am ganzen Himmel"
+titel_en    = "Bright stars (G < 9) over the whole sky"
 bedingung   = "g.phot_g_mean_mag < 9.0"
 entfernung  = "bailer_jones"
 mit_wise    = false
@@ -269,6 +271,7 @@ mit_wise    = false
 name        = "fern"
 anteil_uebersicht = 1.0
 titel       = "Zufalls-Stichprobe der ganzen Galaxis (~0,08 %)"
+titel_en    = "Random sample of the whole Galaxy (~0.08 %)"
 bedingung   = "g.random_index < 1500000"
 entfernung  = "bailer_jones"
 mit_wise    = false
@@ -278,6 +281,7 @@ mit_wise    = false
 [[galaxis.objekte]]
 typ          = "sternhaufen"
 titel        = "Sternhaufen (Hunt & Reffert 2023)"
+titel_en    = "Star clusters (Hunt & Reffert 2023)"
 quelle       = "J/A+A/673/A114/clusters"
 name         = "Name"
 entfernung   = "dist50"
@@ -287,6 +291,7 @@ extra        = ["Type", "N", "CST", "logAge50", "r50pc"]
 [[galaxis.objekte]]
 typ          = "kugelsternhaufen"
 titel        = "Kugelsternhaufen (Harris 2010)"
+titel_en    = "Globular clusters (Harris 2010)"
 quelle       = "VII/202/catalog"
 name         = "ID"
 entfernung   = "Rsun"
@@ -296,6 +301,7 @@ extra        = ["Name", "[Fe/H]"]
 [[galaxis.objekte]]
 typ          = "maser"
 titel        = "Maser in Spiralarmen (Reid et al. 2019)"
+titel_en    = "Masers in spiral arms (Reid et al. 2019)"
 quelle       = "J/ApJ/885/131/table1"
 name         = "Name"
 entfernung   = "plx"
@@ -305,6 +311,7 @@ extra        = ["Arm", "e_plx"]
 [[galaxis.objekte]]
 typ          = "pulsar"
 titel        = "Pulsare (ATNF-Katalog)"
+titel_en    = "Pulsars (ATNF catalogue)"
 quelle       = "B/psr/psr"
 name         = "PSRJ"
 entfernung   = "Dist"

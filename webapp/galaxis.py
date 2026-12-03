@@ -23,19 +23,31 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from scanner import archiv, detektoren, physik
+import contextvars
+
+from scanner import archiv, detektoren, physik, sprache
 from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
 from scanner.kacheln import anzahl_kacheln, kachel_bereich, lade_reihenfolge
 from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, werte_je_id
 from scanner.konfiguration import lade_konfiguration
 from scanner.objekte import planetensysteme, vereinheitliche
-from scanner.objekttypen import DETEKTOR_INFO
+from scanner.objekttypen import detektor_info
 
 from . import binaer
 from .dienst import (DETEKTOR_BITS, QUALITAET_BIT, ZITIERHINWEIS, TessKatalog, json_wert, links, live_daten,
                      planeten_als_json)
 
 log = logging.getLogger(__name__)
+
+
+def _z(de: str, en: str) -> dict:
+    """Zweisprachiger Text; welche Sprache gezeigt wird, entscheidet sprache.text() beim Ausliefern."""
+    return {"de": de, "en": en}
+
+
+def _titel(eintrag: dict) -> dict:
+    """Titel einer Schicht/eines Objektkatalogs aus config.toml (titel, titel_en)."""
+    return _z(eintrag["titel"], eintrag.get("titel_en", eintrag["titel"]))
 
 # Zusatzwerte der Detektoren, die pro Stern gespeichert werden (für die Infotafel)
 DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4",
@@ -46,7 +58,7 @@ DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w
 @dataclass
 class DownloadZustand:
     status: str = "bereit"          # bereit | laeuft | pausiert | angehalten | fertig | fehler
-    meldung: str = ""
+    meldung: dict | str = ""        # zweisprachig ({"de", "en"}), übersetzt erst beim Ausliefern
     schicht: str = ""
     fertig: dict = field(default_factory=dict)       # Schicht -> fertige Kacheln
     gesamt_kacheln: int = 0
@@ -116,7 +128,8 @@ class GalaxisDienst:
     def katalog(self, quelle: str) -> Katalog:
         quelle = self._quelle(quelle)
         if quelle not in self.kataloge:
-            raise ValueError(f"quelle muss eine von {', '.join(self.kataloge)} sein.")
+            raise ValueError(sprache.text(_z(f"quelle muss eine von {', '.join(self.kataloge)} sein.",
+                                             f"source must be one of {', '.join(self.kataloge)}.")))
         return self.kataloge[quelle]
 
     def release_von(self, quelle: str) -> str:
@@ -140,7 +153,7 @@ class GalaxisDienst:
         dauer = time.time() - d.gestartet if d.status == "laeuft" else 0
         rest = sum(d.gesamt_kacheln - n for n in d.fertig.values())
         eta = (dauer / d.kacheln_diese_sitzung * rest) if d.kacheln_diese_sitzung else None
-        return {"status": d.status, "meldung": d.meldung, "schicht": d.schicht, "fertig": d.fertig,
+        return {"status": d.status, "meldung": sprache.text(d.meldung) or "", "schicht": d.schicht, "fertig": d.fertig,
                 "stopp_angefordert": d.stopp and d.status in ("laeuft", "wartet"),
                 "kacheln_pro_schicht": d.gesamt_kacheln, "restzeit_s": eta,
                 "tabelle": self.abfrage[release]["gaia_tabelle"]}
@@ -153,11 +166,11 @@ class GalaxisDienst:
             "demo_status": self.demo_status,
             "archiv": archiv.anmelde_status(),
             "kataloge": {q: k.statistik() for q, k in self.kataloge.items()},
-            "schichten": [{"name": s["name"], "titel": s["titel"], "entfernung": s["entfernung"]}
+            "schichten": [{"name": s["name"], "titel": sprache.text(_titel(s)), "entfernung": s["entfernung"]}
                           for s in self.g["schichten"]],
-            "filter_spalten": FILTER_SPALTEN,
-            "objekttypen": {o["typ"]: o["titel"] for o in self.g["objekte"]}
-                           | {"planetensystem": "Planetensysteme (NASA Exoplanet Archive)"},
+            "filter_spalten": {k: sprache.text(v) for k, v in FILTER_SPALTEN.items()},
+            "objekttypen": {o["typ"]: sprache.text(_titel(o)) for o in self.g["objekte"]}
+                           | {"planetensystem": sprache.text(_z("Planetensysteme (NASA Exoplanet Archive)", "Planetary systems (NASA Exoplanet Archive)"))},
             "sgra": {"x": r0 * np.cos(b) * np.cos(l), "y": r0 * np.cos(b) * np.sin(l), "z": r0 * np.sin(b)},
             "r0_pc": r0,
             # Für die kosmische Zeitachse (gleiche Formeln wie physik.epizykel_parameter)
@@ -171,23 +184,25 @@ class GalaxisDienst:
             "mitbeweger": {"radius_pc": self.konfig["mitbeweger"]["radius_pc"],
                            "max_dv_kms": self.konfig["mitbeweger"]["max_dv_kms"]},
             "max_punkte": {"global": self.g["max_punkte_global"], "detail": self.g["max_punkte_detail"]},
-            "detektoren": {n: {**DETEKTOR_INFO[n], "bit": b} for n, b in DETEKTOR_BITS.items()},
+            "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in DETEKTOR_BITS.items()},
         }
 
     # ---------------------------------------------------------------- Download (echt)
     def starte_download(self, release: str = "dr3") -> None:
         release = self._quelle(release)
         if release not in self.downloads:
-            raise ValueError(f"Unbekanntes Release '{release}'.")
+            raise ValueError(sprache.text(_z(f"Unbekanntes Release '{release}'.", f"Unknown release '{release}'.")))
         d = self.downloads[release]
         if d.status in ("laeuft", "wartet"):
             return
         d.stopp = False
         # Downloads laufen nacheinander (ein Arbeiter) – ein zweiter wartet in der Schlange
         d.status = "wartet" if any(x.status == "laeuft" for x in self.downloads.values()) else "laeuft"
-        d.meldung = "Wartet, bis der andere Download fertig ist …" if d.status == "wartet" else "Starte …"
+        d.meldung = (_z("Wartet, bis der andere Download fertig ist …", "Waiting for the other download to finish …")
+                     if d.status == "wartet" else _z("Starte …", "Starting …"))
         d.kacheln_diese_sitzung = 0
-        self._arbeiter.submit(self._lade_kacheln, release)
+        # Sprache der Anfrage mitgeben (z. B. für Archiv-Fehlermeldungen im Hintergrund-Thread)
+        self._arbeiter.submit(contextvars.copy_context().run, self._lade_kacheln, release)
 
     def stoppe_download(self, release: str = "dr3") -> None:
         d = self.downloads[self._quelle(release)]
@@ -196,7 +211,7 @@ class GalaxisDienst:
         d.stopp = True
         # Sofortige Rückmeldung; der Download-Thread bricht den Archiv-Auftrag innerhalb
         # weniger Sekunden ab (archiv.lade_kachel fragt regelmäßig nach)
-        d.meldung = "Wird angehalten – breche den laufenden Archiv-Auftrag ab …"
+        d.meldung = _z("Wird angehalten – breche den laufenden Archiv-Auftrag ab …", "Stopping – aborting the running archive job …")
 
     def _lade_kacheln(self, release: str = "dr3") -> None:
         d = self.downloads[release]
@@ -206,11 +221,11 @@ class GalaxisDienst:
             status, meldung = self._lade_schleife(release)
         except Exception as fehler:                   # noqa: BLE001
             log.exception("Download abgebrochen")
-            status, meldung = "fehler", str(fehler)
+            status, meldung = "fehler", _z(str(fehler), str(fehler))
         # Angehalten / pausiert / Fehler: was schon geladen ist, trotzdem auswerten –
         # VOR dem Setzen des Endstatus, damit die Oberfläche danach gleich die Markierungen sieht
         if self._neu_seit_auswertung > 0:
-            d.meldung = "Werte die geladenen Sterne aus …"
+            d.meldung = _z("Werte die geladenen Sterne aus …", "Evaluating the loaded stars …")
             self._werte_sicher_aus(release, vollstaendig=False)
         d.status, d.meldung = status, meldung
 
@@ -219,9 +234,9 @@ class GalaxisDienst:
         konfig_abfrage = self.abfrage[release]
         liste = []
         if str(konfig_abfrage.get("fidelity_tabelle", "")).strip():
-            liste.append(("Qualitätswerte", ["fidelity"], archiv.baue_fidelity_abfrage))
+            liste.append((_z("Qualitätswerte", "quality values"), ["fidelity"], archiv.baue_fidelity_abfrage))
         if konfig_abfrage.get("mit_staubwerten"):
-            liste.append(("Staubwerte", ["a_g", "e_bp_rp"], archiv.baue_staub_abfrage))
+            liste.append((_z("Staubwerte", "dust values"), ["a_g", "e_bp_rp"], archiv.baue_staub_abfrage))
         return liste
 
     def _trage_vertrauen_nach(self, release: str) -> tuple[str, str] | None:
@@ -232,7 +247,7 @@ class GalaxisDienst:
                 return ende
         return None
 
-    def _trage_spalten_nach(self, release: str, titel: str, spalten: list[str], baue) -> tuple[str, str] | None:
+    def _trage_spalten_nach(self, release: str, titel: dict, spalten: list[str], baue) -> tuple[str, dict] | None:
         d, katalog, konfig_abfrage = self.downloads[release], self.kataloge[release], self.abfrage[release]
         stufe = int(self.g["kachel_stufe"])
         alle_n = max(1, int(self.g["auswerten_alle_kacheln"]))
@@ -240,22 +255,22 @@ class GalaxisDienst:
         fehler_in_folge = 0
         for i, (schicht, nr) in enumerate(offen):
             if d.stopp:
-                return "angehalten", "Angehalten – 'Fortsetzen' macht weiter."
-            d.meldung = f"{titel} nachtragen: Kachel {i + 1}/{len(offen)}"
+                return "angehalten", _z("Angehalten – 'Fortsetzen' macht weiter.", "Stopped – 'Resume' continues.")
+            d.meldung = _z(f"{titel['de']} nachtragen: Kachel {i + 1}/{len(offen)}", f"Adding {titel['en']}: tile {i + 1}/{len(offen)}")
             adql = baue(schicht, konfig_abfrage, *kachel_bereich(stufe, nr))
             try:
                 werte = archiv.lade_kachel(adql, abbrechen=lambda: d.stopp,
                                            zeitlimit_s=60 * float(self.g["kachel_zeitlimit_min"]))
                 fehler_in_folge = 0
             except archiv.DownloadAbgebrochen:
-                return "angehalten", "Angehalten – 'Fortsetzen' macht weiter."
+                return "angehalten", _z("Angehalten – 'Fortsetzen' macht weiter.", "Stopped – 'Resume' continues.")
             except archiv.ArchivUeberlastet as fehler:
-                return "pausiert", str(fehler)
+                return "pausiert", _z(str(fehler), str(fehler))
             except Exception as fehler:               # noqa: BLE001
                 fehler_in_folge += 1
-                log.warning("%s für Kachel %s/%d fehlgeschlagen: %s", titel, schicht["name"], nr, fehler)
+                log.warning("%s für Kachel %s/%d fehlgeschlagen: %s", titel["de"], schicht["name"], nr, fehler)
                 if fehler_in_folge >= 3:
-                    return "fehler", f"3 Fehler in Folge, angehalten. Letzter: {fehler}"
+                    return "fehler", _z(f"3 Fehler in Folge, angehalten. Letzter: {fehler}", f"3 errors in a row, stopped. Last: {fehler}")
                 continue
             katalog.trage_nach(schicht["name"], nr, werte, spalten)
             self._neu_seit_auswertung += 1
@@ -282,24 +297,27 @@ class GalaxisDienst:
                 if kachel in fertig:
                     continue                           # Fortsetzen: schon da -> überspringen
                 if d.stopp:
-                    return "angehalten", "Angehalten – 'Fortsetzen' lädt den Rest."
+                    return "angehalten", _z("Angehalten – 'Fortsetzen' lädt den Rest.", "Stopped – 'Resume' loads the rest.")
                 von, bis = kachel_bereich(stufe, kachel)
                 adql = archiv.baue_kachel_abfrage(schicht, konfig_abfrage, self.g, von, bis)
-                d.meldung = f"{schicht['titel']}: Kachel {geschafft + 1}/{anzahl_kacheln(stufe)}"
+                titel = _titel(schicht)
+                d.meldung = _z(f"{titel['de']}: Kachel {geschafft + 1}/{anzahl_kacheln(stufe)}",
+                               f"{titel['en']}: tile {geschafft + 1}/{anzahl_kacheln(stufe)}")
                 try:
                     roh = archiv.lade_kachel(adql, abbrechen=lambda: d.stopp,
                                              zeitlimit_s=60 * float(self.g["kachel_zeitlimit_min"]))
                     fehler_in_folge = 0
                 except archiv.DownloadAbgebrochen:
-                    return "angehalten", "Angehalten – 'Fortsetzen' lädt den Rest (fertige Kacheln bleiben)."
+                    return "angehalten", _z("Angehalten – 'Fortsetzen' lädt den Rest (fertige Kacheln bleiben).",
+                                            "Stopped – 'Resume' loads the rest (finished tiles are kept).")
                 except archiv.ArchivUeberlastet as fehler:
                     # NICHT erneut versuchen – das würde die Warteschlange nur verlängern
-                    return "pausiert", str(fehler)
+                    return "pausiert", _z(str(fehler), str(fehler))
                 except Exception as fehler:           # noqa: BLE001
                     fehler_in_folge += 1
                     log.warning("Kachel %s/%d fehlgeschlagen: %s", schicht["name"], kachel, fehler)
                     if fehler_in_folge >= 3:
-                        return "fehler", f"3 Fehler in Folge, angehalten. Letzter: {fehler}"
+                        return "fehler", _z(f"3 Fehler in Folge, angehalten. Letzter: {fehler}", f"3 errors in a row, stopped. Last: {fehler}")
                     continue
                 katalog.speichere_kachel(schicht["name"], kachel,
                                          bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"]), self.nullpunkt(release)))
@@ -310,10 +328,10 @@ class GalaxisDienst:
                     # Zwischenstand: neue Sterne bekommen gleich ihre Markierungen
                     self._werte_sicher_aus(release, vollstaendig=False)
                     self._neu_seit_auswertung = 0
-        d.meldung = "Alle Kacheln geladen – werte Detektoren aus …"
+        d.meldung = _z("Alle Kacheln geladen – werte Detektoren aus …", "All tiles loaded – evaluating detectors …")
         self._werte_sicher_aus(release, vollstaendig=True)
         self._neu_seit_auswertung = 0
-        return "fertig", "Katalog vollständig."
+        return "fertig", _z("Katalog vollständig.", "Catalogue complete.")
 
     # ---------------------------------------------------------------- Demo-Galaxis
     def erzeuge_demo(self) -> None:
@@ -533,7 +551,7 @@ class GalaxisDienst:
         werte["hr_z"] = zusatz.get("hr_z")
         v = werte.get("fidelity")
         werte["unzuverlaessig"] = bool(v is not None and v < float(self.konfig["qualitaet"]["min_vertrauen"]))
-        treffer = [{"detektor": n, **DETEKTOR_INFO[n], "werte": {**werte, **zusatz}}
+        treffer = [{"detektor": n, **detektor_info(n), "werte": {**werte, **zusatz}}
                    for n, bit in DETEKTOR_BITS.items() if int(werte.get("flags") or 0) & bit]
         planeten = [p for p in self.planeten_im_katalog(quelle) if p["stern_id"] == str(source_id)]
         quelle = self._quelle(quelle)
@@ -548,13 +566,14 @@ class GalaxisDienst:
         radius = float(radius_pc if radius_pc is not None else k["radius_pc"])
         dv = float(max_dv if max_dv is not None else k["max_dv_kms"])
         if not 0 < radius <= float(k["max_radius_pc"]) or not 0 < dv <= float(k["max_dv_grenze"]):
-            raise ValueError(f"Umkreis bis {k['max_radius_pc']:g} pc, Unterschied bis {k['max_dv_grenze']:g} km/s.")
+            raise ValueError(sprache.text(_z(f"Umkreis bis {k['max_radius_pc']:g} pc, Unterschied bis {k['max_dv_grenze']:g} km/s.",
+                                             f"Radius up to {k['max_radius_pc']:g} pc, difference up to {k['max_dv_grenze']:g} km/s.")))
         katalog = self.katalog(quelle)
         ref = katalog.stern(source_id)
         if ref is None:
             raise KeyError(source_id)
         if not np.isfinite(np.array([ref["vx"], ref["vy"], ref["vz"]], float)).all():
-            raise ValueError("Für diesen Stern ist keine Eigenbewegung bekannt.")
+            raise ValueError(sprache.text(_z("Für diesen Stern ist keine Eigenbewegung bekannt.", "No proper motion is known for this star.")))
         mitte = (float(ref["x"]), float(ref["y"]), float(ref["z"]))
         nah = katalog.umgebung(*mitte, radius, ohne_bits=QUALITAET_BIT)     # Fehlmessungen zählen nicht
         nah = nah[nah["source_id"] != int(source_id)].reset_index(drop=True)
@@ -587,9 +606,11 @@ class GalaxisDienst:
                    for j in reihenfolge]
         hinweis = None
         if int(ref.get("flags") or 0) & QUALITAET_BIT:
-            hinweis = "Achtung: Die Messung des gewählten Sterns gilt als unzuverlässig."
+            hinweis = sprache.text(_z("Achtung: Die Messung des gewählten Sterns gilt als unzuverlässig.",
+                                      "Caution: the measurement of the selected star is considered unreliable."))
         elif not ref_rv:
-            hinweis = "Dem gewählten Stern fehlt die Radialgeschwindigkeit – alle Treffer sind nur Kandidaten."
+            hinweis = sprache.text(_z("Dem gewählten Stern fehlt die Radialgeschwindigkeit – alle Treffer sind nur Kandidaten.",
+                                      "The selected star has no radial velocity – all hits are only candidates."))
         return {"anzahl": int(len(passt)), "geprueft": int(len(nah)), "zufall_erwartet": round(zufall, 1),
                 "gebunden": int(bindung["gebunden"].sum()) if bindung else 0,
                 "masse_sonnen": round(float(self._masse(ref["abs_g"], ref["bp_rp"])), 2),
@@ -606,7 +627,8 @@ class GalaxisDienst:
         werte = {k: json_wert(zeile.get(k)) for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec", "radial_velocity",
                                                       "vx", "vy", "vz", "flags")}
         if any(werte[k] is None for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec")):
-            raise ValueError("Für diesen Stern fehlen Entfernung oder Eigenbewegung – keine Bahn möglich.")
+            raise ValueError(sprache.text(_z("Für diesen Stern fehlen Entfernung oder Eigenbewegung – keine Bahn möglich.",
+                                             "Distance or proper motion missing for this star – no orbit possible.")))
         kb = self.konfig["bahnen"]
         einstellung = {"potential": kb["potential"], "zeitraum_myr": float(kb["zeitraum_myr"]),
                        "schritte": int(kb["schritte"]), "sonne_pekuliar_kms": list(self.konfig["geschwindigkeit"]["sonne_pekuliar_kms"]),
@@ -620,7 +642,7 @@ class GalaxisDienst:
                 stand = self._bahnen[schluessel] = json.loads(datei.read_text(encoding="utf-8"))
             if stand is None:
                 stand = self._bahnen[schluessel] = {"status": "rechnet", "c_teil": physik.galpy_mit_c()}
-                self._bahn_arbeiter.submit(self._rechne_bahn, schluessel, datei, werte, einstellung)
+                self._bahn_arbeiter.submit(contextvars.copy_context().run, self._rechne_bahn, schluessel, datei, werte, einstellung)
         return {**stand, "population": self._population(werte)}
 
     def _rechne_bahn(self, schluessel: str, datei: Path, w: dict, e: dict) -> None:
@@ -695,7 +717,8 @@ class GalaxisDienst:
     def live_json(self, quelle: str, source_id: int) -> dict:
         quelle = self._quelle(quelle)
         if quelle == "demo":
-            return {"hinweis": "Demo-Stern: Für künstliche Sterne gibt es keine Live-Daten."}
+            return {"hinweis": sprache.text(_z("Demo-Stern: Für künstliche Sterne gibt es keine Live-Daten.",
+                                               "Demo star: there is no live data for synthetic stars."))}
         zeile = self.katalog(quelle).stern(source_id) or {}
         dr3 = zeile.get("dr3_source_id")
         dr3 = str(int(dr3)) if dr3 is not None and dr3 == dr3 else None
@@ -706,11 +729,12 @@ class GalaxisDienst:
         """Reihenfolge: Gaia-Nummer -> Objektname -> Planet -> SIMBAD."""
         text = text.strip()
         if not text:
-            return {"gefunden": False, "meldung": "Bitte einen Namen oder eine Nummer eingeben."}
+            return {"gefunden": False, "meldung": sprache.text(_z("Bitte einen Namen oder eine Nummer eingeben.", "Please enter a name or an ID."))}
         katalog = self.katalog(quelle)
         if text.isascii() and text.isdigit():
             if len(text) > 19 or int(text) >= 2 ** 63:
-                return {"gefunden": False, "meldung": "Gaia-Nummern haben höchstens 19 Stellen – bitte die Nummer prüfen."}
+                return {"gefunden": False, "meldung": sprache.text(_z("Gaia-Nummern haben höchstens 19 Stellen – bitte die Nummer prüfen.",
+                                                                     "Gaia IDs have at most 19 digits – please check the number."))}
             if katalog.stern(int(text)) is not None:
                 return {"gefunden": True, "art": "stern", "source_id": text}
             treffer = katalog.zuordnung_dr3([int(text)])            # DR3-Nummer im DR4-Katalog?
@@ -730,9 +754,9 @@ class GalaxisDienst:
         try:
             info = archiv.frage_sesame(text, self.konfig["simbad"])
         except Exception as fehler:                  # noqa: BLE001
-            return {"gefunden": False, "meldung": f"SIMBAD nicht erreichbar: {fehler}"}
+            return {"gefunden": False, "meldung": sprache.text(_z(f"SIMBAD nicht erreichbar: {fehler}", f"SIMBAD not reachable: {fehler}"))}
         if not info:
-            return {"gefunden": False, "meldung": f"SIMBAD kennt '{text}' nicht."}
+            return {"gefunden": False, "meldung": sprache.text(_z(f"SIMBAD kennt '{text}' nicht.", f"SIMBAD does not know '{text}'."))}
         name = info.get("hauptname", text)
         # SIMBAD kennt viele Namen pro Objekt ("Hyades" = "Cl Melotte 25" = "Melotte_25" …).
         # Passt einer davon zu einem Objekt in unseren Katalogen, nehmen wir das.
@@ -753,8 +777,10 @@ class GalaxisDienst:
             lr, br = np.radians(gal.l.deg), np.radians(gal.b.deg)
             return {"gefunden": True, "art": "ort", "name": name, "typ": info.get("objekttyp"),
                     "ort": {"x": d * np.cos(br) * np.cos(lr), "y": d * np.cos(br) * np.sin(lr), "z": d * np.sin(br)},
-                    "meldung": f"'{name}' ist nicht im geladenen Katalog – zeige seine Position ({d:,.0f} pc).".replace(",", ".")}
-        return {"gefunden": False, "meldung": f"'{name}' gefunden, aber ohne Entfernung – kann nicht in 3D gezeigt werden."}
+                    "meldung": sprache.text(_z(f"'{name}' ist nicht im geladenen Katalog – zeige seine Position ({d:,.0f} pc).".replace(",", "."),
+                                               f"'{name}' is not in the loaded catalogue – showing its position ({d:,.0f} pc)."))}
+        return {"gefunden": False, "meldung": sprache.text(_z(f"'{name}' gefunden, aber ohne Entfernung – kann nicht in 3D gezeigt werden.",
+                                                              f"'{name}' found, but without a distance – cannot be shown in 3D."))}
 
     @staticmethod
     def _normiere(name: str) -> str:

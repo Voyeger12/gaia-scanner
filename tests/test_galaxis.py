@@ -235,7 +235,7 @@ def test_download_pausiert_bei_429_und_setzt_fort(tmp_path, monkeypatch):
     g.starte_download()
     d = g.downloads["dr3"]
     warte(lambda: d.status not in ("laeuft", "wartet"))
-    assert d.status == "pausiert" and "überlastet" in d.meldung
+    assert d.status == "pausiert" and "überlastet" in d.meldung["de"]
     assert len(g.kataloge["dr3"].vorhandene_kacheln("nah")) == 5       # 5 geschafft, dann Pause
     # Auch beim Pausieren werden die geladenen Sterne schon ausgewertet (Highlighting!)
     zwischen = g.kataloge["dr3"].auswertung()

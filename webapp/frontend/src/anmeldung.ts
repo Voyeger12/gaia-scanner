@@ -4,6 +4,7 @@
 
 import { anmeldeApi, type AnmeldeStatus } from "./api";
 import { esc } from "./format";
+import { t } from "./i18n";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
@@ -15,12 +16,12 @@ export function richteAnmeldungEin(beiAenderung: () => void, meldung: (t: string
   function zeige(s: AnmeldeStatus): void {
     const knopf = $("#anmelde-knopf");
     knopf.classList.toggle("angemeldet", s.angemeldet);
-    $("#anmelde-text").textContent = s.angemeldet ? (s.benutzer ?? "Angemeldet") : "Anmelden";
+    $("#anmelde-text").textContent = s.angemeldet ? (s.benutzer ?? t("anm.angemeldet")) : t("kopf.anmelden");
     $("#anmelde-zustand").innerHTML = s.angemeldet
-      ? `<span style="color:var(--gruen)">✓ Angemeldet als <b>${esc(s.benutzer)}</b></span> – Abfragen nutzen deine eigene Warteschlange.`
+      ? t("anm.angemeldetAls", { benutzer: esc(s.benutzer) })
       : s.fehler ? `<span style="color:var(--rot)">${esc(s.fehler)}</span>`
-      : s.datei_vorhanden ? "Zugangsdaten gespeichert – Anmeldung erfolgt bei der nächsten Abfrage."
-      : "Zurzeit <b>anonym</b> (gemeinsame Warteschlange).";
+      : s.datei_vorhanden ? t("anm.gespeichert")
+      : t("anm.anonym");
     $("#anmelde-felder").classList.toggle("versteckt", s.angemeldet);
     $("#a-ab").classList.toggle("versteckt", !s.angemeldet && !s.datei_vorhanden);
   }
@@ -50,26 +51,26 @@ export function richteAnmeldungEin(beiAenderung: () => void, meldung: (t: string
     e.preventDefault();
     const los = $<HTMLButtonElement>("#a-los");
     los.disabled = true;
-    los.textContent = "Prüfe beim ESA-Archiv …";
+    los.textContent = t("anm.pruefe");
     $("#a-meldung").textContent = "";
     try {
       const s = await anmeldeApi.anmelden($<HTMLInputElement>("#a-benutzer").value, passwort.value);
       passwort.value = "";                      // nicht länger als nötig im Formular behalten
       passwort.type = "password"; auge.classList.remove("an");
       zeige(s);
-      meldung(s.meldung ?? "Angemeldet.");
+      meldung(s.meldung ?? t("anm.angemeldetPunkt"));
       beiAenderung();
     } catch (fehler) {
       $("#a-meldung").innerHTML = `<span style="color:var(--rot)">${esc((fehler as Error).message)}</span>`;
     } finally {
       los.disabled = false;
-      los.textContent = "Anmelden & speichern";
+      los.textContent = t("anm.los");
     }
   });
 
   $("#a-ab").addEventListener("click", async () => {
     zeige(await anmeldeApi.abmelden());
-    meldung("Abgemeldet – Zugangsdaten gelöscht.");
+    meldung(t("anm.abgemeldet"));
     beiAenderung();
   });
 

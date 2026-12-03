@@ -3,6 +3,7 @@
 
 import type { SternFeld } from "./api";
 import { skalenFarbe, sternFarbe } from "./farben";
+import { t } from "./i18n";
 
 export interface Eigenschaft {
   id: string;
@@ -15,15 +16,15 @@ export interface Eigenschaft {
 }
 
 export const EIGENSCHAFTEN: Eigenschaft[] = [
-  { id: "entfernung", titel: "Entfernung", einheit: "pc", wert: (d, i) => d.dist[i], log: true },
-  { id: "tempo", titel: "Geschwindigkeit", einheit: "km/s", log: true,
+  { id: "entfernung", titel: t("eigenschaft.entfernung"), einheit: "pc", wert: (d, i) => d.dist[i], log: true },
+  { id: "tempo", titel: t("eigenschaft.tempo"), einheit: "km/s", log: true,
     wert: (d, i) => (Number.isFinite(d.vx[i]) ? Math.hypot(d.vx[i], d.vy[i] || 0, d.vz[i] || 0) : NaN) },
-  { id: "leuchtkraft", titel: "Absolute Helligkeit M_G (kleiner = leuchtstärker)", einheit: "mag", wert: (d, i) => d.abs_g[i] },
-  { id: "farbindex", titel: "Farbe BP−RP", einheit: "mag", wert: (d, i) => d.bp_rp[i] },
-  { id: "infrarot", titel: "Infrarot-Farbe W1−W3", einheit: "mag", wert: (d, i) => d.ir_farbe[i] },
-  { id: "hoehe", titel: "Höhe über der Milchstraßen-Ebene", einheit: "pc", wert: (d, i) => d.z[i] },
-  { id: "ruwe", titel: "RUWE (Wackeln)", einheit: "", wert: (d, i) => d.ruwe[i] },
-  { id: "vertrauen", titel: "Vertrauen in die Messung", einheit: "", wert: (d, i) => d.fidelity[i] },
+  { id: "leuchtkraft", titel: t("eigenschaft.leuchtkraft"), einheit: "mag", wert: (d, i) => d.abs_g[i] },
+  { id: "farbindex", titel: t("eigenschaft.farbe"), einheit: "mag", wert: (d, i) => d.bp_rp[i] },
+  { id: "infrarot", titel: t("eigenschaft.infrarot"), einheit: "mag", wert: (d, i) => d.ir_farbe[i] },
+  { id: "hoehe", titel: t("eigenschaft.hoehe"), einheit: "pc", wert: (d, i) => d.z[i] },
+  { id: "ruwe", titel: t("eigenschaft.ruwe"), einheit: "", wert: (d, i) => d.ruwe[i] },
+  { id: "vertrauen", titel: t("panel.vertrauen"), einheit: "", wert: (d, i) => d.fidelity[i] },
 ];
 
 export const eigenschaft = (id: string): Eigenschaft | undefined => EIGENSCHAFTEN.find((e) => e.id === id);

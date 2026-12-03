@@ -3,6 +3,7 @@
 
 import type { Bahn } from "./api";
 import { esc, zahl } from "./format";
+import { t, type Schluessel } from "./i18n";
 
 export interface BahnKontext {
   /** Bahn in der Karte zeigen (null = entfernen) */
@@ -11,15 +12,14 @@ export interface BahnKontext {
   aktiv: () => boolean;
 }
 
-const POPULATION_TITEL: Record<string, string> = {
-  duenne_scheibe: "Dünne Scheibe", dicke_scheibe: "Dicke Scheibe", halo: "Halo", hercules_strom: "Hercules-Strom",
+const POPULATION_TITEL: Record<string, Schluessel> = {
+  duenne_scheibe: "bahn.duenneScheibe", dicke_scheibe: "bahn.dickeScheibe", halo: "bahn.halo", hercules_strom: "bahn.hercules",
 };
 
 export function bahnAbschnitt(el: HTMLElement, laden: () => Promise<Bahn>, k: BahnKontext): void {
-  el.innerHTML = `<h3>Bahn in der Milchstraße</h3>
-    <p class="kleingedruckt">Genaue Bahn über ±500 Mio. Jahre, numerisch berechnet mit <b>galpy</b> im Massenmodell der
-    Milchstraße von McMillan (2017) – Scheiben, Bulge, Gas und dunkle Materie.</p>
-    <button class="knopf breit haupt" data-bahn="los">Bahn berechnen</button>
+  el.innerHTML = `<h3>${t("bahn.titel")}</h3>
+    <p class="kleingedruckt">${t("bahn.einleitung")}</p>
+    <button class="knopf breit haupt" data-bahn="los">${t("bahn.berechnen")}</button>
     <div data-bahn="ergebnis"></div>`;
   const ziel = el.querySelector<HTMLElement>('[data-bahn="ergebnis"]')!;
   const knopf = el.querySelector<HTMLButtonElement>('[data-bahn="los"]')!;
@@ -30,15 +30,14 @@ export function bahnAbschnitt(el: HTMLElement, laden: () => Promise<Bahn>, k: Ba
       let b = await laden();
       while (b.status === "rechnet" && k.aktiv()) {
         const s = Math.round((Date.now() - start) / 1000);
-        ziel.innerHTML = `<div class="lade-text">berechne Bahn … ${s} s${b.c_teil === false
-          ? " (auf diesem Rechner ohne galpys C-Teil: ~10–20 s)" : ""}</div>`;
+        ziel.innerHTML = `<div class="lade-text">${t("bahn.rechnet", { s })}${b.c_teil === false ? ` ${t("bahn.ohneC")}` : ""}</div>`;
         await new Promise((r) => setTimeout(r, 1500));
         b = await laden();
       }
       if (!k.aktiv()) return;
-      if (b.status === "fehler") throw new Error(b.meldung ?? "Bahnberechnung fehlgeschlagen");
+      if (b.status === "fehler") throw new Error(b.meldung ?? t("bahn.fehler"));
       ziel.innerHTML = bahnHtml(b);
-      knopf.textContent = "Bahn neu zeigen";
+      knopf.textContent = t("bahn.neuZeigen");
       k.zeige(b.punkte ?? null);
     } catch (e) {
       ziel.innerHTML = `<div class="hinweis">${esc((e as Error).message)}</div>`;
@@ -49,23 +48,21 @@ export function bahnAbschnitt(el: HTMLElement, laden: () => Promise<Bahn>, k: Ba
 }
 
 function bahnHtml(b: Bahn): string {
-  const kachel = (t: string, w: string, e = "") => `<div class="wert-kachel"><div class="k">${t}</div><div class="v">${w}${e ? ` <small>${e}</small>` : ""}</div></div>`;
+  const kachel = (titel: string, w: string, e = "") => `<div class="wert-kachel"><div class="k">${titel}</div><div class="v">${w}${e ? ` <small>${e}</small>` : ""}</div></div>`;
   const pop = b.population
     ? Object.entries(b.population.wahrscheinlichkeit).sort((a, c) => c[1] - a[1]).map(([n, p]) =>
-      `<div class="schicht-zeile"><div class="kopf-z"><b>${esc(POPULATION_TITEL[n] ?? n)}</b><span class="mono">${zahl(100 * p, 1)} %</span></div>
+      `<div class="schicht-zeile"><div class="kopf-z"><b>${esc(POPULATION_TITEL[n] ? t(POPULATION_TITEL[n]) : n)}</b><span class="mono">${zahl(100 * p, 1)} %</span></div>
         <div class="balken-hg"><div style="width:${Math.round(100 * p)}%"></div></div></div>`).join("")
-    : `<p class="kleingedruckt">Einordnung nur mit Radialgeschwindigkeit möglich (volle 3D-Bewegung nötig).</p>`;
+    : `<p class="kleingedruckt">${t("bahn.ohneRvEinordnung")}</p>`;
   return `
     <div class="werte">
-      ${kachel("Nächster Punkt zum Zentrum", zahl(b.rperi_kpc, 2), "kpc")}
-      ${kachel("Fernster Punkt", zahl(b.rapo_kpc, 2), "kpc")}
-      ${kachel("Max. Höhe über der Ebene", zahl((b.zmax_kpc ?? NaN) * 1000, 0), "pc")}
-      ${kachel("Exzentrizität", zahl(b.exzentrizitaet, 3), "0 = Kreis")}
-      ${kachel("Umlaufzeit", zahl(b.umlauf_myr, 0), "Mio. Jahre")}
+      ${kachel(t("bahn.peri"), zahl(b.rperi_kpc, 2), "kpc")}
+      ${kachel(t("bahn.apo"), zahl(b.rapo_kpc, 2), "kpc")}
+      ${kachel(t("bahn.zmax"), zahl((b.zmax_kpc ?? NaN) * 1000, 0), "pc")}
+      ${kachel(t("doppel.exzentrizitaet"), zahl(b.exzentrizitaet, 3), t("doppel.kreis"))}
+      ${kachel(t("doppel.umlauf"), zahl(b.umlauf_myr, 0), t("objekt.mioJahre"))}
     </div>
-    <h3 style="margin-top:12px">Zugehörigkeit (Bensby et al. 2014)</h3>${pop}
-    ${b.ohne_radialgeschwindigkeit ? `<p class="hinweis"><b>Radialgeschwindigkeit unbekannt</b> – als 0 angenommen. Die Bahn ist darum nur eine Möglichkeit, nicht gemessen.</p>` : ""}
-    <p class="kleingedruckt">In der Karte: blau = Vergangenheit, orange = Zukunft. Auf der kosmischen Zeitachse markiert ein
-    weißer Punkt die genaue Position zur gewählten Zeit (die Sterne selbst laufen auf der schnellen Näherung).
-    Modell ${esc(b.potential)} (R₀ = ${zahl(b.ro_kpc, 2)} kpc, v₀ = ${zahl(b.vo_kms, 1)} km/s) · Rechenzeit ${zahl(b.rechenzeit_s, 1)} s.</p>`;
+    <h3 style="margin-top:12px">${t("bahn.zugehoerigkeit")}</h3>${pop}
+    ${b.ohne_radialgeschwindigkeit ? `<p class="hinweis">${t("bahn.ohneRv")}</p>` : ""}
+    <p class="kleingedruckt">${t("bahn.legende", { modell: esc(b.potential), r0: zahl(b.ro_kpc, 2), v0: zahl(b.vo_kms, 1), s: zahl(b.rechenzeit_s, 1) })}</p>`;
 }

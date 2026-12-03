@@ -37,7 +37,7 @@ def urteil(w=SAUBERER_STERN, info=SAUBERE_INFO, simbad=SIMBAD_STERN, k_=None):
 def test_sauberer_kandidat_ist_ungeklaert(k):
     u, c = urteil(k_=k)
     assert u["kategorie"] == "ungeklaert"
-    assert "NICHT außerirdisch" in u["text"]                 # nie übertreiben
+    assert "NICHT außerirdisch" in u["text"]["de"] and "NOT mean alien" in u["text"]["en"]                 # nie übertreiben
     assert all(x["stufe"] == "ok" for x in c.values())
 
 
@@ -49,7 +49,7 @@ def test_ausgedehnte_wise_quelle_ist_artefakt(k):
 def test_junger_stern_ist_natuerlich(k):
     u, c = urteil(simbad={"hauptname": "V* XY Tau", "objekttyp": "TT*"}, k_=k)
     assert u["kategorie"] == "wahrscheinlich_natuerlich"
-    assert "T-Tauri" in c["simbad"]["text"]
+    assert "T-Tauri" in c["simbad"]["text"]["de"] and "T Tauri" in c["simbad"]["text"]["en"]
 
 
 def test_galaxie_laut_simbad_ist_artefakt(k):
@@ -67,7 +67,7 @@ def test_schwaches_signal_und_nachbarn(k):
     _, c = urteil(info={**SAUBERE_INFO, "w3mpro_error": 0.4, "w4mpro_error": 0.5}, k_=k)
     assert c["wise_signal"]["stufe"] == "warnung"           # S/N ≈ 2,7 und 2,2
     _, c = urteil(info={**SAUBERE_INFO, "helle_nachbarn": [{"g": 9.5, "abstand": 6.2}]}, k_=k)
-    assert c["nachbarn"]["stufe"] == "warnung" and "6.2″" in c["nachbarn"]["text"]
+    assert c["nachbarn"]["stufe"] == "warnung" and "6.2″" in c["nachbarn"]["text"]["de"]
 
 
 def test_mehrdeutige_zuordnung_und_gaia_galaxie(k):
@@ -87,12 +87,12 @@ def test_lokale_hinweise(k):
     _, c = urteil(w={**SAUBERER_STERN, "b": 3.0, "ruwe": 2.5, "hr_z": -2.0}, k_=k)
     assert c["ebene"]["stufe"] == "hinweis"
     assert c["doppelstern"]["stufe"] == "hinweis"
-    assert "jung" in c["entwicklung"]["text"]
+    assert "jung" in c["entwicklung"]["text"]["de"]
 
 
 def test_veraenderlich(k):
     _, c = urteil(info={**SAUBERE_INFO, "phot_variable_flag": "VARIABLE"}, k_=k)
-    assert c["variabel"]["stufe"] == "hinweis" and "Gaia" in c["variabel"]["text"]
+    assert c["variabel"]["stufe"] == "hinweis" and "Gaia" in c["variabel"]["text"]["de"]
 
 
 # ---------------------------------------------------------------- Archiv-Teil (ohne Internet)
@@ -182,7 +182,7 @@ def test_prueflauf_archiv_ausfall(tmp_path, monkeypatch):
     warte(lambda: not dienst.zustand["laeuft"])
     p = liste.hole("7")["pruefung"]
     assert p["urteil"]["kategorie"] == "unvollstaendig"            # ehrlich: nicht "ungeklärt"
-    assert "nicht erreichbar" in dienst.zustand["meldung"]
+    assert "nicht erreichbar" in dienst.zustand_lokal()["meldung"]
 
 
 def test_kandidaten_api_mit_demo_galaxis(tmp_path):
@@ -218,9 +218,9 @@ def test_kandidaten_api_mit_demo_galaxis(tmp_path):
 def test_ks_gegenprobe(k):
     """2MASS: Überschuss nur gegenüber W1, nicht gegenüber Ks -> Hinweis auf W1-Problem."""
     _, c = urteil(w={**SAUBERER_STERN, "ks_m": 6.3, "w3mpro": 6.1}, k_=k)          # Ks - W3 = 0,2
-    assert c["ks_gegenprobe"]["stufe"] == "hinweis" and "W1" in c["ks_gegenprobe"]["text"]
+    assert c["ks_gegenprobe"]["stufe"] == "hinweis" and "W1" in c["ks_gegenprobe"]["text"]["de"]
     _, c = urteil(k_=k)
-    assert c["ks_gegenprobe"]["stufe"] == "ok" and "bestätigt" in c["ks_gegenprobe"]["text"]
+    assert c["ks_gegenprobe"]["stufe"] == "ok" and "bestätigt" in c["ks_gegenprobe"]["text"]["de"]
     _, c = urteil(w={**SAUBERER_STERN, "tmass_ph_qual": "AAU"}, k_=k)             # Ks nur Obergrenze
     assert c["ks_gegenprobe"]["stufe"] == "unbekannt"
     _, c = urteil(w={k_: v for k_, v in SAUBERER_STERN.items() if k_ != "ks_m"}, k_=k)
@@ -233,3 +233,19 @@ def test_unglaubwuerdige_messung_ist_artefakt(k):
     assert u["kategorie"] == "wahrscheinlich_artefakt" and c["vertrauen"]["stufe"] == "warnung"
     u, c = urteil(w={**SAUBERER_STERN, "fidelity": 0.99}, k_=mit)
     assert c["vertrauen"]["stufe"] == "ok" and u["kategorie"] == "ungeklaert"
+
+
+def test_gespeicherte_pruefung_wechselt_die_sprache(k):
+    from scanner import sprache
+    checks = pruefung.lokale_pruefungen({"b": 3.0, "ruwe": 2.0, "hr_z": 0.1, "auf_hauptreihe": True}, k)
+    ergebnis = {"checks": checks, "urteil": pruefung.gesamturteil(checks), "hinweis": None}
+    de = pruefung.lokalisiere(ergebnis)
+    marke = sprache.setze("en")
+    try:
+        en = pruefung.lokalisiere(ergebnis)
+    finally:
+        sprache.zuruecksetzen(marke)
+    assert de["checks"][0]["titel"] == "Lage zur Milchstraßen-Ebene" and en["checks"][0]["titel"] == "Position relative to the Galactic plane"
+    assert "Unexplained" in en["urteil"]["titel"] and isinstance(en["urteil"]["gruende"][0], str)
+    alt = {"checks": [{"id": "x", "titel": "Alt", "art": "info", "stufe": "ok", "text": "nur deutsch"}], "urteil": None}
+    assert pruefung.lokalisiere(alt)["checks"][0]["text"] == "nur deutsch"      # ältere Einträge bleiben lesbar

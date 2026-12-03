@@ -18,7 +18,13 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import sprache
+
 log = logging.getLogger(__name__)
+
+
+def _z(de: str, en: str) -> dict:
+    return {"de": de, "en": en}
 
 # Spalten, die das restliche Programm erwartet.
 ERWARTETE_SPALTEN = [
@@ -247,12 +253,14 @@ def gaia():
                 if ist_netzwerkfehler(fehler):
                     # Server überlastet/nicht erreichbar: NICHT als "falsches Passwort" werten,
                     # beim nächsten Archivzugriff erneut versuchen (diesmal anonym weiter).
-                    _anmeldung["hinweis"] = f"Archiv gerade nicht erreichbar ({type(fehler).__name__}) – Anmeldung wird erneut versucht."
-                    log.warning(_anmeldung["hinweis"])
+                    _anmeldung["hinweis"] = _z(f"Archiv gerade nicht erreichbar ({type(fehler).__name__}) – Anmeldung wird erneut versucht.",
+                                               f"Archive currently unreachable ({type(fehler).__name__}) – login will be retried.")
+                    log.warning(_anmeldung["hinweis"]["de"])
                 else:
-                    _anmeldung["fehler"] = (f"Anmeldung abgelehnt ({type(fehler).__name__}) – "
-                                            "Benutzername/Passwort prüfen (Knopf „Anmelden“ in der App).")
-                    log.warning(_anmeldung["fehler"])
+                    _anmeldung["fehler"] = _z(f"Anmeldung abgelehnt ({type(fehler).__name__}) – "
+                                              "Benutzername/Passwort prüfen (Knopf „Anmelden“ in der App).",
+                                              f"Login rejected ({type(fehler).__name__}) – check username/password (“Log in” button in the app).")
+                    log.warning(_anmeldung["fehler"]["de"])
     return Gaia
 
 
@@ -305,8 +313,8 @@ def _sitzung_verwerfen(Gaia) -> None:
             pass
     with _anmelde_sperre:
         _anmeldung["angemeldet"] = False
-        _anmeldung["hinweis"] = "Archiv-Sitzung war abgelaufen – neu angemeldet."
-    log.warning(_anmeldung["hinweis"])
+        _anmeldung["hinweis"] = _z("Archiv-Sitzung war abgelaufen – neu angemeldet.", "Archive session had expired – logged in again.")
+    log.warning(_anmeldung["hinweis"]["de"])
 
 
 def mit_sitzungs_erneuerung(versuch):
@@ -330,8 +338,8 @@ def mit_sitzungs_erneuerung(versuch):
 def anmelde_status() -> dict:
     datei = _anmeldung["datei"]
     return {"datei_vorhanden": bool(datei and datei.is_file()), "angemeldet": _anmeldung["angemeldet"],
-            "benutzer": _anmeldung["benutzer"], "fehler": _anmeldung["fehler"],
-            "hinweis": _anmeldung.get("hinweis")}
+            "benutzer": _anmeldung["benutzer"], "fehler": sprache.text(_anmeldung["fehler"]),
+            "hinweis": sprache.text(_anmeldung.get("hinweis"))}
 
 
 def _job_aufraeumen(Gaia, job) -> None:
@@ -351,23 +359,27 @@ def melde_an(pfad: str | Path, benutzer: str, passwort: str) -> tuple[bool, str]
     """
     benutzer, passwort = benutzer.strip(), passwort.strip()
     if not benutzer or not passwort:
-        return False, "Benutzername und Passwort dürfen nicht leer sein."
+        return False, sprache.text(_z("Benutzername und Passwort dürfen nicht leer sein.", "Username and password must not be empty."))
     Gaia = _gaia_klasse()
     with _anmelde_sperre:
         try:
             Gaia.login(user=benutzer, password=passwort)
         except Exception as fehler:
             if ist_netzwerkfehler(fehler):
-                return False, (f"Das ESA-Archiv ist gerade nicht erreichbar ({type(fehler).__name__}). "
-                               "Bitte gleich nochmal versuchen. Nichts gespeichert.")
-            return False, (f"Anmeldung abgelehnt ({type(fehler).__name__}). Benutzername/Passwort prüfen "
-                           "– oder das Konto ist noch nicht per E-Mail bestätigt. Nichts gespeichert.")
+                return False, sprache.text(_z(f"Das ESA-Archiv ist gerade nicht erreichbar ({type(fehler).__name__}). "
+                                              "Bitte gleich nochmal versuchen. Nichts gespeichert.",
+                                              f"The ESA archive is currently unreachable ({type(fehler).__name__}). "
+                                              "Please try again shortly. Nothing was stored."))
+            return False, sprache.text(_z(f"Anmeldung abgelehnt ({type(fehler).__name__}). Benutzername/Passwort prüfen "
+                                          "– oder das Konto ist noch nicht per E-Mail bestätigt. Nichts gespeichert.",
+                                          f"Login rejected ({type(fehler).__name__}). Check username/password "
+                                          "– or the account has not been confirmed by e-mail yet. Nothing was stored."))
         pfad = Path(pfad)
         pfad.write_text(f"{benutzer}\n{passwort}\n", encoding="utf-8")
         # Wir SIND jetzt angemeldet – Zustand direkt übernehmen
         _anmeldung.update(datei=pfad, angemeldet=True, fehler=None, benutzer=benutzer)
     log.info("Beim Gaia-Archiv angemeldet als %s (Zugangsdaten gespeichert).", benutzer)
-    return True, f"Angemeldet als {benutzer}. Ab jetzt eigene Warteschlange."
+    return True, sprache.text(_z(f"Angemeldet als {benutzer}. Ab jetzt eigene Warteschlange.", f"Logged in as {benutzer}. Own queue from now on."))
 
 
 def melde_ab(pfad: str | Path) -> None:
@@ -428,14 +440,25 @@ def erklaere_archivfehler(fehler: Exception) -> str:
     Schleife neu senden, das verlängert die Schlange nur.
     """
     text = str(fehler)
-    if "429" in text or "maximum number of jobs" in text:
-        tipp = ("Das Gaia-Archiv ist gerade überlastet (Warteschlange voll).\n"
-                "Tipps: in 30–60 Minuten erneut versuchen, oder mit einem eigenen "
-                "(kostenlosen) ESA-Cosmos-Konto anmelden – dann gilt eine eigene Warteschlange.")
+    if ist_ueberlastet(text):
+        tipp = _z("Das Gaia-Archiv ist gerade überlastet (Warteschlange voll).\n"
+                  "Tipps: in 30–60 Minuten erneut versuchen, oder mit einem eigenen "
+                  "(kostenlosen) ESA-Cosmos-Konto anmelden – dann gilt eine eigene Warteschlange.",
+                  "The Gaia archive is currently overloaded (queue full).\n"
+                  "Tips: try again in 30–60 minutes, or log in with your own "
+                  "(free) ESA Cosmos account – you then get your own queue.")
     else:
-        tipp = ("Tipps: Internetverbindung prüfen; mit 'python main.py --spalten' "
-                "kontrollieren, ob die Tabellen-/Spaltennamen in config.toml stimmen.")
-    return f"Die Abfrage beim Gaia-Archiv ist fehlgeschlagen.\nGrund: {text}\n{tipp}"
+        tipp = _z("Tipps: Internetverbindung prüfen; mit 'python main.py --spalten' "
+                  "kontrollieren, ob die Tabellen-/Spaltennamen in config.toml stimmen.",
+                  "Tips: check the internet connection; use 'python main.py --spalten' "
+                  "to verify the table/column names in config.toml.")
+    return sprache.text(_z("Die Abfrage beim Gaia-Archiv ist fehlgeschlagen.\nGrund: {text}\n{tipp}",
+                           "The query to the Gaia archive failed.\nReason: {text}\n{tipp}"), text=text, tipp=sprache.text(tipp))
+
+
+def ist_ueberlastet(text: str) -> bool:
+    """HTTP 429 / volle Warteschlange – unabhängig von der Sprache der Meldung."""
+    return "429" in text or "maximum number of jobs" in text
 
 
 def zeige_spalten(konfig_abfrage: dict) -> None:
@@ -797,9 +820,11 @@ def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0,
         if not arbeiter.is_alive():
             break
         if abbrechen is not None and abbrechen():
-            grund = DownloadAbgebrochen("Vom Nutzer angehalten – laufender Archiv-Auftrag abgebrochen.")
+            grund = DownloadAbgebrochen(sprache.text(_z("Vom Nutzer angehalten – laufender Archiv-Auftrag abgebrochen.",
+                                                        "Stopped by the user – running archive job aborted.")))
         elif zeitlimit_s and time.monotonic() - start > zeitlimit_s:
-            grund = RuntimeError(f"Das Archiv antwortet nicht (nach {zeitlimit_s / 60:.0f} min aufgegeben).")
+            grund = RuntimeError(sprache.text(_z(f"Das Archiv antwortet nicht (nach {zeitlimit_s / 60:.0f} min aufgegeben).",
+                                                 f"The archive is not responding (gave up after {zeitlimit_s / 60:.0f} min).")))
         else:
             continue
         aufgeben.set()
@@ -814,7 +839,7 @@ def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0,
         raise fehler
     if fehler is not None:
         text = erklaere_archivfehler(fehler)
-        if "überlastet" in text:
+        if ist_ueberlastet(str(fehler)):
             raise ArchivUeberlastet(text) from fehler
         raise RuntimeError(text) from fehler
     tabelle = ablage["tabelle"]
@@ -936,7 +961,7 @@ def lade_pruef_infos(dr3_ids: list[int], konfig_abfrage: dict, k: dict) -> dict[
             df = mit_sitzungs_erneuerung(versuch)
         except Exception as fehler:
             text = erklaere_archivfehler(fehler)
-            raise (ArchivUeberlastet(text) if "überlastet" in text else RuntimeError(text)) from fehler
+            raise (ArchivUeberlastet(text) if ist_ueberlastet(str(fehler)) else RuntimeError(text)) from fehler
         df.columns = [str(c).lower() for c in df.columns]
         tabellen.append(df)
     return fasse_pruef_infos(*tabellen)

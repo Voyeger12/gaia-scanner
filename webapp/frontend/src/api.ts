@@ -1,6 +1,7 @@
 // Verbindung zum Python-Server. NUR diese Datei schickt Anfragen (wie archiv.py im Backend).
 
 import { dekodiere } from "./binaer";
+import { sprache } from "./i18n";
 
 export interface DetektorInfo {
   titel: string;
@@ -67,8 +68,13 @@ export interface DoppelsternBahn {
   m2: number | null; m2_lower: number | null; m2_upper: number | null; fluxratio: number | null; combination_method: string | null;
 }
 
+/** Adresse mit Sprache: der Server antwortet dann in derselben Sprache (Detektor-Texte, Prüfungen, Meldungen). */
+export function mitSprache(url: string): string {
+  return `${url}${url.includes("?") ? "&" : "?"}lang=${sprache}`;
+}
+
 async function hole<T>(url: string, optionen?: RequestInit): Promise<T> {
-  const antwort = await fetch(url, optionen);
+  const antwort = await fetch(mitSprache(url), optionen);
   if (!antwort.ok) {
     let text = `${antwort.status} ${antwort.statusText}`;
     try { text = (await antwort.json()).detail ?? text; } catch { /* keine JSON-Antwort */ }
@@ -208,7 +214,7 @@ export const galaxisApi = {
   suche: (q: Quelle, text: string) => hole<GalaxisSuche>(`/api/galaxis/suche?quelle=${q}&q=${encodeURIComponent(text)}`),
 
   async sterne(q: Quelle, filter: GalaxisFilter): Promise<GalaxisSterne> {
-    const antwort = await fetch(`/api/galaxis/sterne?quelle=${q}`, {
+    const antwort = await fetch(mitSprache(`/api/galaxis/sterne?quelle=${q}`), {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(filter) });
     if (!antwort.ok) throw new Error((await antwort.json().catch(() => ({}))).detail ?? antwort.statusText);
     const { kopf, spalten: s } = dekodiere(await antwort.arrayBuffer());
@@ -228,7 +234,7 @@ export const galaxisApi = {
 
   /** ZIP-Export; geliefert < passend heißt: an der Grenze abgeschnitten. */
   async exportiere(q: Quelle, filter: GalaxisFilter): Promise<{ datei: Blob; geliefert: number; passend: number }> {
-    const antwort = await fetch(`/api/galaxis/export?quelle=${q}`, {
+    const antwort = await fetch(mitSprache(`/api/galaxis/export?quelle=${q}`), {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(filter) });
     if (!antwort.ok) throw new Error(antwort.statusText);
     const geliefert = Number(antwort.headers.get("X-Export-Geliefert") ?? NaN);

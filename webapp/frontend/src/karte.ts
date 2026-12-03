@@ -20,6 +20,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { Objekt, Planet, SternFeld } from "./api";
 import { hexZuRgb, planetenFarbe } from "./farben";
+import { gebietsschema, t } from "./i18n";
 
 /** 1 km/s entspricht 1.0227e-6 Parsec pro Jahr (= 1,0227 pc pro Million Jahre). */
 const PC_PRO_JAHR_PRO_KMS = 1.0227e-6;
@@ -334,7 +335,7 @@ function rasterSchritt(radius: number): number {
 }
 
 function entfernungText(pc: number): string {
-  return pc >= 1000 ? `${(pc / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1 })} kpc` : `${pc.toLocaleString("de-DE")} pc`;
+  return pc >= 1000 ? `${(pc / 1000).toLocaleString(gebietsschema(), { maximumFractionDigits: 1 })} kpc` : `${pc.toLocaleString(gebietsschema())} pc`;
 }
 
 interface SystemPlanet { planet: Planet; mesh: THREE.Mesh; treffer: THREE.Mesh; a: number; b: number; c: number; phase: number; omega: number; }
@@ -511,7 +512,7 @@ export class SternKarte {
       }));
     this.modell.visible = false;
     this.modell.renderOrder = -5;
-    const modellText = beschriftung("Schema der Milchstraße · Modell, keine Messung", "label label-hinweis");
+    const modellText = beschriftung(t("karte.schema"), "label label-hinweis");
     modellText.position.set(0, -15500, 0);
     this.modell.add(modellText);
 
@@ -552,7 +553,7 @@ export class SternKarte {
     }));
     schein.scale.setScalar(0.035);
     this.sonne.add(schein);
-    const name = beschriftung("Sonne", "label label-sonne");
+    const name = beschriftung(t("ebenen.sonne"), "label label-sonne");
     name.center.set(-0.15, 0.5);
     this.sonne.add(name);
     this.szene.add(this.sonne);
@@ -565,7 +566,7 @@ export class SternKarte {
     }));
     schein.scale.setScalar(0.03);
     this.sgra.add(schein);
-    const name = beschriftung("Sgr A* · Schwarzes Loch im Zentrum", "label label-sonne");
+    const name = beschriftung(t("karte.sgra"), "label label-sonne");
     name.center.set(-0.08, 0.5);
     this.sgra.add(name);
     this.sgra.visible = false;
@@ -600,8 +601,8 @@ export class SternKarte {
     }
     if (mitRichtungen) {
       const richtungen: [number, string][] = [
-        [0, "→ Milchstraßen­zentrum  l = 0°"], [90, "Drehrichtung  l = 90°"],
-        [180, "Antizentrum  l = 180°"], [270, "l = 270°"]];
+        [0, t("karte.zentrum")], [90, t("karte.drehrichtung")],
+        [180, t("karte.antizentrum")], [270, "l = 270°"]];
       for (const [l, text] of richtungen) {
         const w = (l * Math.PI) / 180;
         const lab = beschriftung(text, "label label-richtung");
@@ -612,7 +613,7 @@ export class SternKarte {
     const achse = new THREE.Line(new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, 0, -radius * 0.6), new THREE.Vector3(0, 0, radius * 0.6)]), linie);
     this.raster.add(achse);
-    const pol = beschriftung("galaktischer Nordpol ↑", "label label-raster");
+    const pol = beschriftung(t("karte.nordpol"), "label label-raster");
     pol.position.set(0, 0, radius * 0.62);
     this.raster.add(pol);
   }
@@ -1092,7 +1093,7 @@ export class SternKarte {
       const periode = 3 + 5 * Math.log10(1 + (p.pl_orbper ?? 365) / 3);
       this.systemPlaneten.push({ planet: p, mesh, treffer, a, b, c, phase: Math.random() * Math.PI * 2, omega: (Math.PI * 2) / periode });
     });
-    const hinweis = beschriftung("Bahnen schematisch, nicht maßstabsgetreu", "label label-hinweis");
+    const hinweis = beschriftung(t("karte.planetenSchema"), "label label-hinweis");
     hinweis.position.set(0, -groesse * 1.15, 0);
     this.system.add(hinweis);
   }

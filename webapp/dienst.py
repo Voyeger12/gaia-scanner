@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from scanner import archiv
-from scanner.objekttypen import DETEKTOR_INFO, NSS_TYPEN, TOI_STATUS, objekttyp_text
+from scanner.objekttypen import detektor_info, nss_typ_text, objekttyp_text, toi_status_text
 from scanner.physik import partner_im_umkreis, position_zur_epoche
 
 log = logging.getLogger(__name__)
@@ -77,7 +77,7 @@ class TessKatalog:
             ergebnis.append({
                 "toi": str(z["toi"]), "tic": int(z["tid"]) if pd.notna(z["tid"]) else None,
                 "demo": str(z["toi"]).startswith("DEMO"),
-                "status": status, "status_text": TOI_STATUS.get(status, status or "unbekannt"),
+                "status": status, "status_text": toi_status_text(status),
                 "periode_tage": json_wert(z["pl_orbper"]), "radius_erde": json_wert(z["pl_rade"]),
                 "temperatur_k": json_wert(z["pl_eqt"]), "abstand_bogensek": round(float(a), 2),
             })
@@ -133,7 +133,7 @@ def live_daten(konfig: dict, source_id: int, dr3: str | None) -> dict:
     if dr3 and str(konfig["abfrage"].get("nss_tabelle", "")).strip():
         try:
             bahnen = archiv.lade_doppelstern_bahn(int(dr3), konfig["abfrage"])
-            ergebnis["doppelstern"] = [{**b, "typ_text": NSS_TYPEN.get(str(b.get("nss_solution_type")), b.get("nss_solution_type"))}
+            ergebnis["doppelstern"] = [{**b, "typ_text": nss_typ_text(b.get("nss_solution_type"))}
                                        for b in bahnen]
         except Exception as fehler:        # noqa: BLE001
             ergebnis["fehler"]["doppelstern"] = str(fehler)
@@ -184,6 +184,6 @@ def konfig_fuer_oberflaeche(konfig: dict) -> dict:
     """Was die Oberfläche beim Start braucht: Releases, Detektor-Beschreibungen, Zitierhinweis."""
     return {
         "releases": list(konfig["webapp"]["releases"]),
-        "detektoren": {n: {**DETEKTOR_INFO[n], "bit": b} for n, b in DETEKTOR_BITS.items()},
+        "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in DETEKTOR_BITS.items()},
         "zitierhinweis": ZITIERHINWEIS,
     }

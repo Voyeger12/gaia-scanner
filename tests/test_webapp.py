@@ -120,3 +120,28 @@ def test_doppelstern_bahn_in_den_live_daten(monkeypatch):
     monkeypatch.setattr(archiv, "lade_doppelstern_bahn", kaputt)
     d = live_daten(k, 1, "4373465352415301632")
     assert d["doppelstern"] is None and "überlastet" in d["fehler"]["doppelstern"] and d["gaia"] == {"source_id": 1}
+
+
+def test_sprache_je_anfrage(client):
+    """?lang=en liefert englische Texte, ohne Angabe bleibt es Deutsch – je Anfrage, ohne sich zu stören."""
+    de = client.get("/api/konfig").json()["detektoren"]["infrarot_ueberschuss"]
+    en = client.get("/api/konfig?lang=en").json()["detektoren"]["infrarot_ueberschuss"]
+    assert de["titel"] == "Infrarot-Überschuss" and en["titel"] == "Infrared excess"
+    assert "Dyson" in en["bedeutung"] and "dust" in en["natuerlich"]
+    assert client.get("/api/konfig?lang=xx").json()["detektoren"]["infrarot_ueberschuss"]["titel"] == "Infrarot-Überschuss"
+    st = client.get("/api/galaxis/status?lang=en").json()
+    assert st["schichten"][0]["titel"].startswith("Solar neighbourhood") and st["filter_spalten"]["distanz_pc"] == "Distance [pc]"
+    assert client.get("/api/galaxis/status").json()["schichten"][0]["titel"].startswith("Sonnenumgebung")
+    assert "Not in the catalogue" in client.get("/api/galaxis/stern/1?quelle=demo&lang=en").json()["detail"]
+
+
+def test_alle_zweisprachigen_tabellen_vollstaendig():
+    from scanner import objekttypen, pruefung
+    from scanner.katalog import FILTER_SPALTEN
+    from webapp.pruefliste import STATUS
+    tabellen = [objekttypen.OBJEKTTYPEN, objekttypen.TOI_STATUS, objekttypen.NSS_TYPEN, pruefung.NATUERLICHE_IR_TYPEN,
+                pruefung.TITEL, pruefung.URTEILE, pruefung.URTEIL_TEXTE, FILTER_SPALTEN, STATUS,
+                *objekttypen.DETEKTOR_INFO.values()]
+    for tabelle in tabellen:
+        for schluessel, texte in tabelle.items():
+            assert set(texte) == {"de", "en"} and all(v.strip() for v in texte.values()), schluessel

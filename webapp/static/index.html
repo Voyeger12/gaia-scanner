@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="/assets/index-BXdhwUNI.js"></script>
+  <script type="module" crossorigin src="/assets/index-BdGzA42J.js"></script>
   <link rel="stylesheet" crossorigin href="/assets/index-DySLx-xZ.css">
 </head>
 <body>
@@ -25,48 +25,49 @@
       <span class="marke-zeichen" aria-hidden="true"></span>
       <span class="marke-text">GAIA<b>/</b>SCANNER</span>
     </div>
-    <div id="status-plakette" class="plakette leer">kein Datensatz geladen</div>
+    <div id="status-plakette" class="plakette leer" data-i18n="kopf.keinDatensatz">kein Datensatz geladen</div>
     <div class="status-zellen">
       <div class="zelle"><span>UTC</span><b id="st-utc">--:--:--</b></div>
-      <div class="zelle"><span>Epoche</span><b id="st-epoche">J2016.0</b></div>
+      <div class="zelle"><span data-i18n="kopf.epoche">Epoche</span><b id="st-epoche">J2016.0</b></div>
     </div>
     <div class="suche">
       <span class="suche-zeichen">⌕</span>
-      <input id="suchfeld" type="search" placeholder="Objekt / Gaia-ID" autocomplete="off" disabled />
+      <input id="suchfeld" type="search" placeholder="Objekt / Gaia-ID" data-i18n-placeholder="kopf.suche" autocomplete="off" disabled />
       <kbd>/</kbd>
     </div>
     <div class="kopf-knoepfe">
-      <a id="export-knopf" class="knopf deaktiviert" title="Alle Ergebnisse + Metadaten als ZIP">Export</a>
-      <button id="anmelde-knopf" class="knopf" title="Beim Gaia-Archiv anmelden (eigene Warteschlange)">
-        <span class="led"></span><span id="anmelde-text">Anmelden</span>
+      <a id="export-knopf" class="knopf deaktiviert" title="Alle Ergebnisse + Metadaten als ZIP" data-i18n-title="kopf.exportTitel" data-i18n="kopf.export">Export</a>
+      <button id="anmelde-knopf" class="knopf" title="Beim Gaia-Archiv anmelden (eigene Warteschlange)" data-i18n-title="kopf.anmeldenTitel">
+        <span class="led"></span><span id="anmelde-text" data-i18n="kopf.anmelden">Anmelden</span>
       </button>
-      <button id="hilfe-knopf" class="knopf quadrat" title="Hilfe (H)">?</button>
+      <button id="sprache-knopf" class="knopf quadrat" title="Sprache: English" data-i18n-title="kopf.spracheTitel" data-i18n="kopf.spracheKnopf">EN</button>
+      <button id="hilfe-knopf" class="knopf quadrat" title="Hilfe (H)" data-i18n-title="kopf.hilfeTitel">?</button>
     </div>
   </header>
 
   <!-- ===== Linke Konsole ===== -->
   <aside id="links" class="dock">
     <nav class="reiter">
-      <button data-reiter="g-daten" class="aktiv">Daten</button>
-      <button data-reiter="g-filter">Filter</button>
-      <button data-reiter="ebenen">Ebenen</button>
-      <button data-reiter="pruefung">Prüfung</button>
+      <button data-reiter="g-daten" class="aktiv" data-i18n="reiter.g-daten">Daten</button>
+      <button data-reiter="g-filter" data-i18n="reiter.g-filter">Filter</button>
+      <button data-reiter="ebenen" data-i18n="reiter.ebenen">Ebenen</button>
+      <button data-reiter="pruefung" data-i18n="reiter.pruefung">Prüfung</button>
     </nav>
 
     <section data-inhalt="g-daten" class="reiter-inhalt aktiv">
-      <h3 class="abschnitt-titel"><i>01</i>Quelle</h3>
+      <h3 class="abschnitt-titel"><i>01</i><span data-i18n="daten.quelle">Quelle</span></h3>
       <div id="g-quelle" class="segment">
-        <button data-quelle="dr3" class="aktiv">DR3<small>2022 · 1,8 Mrd.</small></button>
-        <button data-quelle="dr4">DR4<small>2026 · neu</small></button>
-        <button data-quelle="demo">Demo<small>künstlich</small></button>
+        <button data-quelle="dr3" class="aktiv">DR3<small data-i18n="daten.dr3Info">2022 · 1,8 Mrd.</small></button>
+        <button data-quelle="dr4">DR4<small data-i18n="daten.dr4Info">2026 · neu</small></button>
+        <button data-quelle="demo">Demo<small data-i18n="daten.demoInfo">künstlich</small></button>
       </div>
-      <h3 class="abschnitt-titel"><i>02</i>Katalog</h3>
+      <h3 class="abschnitt-titel"><i>02</i><span data-i18n="daten.katalog">Katalog</span></h3>
       <div id="g-katalog" class="katalog-karte"></div>
       <div id="g-aktionen" class="knopf-reihe"></div>
       <p id="g-meldung" class="kleingedruckt"></p>
       <details class="erweitert">
-        <summary>Was ist Stufe S?</summary>
-        <p class="kleingedruckt">Drei Schichten, jede in 192 Himmelskacheln geladen:
+        <summary data-i18n="daten.stufeFrage">Was ist Stufe S?</summary>
+        <p class="kleingedruckt" data-i18n-html="daten.stufeText">Drei Schichten, jede in 192 Himmelskacheln geladen:
           <b>Sonnenumgebung</b> (alle genau gemessenen Sterne bis 250 pc, mit Infrarot – hier laufen die Detektoren),
           <b>helle Sterne</b> (G&nbsp;&lt;&nbsp;9 am ganzen Himmel) und eine <b>Zufalls-Stichprobe</b> der ganzen Galaxis.
           Weit entfernte Sterne haben statistisch geschätzte Entfernungen (Bailer-Jones 2021).
@@ -75,93 +76,93 @@
     </section>
 
     <section data-inhalt="g-filter" class="reiter-inhalt">
-      <h3 class="abschnitt-titel"><i>01</i>Vorlagen</h3>
+      <h3 class="abschnitt-titel"><i>01</i><span data-i18n="filter.vorlagen">Vorlagen</span></h3>
       <div id="g-vorlagen" class="vorlagen"></div>
-      <h3 class="abschnitt-titel"><i>02</i>Schichten</h3>
+      <h3 class="abschnitt-titel"><i>02</i><span data-i18n="filter.schichten">Schichten</span></h3>
       <div id="g-schichten"></div>
-      <h3 class="abschnitt-titel"><i>03</i>Bereiche <span class="wert-rechts dim">leer = egal</span></h3>
+      <h3 class="abschnitt-titel"><i>03</i><span data-i18n="filter.bereiche">Bereiche</span> <span class="wert-rechts dim" data-i18n="filter.leerEgal">leer = egal</span></h3>
       <div id="g-bereiche" class="bereiche"></div>
-      <h3 class="abschnitt-titel"><i>04</i>Detektor-Treffer</h3>
+      <h3 class="abschnitt-titel"><i>04</i><span data-i18n="filter.treffer">Detektor-Treffer</span></h3>
       <div id="g-flags"></div>
-      <h3 class="abschnitt-titel"><i>05</i>Entfernung</h3>
+      <h3 class="abschnitt-titel"><i>05</i><span data-i18n="filter.entfernung">Entfernung</span></h3>
       <select id="g-entfernung">
-        <option value="alle">alle Entfernungen</option>
-        <option value="parallaxe">nur direkt gemessene (Parallaxe)</option>
-        <option value="bailer_jones">nur geschätzte (Bailer-Jones)</option>
+        <option value="alle" data-i18n="filter.entf_alle">alle Entfernungen</option>
+        <option value="parallaxe" data-i18n="filter.entf_parallaxe">nur direkt gemessene (Parallaxe)</option>
+        <option value="bailer_jones" data-i18n="filter.entf_bailer_jones">nur geschätzte (Bailer-Jones)</option>
       </select>
-      <label class="schalter"><input id="g-rv" type="checkbox" /><span></span>Nur mit Radialgeschwindigkeit</label>
+      <label class="schalter"><input id="g-rv" type="checkbox" /><span></span><span data-i18n="filter.nurRv">Nur mit Radialgeschwindigkeit</span></label>
       <div class="knopf-reihe">
-        <button id="g-anwenden" class="knopf haupt">Anwenden</button>
-        <button id="g-zuruecksetzen" class="knopf">Zurücksetzen</button>
+        <button id="g-anwenden" class="knopf haupt" data-i18n="filter.anwenden">Anwenden</button>
+        <button id="g-zuruecksetzen" class="knopf" data-i18n="filter.zuruecksetzen">Zurücksetzen</button>
       </div>
       <p id="g-ergebnis" class="kleingedruckt"></p>
-      <button id="g-export" class="knopf breit">Gefilterte Sterne exportieren</button>
+      <button id="g-export" class="knopf breit" data-i18n="filter.export">Gefilterte Sterne exportieren</button>
     </section>
 
     <section data-inhalt="ebenen" class="reiter-inhalt">
       <div class="nur-galaxis">
-        <h3 class="abschnitt-titel"><i>01</i>Bezugspunkt</h3>
+        <h3 class="abschnitt-titel"><i>01</i><span data-i18n="ebenen.bezug">Bezugspunkt</span></h3>
         <div id="zentrum-wahl" class="segment">
-          <button data-zentrum="sonne" class="aktiv">Sonne</button>
+          <button data-zentrum="sonne" class="aktiv" data-i18n="ebenen.sonne">Sonne</button>
           <button data-zentrum="sgra">Sgr A*</button>
         </div>
-        <h3 class="abschnitt-titel"><i>02</i>Objekte <span class="wert-rechts dim">echte Kataloge</span></h3>
-        <div id="objekt-ebenen" class="ebenen"><p class="kleingedruckt">lade Kataloge …</p></div>
-        <label class="schalter"><input id="s-modell" type="checkbox" /><span></span>Schema der Milchstraße (Modell)</label>
+        <h3 class="abschnitt-titel"><i>02</i><span data-i18n="ebenen.objekte">Objekte</span> <span class="wert-rechts dim" data-i18n="ebenen.echteKataloge">echte Kataloge</span></h3>
+        <div id="objekt-ebenen" class="ebenen"><p class="kleingedruckt" data-i18n="ebenen.ladeKataloge">lade Kataloge …</p></div>
+        <label class="schalter"><input id="s-modell" type="checkbox" /><span></span><span data-i18n="ebenen.schema">Schema der Milchstraße (Modell)</span></label>
       </div>
-      <h3 class="abschnitt-titel"><i>A</i>Detektoren</h3>
+      <h3 class="abschnitt-titel"><i>A</i><span data-i18n="ebenen.detektoren">Detektoren</span></h3>
       <div id="ebenen-liste" class="ebenen"></div>
-      <label class="schalter"><input id="nur-markierte" type="checkbox" /><span></span>Nur markierte Sterne zeigen</label>
+      <label class="schalter"><input id="nur-markierte" type="checkbox" /><span></span><span data-i18n="ebenen.nurMarkierte">Nur markierte Sterne zeigen</span></label>
 
-      <h3 class="abschnitt-titel"><i>B</i>Einfärben nach</h3>
-      <label class="feld-label" for="farbmodus">Farbe zeigt</label>
+      <h3 class="abschnitt-titel"><i>B</i><span data-i18n="ebenen.einfaerben">Einfärben nach</span></h3>
+      <label class="feld-label" for="farbmodus" data-i18n="ebenen.farbeZeigt">Farbe zeigt</label>
       <select id="farbmodus"></select>
-      <label class="feld-label" for="groessenmodus">Größe zeigt</label>
+      <label class="feld-label" for="groessenmodus" data-i18n="ebenen.groesseZeigt">Größe zeigt</label>
       <select id="groessenmodus"></select>
       <div id="legende" class="legende"></div>
 
-      <h3 class="abschnitt-titel"><i>C</i>Darstellung</h3>
-      <label class="regler" title="Korrektur zur automatischen Belichtung (wie bei einer Kamera): nach rechts heller – z. B. um in der Galaxis-Totale die Scheibe sichtbar zu machen">Helligkeit<input id="r-helligkeit" type="range" min="-2" max="4" step="0.25" value="0" /></label>
-      <label class="regler">Sterngröße<input id="r-groesse" type="range" min="0.4" max="3" step="0.05" value="1.1" /></label>
-      <label class="regler">Leuchten<input id="r-leuchten" type="range" min="0" max="2" step="0.05" value="0.6" /></label>
-      <label class="regler">Milchstraße<input id="r-milchstrasse" type="range" min="0" max="1.5" step="0.05" value="0.35" /></label>
-      <label class="schalter"><input id="s-raster" type="checkbox" checked /><span></span>Entfernungsringe</label>
-      <label class="schalter"><input id="s-rotation" type="checkbox" checked /><span></span>Automatisch drehen</label>
-      <label class="schalter" title="Sterne mit unglaubwürdiger Messung (grau) ganz ausblenden"><input id="s-unzuverlaessig" type="checkbox" /><span></span>Unzuverlässige Messungen ausblenden</label>
+      <h3 class="abschnitt-titel"><i>C</i><span data-i18n="ebenen.darstellung">Darstellung</span></h3>
+      <label class="regler" title="Korrektur zur automatischen Belichtung (wie bei einer Kamera): nach rechts heller – z. B. um in der Galaxis-Totale die Scheibe sichtbar zu machen" data-i18n-title="ebenen.helligkeitTitel"><span data-i18n="ebenen.helligkeit">Helligkeit</span><input id="r-helligkeit" type="range" min="-2" max="4" step="0.25" value="0" /></label>
+      <label class="regler"><span data-i18n="ebenen.sterngroesse">Sterngröße</span><input id="r-groesse" type="range" min="0.4" max="3" step="0.05" value="1.1" /></label>
+      <label class="regler"><span data-i18n="ebenen.leuchten">Leuchten</span><input id="r-leuchten" type="range" min="0" max="2" step="0.05" value="0.6" /></label>
+      <label class="regler"><span data-i18n="ebenen.milchstrasse">Milchstraße</span><input id="r-milchstrasse" type="range" min="0" max="1.5" step="0.05" value="0.35" /></label>
+      <label class="schalter"><input id="s-raster" type="checkbox" checked /><span></span><span data-i18n="ebenen.ringe">Entfernungsringe</span></label>
+      <label class="schalter"><input id="s-rotation" type="checkbox" checked /><span></span><span data-i18n="ebenen.drehen">Automatisch drehen</span></label>
+      <label class="schalter" title="Sterne mit unglaubwürdiger Messung (grau) ganz ausblenden" data-i18n-title="ebenen.unzuverlTitel"><input id="s-unzuverlaessig" type="checkbox" /><span></span><span data-i18n="ebenen.unzuverl">Unzuverlässige Messungen ausblenden</span></label>
     </section>
 
     <section data-inhalt="pruefung" class="reiter-inhalt">
-      <h3 class="abschnitt-titel"><i>01</i>Prüfliste</h3>
+      <h3 class="abschnitt-titel"><i>01</i><span data-i18n="pruef.liste">Prüfliste</span></h3>
       <div id="pr-uebersicht" class="pr-uebersicht"></div>
       <div class="knopf-reihe">
-        <button id="pr-uebernehmen" class="knopf" title="Alle Infrarot-Treffer der aktuellen Ansicht in die Prüfliste">IR übernehmen</button>
-        <button id="pr-pruefen" class="knopf haupt" title="Alle noch nicht geprüften Kandidaten automatisch prüfen">Prüfen</button>
+        <button id="pr-uebernehmen" class="knopf" title="Alle Infrarot-Treffer der aktuellen Ansicht in die Prüfliste" data-i18n-title="pruef.uebernehmenTitel" data-i18n="pruef.uebernehmen">IR übernehmen</button>
+        <button id="pr-pruefen" class="knopf haupt" title="Alle noch nicht geprüften Kandidaten automatisch prüfen" data-i18n-title="pruef.pruefenTitel" data-i18n="pruef.pruefen">Prüfen</button>
       </div>
       <p id="pr-meldung" class="kleingedruckt"></p>
-      <h3 class="abschnitt-titel"><i>02</i>Kandidaten</h3>
-      <select id="pr-herkunft" title="Welche Kandidaten gezeigt werden: Demo-Kandidaten gehören nicht zu echten Gaia-Daten">
-        <option value="ansicht">Herkunft: passend zur Ansicht</option>
-        <option value="echt">Herkunft: nur echte Gaia-Daten</option>
-        <option value="demo">Herkunft: nur Demo</option>
-        <option value="alle">Herkunft: alle</option>
+      <h3 class="abschnitt-titel"><i>02</i><span data-i18n="pruef.kandidaten">Kandidaten</span></h3>
+      <select id="pr-herkunft" title="Welche Kandidaten gezeigt werden: Demo-Kandidaten gehören nicht zu echten Gaia-Daten" data-i18n-title="pruef.herkunftTitel">
+        <option value="ansicht" data-i18n="pruef.herkunft_ansicht">Herkunft: passend zur Ansicht</option>
+        <option value="echt" data-i18n="pruef.herkunft_echt">Herkunft: nur echte Gaia-Daten</option>
+        <option value="demo" data-i18n="pruef.herkunft_demo">Herkunft: nur Demo</option>
+        <option value="alle" data-i18n="pruef.herkunft_alle">Herkunft: alle</option>
       </select>
       <select id="pr-filter">
-        <option value="alle">Alle</option>
-        <option value="ungeprueft">Ungeprüft</option>
-        <option value="u:ungeklaert">Automatisch: ungeklärt</option>
-        <option value="u:wahrscheinlich_artefakt">Automatisch: Artefakt</option>
-        <option value="u:wahrscheinlich_natuerlich">Automatisch: natürlich</option>
-        <option value="offen">Status: offen</option>
-        <option value="ungeklaert">Status: ungeklärt</option>
-        <option value="natuerlich">Status: natürlich erklärt</option>
-        <option value="artefakt">Status: Artefakt</option>
-        <option value="verworfen">Status: verworfen</option>
+        <option value="alle" data-i18n="pruef.filter_alle">Alle</option>
+        <option value="ungeprueft" data-i18n="pruef.filter_ungeprueft">Ungeprüft</option>
+        <option value="u:ungeklaert" data-i18n="pruef.filter_u_ungeklaert">Automatisch: ungeklärt</option>
+        <option value="u:wahrscheinlich_artefakt" data-i18n="pruef.filter_u_wahrscheinlich_artefakt">Automatisch: Artefakt</option>
+        <option value="u:wahrscheinlich_natuerlich" data-i18n="pruef.filter_u_wahrscheinlich_natuerlich">Automatisch: natürlich</option>
+        <option value="offen" data-i18n="pruef.filter_offen">Status: offen</option>
+        <option value="ungeklaert" data-i18n="pruef.filter_ungeklaert">Status: ungeklärt</option>
+        <option value="natuerlich" data-i18n="pruef.filter_natuerlich">Status: natürlich erklärt</option>
+        <option value="artefakt" data-i18n="pruef.filter_artefakt">Status: Artefakt</option>
+        <option value="verworfen" data-i18n="pruef.filter_verworfen">Status: verworfen</option>
       </select>
       <div id="pr-liste" class="liste"></div>
-      <a id="pr-export" class="knopf breit" href="/api/kandidaten/export">Prüfliste als CSV</a>
+      <a id="pr-export" class="knopf breit" href="/api/kandidaten/export" data-i18n="pruef.csv">Prüfliste als CSV</a>
       <details class="erweitert">
-        <summary>Was wird geprüft?</summary>
-        <p class="kleingedruckt">Lokal: Lage zur Milchstraßen-Ebene, Entwicklungsstand (Hauptreihe/jung/Riese), Doppelstern (RUWE),
+        <summary data-i18n="pruef.wasFrage">Was wird geprüft?</summary>
+        <p class="kleingedruckt" data-i18n="pruef.wasText">Lokal: Lage zur Milchstraßen-Ebene, Entwicklungsstand (Hauptreihe/jung/Riese), Doppelstern (RUWE),
           WISE-Messqualität. Im Archiv (zwei Abfragen für alle Kandidaten): Ist die WISE-Quelle ausgedehnt (Galaxie)?
           Ist die Zuordnung Gaia–WISE eindeutig? Ist das W3/W4-Signal stark genug? Gibt es helle Nachbarn innerhalb der
           WISE-Auflösung? Hält Gaia die Quelle für eine Galaxie? Ist sie veränderlich? Dazu SIMBAD: Ist der Stern als
@@ -175,19 +176,19 @@
   <main id="buehne">
     <div id="karte"></div>
     <div id="werkzeugleiste">
-      <button id="fokus-knopf" class="knopf" aria-pressed="false" title="Lupe: Sterne rund um den Mauszeiger hervorheben (Taste F)">◎ Fokus</button>
-      <button id="lasso-knopf" class="knopf" title="Eine Sterngruppe frei umkreisen (Taste L)">◌ Lasso</button>
+      <button id="fokus-knopf" class="knopf" aria-pressed="false" title="Lupe: Sterne rund um den Mauszeiger hervorheben (Taste F)" data-i18n-title="werkzeug.fokusTitel" data-i18n="werkzeug.fokus">◎ Fokus</button>
+      <button id="lasso-knopf" class="knopf" title="Eine Sterngruppe frei umkreisen (Taste L)" data-i18n-title="werkzeug.lassoTitel">◌ Lasso</button>
     </div>
     <div id="hud" aria-hidden="true">
       <span class="ecke lo"></span><span class="ecke ro"></span><span class="ecke lu"></span><span class="ecke ru"></span>
       <div class="hud-fadenkreuz"></div>
       <div class="hud-oben-links">
-        <div><span>Ziel</span><b id="hud-ziel">–</b></div>
-        <div><span>Abstand</span><b id="hud-abstand">–</b></div>
+        <div><span data-i18n="hud.ziel">Ziel</span><b id="hud-ziel">–</b></div>
+        <div><span data-i18n="hud.abstand">Abstand</span><b id="hud-abstand">–</b></div>
       </div>
       <div class="hud-oben-rechts">
-        <div><span>Blick l</span><b id="hud-l">–</b></div>
-        <div><span>Blick b</span><b id="hud-b">–</b></div>
+        <div><span data-i18n="hud.blickL">Blick l</span><b id="hud-l">–</b></div>
+        <div><span data-i18n="hud.blickB">Blick b</span><b id="hud-b">–</b></div>
       </div>
       <div class="hud-massstab"><div id="hud-massstab-balken"></div><span id="hud-massstab-text">–</span></div>
     </div>
@@ -200,23 +201,23 @@
   <footer id="unten">
     <section id="hr-karte" class="versteckt">
       <header>
-        <span class="dock-titel">HR-Diagramm</span>
-        <span class="kleingedruckt">Klick: Stern · Ziehen: Gruppe</span>
-        <button id="hr-reset" class="mini versteckt" title="Auswahl aufheben">✕ Auswahl</button>
-        <button id="hr-klein" class="mini" title="Ein-/Ausklappen">–</button>
+        <span class="dock-titel" data-i18n="hr.titel">HR-Diagramm</span>
+        <span class="kleingedruckt" data-i18n="hr.bedienung">Klick: Stern · Ziehen: Gruppe</span>
+        <button id="hr-reset" class="mini versteckt" title="Auswahl aufheben" data-i18n-title="hr.aufhebenTitel" data-i18n="hr.aufheben">✕ Auswahl</button>
+        <button id="hr-klein" class="mini" title="Ein-/Ausklappen" data-i18n-title="hr.klappen">–</button>
       </header>
       <canvas id="hr"></canvas>
     </section>
 
     <section id="zeitleiste" class="versteckt">
-      <button id="zeit-play" class="knopf quadrat haupt" title="Abspielen (Leertaste)">
+      <button id="zeit-play" class="knopf quadrat haupt" title="Abspielen (Leertaste)" data-i18n-title="zeit.abspielen">
         <svg viewBox="0 0 24 24" class="play"><path d="M8 5v14l11-7z"/></svg>
         <svg viewBox="0 0 24 24" class="pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
       </button>
       <div class="zeit-mitte">
         <div class="zeit-kopf">
-          <span class="dock-titel">Zeitachse</span>
-          <span id="zeit-wert" class="mono" title="relativ zur Gaia-Messung (Epoche 2016)">±0 Jahre</span>
+          <span class="dock-titel" data-i18n="zeit.titel">Zeitachse</span>
+          <span id="zeit-wert" class="mono" title="relativ zur Gaia-Messung (Epoche 2016)" data-i18n-title="zeit.wertTitel">±0 Jahre</span>
           <span id="zeit-bezug" class="kleingedruckt">relativ zu J2016.0 · Ruhesystem der Sonne</span>
         </div>
         <input id="zeit" type="range" min="-300000" max="300000" step="500" value="0" />
@@ -224,17 +225,17 @@
         <div id="zeit-hinweis" class="kleingedruckt"></div>
       </div>
       <div class="zeit-rechts">
-        <div id="zeit-modus" class="segment klein" title="Nah: geradlinig, genau. Kosmisch: Bahnen um das galaktische Zentrum (Modell).">
-          <button data-zeitmodus="nah" class="aktiv">Nah</button>
-          <button data-zeitmodus="kosmisch">Kosmisch</button>
+        <div id="zeit-modus" class="segment klein" title="Nah: geradlinig, genau. Kosmisch: Bahnen um das galaktische Zentrum (Modell)." data-i18n-title="zeit.modusTitel">
+          <button data-zeitmodus="nah" class="aktiv" data-i18n="zeit.nah">Nah</button>
+          <button data-zeitmodus="kosmisch" data-i18n="zeit.kosmisch">Kosmisch</button>
         </div>
-        <select id="zeit-tempo" title="Geschwindigkeit"></select>
-        <select id="zeit-kamera" title="Kamera bei laufender Zeit: mitfliegen (mit Stern/Sonne), mitdrehen (Anker steht still im Bild – für Videos) oder fest im Raum">
-          <option value="mitfliegen" selected>Mitfliegen</option>
-          <option value="mitdrehen">Mitdrehen (Video)</option>
-          <option value="fest">Fest im Raum</option>
+        <select id="zeit-tempo" title="Geschwindigkeit" data-i18n-title="zeit.tempoTitel"></select>
+        <select id="zeit-kamera" title="Kamera bei laufender Zeit: mitfliegen (mit Stern/Sonne), mitdrehen (Anker steht still im Bild – für Videos) oder fest im Raum" data-i18n-title="zeit.kameraTitel">
+          <option value="mitfliegen" selected data-i18n="zeit.kamera_mitfliegen">Mitfliegen</option>
+          <option value="mitdrehen" data-i18n="zeit.kamera_mitdrehen">Mitdrehen (Video)</option>
+          <option value="fest" data-i18n="zeit.kamera_fest">Fest im Raum</option>
         </select>
-        <button id="zeit-null" class="knopf" title="Zurück zu heute">Heute</button>
+        <button id="zeit-null" class="knopf" title="Zurück zu heute" data-i18n-title="zeit.heuteTitel" data-i18n="zeit.heute">Heute</button>
       </div>
     </section>
   </footer>
@@ -246,17 +247,17 @@
   <div id="willkommen" class="overlay">
     <div class="willkommen-inhalt">
       <div class="start-kopf"><span class="marke-zeichen gross"></span><span>GAIA/SCANNER</span><i>v2 · ESA Gaia DR3/DR4 · AllWISE · VizieR · NASA Exoplanet Archive</i></div>
-      <h1>Anomalie-Suche in der Milchstraße</h1>
-      <p class="einleitung">
+      <h1 data-i18n="start.titel">Anomalie-Suche in der Milchstraße</h1>
+      <p class="einleitung" data-i18n="start.einleitung">
         3D-Karte mit Messungen der ESA-Raumsonde Gaia. Vier Detektoren suchen nach Auffälligkeiten:
         Infrarot-Überschuss, unsichtbare Begleiter, Schnellläufer und HR-Sonderlinge –
         zu jedem Treffer wird die wahrscheinlichste natürliche Erklärung angezeigt.
       </p>
       <div class="start-wahl">
-        <button id="w-galaxis" class="start-option haupt"><i>A</i><b>Galaxis</b><small>Echte Gaia-Daten (DR3/DR4), Kataloge, Filter</small></button>
-        <button id="w-demo" class="start-option"><i>B</i><b>Demo</b><small>künstliche Galaxis, ohne Archiv – gleiche Funktionen</small></button>
+        <button id="w-galaxis" class="start-option haupt"><i>A</i><b data-i18n="start.galaxis">Galaxis</b><small data-i18n="start.galaxisInfo">Echte Gaia-Daten (DR3/DR4), Kataloge, Filter</small></button>
+        <button id="w-demo" class="start-option"><i>B</i><b>Demo</b><small data-i18n="start.demoInfo">künstliche Galaxis, ohne Archiv – gleiche Funktionen</small></button>
       </div>
-      <p class="kleingedruckt">Ein Treffer bedeutet „statistisch ungewöhnlich“ – nicht „unerklärlich“.</p>
+      <p class="kleingedruckt" data-i18n="start.hinweis">Ein Treffer bedeutet „statistisch ungewöhnlich“ – nicht „unerklärlich“.</p>
     </div>
   </div>
 
@@ -264,28 +265,28 @@
   <div id="anmeldung" class="overlay versteckt">
     <form id="anmelde-formular" class="anmelde-inhalt dialog" autocomplete="on">
       <button type="button" class="mini schliessen" data-schliessen>✕</button>
-      <h2>Archiv-Zugang</h2>
-      <p class="kleingedruckt">Mit deinem ESA-Cosmos-Konto bekommst du eine <b>eigene Warteschlange</b>
+      <h2 data-i18n="anm.titel">Archiv-Zugang</h2>
+      <p class="kleingedruckt" data-i18n-html="anm.text">Mit deinem ESA-Cosmos-Konto bekommst du eine <b>eigene Warteschlange</b>
         statt der gemeinsamen (die an Release-Tagen voll ist). Noch kein Konto?
         <a href="https://www.cosmos.esa.int/web/gaia-users/register" target="_blank" rel="noopener">Registrieren ↗</a></p>
       <div id="anmelde-zustand" class="anmelde-zustand"></div>
       <div id="anmelde-felder">
-        <label class="feld-label" for="a-benutzer">Benutzername</label>
+        <label class="feld-label" for="a-benutzer" data-i18n="anm.benutzer">Benutzername</label>
         <input id="a-benutzer" name="username" type="text" autocomplete="username" spellcheck="false" required />
-        <label class="feld-label" for="a-passwort">Passwort</label>
+        <label class="feld-label" for="a-passwort" data-i18n="anm.passwort">Passwort</label>
         <div class="passwort-feld">
           <input id="a-passwort" name="password" type="password" autocomplete="current-password" spellcheck="false" required />
-          <button type="button" id="a-auge" class="auge" title="Passwort anzeigen/verbergen" aria-label="Passwort anzeigen">
+          <button type="button" id="a-auge" class="auge" title="Passwort anzeigen/verbergen" aria-label="Passwort anzeigen" data-i18n-title="anm.augeTitel" data-i18n-aria="anm.augeAria">
             <svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
         </div>
         <div class="knopf-reihe">
-          <button id="a-los" type="submit" class="knopf haupt">Anmelden &amp; speichern</button>
+          <button id="a-los" type="submit" class="knopf haupt" data-i18n="anm.los">Anmelden &amp; speichern</button>
         </div>
       </div>
-      <div class="knopf-reihe"><button id="a-ab" type="button" class="knopf versteckt">Abmelden &amp; Zugangsdaten löschen</button></div>
+      <div class="knopf-reihe"><button id="a-ab" type="button" class="knopf versteckt" data-i18n="anm.ab">Abmelden &amp; Zugangsdaten löschen</button></div>
       <p id="a-meldung" class="kleingedruckt"></p>
-      <p class="hinweis">Die App prüft die Daten sofort beim ESA-Archiv und speichert sie nur, wenn sie stimmen –
+      <p class="hinweis" data-i18n-html="anm.hinweis">Die App prüft die Daten sofort beim ESA-Archiv und speichert sie nur, wenn sie stimmen –
         lokal in <code>zugang_gaia.txt</code> im Projektordner (Klartext, so verlangt es astroquery).
         Die Datei nicht weitergeben oder hochladen.</p>
     </form>
@@ -295,30 +296,30 @@
   <div id="hilfe" class="overlay versteckt">
     <div class="hilfe-inhalt dialog">
       <button class="mini schliessen" data-schliessen>✕</button>
-      <h2>Bedienung</h2>
+      <h2 data-i18n="hilfe.bedienung">Bedienung</h2>
       <div class="hilfe-raster">
-        <div><kbd>Linke Maustaste</kbd> ziehen: drehen</div>
-        <div><kbd>Rechte Maustaste</kbd> ziehen: verschieben</div>
-        <div><kbd>Mausrad</kbd> zoomen</div>
-        <div><kbd>Klick</kbd> Stern/Objekt: Details</div>
-        <div><kbd>Doppelklick</kbd> zum Stern fliegen</div>
-        <div><kbd>/</kbd> Suche</div>
-        <div><kbd>Leertaste</kbd> Zeitachse abspielen</div>
-        <div><kbd>R</kbd> Ansicht zurücksetzen</div>
-        <div><kbd>F</kbd> Fokus-Lupe an/aus</div>
-        <div><kbd>L</kbd> Lasso: Gruppe umkreisen</div>
-        <div><kbd>Esc</kbd> Auswahl aufheben</div>
+        <div data-i18n-html="hilfe.taste0"><kbd>Linke Maustaste</kbd> ziehen: drehen</div>
+        <div data-i18n-html="hilfe.taste1"><kbd>Rechte Maustaste</kbd> ziehen: verschieben</div>
+        <div data-i18n-html="hilfe.taste2"><kbd>Mausrad</kbd> zoomen</div>
+        <div data-i18n-html="hilfe.taste3"><kbd>Klick</kbd> Stern/Objekt: Details</div>
+        <div data-i18n-html="hilfe.taste4"><kbd>Doppelklick</kbd> zum Stern fliegen</div>
+        <div data-i18n-html="hilfe.taste5"><kbd>/</kbd> Suche</div>
+        <div data-i18n-html="hilfe.taste6"><kbd>Leertaste</kbd> Zeitachse abspielen</div>
+        <div data-i18n-html="hilfe.taste7"><kbd>R</kbd> Ansicht zurücksetzen</div>
+        <div data-i18n-html="hilfe.taste8"><kbd>F</kbd> Fokus-Lupe an/aus</div>
+        <div data-i18n-html="hilfe.taste9"><kbd>L</kbd> Lasso: Gruppe umkreisen</div>
+        <div data-i18n-html="hilfe.taste10"><kbd>Esc</kbd> Auswahl aufheben</div>
       </div>
-      <h2>Was man sieht</h2>
-      <p>Jeder Punkt ist ein Stern an seiner gemessenen Position (Entfernung aus der Parallaxe bzw. geschätzt).
+      <h2 data-i18n="hilfe.sehen">Was man sieht</h2>
+      <p data-i18n="hilfe.sehenText">Jeder Punkt ist ein Stern an seiner gemessenen Position (Entfernung aus der Parallaxe bzw. geschätzt).
         Farbe = echte Sternfarbe, Größe = Leuchtkraft. Das Band im Hintergrund zeigt die Richtung der Milchstraßen-Ebene
         (dekorativ, aber richtig ausgerichtet). Farbige Ringe markieren Detektor-Treffer, violette Ringe Sterne mit Exoplaneten.</p>
-      <p>Die <b>Zeitachse</b> bewegt jeden Stern geradlinig entlang seiner gemessenen Geschwindigkeit – über einige
+      <p data-i18n-html="hilfe.zeitText">Die <b>Zeitachse</b> bewegt jeden Stern geradlinig entlang seiner gemessenen Geschwindigkeit – über einige
         100 000 Jahre eine gute Näherung. Ohne gemessene Radialgeschwindigkeit fehlt die Bewegung entlang der Sichtlinie.</p>
-      <h2>Wissenschaftliche Einordnung</h2>
-      <p>Ein Treffer heißt „statistisch ungewöhnlich“, nicht „unerklärlich“. Infrarot-Überschüsse stammen fast immer von
+      <h2 data-i18n="hilfe.wissenschaft">Wissenschaftliche Einordnung</h2>
+      <p data-i18n="hilfe.wissenschaftText">Ein Treffer heißt „statistisch ungewöhnlich“, nicht „unerklärlich“. Infrarot-Überschüsse stammen fast immer von
         Staubscheiben, jungen Sternen oder Hintergrundgalaxien. Kandidaten immer in SIMBAD/ESASky und weiteren Katalogen prüfen.</p>
-      <h2>Quellen</h2>
+      <h2 data-i18n="hilfe.quellen">Quellen</h2>
       <p id="zitierhinweis" class="kleingedruckt"></p>
     </div>
   </div>

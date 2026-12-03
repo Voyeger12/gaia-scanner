@@ -9,6 +9,7 @@ import {
 } from "./api";
 import { PLANETEN_FARBE } from "./farben";
 import { dauerText, esc, ganz } from "./format";
+import { gebietsschema, t } from "./i18n";
 import type { Bahnmodell, SternKarte } from "./karte";
 import type { Ansicht, AnsichtOptionen } from "./main";
 import { OBJEKT_TITEL } from "./panel";
@@ -39,14 +40,14 @@ const farbeVon = (o: Objekt) => (o.typ === "maser" ? ARM_FARBEN[String(o.extra.A
 
 // Filter-Vorlagen: ein Klick setzt typische Suchen
 const VORLAGEN: { name: string; filter: GalaxisFilter }[] = [
-  { name: "Alles", filter: {} },
-  { name: "Sonnen-Zwillinge", filter: { bereiche: { bp_rp: [0.75, 0.88], abs_g: [4.3, 5.2] } } },
-  { name: "Rote Riesen", filter: { bereiche: { bp_rp: [1.0, null], abs_g: [null, 2] } } },
-  { name: "Weiße Zwerge", filter: { schichten: ["nah"], bereiche: { abs_g: [10, null], bp_rp: [null, 0.8] } } },
-  { name: "Schnellläufer > 150 km/s", filter: { bereiche: { v_tan_kms: [150, null] } } },
-  { name: "Dünne Scheibe |z| < 300 pc", filter: { bereiche: { z: [-300, 300] } } },
-  { name: "Innerhalb 1 kpc", filter: { bereiche: { distanz_pc: [null, 1000] } } },
-  { name: "Nur Auffällige", filter: { flags_maske: 1 | 4 | 8 } },
+  { name: t("vorlage.alles"), filter: {} },
+  { name: t("vorlage.zwillinge"), filter: { bereiche: { bp_rp: [0.75, 0.88], abs_g: [4.3, 5.2] } } },
+  { name: t("vorlage.riesen"), filter: { bereiche: { bp_rp: [1.0, null], abs_g: [null, 2] } } },
+  { name: t("vorlage.zwerge"), filter: { schichten: ["nah"], bereiche: { abs_g: [10, null], bp_rp: [null, 0.8] } } },
+  { name: t("vorlage.schnell"), filter: { bereiche: { v_tan_kms: [150, null] } } },
+  { name: t("vorlage.scheibe"), filter: { bereiche: { z: [-300, 300] } } },
+  { name: t("vorlage.kpc"), filter: { bereiche: { distanz_pc: [null, 1000] } } },
+  { name: t("vorlage.auffaellige"), filter: { flags_maske: 1 | 4 | 8 } },
 ];
 
 function leeresFeld(): SternFeld {
@@ -54,7 +55,7 @@ function leeresFeld(): SternFeld {
   return { anzahl: 0, id: [], x: f(), y: f(), z: f(), vx: f(), vy: f(), vz: f(), bp_rp: f(), abs_g: f(), dist: f(), ruwe: f(), flags: u(), planeten: u(), rv_bekannt: u(), ir_farbe: f(), fidelity: f() };
 }
 
-function mb(bytes: number): string { return `${(bytes / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB`; }
+function mb(bytes: number): string { return `${(bytes / 1e6).toLocaleString(gebietsschema(), { maximumFractionDigits: 1 })} MB`; }
 
 /** So lange wird nach neuen Sternen höchstens auf die Detektor-Auswertung gewartet. */
 const WARTEN_AUF_AUSWERTUNG_MS = 60_000;
@@ -176,7 +177,7 @@ export class GalaxisModus {
       this.rest = false;
       this.ausdehnung = 8000;
       this.k.zeigeAnsicht(this.ansicht(this.global), this.ansichtOptionen(true));
-      this.k.plakette(`<span class="punkt" style="background:var(--text-3);box-shadow:none"></span>${this.quelle === "demo" ? "Demo" : "Gaia-Katalog"} leer → Reiter „Daten“`, this.quelle === "demo");
+      this.k.plakette(`<span class="punkt" style="background:var(--text-3);box-shadow:none"></span>${t(this.quelle === "demo" ? "galaxis.demoLeer" : "galaxis.katalogLeer")}`, this.quelle === "demo");
     }
   }
 
@@ -186,12 +187,12 @@ export class GalaxisModus {
       this.status = await galaxisApi.status();
     } catch (e) {
       // Server kurz weg (z. B. Neustart): einmal melden, aber IMMER weiter nachfragen
-      if (!this.serverWeg) this.k.meldung(`Server nicht erreichbar – versuche es weiter (${(e as Error).message})`, true);
+      if (!this.serverWeg) this.k.meldung(t("galaxis.serverWeg", { fehler: (e as Error).message }), true);
       this.serverWeg = true;
       this.pollTimer = window.setTimeout(() => this.pollen(), nachfrageAbstand(false, true));
       return;
     }
-    if (this.serverWeg) { this.serverWeg = false; this.k.meldung("Server wieder erreichbar."); }
+    if (this.serverWeg) { this.serverWeg = false; this.k.meldung(t("galaxis.serverDa")); }
     this.zeigeKatalog();
     const laeuft = Object.values(this.status.downloads).some((d) => d.status === "laeuft" || d.status === "wartet")
       || this.status.demo_status === "laeuft";
@@ -205,7 +206,7 @@ export class GalaxisModus {
     const st = this.status!;
     // Demo gerade fertig geworden -> automatisch anzeigen
     if (vorher?.demo_status === "laeuft" && st.demo_status === "fertig" && this.quelle === "demo" && this.k.aktiv()) {
-      this.k.meldung("Demo-Galaxis erzeugt.");
+      this.k.meldung(t("galaxis.demoErzeugt"));
       await this.laden(true);
     }
     // Ein Download (DR3 oder DR4) hat gerade aufgehört -> melden und Ansicht auffrischen.
@@ -227,7 +228,7 @@ export class GalaxisModus {
         const gemeldet = this.neueSterne;
         this.neueSterne = 0; this.neueSterneSeit = 0;
         await this.laden(false);
-        if (gemeldet > 0 && !aufgehoert) this.k.meldung(`${ganz(gemeldet)} neue Sterne geladen – Karte aktualisiert.`);
+        if (gemeldet > 0 && !aufgehoert) this.k.meldung(t("galaxis.neueSterne", { n: ganz(gemeldet) }));
       }
     }
   }
@@ -243,53 +244,53 @@ export class GalaxisModus {
       const info = kat.schichten[s.name] ?? { kacheln: 0, bytes: 0 };
       const anteil = echt ? info.kacheln / d.kacheln_pro_schicht : info.kacheln ? 1 : 0;
       return `<div class="schicht-zeile"><div class="kopf-z"><b>${esc(s.titel)}</b>
-          <span class="mono">${echt ? `${info.kacheln}/${d.kacheln_pro_schicht} Kacheln` : ""}</span></div>
-        <div class="mono">${ganz(info.sterne ?? 0)} Sterne · ${mb(info.bytes)} · Entfernung: ${s.entfernung === "parallaxe" ? "Parallaxe" : "Bailer-Jones"}</div>
+          <span class="mono">${echt ? t("galaxis.kacheln", { n: info.kacheln, gesamt: d.kacheln_pro_schicht }) : ""}</span></div>
+        <div class="mono">${t("galaxis.schichtZeile", { n: ganz(info.sterne ?? 0), mb: mb(info.bytes), quelle: s.entfernung === "parallaxe" ? t("panel.parallaxe") : "Bailer-Jones" })}</div>
         <div class="balken-hg"><div style="width:${Math.round(anteil * 100)}%"></div></div></div>`;
     }).join("");
     const a = kat.auswertung;
     const auswertung = !kat.sterne ? "" : a
-      ? `<div class="kleingedruckt"><b>Detektoren:</b> ${ganz(a.sterne)} Sterne mit WISE ausgewertet · `
-        + `${ganz(Object.values(a.treffer).reduce((s, n) => s + n, 0))} Markierungen · `
-        + (a.unzuverlaessig !== undefined ? `${ganz(a.unzuverlaessig)} mit unzuverlässiger Messung (ausgeklammert)` + (a.ohne_vertrauenswert ? `, ${ganz(a.ohne_vertrauenswert)} noch ungeprüft` : "") + " · " : "")
+      ? `<div class="kleingedruckt"><b>${t("galaxis.detektoren")}</b> ${t("galaxis.ausgewertet", { n: ganz(a.sterne) })} · `
+        + `${t("galaxis.markierungen", { n: ganz(Object.values(a.treffer).reduce((s, n) => s + n, 0)) })} · `
+        + (a.unzuverlaessig !== undefined ? t("galaxis.unzuverlaessig", { n: ganz(a.unzuverlaessig) }) + (a.ohne_vertrauenswert ? t("galaxis.ungeprueft", { n: ganz(a.ohne_vertrauenswert) }) : "") + " · " : "")
         + `${esc(a.ausgewertet_am.replace("T", " ").replace("+00:00", " UTC"))}`
-        + (a.vollstaendig === false ? ` · <span style="color:var(--gelb)">Zwischenstand</span> (Schwellen hängen von der Stichprobe ab – kann sich mit mehr Kacheln noch ändern)` : "")
+        + (a.vollstaendig === false ? ` · ${t("galaxis.zwischenstand")}` : "")
         + `</div>`
-      : `<div class="kleingedruckt"><b>Detektoren:</b> <span style="color:var(--gelb)">noch nicht ausgewertet</span> – Sterne haben noch keine Markierungen.</div>`;
-    $("#g-katalog").innerHTML = zeilen + auswertung + `<div class="kleingedruckt">Insgesamt <b>${ganz(kat.sterne)}</b> Sterne im `
-      + `${this.quelle === "demo" ? "Demo-Katalog" : `${this.quelle.toUpperCase()}-Katalog (<code>${esc(d.tabelle)}</code>)`}.</div>`
-      + (this.quelle === "dr4" ? `<p class="hinweis">DR4: Infrarot (WISE) und geschätzte Entfernungen gibt es nur für DR3-Nummern – sie kommen über die Brückentabelle
-          <code>gaiadr4.dr3_neighbourhood</code>. Nur Sterne mit eigener, zuverlässiger DR4-Astrometrie (siehe <code>config_dr4.toml</code>).</p>` : "");
+      : `<div class="kleingedruckt"><b>${t("galaxis.detektoren")}</b> ${t("galaxis.nichtAusgewertet")}</div>`;
+    $("#g-katalog").innerHTML = zeilen + auswertung + `<div class="kleingedruckt">${this.quelle === "demo"
+        ? t("galaxis.insgesamtDemo", { n: ganz(kat.sterne) })
+        : t("galaxis.insgesamt", { n: ganz(kat.sterne), quelle: this.quelle.toUpperCase(), tabelle: esc(d.tabelle) })}</div>`
+      + (this.quelle === "dr4" ? `<p class="hinweis">${t("galaxis.dr4Hinweis")}</p>` : "");
 
     let knoepfe = "", text = "";
     if (echt) {
       const laeuft = d.status === "laeuft" || d.status === "wartet";
       const fertig = st.schichten.every((s) => (kat.schichten[s.name]?.kacheln ?? 0) >= d.kacheln_pro_schicht);
       knoepfe = laeuft && d.stopp_angefordert
-        ? `<button class="knopf" disabled>Wird angehalten …</button>`
+        ? `<button class="knopf" disabled>${t("galaxis.wirdAngehalten")}</button>`
         : laeuft
-        ? `<button id="g-stopp" class="knopf geist">Anhalten</button>`
-        : `<button id="g-start" class="knopf haupt" ${fertig ? "disabled" : ""}>${kat.sterne ? `${this.quelle.toUpperCase()} fortsetzen` : `${this.quelle.toUpperCase()} Stufe S laden`}</button>`;
-      if (kat.sterne) knoepfe += `<button id="g-neu" class="knopf geist" title="Ansicht mit dem aktuellen Stand neu laden">↻ Ansicht</button>`
-        + `<button id="g-auswerten" class="knopf geist" title="Detektoren (IR, RUWE, Geschwindigkeit, HR) jetzt über alle geladenen Sterne laufen lassen">Auswerten</button>`;
-      const rest = d.restzeit_s ? ` · noch ca. ${dauerText(d.restzeit_s)}` : "";
-      text = (d.meldung ? esc(d.meldung).replace(/\n/g, "<br>") : "Lädt die Kacheln nacheinander vom Gaia-Archiv. Abbrechen jederzeit möglich – bereits geladene Kacheln bleiben gespeichert.") + rest;
-      if (d.status === "pausiert") text = `<span style="color:var(--gelb)">⏸ Pausiert:</span> ${text}`;
+        ? `<button id="g-stopp" class="knopf geist">${t("galaxis.anhalten")}</button>`
+        : `<button id="g-start" class="knopf haupt" ${fertig ? "disabled" : ""}>${t(kat.sterne ? "galaxis.fortsetzen" : "galaxis.laden", { quelle: this.quelle.toUpperCase() })}</button>`;
+      if (kat.sterne) knoepfe += `<button id="g-neu" class="knopf geist" title="${t("galaxis.ansichtTitel")}">${t("galaxis.ansicht")}</button>`
+        + `<button id="g-auswerten" class="knopf geist" title="${t("galaxis.auswertenTitel")}">${t("galaxis.auswerten")}</button>`;
+      const rest = d.restzeit_s ? ` · ${t("galaxis.restzeit", { dauer: dauerText(d.restzeit_s) })}` : "";
+      text = (d.meldung ? esc(d.meldung).replace(/\n/g, "<br>") : t("galaxis.ladeHinweis")) + rest;
+      if (d.status === "pausiert") text = `<span style="color:var(--gelb)">${t("galaxis.pausiert")}</span> ${text}`;
       // Anmeldung beim Archiv: eigene Warteschlange statt der gemeinsamen anonymen
       const a = st.archiv;
       const anmeldung = a.fehler ? `<span style="color:var(--rot)">✕ ${esc(a.fehler)}</span>`
-        : a.angemeldet ? `<span style="color:var(--gruen)">✓ Angemeldet als ${esc(a.benutzer)}</span> – eigene Warteschlange.`
-        : a.datei_vorhanden ? "Zugangsdaten vorhanden – Anmeldung beim ersten Download."
-        : "Anonym (gemeinsame Warteschlange, oft voll) – oben rechts auf „Anmelden“ klicken.";
-      text += `<br><br><b>Gaia-Archiv:</b> ${anmeldung}`;
+        : a.angemeldet ? t("galaxis.angemeldet", { benutzer: esc(a.benutzer) })
+        : a.datei_vorhanden ? t("galaxis.zugangDa")
+        : t("galaxis.anonym");
+      text += `<br><br><b>${t("panel.gaiaArchiv")}:</b> ${anmeldung}`;
     } else {
       knoepfe = st.demo_status === "laeuft"
-        ? `<button class="knopf haupt" disabled>Erzeuge Demo …</button>`
-        : `<button id="g-demo" class="knopf ${kat.sterne ? "geist" : "haupt"}">${kat.sterne ? "Demo neu erzeugen" : "Demo-Galaxis erzeugen"}</button>`;
+        ? `<button class="knopf haupt" disabled>${t("galaxis.erzeugeDemo")}</button>`
+        : `<button id="g-demo" class="knopf ${kat.sterne ? "geist" : "haupt"}">${t(kat.sterne ? "galaxis.demoNeu" : "galaxis.demoErzeugen")}</button>`;
       // Gleiche Bedienung wie bei DR3/DR4
-      if (kat.sterne && st.demo_status !== "laeuft") knoepfe += `<button id="g-neu" class="knopf geist" title="Ansicht mit dem aktuellen Stand neu laden">↻ Ansicht</button>`
-        + `<button id="g-auswerten" class="knopf geist" title="Detektoren (IR, RUWE, Geschwindigkeit, HR) jetzt über alle geladenen Sterne laufen lassen">Auswerten</button>`;
-      text = "Künstliche Milchstraße (Scheibe, Spiralarme, Balken), „beobachtet“ wie von Gaia: mit Helligkeitsgrenze und Staub. Die Objekte (Sternhaufen, Pulsare …) sind trotzdem echt.";
+      if (kat.sterne && st.demo_status !== "laeuft") knoepfe += `<button id="g-neu" class="knopf geist" title="${t("galaxis.ansichtTitel")}">${t("galaxis.ansicht")}</button>`
+        + `<button id="g-auswerten" class="knopf geist" title="${t("galaxis.auswertenTitel")}">${t("galaxis.auswerten")}</button>`;
+      text = t("galaxis.demoText");
     }
     $("#g-aktionen").innerHTML = knoepfe;
     $("#g-meldung").innerHTML = text;
@@ -299,7 +300,7 @@ export class GalaxisModus {
       // Sofort sichtbar reagieren – das eigentliche Abbrechen dauert ein paar Sekunden
       const knopf = e.currentTarget as HTMLButtonElement;
       knopf.disabled = true;
-      knopf.textContent = "Wird angehalten …";
+      knopf.textContent = t("galaxis.wirdAngehalten");
       await galaxisApi.download("stopp", release);
       this.aktualisiereStatus();
     });
@@ -307,14 +308,14 @@ export class GalaxisModus {
     $("#g-auswerten")?.addEventListener("click", async (e) => {
       const knopf = e.currentTarget as HTMLButtonElement;
       knopf.disabled = true;
-      knopf.textContent = "Werte aus …";
+      knopf.textContent = t("galaxis.werteAus");
       try {
         await galaxisApi.auswerten(this.quelle);
-        this.k.meldung("Detektoren ausgewertet – Markierungen aktualisiert.");
+        this.k.meldung(t("galaxis.ausgewertetMeldung"));
         await this.aktualisiereStatus();
         await this.laden(false);
       } catch (err) {
-        this.k.meldung(`Auswertung: ${(err as Error).message}`, true);
+        this.k.meldung(t("galaxis.auswertungFehler", { fehler: (err as Error).message }), true);
         await this.aktualisiereStatus();
       }
     });
@@ -328,10 +329,10 @@ export class GalaxisModus {
       const r = await galaxisApi.objekte();
       this.objekte = r.objekte;
       this.objekteGeladen = Object.keys(r.fehler).length === 0;
-      if (!this.objekteGeladen) this.k.meldung(`Nicht alle Kataloge erreichbar: ${Object.keys(r.fehler).join(", ")}`, true);
+      if (!this.objekteGeladen) this.k.meldung(t("galaxis.katalogeFehlen", { liste: Object.keys(r.fehler).join(", ") }), true);
       this.zeigeObjekte(r.fehler);
     } catch (e) {
-      $("#objekt-ebenen").innerHTML = `<p class="kleingedruckt">Objekte nicht ladbar: ${esc((e as Error).message)}</p>`;
+      $("#objekt-ebenen").innerHTML = `<p class="kleingedruckt">${t("galaxis.objekteFehler", { fehler: esc((e as Error).message) })}</p>`;
     }
   }
 
@@ -340,13 +341,13 @@ export class GalaxisModus {
     this.k.karte.ladeObjekte(this.objekte, farbeVon);
     this.k.karte.setzeObjektSichtbar(this.objektTypen);
     const typen = this.status?.objekttypen ?? {};
-    const anzahl = (t: string) => this.objekte.filter((o) => o.typ === t).length;
+    const anzahl = (typ: string) => this.objekte.filter((o) => o.typ === typ).length;
     $("#objekt-ebenen").innerHTML = Object.entries(typen).map(([typ, titel]) => `
       <div class="ebene ${this.objektTypen.has(typ) ? "" : "aus"}" data-objekttyp="${typ}">
         <span class="farbpunkt" style="color:${OBJEKT_FARBEN[typ] ?? "#fff"}"></span><span>${esc(OBJEKT_TITEL[typ] ?? titel)}</span>
         <span class="anzahl">${ganz(anzahl(typ))}</span>
         <label class="schalter"><input type="checkbox" ${this.objektTypen.has(typ) ? "checked" : ""}/><span></span></label>
-        <div class="ebene-info">${esc(titel)}${fehler[typ] ? ` · <span style="color:var(--rot)">nicht erreichbar</span>` : ""}${typ === "maser" ? " · Farbe = Spiralarm" : ""}</div>
+        <div class="ebene-info">${esc(titel)}${fehler[typ] ? ` · <span style="color:var(--rot)">${t("galaxis.nichtErreichbar")}</span>` : ""}${typ === "maser" ? ` · ${t("galaxis.farbeArm")}` : ""}</div>
       </div>`).join("");
     $$("[data-objekttyp]").forEach((el) => el.addEventListener("click", (ev) => {
       ev.preventDefault();
@@ -385,7 +386,7 @@ export class GalaxisModus {
 
   async laden(kamera: boolean): Promise<void> {
     const q = this.quelle;
-    this.k.plakette(`<span class="punkt" style="background:var(--signal)"></span>lade Sterne …`, q === "demo");
+    this.k.plakette(`<span class="punkt" style="background:var(--signal)"></span>${t("galaxis.ladeSterne")}`, q === "demo");
     try {
       // Planeten je Katalog neu holen (DR4-Sterne haben andere Nummern als DR3)
       this.planeten = q === "demo" ? [] : await galaxisApi.planeten(q).catch(() => []);
@@ -399,7 +400,7 @@ export class GalaxisModus {
       if (!this.k.aktiv()) return;
       this.zeigeGlobal(kamera);
     } catch (e) {
-      this.k.meldung(`Sterne nicht ladbar: ${(e as Error).message}`, true);
+      this.k.meldung(t("galaxis.sterneFehler", { fehler: (e as Error).message }), true);
     }
   }
 
@@ -412,16 +413,16 @@ export class GalaxisModus {
   private zeigeErgebnis(detail: number): void {
     const n = this.global?.anzahl ?? 0;
     const stichprobe = this.rest;
-    $("#g-ergebnis").innerHTML = `<b>${ganz(this.gesamt)}</b> Sterne passen zum Filter. `
-      + (stichprobe ? `Gezeigt: gleichmäßige Stichprobe von ${ganz(n)}` : `Alle ${ganz(n)} werden gezeigt`)
-      + (detail ? ` + <b>${ganz(detail)}</b> beim Hineinzoomen nachgeladen.` : stichprobe ? " – beim Hineinzoomen werden mehr nachgeladen." : ".");
+    $("#g-ergebnis").innerHTML = `${t("galaxis.passen", { n: ganz(this.gesamt) })} `
+      + t(stichprobe ? "galaxis.stichprobe" : "galaxis.alleGezeigt", { n: ganz(n) })
+      + (detail ? ` ${t("galaxis.nachgeladen", { n: ganz(detail) })}` : stichprobe ? ` ${t("galaxis.mehrBeimZoomen")}` : ".");
     // Kurz halten: die wichtigen Zahlen müssen auch in schmalen Fenstern sichtbar bleiben
     const quelle = this.quelle.toUpperCase();
     // Alle gezeigt -> nur die Zahl; sonst ausdrücklich "Stichprobe", damit niemand einen Fehler vermutet
     const sterne = n + detail >= this.gesamt
-      ? `<b>${ganz(this.gesamt)}</b> Sterne`
-      : `<b>${ganz(n + detail)}</b> von ${ganz(this.gesamt)} Sternen <span title="Gleichmäßige Stichprobe – beim Hineinzoomen werden weitere nachgeladen">(Stichprobe)</span>`;
-    this.k.plakette(`<span class="punkt"${this.quelle === "demo" ? ' style="background:var(--signal)"' : ""}></span>${quelle} · ${sterne} · <b>${ganz(this.objekte.length)}</b> Objekte`, this.quelle === "demo");
+      ? t("galaxis.plaketteSterne", { n: ganz(this.gesamt) })
+      : t("galaxis.plaketteStichprobe", { n: ganz(n + detail), gesamt: ganz(this.gesamt) });
+    this.k.plakette(`<span class="punkt"${this.quelle === "demo" ? ' style="background:var(--signal)"' : ""}></span>${quelle} · ${sterne} · ${t("galaxis.plaketteObjekte", { n: ganz(this.objekte.length) })}`, this.quelle === "demo");
   }
 
   /** Kamera steht still: beim Hineinzoomen fehlende Sterne in der Umgebung nachladen. */
@@ -444,7 +445,7 @@ export class GalaxisModus {
       this.k.zeigeAnsicht(this.ansicht(zusammen), { kamera: false });
       this.zeigeErgebnis(zusammen.anzahl - this.global.anzahl);
     } catch (e) {
-      this.k.meldung(`Nachladen fehlgeschlagen: ${(e as Error).message}`, true);
+      this.k.meldung(t("galaxis.nachladenFehler", { fehler: (e as Error).message }), true);
     }
   }
 
@@ -488,9 +489,9 @@ export class GalaxisModus {
 
   private async wendeFilterAn(): Promise<void> {
     this.filter = this.leseFormular();
-    if (!(this.status?.kataloge[this.quelle].sterne)) { this.k.meldung("Der Katalog ist noch leer – erst im Reiter „Daten“ laden."); return; }
+    if (!(this.status?.kataloge[this.quelle].sterne)) { this.k.meldung(t("galaxis.katalogLeerMeldung")); return; }
     await this.laden(false);
-    this.k.meldung(`Filter angewendet: ${ganz(this.gesamt)} Sterne passen.`);
+    this.k.meldung(t("galaxis.filterAngewendet", { n: ganz(this.gesamt) }));
   }
 
   // ---------------------------------------------------------------- Suche & Export
@@ -506,7 +507,7 @@ export class GalaxisModus {
         this.k.zeigeAnsicht(this.ansicht(verbinde(this.global, umgebung.feld)), { kamera: false });
         i = this.k.indexVon(r.source_id);
       }
-      if (i !== undefined) { await this.k.waehleStern(i, true); if (r.name) this.k.meldung(`Gefunden: ${r.name}`); }
+      if (i !== undefined) { await this.k.waehleStern(i, true); if (r.name) this.k.meldung(t("galaxis.gefunden", { name: r.name })); }
       return;
     }
     if (r.art === "objekt" && r.objekt) {
@@ -521,15 +522,15 @@ export class GalaxisModus {
       const pos = new THREE.Vector3(r.ort.x, r.ort.y, r.ort.z);
       this.k.karte.zeigeOrt(pos, r.name ?? text);
       this.k.karte.fliegeZuPunkt(pos, Math.max(pos.length() * 0.08, 10));
-      this.k.meldung(r.meldung ?? `Position von ${r.name}`);
+      this.k.meldung(r.meldung ?? t("galaxis.positionVon", { name: r.name ?? text }));
       return;
     }
-    this.k.meldung(r.meldung ?? "Nichts gefunden.", true);
+    this.k.meldung(r.meldung ?? t("galaxis.nichtsGefunden"), true);
   }
 
   async exportieren(): Promise<void> {
     try {
-      this.k.meldung("Export wird erstellt …");
+      this.k.meldung(t("galaxis.exportLaeuft"));
       const { datei, geliefert, passend } = await galaxisApi.exportiere(this.quelle, this.filter);
       const a = document.createElement("a");
       a.href = URL.createObjectURL(datei);
@@ -537,10 +538,10 @@ export class GalaxisModus {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       if (passend > geliefert) {
-        this.k.meldung(`Export enthält nur die ${ganz(geliefert)} nächsten von ${ganz(passend)} passenden Sternen – für alle den Filter enger stellen.`, true);
-      } else this.k.meldung(`Export: ${ganz(geliefert)} Sterne.`);
+        this.k.meldung(t("galaxis.exportAbgeschnitten", { n: ganz(geliefert), gesamt: ganz(passend) }), true);
+      } else this.k.meldung(t("galaxis.exportFertig", { n: ganz(geliefert) }));
     } catch (e) {
-      this.k.meldung(`Export fehlgeschlagen: ${(e as Error).message}`, true);
+      this.k.meldung(t("galaxis.exportFehler", { fehler: (e as Error).message }), true);
     }
   }
 }

@@ -49,17 +49,17 @@ _SQL_TYP = {"int64": "BIGINT", "Int64": "BIGINT", "float64": "DOUBLE", "float32"
 
 # Diese Spalten dürfen in Filtern vorkommen (Schutz: nur bekannte Namen gelangen ins SQL)
 FILTER_SPALTEN = {
-    "distanz_pc": "Entfernung [pc]",
-    "r_gc_pc": "Abstand zum Zentrum [pc]",
-    "z": "Höhe über der Ebene [pc]",
-    "phot_g_mean_mag": "Helligkeit G [mag]",
-    "abs_g": "Absolute Helligkeit M_G [mag]",
-    "bp_rp": "Farbe BP−RP [mag]",
-    "v_tan_kms": "Quergeschwindigkeit [km/s]",
-    "radial_velocity": "Radialgeschwindigkeit [km/s]",
-    "ruwe": "RUWE",
-    "parallax_over_error": "Parallaxe S/N",
-    "fidelity": "Vertrauen in die Messung (0–1)",
+    "distanz_pc": {"de": "Entfernung [pc]", "en": "Distance [pc]"},
+    "r_gc_pc": {"de": "Abstand zum Zentrum [pc]", "en": "Distance from the centre [pc]"},
+    "z": {"de": "Höhe über der Ebene [pc]", "en": "Height above the plane [pc]"},
+    "phot_g_mean_mag": {"de": "Helligkeit G [mag]", "en": "Brightness G [mag]"},
+    "abs_g": {"de": "Absolute Helligkeit M_G [mag]", "en": "Absolute magnitude M_G [mag]"},
+    "bp_rp": {"de": "Farbe BP−RP [mag]", "en": "Colour BP−RP [mag]"},
+    "v_tan_kms": {"de": "Quergeschwindigkeit [km/s]", "en": "Transverse velocity [km/s]"},
+    "radial_velocity": {"de": "Radialgeschwindigkeit [km/s]", "en": "Radial velocity [km/s]"},
+    "ruwe": {"de": "RUWE", "en": "RUWE"},
+    "parallax_over_error": {"de": "Parallaxe S/N", "en": "Parallax S/N"},
+    "fidelity": {"de": "Vertrauen in die Messung (0–1)", "en": "Measurement fidelity (0–1)"},
 }
 
 # Was an den Browser geht (Reihenfolge = Reihenfolge im Binärformat)

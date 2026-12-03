@@ -32,13 +32,13 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from scanner import archiv
+from scanner import archiv, sprache
 
 from scanner.konfiguration import lade_konfiguration
 
 from .dienst import konfig_fuer_oberflaeche
 from .galaxis import GalaxisDienst
-from .pruefliste import STATUS, PruefDienst, Pruefliste, snapshot_aus_details
+from .pruefliste import PruefDienst, Pruefliste, snapshot_aus_details, status_texte
 
 STATISCH = Path(__file__).resolve().parent / "static"
 
@@ -94,6 +94,15 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     # Antworten komprimieren: die Sternliste schrumpft dadurch auf ~1/4
     app.add_middleware(GZipMiddleware, minimum_size=2000)
 
+    @app.middleware("http")
+    async def sprache_der_anfrage(request, call_next):
+        """Texte in der Sprache der Oberfläche (?lang=de|en) – gilt nur für diese eine Anfrage."""
+        marke = sprache.setze(request.query_params.get("lang"))
+        try:
+            return await call_next(request)
+        finally:
+            sprache.zuruecksetzen(marke)
+
     @app.get("/api/konfig")
     def konfig_api():
         return konfig_fuer_oberflaeche(konfig)
@@ -104,7 +113,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         try:
             return funktion(*args)
         except KeyError:
-            raise HTTPException(404, "Nicht im Katalog.")
+            raise HTTPException(404, sprache.text({"de": "Nicht im Katalog.", "en": "Not in the catalogue."}))
         except ValueError as fehler:
             raise HTTPException(422, str(fehler))
 
@@ -115,7 +124,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     @app.post("/api/galaxis/download")
     def galaxis_download(a: DownloadAktion):
         if a.aktion not in ("start", "stopp"):
-            raise HTTPException(422, "aktion muss 'start' oder 'stopp' sein.")
+            raise HTTPException(422, sprache.text({"de": "aktion muss 'start' oder 'stopp' sein.", "en": "aktion must be 'start' or 'stopp'."}))
         try:
             (galaxis.starte_download if a.aktion == "start" else galaxis.stoppe_download)(a.release)
         except ValueError as fehler:
@@ -129,7 +138,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         except (KeyError, ValueError) as fehler:
             raise HTTPException(422, str(fehler))
         if not katalog.hat_daten():
-            raise HTTPException(409, "Der Katalog ist noch leer.")
+            raise HTTPException(409, sprache.text({"de": "Der Katalog ist noch leer.", "en": "The catalogue is still empty."}))
         galaxis.werte_detektoren_aus(quelle, vollstaendig=galaxis.ist_vollstaendig(quelle))
         return {"auswertung": katalog.auswertung()}
 
@@ -209,7 +218,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
 
     @app.get("/api/kandidaten")
     def kandidaten_liste():
-        return {"kandidaten": pruefliste.liste(), "pruefung": pruefdienst.zustand, "status_werte": STATUS}
+        return {"kandidaten": pruefliste.liste(), "pruefung": pruefdienst.zustand_lokal(), "status_werte": status_texte()}
 
     @app.post("/api/kandidaten")
     async def kandidaten_hinzufuegen(neu: KandidatenNeu):
@@ -232,7 +241,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         try:
             return pruefliste.aendere(source_id, a.status, a.notiz)
         except KeyError:
-            raise HTTPException(404, "Kandidat nicht in der Prüfliste.")
+            raise HTTPException(404, sprache.text({"de": "Kandidat nicht in der Prüfliste.", "en": "Candidate not in the vetting list."}))
         except ValueError as fehler:
             raise HTTPException(422, str(fehler))
 

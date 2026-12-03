@@ -21,18 +21,27 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scanner import archiv, pruefung
+from scanner import archiv, pruefung, sprache
 
 log = logging.getLogger(__name__)
 
 # Entscheidung durch den Menschen (die automatische Einschätzung steht getrennt daneben)
 STATUS = {
-    "offen": "Offen",
-    "natuerlich": "Natürlich erklärt",
-    "artefakt": "Artefakt",
-    "ungeklaert": "Ungeklärt – weiter beobachten",
-    "verworfen": "Verworfen",
+    "offen": {"de": "Offen", "en": "Open"},
+    "natuerlich": {"de": "Natürlich erklärt", "en": "Naturally explained"},
+    "artefakt": {"de": "Artefakt", "en": "Artefact"},
+    "ungeklaert": {"de": "Ungeklärt – weiter beobachten", "en": "Unexplained – keep watching"},
+    "verworfen": {"de": "Verworfen", "en": "Rejected"},
 }
+
+
+def status_texte() -> dict[str, str]:
+    """Status-Namen in der Sprache der aktuellen Anfrage."""
+    return {k: sprache.text(v) for k, v in STATUS.items()}
+
+
+def _z(de: str, en: str) -> dict:
+    return {"de": de, "en": en}
 
 # Diese Messwerte werden beim Hinzufügen festgehalten (Momentaufnahme)
 SNAPSHOT_FELDER = ["ra", "dec", "l", "b", "x", "y", "z", "distanz_pc", "distanz_quelle", "phot_g_mean_mag",
@@ -68,9 +77,9 @@ class Pruefliste:
         d = dict(zeile)
         d["detektoren"] = json.loads(d["detektoren"] or "[]")
         d["werte"] = json.loads(d["werte"] or "{}")
-        d["pruefung"] = json.loads(d["pruefung"]) if d["pruefung"] else None
+        d["pruefung"] = pruefung.lokalisiere(json.loads(d["pruefung"])) if d["pruefung"] else None
         d["demo"] = bool(d["demo"])
-        d["status_text"] = STATUS.get(d["status"], d["status"])
+        d["status_text"] = sprache.text(STATUS[d["status"]]) if d["status"] in STATUS else d["status"]
         return d
 
     def hinzufuegen(self, eintrag: dict) -> bool:
@@ -140,9 +149,13 @@ class PruefDienst:
         self.zustand = {"laeuft": False, "meldung": "", "fertig": 0, "gesamt": 0}
         self._arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pruefung")
 
+    def zustand_lokal(self) -> dict:
+        """Zustand des Prüflaufs; Meldungen (zweisprachig gespeichert) in der Sprache der Anfrage."""
+        return {**self.zustand, "meldung": sprache.text(self.zustand["meldung"]) or ""}
+
     def starte(self, ids: list[str] | None = None) -> dict:
         if self.zustand["laeuft"]:
-            return self.zustand
+            return self.zustand_lokal()
         alle = self.liste.liste()
         if ids:
             auswahl = [k for k in alle if k["source_id"] in set(ids)]
@@ -150,33 +163,36 @@ class PruefDienst:
             auswahl = [k for k in alle if k["pruefung"] is None]
         auswahl = auswahl[: int(self.k["max_kandidaten_pro_lauf"])]
         self.zustand.update(laeuft=True, fertig=0, gesamt=len(auswahl),
-                            meldung=f"Prüfe {len(auswahl)} Kandidaten …" if auswahl else "Nichts zu prüfen.")
+                            meldung=_z(f"Prüfe {len(auswahl)} Kandidaten …", f"Vetting {len(auswahl)} candidates …") if auswahl
+                            else _z("Nichts zu prüfen.", "Nothing to vet."))
         if not auswahl:
             self.zustand["laeuft"] = False
-            return self.zustand
+            return self.zustand_lokal()
         self._arbeiter.submit(self._lauf, auswahl)
-        return self.zustand
+        return self.zustand_lokal()
 
     def _lauf(self, auswahl: list[dict]) -> None:
         try:
             echte = [k for k in auswahl if not k["demo"] and k.get("dr3_id")]
             infos, archiv_fehler = {}, None
             if echte:
-                self.zustand["meldung"] = f"Frage Gaia-Archiv nach {len(echte)} Kandidaten (2 Abfragen) …"
+                self.zustand["meldung"] = _z(f"Frage Gaia-Archiv nach {len(echte)} Kandidaten (2 Abfragen) …",
+                                             f"Querying the Gaia archive for {len(echte)} candidates (2 queries) …")
                 try:
                     infos = archiv.lade_pruef_infos([int(k["dr3_id"]) for k in echte], self.konfig["abfrage"], self.k)
                 except Exception as fehler:     # noqa: BLE001 – dann eben ohne Archivdaten
                     archiv_fehler = str(fehler).splitlines()[0]
                     log.warning("Prüfdaten nicht ladbar: %s", fehler)
             for nr, kand in enumerate(auswahl, start=1):
-                self.zustand["meldung"] = f"Bewerte {nr}/{len(auswahl)} …"
+                self.zustand["meldung"] = _z(f"Bewerte {nr}/{len(auswahl)} …", f"Assessing {nr}/{len(auswahl)} …")
                 self._pruefe_einen(kand, infos, archiv_fehler)
                 self.zustand["fertig"] = nr
-            self.zustand["meldung"] = (f"Fertig: {len(auswahl)} geprüft."
-                                       + (f" Archiv nicht erreichbar ({archiv_fehler}) – Archivprüfungen fehlen." if archiv_fehler else ""))
+            self.zustand["meldung"] = _z(
+                f"Fertig: {len(auswahl)} geprüft." + (f" Archiv nicht erreichbar ({archiv_fehler}) – Archivprüfungen fehlen." if archiv_fehler else ""),
+                f"Done: {len(auswahl)} vetted." + (f" Archive not reachable ({archiv_fehler}) – archive checks missing." if archiv_fehler else ""))
         except Exception as fehler:             # noqa: BLE001
             log.exception("Prüflauf abgebrochen")
-            self.zustand["meldung"] = f"Prüflauf abgebrochen: {fehler}"
+            self.zustand["meldung"] = _z(f"Prüflauf abgebrochen: {fehler}", f"Vetting run aborted: {fehler}")
         finally:
             self.zustand["laeuft"] = False
 
@@ -185,14 +201,16 @@ class PruefDienst:
         checks = pruefung.lokale_pruefungen(w, self.k)
         simbad, name = None, None
         if kand["demo"]:
-            hinweis = "Demo-Stern: Archiv- und SIMBAD-Prüfungen sind für künstliche Daten nicht möglich."
+            hinweis = _z("Demo-Stern: Archiv- und SIMBAD-Prüfungen sind für künstliche Daten nicht möglich.",
+                         "Demo star: archive and SIMBAD checks are not possible for synthetic data.")
         else:
             hinweis = archiv_fehler
             try:
                 simbad = archiv.frage_sesame(f"Gaia DR3 {kand['dr3_id']}", self.konfig["simbad"]) or {"unbekannt": True}
                 name = simbad.get("hauptname")
             except Exception as fehler:         # noqa: BLE001
-                hinweis = (hinweis + "; " if hinweis else "") + f"SIMBAD nicht erreichbar ({type(fehler).__name__})"
+                weg = _z(f"SIMBAD nicht erreichbar ({type(fehler).__name__})", f"SIMBAD not reachable ({type(fehler).__name__})")
+                hinweis = {s: (hinweis + "; " if hinweis else "") + weg[s] for s in ("de", "en")}
         info = infos.get(int(kand["dr3_id"])) if kand.get("dr3_id") and infos else None
         checks += pruefung.archiv_pruefungen(info, simbad, self.k)
         ergebnis = {"checks": checks, "urteil": pruefung.gesamturteil(checks), "hinweis": hinweis}

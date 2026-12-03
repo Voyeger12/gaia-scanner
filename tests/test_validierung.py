@@ -1,0 +1,99 @@
+"""Tests: Farbgüte (Riello 2021) und eingeschleuste Testfälle (scanner/validierung.py) – ohne Internet."""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+PROJEKT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJEKT))
+
+from scanner import detektoren, physik, validierung  # noqa: E402
+from scanner.demo_daten import erzeuge_demo_daten  # noqa: E402
+from scanner.konfiguration import lade_konfiguration  # noqa: E402
+
+KONFIG = lade_konfiguration(PROJEKT / "config.toml")
+
+
+def test_farbguete_nach_riello():
+    # Normaler Stern: C liegt auf der Korrekturkurve -> C* = 0
+    c_stern, sigma = physik.farbguete_c_stern([1.216844], [1.0], [15.0])
+    assert c_stern[0] == pytest.approx(0.0, abs=1e-6)
+    assert sigma[0] == pytest.approx(0.0059898 + 8.817481e-12 * 15 ** 7.618399)
+    # Die drei Abschnitte der Kurve gehen stetig ineinander über
+    for x in (0.5, 4.0):
+        links, _ = physik.farbguete_c_stern([1.3], [x - 1e-9], [12.0])
+        rechts, _ = physik.farbguete_c_stern([1.3], [x], [12.0])
+        assert links[0] == pytest.approx(rechts[0], abs=2e-3)
+    # Lichtschwach = größere erlaubte Streuung
+    assert physik.farbguete_c_stern([1.3], [1.0], [20.0])[1][0] > 10 * physik.farbguete_c_stern([1.3], [1.0], [12.0])[1][0]
+
+
+def test_hr_detektor_ignoriert_verfaelschte_farben():
+    df = pd.DataFrame({"bp_rp": [1.0, 1.0, 1.0], "phot_g_mean_mag": [15.0, 15.0, 15.0],
+                       "phot_bp_rp_excess_factor": [1.2168, 1.5, np.nan]})
+    assert list(detektoren.farbe_verfaelscht(df, {"farbguete_sigma": 3.0})) == [False, True, False]
+    assert not detektoren.farbe_verfaelscht(df, {"farbguete_sigma": 0}).any()                  # 0 = aus
+    assert not detektoren.farbe_verfaelscht(df.drop(columns="phot_bp_rp_excess_factor"), {"farbguete_sigma": 3}).any()
+
+
+def test_hoehe_ueber_hauptreihe_und_ruwe_nur_fuer_unsichtbare_begleiter():
+    rng = np.random.default_rng(0)
+    n = 30000                                                      # wie echt: das Fenster überdeckt nur ein kleines Farbstück
+    farbe = rng.uniform(0.5, 3.0, n)
+    farbe[:12] = np.linspace(1.0, 2.5, 12)                         # Teststerne nicht am Rand der Farbskala
+    hell = 2.0 + 3.0 * farbe + rng.normal(0, 0.05, n)            # Hauptreihe
+    hell[:5] -= 0.75                                               # 5 Doppelsterne aus zwei gleichen Sternen (doppeltes Licht)
+    h = physik.hoehe_ueber_hauptreihe(farbe, hell)
+    assert np.allclose(h[:5], -0.75, atol=0.1) and abs(np.median(h[5:])) < 0.01
+    df = pd.DataFrame({"source_id": np.arange(n), "ruwe": 1.0, "phot_g_mean_mag": 12.0, "bp_rp": farbe, "abs_g": hell,
+                       "distanz_pc": 50.0, "l": 0.0, "b": 0.0, "ist_weisser_zwerg": False})
+    df.loc[[0, 1, 10, 11], "ruwe"] = 3.0                           # zwei hell leuchtende, zwei "unsichtbare" Begleiter
+    konfig = {**KONFIG["ruwe"], "je_helligkeit": False}
+    treffer = detektoren.finde_unsichtbare_begleiter(df, konfig)
+    assert sorted(treffer["source_id"]) == [10, 11] and treffer["hoehe_ueber_hauptreihe"].abs().max() < 0.2
+    alle = detektoren.finde_unsichtbare_begleiter(df, {**konfig, "heller_begleiter_mag": 0})   # 0 = alte Regel
+    assert sorted(alle["source_id"]) == [0, 1, 10, 11]
+
+
+def roh_daten(n=6000, seed=3):
+    """Rohdaten wie aus dem Katalog (Demo-Generator) mit allen Spalten, die die Detektoren brauchen."""
+    df = erzeuge_demo_daten(40, seed=seed).head(n).reset_index(drop=True)          # 40 = Radius in pc
+    df["distanz_pc"] = 1000.0 / df["parallax"]
+    df["fidelity"] = 1.0
+    return df
+
+
+@pytest.mark.parametrize("art,staerke", [("infrarot", 0.5), ("unsichtbare_begleiter", 2.0),
+                                         ("schnelllaeufer", 300.0), ("hr_sonderlinge", 2.0)])
+def test_einschleusen_veraendert_nur_die_ziele(art, staerke):
+    roh = roh_daten(500)
+    ziele = np.array([3, 10, 42])
+    neu = validierung.schleuse_ein(roh, art, staerke, ziele)
+    geaendert = ~(neu.fillna(-999).eq(roh.fillna(-999)).all(axis=1))
+    assert set(np.flatnonzero(geaendert)) <= set(ziele) and geaendert.sum() >= 1
+    if art == "infrarot":
+        assert (roh.loc[ziele, "w3mpro"] - neu.loc[ziele, "w3mpro"]).dropna().eq(0.5).all()
+    if art == "schnelllaeufer":
+        dv = 4.74047 * np.hypot(neu.loc[ziele, "pmra"] - roh.loc[ziele, "pmra"], neu.loc[ziele, "pmdec"] - roh.loc[ziele, "pmdec"]) \
+            / (1000.0 / roh.loc[ziele, "distanz_pc"])
+        assert np.allclose(dv, 300.0)
+    assert roh.equals(roh_daten(500))                                   # das Original bleibt unverändert
+
+
+def test_empfindlichkeit_steigt_mit_der_staerke():
+    roh = roh_daten()
+    e = validierung.vermesse(roh, KONFIG, "unsichtbare_begleiter", staerken=[1.0, 3.0, 10.0], anzahl=100)
+    quoten = [s["quote"] for s in e["stufen"]]
+    assert quoten[0] < 0.05 and quoten[-1] > 0.95 and quoten == sorted(quoten)
+    assert 0 <= e["grundrate"] < 0.5 and len(e["einzeln"]) == 300
+    assert validierung.schwelle_50(e["stufen"]) is not None
+
+
+def test_schwelle_50():
+    stufen = [{"staerke": 1.0, "quote": 0.2}, {"staerke": 2.0, "quote": 0.6}, {"staerke": 3.0, "quote": 0.9}]
+    assert validierung.schwelle_50(stufen) == pytest.approx(1.75)
+    assert validierung.schwelle_50([{"staerke": 1.0, "quote": 0.1}]) is None
+    assert validierung.schwelle_50([{"staerke": 1.0, "quote": 0.7}]) == 1.0

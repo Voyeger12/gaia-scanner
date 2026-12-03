@@ -162,6 +162,113 @@ def z_werte_in_farbklassen(
     return z
 
 
+def hoehe_ueber_hauptreihe(farbe, hell, ausschliessen=None, fenster: int = 801, min_sterne: int = 50) -> np.ndarray:
+    """Abstand zum Kamm der Hauptreihe in mag (negativ = HELLER als normal, also darüber).
+
+    Der Kamm ist der gleitende Median der absoluten Helligkeit über die 'fenster' farbähnlichsten Sterne –
+    in der Sonnenumgebung sind das fast nur Hauptreihensterne. Ein Doppelstern aus zwei gleichen Sternen
+    steht 0,75 mag darüber (doppeltes Licht); ein dunkler Begleiter verschiebt den Stern gar nicht.
+    ausschliessen: Sterne, die den Kamm nicht mitbestimmen (z. B. Weiße Zwerge). Ohne Werte: NaN.
+    """
+    f, h = np.asarray(farbe, float), np.asarray(hell, float)
+    nutzen = np.isfinite(f) & np.isfinite(h)
+    if ausschliessen is not None:
+        nutzen &= ~np.asarray(ausschliessen, bool)
+    ergebnis = np.full(len(f), np.nan)
+    if nutzen.sum() < min_sterne:
+        return ergebnis
+    reihenfolge = np.argsort(f[nutzen], kind="stable")
+    ff, hh = f[nutzen][reihenfolge], h[nutzen][reihenfolge]
+    kamm = pd.Series(hh).rolling(int(min(fenster, len(hh))), center=True, min_periods=1).median().to_numpy()
+    gueltig = np.isfinite(f) & np.isfinite(h)
+    ergebnis[gueltig] = h[gueltig] - np.interp(f[gueltig], ff, kamm)
+    return ergebnis
+
+
+def farbguete_c_stern(bp_rp_excess_factor, bp_rp, g_mag) -> tuple[np.ndarray, np.ndarray]:
+    """Güte der Gaia-Farbe BP−RP nach Riello et al. (2021, A&A 649, A3, Gl. 6 und 18).
+
+    BP und RP messen in einem 3,5 × 2,1″ großen Fenster; Licht von Nachbarn oder Hintergrund landet mit
+    darin. Der "excess factor" C vergleicht die Summe BP+RP mit G; C* ist C ohne seinen normalen
+    Farbverlauf. |C*| deutlich über σ_C*(G) heißt: Farbe verfälscht – der Stern sitzt im HR-Diagramm
+    an der falschen Stelle (typisch: lichtschwache rote Sterne erscheinen "unter der Hauptreihe").
+    Rückgabe: (C*, σ_C*). Fehlende Werte -> NaN.
+    """
+    c = np.asarray(bp_rp_excess_factor, float)
+    x = np.asarray(bp_rp, float)
+    g = np.asarray(g_mag, float)
+    korrektur = np.where(x < 0.5, 1.154360 + 0.033772 * x + 0.032277 * x ** 2,
+                         np.where(x < 4.0, 1.162004 + 0.011464 * x + 0.049255 * x ** 2 - 0.005879 * x ** 3,
+                                  1.057572 + 0.140537 * x))
+    sigma = 0.0059898 + 8.817481e-12 * g ** 7.618399
+    return c - korrektur, sigma
+
+
+def z_werte_gleitend(farbe, wert, fehler=None, fenster: int = 401, min_sterne: int = 50,
+                     min_sigma: float = 0.02) -> pd.Series:
+    """Wie ungewöhnlich ist 'wert' für die Farbe – mit gleitender Erwartung und Messfehlern.
+
+    Unterschied zu z_werte_in_farbklassen (feste Klassen):
+      1. Erwartung = gleitender Median über die 'fenster' Sterne mit der ähnlichsten Farbe. Bei steilen
+         Verläufen (M-Zwerge: die Infrarotfarbe ändert sich stark mit der Temperatur) sehen in einer festen
+         Klasse sonst die rötesten Sterne "auffällig" aus.
+      2. Streuung aufgeteilt in die echte Streuung der Sterne (σ_echt) und den Messfehler e_i jedes Sterns:
+         z_i = (wert − Erwartung) / √(σ_echt² + e_i²). σ_echt wird so gewählt, dass diese z-Werte in einem
+         Farbbereich die robuste Streuung 1 haben (Bisektion je Bereich, dann über die Farbe interpoliert) –
+         richtig auch bei einer MISCHUNG aus gut und schlecht gemessenen Sternen. Ein Stern an der
+         Nachweisgrenze (großer Fehler) braucht so einen viel größeren Überschuss als ein sauber gemessener.
+    fehler: Messfehler je Stern (NaN/None = unbekannt -> nur die Streuung im Fenster, wie früher).
+    Weniger als 'min_sterne' gültige Sterne insgesamt: z = NaN.
+    """
+    farbe, wert = pd.Series(farbe, dtype=float), pd.Series(wert, dtype=float)
+    fehler = pd.Series(np.nan, index=wert.index) if fehler is None else pd.Series(fehler, index=wert.index, dtype=float)
+    z = pd.Series(np.nan, index=wert.index, dtype=float)
+    gueltig = np.isfinite(farbe) & np.isfinite(wert)
+    if gueltig.sum() < min_sterne:
+        return z
+    reihenfolge = farbe[gueltig].sort_values(kind="stable").index
+    f = farbe.loc[reihenfolge].to_numpy()
+    w = wert.loc[reihenfolge].reset_index(drop=True)
+    e = fehler.loc[reihenfolge].reset_index(drop=True)
+    fenster = int(min(fenster, len(w) // 2 * 2 - 1)) if len(w) > 2 else len(w)
+    mitte = w.rolling(fenster, center=True, min_periods=1).median()
+    rest = (w - mitte).to_numpy()
+    sigma_fenster = MAD_ZU_SIGMA * pd.Series(np.abs(rest)).rolling(fenster, center=True, min_periods=1).median().to_numpy()
+    gesamt = np.maximum(sigma_fenster, min_sigma)               # ohne Fehlerangaben: Streuung im Fenster
+    mit_fehler = e.notna().to_numpy()
+    if mit_fehler.sum() >= min_sterne:
+        ef = e.to_numpy()
+        # Farbbereiche mit gleich vielen Sternen (mindestens min_sterne), je Bereich σ_echt bestimmen
+        n_bereiche = int(max(1, min(60, mit_fehler.sum() // max(min_sterne, 200))))
+        grenzen = np.unique(np.quantile(f[mit_fehler], np.linspace(0, 1, n_bereiche + 1)))
+        mitten, werte = [], []
+        for a, b in zip(grenzen[:-1], grenzen[1:]):
+            teil = mit_fehler & (f >= a) & (f <= b)
+            if teil.sum() < min_sterne:
+                continue
+            mitten.append(float(np.median(f[teil])))
+            werte.append(_echte_streuung(rest[teil], ef[teil], min_sigma))
+        if mitten:
+            sigma_echt = np.interp(f, mitten, werte)
+            gesamt = np.where(mit_fehler, np.sqrt(sigma_echt ** 2 + np.nan_to_num(ef) ** 2), gesamt)
+    z.loc[reihenfolge] = rest / gesamt
+    return z
+
+
+def _echte_streuung(rest: np.ndarray, fehler: np.ndarray, min_sigma: float) -> float:
+    """σ_echt, bei der die robuste Streuung von rest / √(σ² + fehler²) gleich 1 ist (Bisektion).
+    Erklärt der Messfehler allein schon alles, ist das Ergebnis min_sigma."""
+    def streuung(s):
+        return MAD_ZU_SIGMA * np.median(np.abs(rest / np.sqrt(s * s + fehler * fehler)))
+    unten, oben = float(min_sigma), float(max(MAD_ZU_SIGMA * np.median(np.abs(rest)) * 3, min_sigma * 2))
+    if streuung(unten) <= 1.0:
+        return unten
+    for _ in range(40):
+        mitte = 0.5 * (unten + oben)
+        unten, oben = (mitte, oben) if streuung(mitte) > 1.0 else (unten, mitte)
+    return 0.5 * (unten + oben)
+
+
 def sektor_volumen(l_breite_grad: float, b_unten_grad: float, b_oben_grad: float,
                    r_innen_pc: float, r_aussen_pc: float) -> float:
     """Volumen eines Kugelsektors in pc³.

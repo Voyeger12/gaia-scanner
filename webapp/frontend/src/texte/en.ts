@@ -195,6 +195,7 @@ export const en: Record<Schluessel, string> = {
   "treffer.schnell3d": "Category: {kategorie} · relative to the local standard of rest (full 3D velocity)",
   "treffer.schnellQuer": "Category: {kategorie} · relative to the local standard of rest (transverse only – lower limit)",
   "treffer.ruweSchwelle": "Threshold for this brightness: RUWE {s}",
+  "treffer.ruweHoehe": "{h} mag from the main sequence – the companion does not visibly contribute light (ordinary binaries with a bright partner sit up to 0.75 mag above it and are not reported)",
   "treffer.hrDichte": "{richtung} · only {n} similar stars in the colour–magnitude diagram (dust removed)",
   "treffer.hrSigma": "{richtung} for its colour",
   "tess.titel": "TESS candidates",

@@ -172,6 +172,13 @@ w1_saettigung_mag  = 8.0
 basis              = "ks"
 tmass_erlaubte_qualitaet = ["A", "B"]   # 2MASS ph_qual des Ks-Bandes (3. Zeichen)
 ks_saettigung_mag  = 4.5                # heller überbelichtet 2MASS
+# Vergleichsmethode: "gleitend" = Erwartung als gleitender Median über die 'fenster_sterne' farbähnlichsten
+# Sterne, bewertet gegen echte Streuung + EIGENEN Messfehler (physik.z_werte_gleitend). "klassen" = alte
+# Methode (feste Farbklassen, ohne Messfehler). Anlass (03.12.2026, 572 650 echte Sterne): mit "klassen" stieg
+# die Trefferquote mit schwächerem W3 von 0,8 % auf 3,9 % und bei BP−RP 3,0–3,5 auf 10,9 % – Rauschen an
+# der Nachweisgrenze und der steile Farbverlauf der M-Zwerge, kein echter Überschuss.
+methode            = "gleitend"
+fenster_sterne     = 401
 
 [ruwe]
 # RUWE > 1.4 deutet auf einen unsichtbaren Begleiter hin (Doppelstern, Brauner Zwerg,
@@ -183,6 +190,11 @@ je_helligkeit      = true
 helligkeit_bin_mag = 0.5
 sigma              = 5.0
 min_sterne_pro_bin = 50
+# "Unsichtbar" heißt: Der Begleiter leuchtet nicht sichtbar mit. Steht der Stern mehr als so viele mag ÜBER
+# der Hauptreihe (doppeltes Licht: bis 0,75 mag), ist es ein gewöhnlicher Doppelstern -> nicht gemeldet.
+# Anlass (03.12.2026, 400 000 echte Sterne): 20 424 von 36 728 RUWE-Treffern standen > 0,3 mag über der
+# Hauptreihe; dort sind 32 % aller Sterne "Wackler", auf der Hauptreihe nur 6 %. 0 = alle melden (alt).
+heller_begleiter_mag = 0.3
 
 [geschwindigkeit]
 # Tangentialgeschwindigkeit in km/s. Sterne der Scheibe: meist < 100 km/s.
@@ -214,6 +226,10 @@ min_sterne_pro_bin = 20
 # Staub herausrechnen (A_G, E(BP−RP) von Gaia), bevor Sterne verglichen werden.
 # Fehlt der Wert für einen Stern, wird er unkorrigiert verglichen.
 staub_korrektur    = true
+# Verfälschte Farben aussortieren (Riello et al. 2021): |C*| > farbguete_sigma · σ_C*(G). Anlass (03.12.2026):
+# eingeschleuste Teststerne 3 mag unter der Hauptreihe hatten dort im Median 100 Nachbarn – die Gegend war mit
+# lichtschwachen roten Sternen gefüllt, deren BP-Licht durch Nachbarn verfälscht ist. 0 = aus.
+farbguete_sigma    = 3.0
 wd_steigung        = 3.0
 wd_achsenabschnitt = 9.5
 

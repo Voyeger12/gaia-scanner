@@ -40,6 +40,9 @@ KATALOG_SPALTEN = {
     # Messfehler und Korrelationen (für die Monte-Carlo-Rechnung, physik.ziehe_messwerte); Gaia-Archiv-Namen
     "pmra_error": "float64", "pmdec_error": "float64", "radial_velocity_error": "float64",
     "pmra_pmdec_corr": "float64", "parallax_pmra_corr": "float64", "parallax_pmdec_corr": "float64",
+    # Messfehler der Infrarot-Helligkeiten (mag) – der Infrarot-Detektor wertet Überschüsse gegen sie
+    "w1mpro_error": "float64", "w3mpro_error": "float64", "w4mpro_error": "float64", "ks_msigcom": "float64",
+    "phot_bp_rp_excess_factor": "float64",    # Güte der BP/RP-Farbe (physik.farbguete_c_stern)
     "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
     "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",
     "vx": "float32", "vy": "float32", "vz": "float32", "abs_g": "float32",

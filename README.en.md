@@ -13,7 +13,7 @@ A full-stack platform that moves hundreds of thousands of stars in real time on 
 ![License](https://img.shields.io/badge/License-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-189%20pytest%20%2B%2036%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-205%20pytest%20%2B%2036%20Vitest-f2a93b)
 ![galpy](https://img.shields.io/badge/galpy-orbit%20integration-6a5acd)
 ![Languages](https://img.shields.io/badge/UI-Deutsch%20%7C%20English-555)
 
@@ -52,7 +52,7 @@ A full-stack platform that moves hundreds of thousands of stars in real time on 
 <td align="center" width="16%"><h3>±1 Gyr</h3>time travel in the orbit model, computed in the vertex shader</td>
 <td align="center" width="16%"><h3>12,642 → 494</h3>HR false alarms after a method change<br><sub>same 925,734 real stars</sub></td>
 <td align="center" width="16%"><h3>137,397 → 266</h3>DR4 quality filter, determined empirically<br><sub>stars within 10 pc</sub></td>
-<td align="center" width="16%"><h3>225</h3>automated tests<br><sub>CI: Ubuntu + Windows</sub></td>
+<td align="center" width="16%"><h3>241</h3>automated tests<br><sub>CI: Ubuntu + Windows</sub></td>
 </tr>
 </table>
 
@@ -90,6 +90,8 @@ A full-stack platform that moves hundreds of thousands of stars in real time on 
 
 **Scientific methodology**
 - **Group search without prior knowledge:** HDBSCAN in position + transverse motion, then the convergent-point method for perspective-correct members; contrast and chance controls
+- **Detectors measured (injection–recovery, `scanner/validierung.py`):** inject artificial anomalies of known strength into real stars and measure at which strength each detector triggers – plus its base rate
+- **Infrared with measurement errors:** running expectation per colour, intrinsic scatter and each star's own WISE/2MASS error assessed separately; colour quality after Riello et al. (2021) for the HR diagram
 - **Measurement errors via Monte Carlo:** draws using Gaia's errors *and* correlations → “94 % co-moving”, orbit fans
 - Radial velocities from **APOGEE DR17 / GALAH DR3** (exact Gaia IDs, zero point measured against Gaia)
 - Numerical orbits with **galpy** in the McMillan (2017) potential, classification after Bensby et al. (2014)
@@ -105,7 +107,7 @@ A full-stack platform that moves hundreds of thousands of stars in real time on 
 <td width="50%" valign="top">
 
 **Quality & operations**
-- 189 pytest + 36 Vitest tests, incl. a simulated archive and Python ↔ TypeScript orbits to < 1 cm
+- 205 pytest + 36 Vitest tests, incl. a simulated archive and Python ↔ TypeScript orbits to < 1 cm
 - **[Online demo](https://voyeger12.github.io/gaia-scanner/demo/?lang=en)** on GitHub Pages: the same UI without a server, 150,000 real DR3 stars
 - CI matrix Ubuntu/Windows × Python 3.10/3.12 + frontend build
 - Lossless 64-bit IDs with a regression test across the whole chain
@@ -251,6 +253,19 @@ flowchart LR
 - **Free colouring:** colour and size by distance, speed, luminosity, colour index, infrared (W1−W3), height, RUWE or fidelity; scale over the 2nd–98th percentile.
 - **Focus magnifier** (optional, key F): stars around the pointer are highlighted directly in the vertex shader; in crowded fields only a fixed subset. Single click stays the default.
 
+**How good are the detectors? – Injection–recovery** (`python -m scanner.validierung`)
+
+An artificial anomaly of known strength is built into real stars, then the detectors run as usual. The recovered fraction shows the sensitivity, the hit rate without injection the base rate. First measurement on 150,000 real DR3 stars (300 test cases each):
+
+| Detector | Base rate | 50 % recovered at | what the measurement revealed |
+|---|---:|---|---|
+| High-velocity stars | 0.29 % | +195 km/s transverse | behaves as designed (threshold 200 km/s w.r.t. the LSR) |
+| Invisible companions (RUWE) | 9.7 % → **4.5 %** | RUWE 1.54 | more than half the hits sat above the main sequence – the companion visibly adds light there; now only “invisible” ones |
+| Infrared excess | 0.87 % | 0.63 mag | hit rate rose from 0.8 % to 3.9 % towards faint W3 – noise at the detection limit → now with measurement errors |
+| HR outliers | 0.18 % | not reached (3 mag: 4 %) | the region below the main sequence was full of stars with corrupted BP−RP colours → now colour quality after Riello et al. (2021) |
+
+Infrared and HR values will be re-measured once WISE errors and colour quality are backfilled for all tiles.
+
 **Automatic false-positive vetting** (`scanner/pruefung.py`), stored separately from the human decision (SQLite):
 
 - **Local:** position relative to the Galactic plane (|b| < 10°), evolutionary stage, binarity (RUWE), WISE quality and the **2MASS cross-check** – does the excess also show in Ks − W3 (≥ 0.5 mag) or only relative to W1?
@@ -289,7 +304,7 @@ flowchart LR
 
 <br>
 
-- **189 pytest tests:** group search (synthetic cluster, Hyades perspective, pure chance yields no group, control sample), Monte Carlo (drawn errors and correlations, 50 % borderline case, orbit fan = single orbit), spectroscopic matching incl. 3D motion, online-demo export, language per request and complete bilingual tables, orbits (galpy against astropy, solar orbit), boundness test incl. perspective, detector methods, physics invariants, coordinates, tile boundaries, lossless IDs, binary format, detectors, vetting rules, DR4 bridge, schema evolution, simulated archive (429 pause and resume, abort in the middle of a tile, expired session), API tests with `TestClient`, identical behaviour of demo and real data (TESS, 2MASS).
+- **205 pytest tests:** injection–recovery (injection changes only the targets, sensitivity rises with strength), infrared comparison with errors (false-alarm rate for noisy stars as expected, steep colour trend), colour quality after Riello, RUWE only for invisible companions, split queries for oversized tiles, group search (synthetic cluster, Hyades perspective, pure chance yields no group, control sample), Monte Carlo (drawn errors and correlations, 50 % borderline case, orbit fan = single orbit), spectroscopic matching incl. 3D motion, online-demo export, language per request and complete bilingual tables, orbits (galpy against astropy, solar orbit), boundness test incl. perspective, detector methods, physics invariants, coordinates, tile boundaries, lossless IDs, binary format, detectors, vetting rules, DR4 bridge, schema evolution, simulated archive (429 pause and resume, abort in the middle of a tile, expired session), API tests with `TestClient`, identical behaviour of demo and real data (TESS, 2MASS).
 - **36 Vitest tests:** online demo (star details in the browser identical to the server), exposure with millions of stars, language bundle (same keys, placeholders and HTML tags in both languages), orbit model identical to Python (< 1 cm after 333 Myr), picking encoding, exposure, tools.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 plus a frontend job with type check, tests and production build.
 - **Security:** credentials stay local (login dialog in the app, file excluded via `.gitignore`), password neither logged nor returned (tested). Filter values as SQL parameters, column names only from an allow-list, input validated with Pydantic.
@@ -327,6 +342,10 @@ Problems that came up while running on real data – with cause and fix:
 | A test run recomputed tiles of the **real** catalogue | one test started the app with the real configuration, which maintains catalogues at start-up | tests only run in throw-away folders |
 | galpy's C extension doesn't load on Windows | bundled GSL library cannot be loaded (error 126) | automatic fallback to `odeint`, computed in the background with a cache |
 | Cosmic timeline: green columns jumping around the centre | halo stars on eccentric/steep orbits ran on a fallback circular orbit of the epicycle approximation | flagged as “not representable” (also > 1 kpc vertical oscillation) and faded out from 2–8 Myr; exact orbit via galpy |
+| Infrared hits piled up for faint red stars (up to 11 %) | a star at the W3 detection limit (S/N 3) counted like a well-measured one | load WISE/2MASS errors; running expectation, assessed against intrinsic scatter + own measurement error |
+| HR detector recovered stars injected 3 mag below the main sequence only 4 % of the time | that region held a median of 100 neighbours: faint red stars whose BP flux is contaminated by neighbours | colour quality C* after Riello et al. (2021), corrupted colours are ignored |
+| “Invisible companions” for 9.7 % of all stars | above the main sequence 32 % of stars “wobble” – ordinary binaries with a bright partner | only report stars not above the main sequence → 4.5 % |
+| Download paused with “archive overloaded” although it was a memory error | the 429 detection found “429” inside a Gaia ID in the query | only the standalone number counts; oversized tiles are queried in parts |
 | HDBSCAN found “groups” in pure noise | it also splits off large, loose regions (dispersion 4–20 km/s) | contrast against the density + control sample with shuffled motions; tests with pure noise: 0 groups |
 | The Hyades were not recognised as a cluster | they are so close that the same motion looks up to 7 km/s different depending on the line of sight | second stage with the convergent-point method: 199 members, space motion as in the literature |
 | Spectroscopic values risked being assigned to the wrong stars | Gaia IDs from VizieR were parsed via `pd.to_numeric` (floating point) | exact integer conversion, caught by a test before real data were affected |
@@ -425,7 +444,7 @@ gaia-scanner/
 │   ├── binaer.py             columnar binary format
 │   ├── static/               pre-built UI (shipped)
 │   └── frontend/src/         karte.ts (GLSL) · bahn.ts · i18n.ts + texte/ (de/en) · picking.ts · belichtung.ts · panel.ts …
-├── tests/                    189 pytest tests (no internet)
+├── tests/                    205 pytest tests (no internet)
 └── docs/                     project page (GitHub Pages, de + en) + screenshots
 ```
 
@@ -435,7 +454,7 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 189 tests, no internet
+python -m pytest -v                 # 205 tests, no internet
 cd webapp/frontend                  # UI (Node.js 18+)
 npm install
 npm test                            # 36 Vitest tests

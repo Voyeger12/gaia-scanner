@@ -97,7 +97,10 @@ def baue_staub_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id:
 # Messfehler und Korrelationen der Gaia-Astrometrie (für die Monte-Carlo-Rechnung). Die Korrelationen
 # sind wichtig: Parallaxe und Eigenbewegung werden gemeinsam aus denselben Messungen bestimmt.
 FEHLER_SPALTEN = ["g.pmra_error", "g.pmdec_error", "g.radial_velocity_error",
-                  "g.pmra_pmdec_corr", "g.parallax_pmra_corr", "g.parallax_pmdec_corr"]
+                  "g.pmra_pmdec_corr", "g.parallax_pmra_corr", "g.parallax_pmdec_corr",
+                  # Güte der BP/RP-Farbe (Riello et al. 2021): bei lichtschwachen roten Sternen oft durch
+                  # Nachbarlicht verfälscht -> Stern rutscht scheinbar unter die Hauptreihe (HR-Detektor)
+                  "g.phot_bp_rp_excess_factor"]
 
 
 def baue_fehler_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
@@ -472,8 +475,18 @@ def erklaere_archivfehler(fehler: Exception) -> str:
 
 
 def ist_ueberlastet(text: str) -> bool:
-    """HTTP 429 / volle Warteschlange – unabhängig von der Sprache der Meldung."""
-    return "429" in text or "maximum number of jobs" in text
+    """HTTP 429 / volle Warteschlange – unabhängig von der Sprache der Meldung.
+
+    Nur die ALLEINSTEHENDE Zahl 429 zählt: Fehlertexte enthalten die ganze Abfrage, und eine Gaia-Nummer
+    wie 4071254063142928383 enthält "429" mittendrin (so wurde ein Speicherfehler als Überlastung gedeutet).
+    """
+    import re
+    return bool(re.search(r"(?<!\d)429(?!\d)", text)) or "maximum number of jobs" in text
+
+
+def ist_zu_gross(text: str) -> bool:
+    """Das Archiv hatte für die Abfrage nicht genug Speicher (sehr dichte Kachel) -> in Teilen abfragen."""
+    return "out of memory" in text.lower() or "memory limit" in text.lower()
 
 
 def zeige_spalten(konfig_abfrage: dict) -> None:
@@ -752,12 +765,11 @@ def baue_kachel_abfrage(schicht: dict, konfig_abfrage: dict, konfig_galaxis: dic
         verbindung += f"\n{art} {bruecke} AS n ON g.source_id = n.source_id AND n.probable_match = 'True'"
         dr3_schluessel = "n.dr3_source_id"
     if schicht.get("mit_wise"):
-        spalten += ["w.w1mpro", "w.w2mpro", "w.w3mpro", "w.w4mpro", "w.ph_qual", "w.cc_flags"]
-        verbindung += (f"\nLEFT OUTER JOIN {konfig_abfrage['wise_crossmatch']} AS x ON {dr3_schluessel} = x.source_id"
-                       f"\nLEFT OUTER JOIN {konfig_abfrage['wise_katalog']} AS w ON x.allwise_oid = w.allwise_oid")
+        spalten += ["w.w1mpro", "w.w2mpro", "w.w3mpro", "w.w4mpro", "w.ph_qual", "w.cc_flags", *WISE_FEHLER_SPALTEN]
+        verbindung += _wise_verbindung(konfig_abfrage, dr3_schluessel)
         # 2MASS nur in den Schichten mit WISE (dort laufen die Detektoren und die Prüfung)
         tmass_spalten, tmass_join = tmass_verbindung(konfig_abfrage, dr3_schluessel)
-        spalten += tmass_spalten
+        spalten += tmass_spalten + (TMASS_FEHLER_SPALTEN if tmass_spalten else [])
         verbindung += tmass_join
     if schicht["entfernung"] == "bailer_jones":
         # INNER JOIN: nur Sterne, für die es eine Entfernungsschätzung gibt
@@ -768,6 +780,36 @@ def baue_kachel_abfrage(schicht: dict, konfig_abfrage: dict, konfig_galaxis: dic
     verbindung += q_join
     zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
     return (f"SELECT {', '.join(spalten)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g{verbindung}\n"
+            f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"
+            + (f"\n  AND ({zusatz})" if zusatz else ""))
+
+
+# Messfehler der Infrarot-Helligkeiten: Ohne sie zählt ein Stern an der Nachweisgrenze (Signal/Rauschen 3)
+# genauso wie ein sauber gemessener – an echten Daten stieg die Trefferquote des Infrarot-Detektors darum
+# mit schwächerem W3 von 0,8 % auf 3,9 % (siehe detektoren.finde_infrarot_ueberschuss).
+WISE_FEHLER_SPALTEN = ["w.w1mpro_error", "w.w3mpro_error", "w.w4mpro_error"]
+TMASS_FEHLER_SPALTEN = ["t.ks_msigcom"]
+
+
+def _wise_verbindung(konfig_abfrage: dict, dr3_schluessel: str) -> str:
+    return (f"\nLEFT OUTER JOIN {konfig_abfrage['wise_crossmatch']} AS x ON {dr3_schluessel} = x.source_id"
+            f"\nLEFT OUTER JOIN {konfig_abfrage['wise_katalog']} AS w ON x.allwise_oid = w.allwise_oid")
+
+
+def baue_ir_fehler_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
+    """Nur die Infrarot-Messfehler (WISE, 2MASS) EINER schon geladenen Kachel (zum Nachtragen).
+    Gleiche Zuordnung wie beim Laden – bei DR4 über die DR3-Brücke."""
+    verbindung, dr3_schluessel = "", "g.source_id"
+    bruecke = str(konfig_abfrage.get("dr3_bruecke", "")).strip()
+    if bruecke:
+        verbindung += f"\nLEFT OUTER JOIN {bruecke} AS n ON g.source_id = n.source_id AND n.probable_match = 'True'"
+        dr3_schluessel = "n.dr3_source_id"
+    verbindung += _wise_verbindung(konfig_abfrage, dr3_schluessel)
+    tmass_spalten, tmass_join = tmass_verbindung(konfig_abfrage, dr3_schluessel)
+    # Gaias eigene Fehler gleich mit: EINE Abfrage je Kachel statt zwei (das Nachtragen dauert ~6 min je Kachel)
+    spalten = ["g.source_id", *WISE_FEHLER_SPALTEN] + (TMASS_FEHLER_SPALTEN if tmass_spalten else []) + FEHLER_SPALTEN
+    zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
+    return (f"SELECT {', '.join(spalten)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g{verbindung}{tmass_join}\n"
             f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"
             + (f"\n  AND ({zusatz})" if zusatz else ""))
 

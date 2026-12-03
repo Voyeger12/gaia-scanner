@@ -52,7 +52,7 @@ def _titel(eintrag: dict) -> dict:
 # Zusatzwerte der Detektoren, die pro Stern gespeichert werden (für die Infotafel)
 DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4",
                   "ir_basis", "auf_hauptreihe", "hr_z", "nachbarn_im_diagramm", "richtung", "kategorie",
-                  "v_lsr_kms", "v_lsr_3d", "ruwe_schwelle"]
+                  "v_lsr_kms", "v_lsr_3d", "ruwe_schwelle", "hoehe_ueber_hauptreihe"]
 
 
 @dataclass
@@ -246,9 +246,14 @@ class GalaxisDienst:
             liste.append((_z("Qualitätswerte", "quality values"), ["fidelity"], archiv.baue_fidelity_abfrage))
         if konfig_abfrage.get("mit_staubwerten"):
             liste.append((_z("Staubwerte", "dust values"), ["a_g", "e_bp_rp"], archiv.baue_staub_abfrage))
-        # Messfehler für die Monte-Carlo-Rechnung (Spaltennamen = Archiv-Namen ohne "g.")
-        liste.append((_z("Messfehler", "measurement errors"), [s.removeprefix("g.") for s in archiv.FEHLER_SPALTEN],
-                      archiv.baue_fehler_abfrage))
+        # Messfehler in EINER Abfrage: Infrarot (WISE/2MASS, für den Infrarot-Detektor) + Gaia (Monte-Carlo,
+        # Farbgüte). Erkannt an der ersten Spalte (die zuletzt hinzugekommene) – auch Kacheln, die einen Teil
+        # schon haben, bekommen so den Rest (vorhandene Werte werden dabei nur noch einmal gleich geschrieben).
+        spalten = ["phot_bp_rp_excess_factor"] + [s.split(".")[1] for s in archiv.WISE_FEHLER_SPALTEN]
+        if str(konfig_abfrage.get("tmass_crossmatch", "")).strip():
+            spalten += [s.split(".")[1] for s in archiv.TMASS_FEHLER_SPALTEN]
+        spalten += [s.removeprefix("g.") for s in archiv.FEHLER_SPALTEN if s != "g.phot_bp_rp_excess_factor"]
+        liste.append((_z("Messfehler", "measurement errors"), spalten, archiv.baue_ir_fehler_abfrage))
         return liste
 
     def _trage_vertrauen_nach(self, release: str) -> tuple[str, str] | None:
@@ -269,10 +274,8 @@ class GalaxisDienst:
             if d.stopp:
                 return "angehalten", _z("Angehalten – 'Fortsetzen' macht weiter.", "Stopped – 'Resume' continues.")
             d.meldung = _z(f"{titel['de']} nachtragen: Kachel {i + 1}/{len(offen)}", f"Adding {titel['en']}: tile {i + 1}/{len(offen)}")
-            adql = baue(schicht, konfig_abfrage, *kachel_bereich(stufe, nr))
             try:
-                werte = archiv.lade_kachel(adql, abbrechen=lambda: d.stopp,
-                                           zeitlimit_s=60 * float(self.g["kachel_zeitlimit_min"]))
+                werte = self._lade_in_teilen(baue, schicht, konfig_abfrage, *kachel_bereich(stufe, nr), d)
                 fehler_in_folge = 0
             except archiv.DownloadAbgebrochen:
                 return "angehalten", _z("Angehalten – 'Fortsetzen' macht weiter.", "Stopped – 'Resume' continues.")
@@ -290,6 +293,22 @@ class GalaxisDienst:
                 self._werte_sicher_aus(release, vollstaendig=False)
                 self._neu_seit_auswertung = 0
         return None
+
+    def _lade_in_teilen(self, baue, schicht: dict, konfig_abfrage: dict, von: int, bis: int, d: DownloadZustand,
+                        tiefe: int = 0) -> pd.DataFrame:
+        """Eine Nachtrag-Abfrage; reicht dem Archiv der Speicher nicht (sehr dichte Kachel, z. B. Richtung
+        Milchstraßenzentrum), wird der Nummernbereich halbiert – bis zu 4-mal (also höchstens 16 Teile)."""
+        try:
+            return archiv.lade_kachel(baue(schicht, konfig_abfrage, von, bis), abbrechen=lambda: d.stopp,
+                                      zeitlimit_s=60 * float(self.g["kachel_zeitlimit_min"]))
+        except RuntimeError as fehler:
+            if tiefe >= 4 or not archiv.ist_zu_gross(str(fehler)) or isinstance(fehler, archiv.DownloadAbgebrochen):
+                raise
+            log.info("Archiv: zu wenig Speicher für %d…%d – frage in zwei Hälften ab", von, bis)
+            mitte = (von + bis) // 2
+            return pd.concat([self._lade_in_teilen(baue, schicht, konfig_abfrage, von, mitte, d, tiefe + 1),
+                              self._lade_in_teilen(baue, schicht, konfig_abfrage, mitte + 1, bis, d, tiefe + 1)],
+                             ignore_index=True)
 
     def _lade_schleife(self, release: str) -> tuple[str, str]:
         """Lädt alle fehlenden Kacheln. Gibt (Endstatus, Meldung) zurück."""

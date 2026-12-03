@@ -193,6 +193,7 @@ export const de = {
   "treffer.schnell3d": "Kategorie: {kategorie} · gegen den lokalen Ruhestandard (volle 3D-Geschwindigkeit)",
   "treffer.schnellQuer": "Kategorie: {kategorie} · gegen den lokalen Ruhestandard (nur quer gemessen – Untergrenze)",
   "treffer.ruweSchwelle": "Schwelle für diese Helligkeit: RUWE {s}",
+  "treffer.ruweHoehe": "{h} mag zur Hauptreihe – der Begleiter leuchtet nicht sichtbar mit (gewöhnliche Doppelsterne mit hellem Partner stehen bis 0,75 mag darüber und werden nicht gemeldet)",
   "treffer.hrDichte": "{richtung} · im Farben-Helligkeits-Diagramm nur {n} ähnliche Sterne (Staub herausgerechnet)",
   "treffer.hrSigma": "{richtung} für seine Farbe",
   "tess.titel": "TESS-Kandidaten",

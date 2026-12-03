@@ -13,7 +13,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-189%20pytest%20%2B%2036%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-205%20pytest%20%2B%2036%20Vitest-f2a93b)
 ![Sprachen](https://img.shields.io/badge/UI-Deutsch%20%7C%20English-555)
 ![galpy](https://img.shields.io/badge/galpy-Bahnintegration-6a5acd)
 
@@ -52,7 +52,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td align="center" width="16%"><h3>±1 Mrd. J.</h3>Zeitreise im Bahnmodell, berechnet im Vertex-Shader</td>
 <td align="center" width="16%"><h3>12 642 → 494</h3>HR-Fehlalarme nach Methodenwechsel<br><sub>dieselben 925 734 echten Sterne</sub></td>
 <td align="center" width="16%"><h3>137 397 → 266</h3>DR4-Qualitätsfilter, empirisch bestimmt<br><sub>Sterne in 10 pc</sub></td>
-<td align="center" width="16%"><h3>225</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
+<td align="center" width="16%"><h3>241</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
 </tr>
 </table>
 
@@ -90,6 +90,8 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 
 **Wissenschaftliche Methodik**
 - **Gruppensuche ohne Vorwissen:** HDBSCAN in Ort + Querbewegung, dann Konvergenzpunkt-Methode für perspektivisch richtige Mitglieder; Kontrast- und Zufallskontrolle
+- **Detektoren vermessen (Injection-Recovery, `scanner/validierung.py`):** künstliche Auffälligkeiten bekannter Stärke in echte Sterne einbauen und messen, ab welcher Stärke jeder Detektor anschlägt – plus seine Grundrate
+- **Infrarot mit Messfehlern:** gleitende Erwartung je Farbe, echte Streuung und eigener WISE/2MASS-Fehler getrennt bewertet; Farbgüte nach Riello et al. (2021) für das HR-Diagramm
 - **Messfehler per Monte-Carlo:** Ziehungen mit Gaias Fehlern *und* Korrelationen → „94 % Mitbeweger“, Bahnfächer
 - Radialgeschwindigkeiten aus **APOGEE DR17 / GALAH DR3** (exakte Gaia-Nummern, Nullpunkt gegen Gaia gemessen)
 - Numerische Bahnen mit **galpy** im Potential McMillan (2017), Einordnung nach Bensby et al. (2014)
@@ -105,7 +107,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Qualität & Betrieb**
-- 189 pytest- + 36 Vitest-Tests, u. a. simuliertes Archiv und Bahnen Python ↔ TypeScript auf < 1 cm
+- 205 pytest- + 36 Vitest-Tests, u. a. simuliertes Archiv und Bahnen Python ↔ TypeScript auf < 1 cm
 - **[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo/)** auf GitHub Pages: dieselbe Oberfläche ohne Server, 150 000 echte DR3-Sterne
 - **Zweisprachig (Deutsch/Englisch):** 487 Oberflächen-Texte, Server antwortet in der Sprache der Anfrage
 - CI-Matrix Ubuntu/Windows × Python 3.10/3.12 + Frontend-Build
@@ -251,6 +253,19 @@ flowchart LR
 - **Freies Einfärben:** Farbe und Größe nach Entfernung, Tempo, Leuchtkraft, Farbindex, Infrarot (W1−W3), Höhe, RUWE oder Vertrauen; Skala über das 2.–98. Perzentil.
 - **Fokus-Lupe** (zuschaltbar, Taste F): Sterne rund um den Zeiger werden direkt im Vertex-Shader hervorgehoben; in dichten Feldern nur eine feste Auswahl. Standard bleibt der Einzelklick.
 
+**Wie gut sind die Detektoren? – Injection-Recovery** (`python -m scanner.validierung`)
+
+In echte Sterne wird eine künstliche Auffälligkeit bekannter Stärke eingebaut, dann laufen die Detektoren ganz normal. Der wiedergefundene Anteil zeigt die Empfindlichkeit, die Trefferquote ohne Einschleusung die Grundrate. Erste Messung an 150 000 echten DR3-Sternen (je 300 Testfälle):
+
+| Detektor | Grundrate | 50 % gefunden ab | was die Messung gezeigt hat |
+|---|---:|---|---|
+| Schnellläufer | 0,29 % | +195 km/s Querbewegung | verhält sich wie konstruiert (Schwelle 200 km/s gegen den LSR) |
+| Unsichtbare Begleiter (RUWE) | 9,7 % → **4,5 %** | RUWE 1,54 | über die Hälfte der Treffer stand über der Hauptreihe – der Begleiter leuchtet dort sichtbar mit; jetzt nur noch „unsichtbare“ |
+| Infrarot-Überschuss | 0,87 % | 0,63 mag | Trefferquote stieg mit schwächerem W3 von 0,8 % auf 3,9 % – Rauschen an der Nachweisgrenze → jetzt mit Messfehlern |
+| HR-Sonderlinge | 0,18 % | nicht erreicht (3 mag: 4 %) | die Gegend unter der Hauptreihe war voller Sterne mit verfälschter BP−RP-Farbe → jetzt Farbgüte nach Riello et al. (2021) |
+
+Die Infrarot- und HR-Werte werden nach dem Nachtragen der WISE-Fehler und der Farbgüte für alle Kacheln neu gemessen.
+
 **Automatische Falsch-Positiv-Prüfung** (`scanner/pruefung.py`), getrennt von der menschlichen Entscheidung gespeichert (SQLite):
 
 - **Lokal:** Lage zur Milchstraßen-Ebene (|b| < 10°), Entwicklungsstand, Doppelstern (RUWE), WISE-Qualität und die **2MASS-Gegenprobe** – zeigt sich der Überschuss auch in Ks − W3 (≥ 0,5 mag) oder nur gegenüber W1?
@@ -289,7 +304,7 @@ flowchart LR
 
 <br>
 
-- **189 pytest-Tests:** Gruppensuche (künstlicher Haufen, Hyaden-Perspektive, reiner Zufall ergibt keine Gruppe, Kontrollprobe), Monte-Carlo (gezogene Fehler und Korrelationen, 50-%-Grenzfall, Bahnfächer = Einzelbahn), Spektroskopie-Zuordnung samt 3D-Bewegung, Export der Online-Demo, Sprache je Anfrage und vollständige zweisprachige Tabellen, Bahnen (galpy gegen astropy, Sonnenbahn), Gebunden-Prüfung samt Perspektive, Detektor-Methoden, Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
+- **205 pytest-Tests:** Injection-Recovery (Einschleusen verändert nur die Ziele, Empfindlichkeit steigt mit der Stärke), Infrarot-Vergleich mit Messfehlern (Fehlalarmquote bei verrauschten Sterne wie erwartet, steiler Farbverlauf), Farbgüte nach Riello, RUWE nur für unsichtbare Begleiter, Teil-Abfragen bei zu großen Kacheln, Gruppensuche (künstlicher Haufen, Hyaden-Perspektive, reiner Zufall ergibt keine Gruppe, Kontrollprobe), Monte-Carlo (gezogene Fehler und Korrelationen, 50-%-Grenzfall, Bahnfächer = Einzelbahn), Spektroskopie-Zuordnung samt 3D-Bewegung, Export der Online-Demo, Sprache je Anfrage und vollständige zweisprachige Tabellen, Bahnen (galpy gegen astropy, Sonnenbahn), Gebunden-Prüfung samt Perspektive, Detektor-Methoden, Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
 - **36 Vitest-Tests:** Online-Demo (Stern-Details im Browser wie auf dem Server), Belichtung bei Millionen Sternen, Sprachpaket (gleiche Schlüssel, Platzhalter und HTML-Tags in beiden Sprachen), Bahnmodell identisch zu Python (< 1 cm nach 333 Mio. Jahren), Picking-Kodierung, Belichtung, Werkzeuge.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 und ein Frontend-Job mit Typprüfung, Tests und Produktions-Build.
 - **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), Passwort weder geloggt noch zurückgegeben (getestet). Filterwerte als SQL-Parameter, Spaltennamen nur aus einer Positivliste, Eingaben mit Pydantic validiert.
@@ -327,6 +342,10 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
 | Ein Testlauf rechnete Kacheln des **echten** Katalogs um | ein Test startete die App mit der echten Konfiguration, die Kataloge beim Start pflegt | Tests laufen nur noch in Wegwerf-Ordnern |
 | galpys C-Teil lädt unter Windows nicht | mitgelieferte GSL-Bibliothek nicht ladbar (Fehler 126) | automatischer Rückfall auf `odeint`, Rechnung im Hintergrund mit Zwischenspeicher |
 | Kosmische Zeitachse: grüne Säulen sprangen um das Zentrum | Halo-Sterne auf exzentrischen/steilen Bahnen liefen auf einer Ersatz-Kreisbahn der Epizykel-Näherung | als „nicht darstellbar“ erkannt (auch > 1 kpc senkrechte Schwingung) und ab 2–8 Mio. Jahren ausgeblendet; genaue Bahn per galpy |
+| Infrarot-Treffer häuften sich bei schwachen, roten Sternen (bis 11 %) | ein Stern an der W3-Nachweisgrenze (Signal/Rauschen 3) zählte wie ein sauber gemessener | WISE/2MASS-Fehler laden; Erwartung gleitend, Bewertung gegen echte Streuung + eigenen Messfehler |
+| HR-Detektor fand eingeschleuste Sterne 3 mag unter der Hauptreihe nur zu 4 % | dort lagen im Median 100 Nachbarn: lichtschwache rote Sterne mit durch Nachbarlicht verfälschter BP-Helligkeit | Farbgüte C* nach Riello et al. (2021), verfälschte Farben zählen nicht mit |
+| „Unsichtbare Begleiter“ bei 9,7 % aller Sterne | über der Hauptreihe sind 32 % der Sterne „Wackler“ – gewöhnliche Doppelsterne mit hellem Partner | nur melden, wer nicht über der Hauptreihe steht → 4,5 % |
+| Download pausierte mit „Archiv überlastet“, obwohl es ein Speicherfehler war | die 429-Erkennung fand „429“ mitten in einer Gaia-Nummer der Abfrage | nur die alleinstehende Zahl zählt; zu große Kacheln werden in Teilen abgefragt |
 | HDBSCAN fand im reinen Zufall „Gruppen“ | trennt auch große, lockere Bereiche ab (Streuung 4–20 km/s) | Kontrast gegen die Dichte + Kontrollprobe mit vertauschten Bewegungen; in Tests mit reinem Zufall: 0 Gruppen |
 | Hyaden wurden nicht als Haufen erkannt | sie stehen so nah, dass dieselbe Bewegung je nach Blickrichtung bis zu 7 km/s anders aussieht | zweite Stufe mit Konvergenzpunkt-Methode: 199 Mitglieder, Raumbewegung wie in der Literatur |
 | Spektroskopie-Werte drohten falschen Sternen zugeordnet zu werden | Gaia-Nummern aus VizieR wurden über `pd.to_numeric` (Kommazahl) gelesen | exakte Ganzzahl-Umwandlung, vom Test gefunden, bevor echte Daten betroffen waren |
@@ -424,7 +443,7 @@ gaia-scanner/
 │   ├── binaer.py             spaltenweises Binärformat
 │   ├── static/               gebaute Oberfläche (wird mitgeliefert)
 │   └── frontend/src/         karte.ts (GLSL) · bahn.ts · i18n.ts + texte/ (de/en) · picking.ts · belichtung.ts · panel.ts …
-├── tests/                    189 pytest-Tests (ohne Internet)
+├── tests/                    205 pytest-Tests (ohne Internet)
 └── docs/                     Projektseite (GitHub Pages) + Screenshots
 ```
 
@@ -434,7 +453,7 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 189 Tests, ohne Internet
+python -m pytest -v                 # 205 Tests, ohne Internet
 
 cd webapp/frontend                  # Oberfläche (Node.js 18+)
 npm install
@@ -508,7 +527,7 @@ Entwickelt mit KI-Unterstützung (Claude Code). Anforderungen, Prioritäten und 
 - **Graphics:** custom GLSL pipeline · GPU colour picking (8.5× faster than CPU at 226k stars, near-constant cost) · density-based auto-exposure with Khronos PBR Neutral tone mapping · camera anchors for stable time-lapse videos.
 - **Online demo:** the same UI as a static page on GitHub Pages, no installation – https://voyeger12.github.io/gaia-scanner/demo/
 - **Exploration:** cluster and moving-group search (HDBSCAN + convergent-point method; recovers the Hyades' space motion), Monte-Carlo measurement errors, radial velocities from APOGEE/GALAH.
-- **Quality:** 189 pytest + 36 Vitest tests (incl. galpy vs. astropy and Python vs. TypeScript orbit agreement < 1 cm), CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; bilingual UI and API (German/English).
+- **Quality:** 205 pytest + 36 Vitest tests, detector sensitivity measured by injection–recovery (incl. galpy vs. astropy and Python vs. TypeScript orbit agreement < 1 cm), CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; bilingual UI and API (German/English).
 - **How it was built:** developed with AI assistance (Claude Code); requirements, priorities and testing against real data were mine, large parts of the code were written by the AI.
 
 ---

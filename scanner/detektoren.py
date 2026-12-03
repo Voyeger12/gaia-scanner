@@ -16,9 +16,10 @@ import logging
 import numpy as np
 import pandas as pd
 
-from .physik import (absolute_helligkeit, distanz_pc, nachbarn_im_diagramm, raumgeschwindigkeit_galaktisch,
+from .physik import (absolute_helligkeit, distanz_pc, farbguete_c_stern, hoehe_ueber_hauptreihe, nachbarn_im_diagramm,
+                     raumgeschwindigkeit_galaktisch,
                      robuste_schwelle_je_klasse, tangentialgeschwindigkeit, tempo_gegen_lsr,
-                     z_werte_in_farbklassen)
+                     z_werte_gleitend, z_werte_in_farbklassen)
 
 log = logging.getLogger(__name__)
 
@@ -109,6 +110,17 @@ def tmass_ks_sauber(df: pd.DataFrame, erlaubte_qualitaet: list[str], saettigung_
     return (qual.astype(bool) & ks.notna() & (ks > saettigung_mag)).astype(bool)
 
 
+FEHLER_SPALTE = {"w1": "w1mpro_error", "w3": "w3mpro_error", "w4": "w4mpro_error", "ks": "ks_msigcom"}
+
+
+def farb_fehler(df: pd.DataFrame, nah_ir: str, band: str) -> pd.Series:
+    """Messfehler einer Farbe wie Ks − W3 (mag): beide Fehler quadratisch addiert. Fehlt einer: NaN."""
+    def fehler(b):
+        s = FEHLER_SPALTE[b]
+        return pd.to_numeric(df[s], errors="coerce") if s in df.columns else pd.Series(np.nan, index=df.index)
+    return np.sqrt(fehler(nah_ir) ** 2 + fehler(band) ** 2)
+
+
 def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     """Sterne, die im mittleren Infrarot heller leuchten als erwartet.
 
@@ -137,6 +149,7 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # Sterne mit gutem Ks werden über Ks verglichen (unabhängige Messung der Sternoberfläche),
     # die übrigen über W1 – jede Gruppe mit EIGENER Statistik.
     gaia_farbe = "bp_rp0" if "bp_rp0" in ergebnis.columns else "bp_rp"
+    gleitend = konfig.get("methode", "klassen") == "gleitend"
     for nah_ir, gruppe in (("ks", ks_ok), ("w1", w1_ok & ~ks_ok)):
         for band in ("w3", "w4"):
             maske = gruppe & wise_band_sauber(df, band, erlaubt)
@@ -144,10 +157,16 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
                 if nah_ir == "w1" or konfig.get("basis") == "ks":
                     log.info("Zu wenige saubere %s/%s-Messungen für eine Statistik.", nah_ir.upper(), band.upper())
                 continue
-            ergebnis.loc[maske, f"z_{nah_ir}_{band}"] = z_werte_in_farbklassen(
-                ergebnis.loc[maske, gaia_farbe], ergebnis.loc[maske, f"{nah_ir}_{band}"],
-                konfig["farb_bin_breite"], konfig["min_sterne_pro_bin"],
-            )
+            if gleitend:
+                ergebnis.loc[maske, f"z_{nah_ir}_{band}"] = z_werte_gleitend(
+                    ergebnis.loc[maske, gaia_farbe], ergebnis.loc[maske, f"{nah_ir}_{band}"],
+                    farb_fehler(ergebnis.loc[maske], nah_ir, band), int(konfig.get("fenster_sterne", 401)),
+                    int(konfig["min_sterne_pro_bin"]))
+            else:
+                ergebnis.loc[maske, f"z_{nah_ir}_{band}"] = z_werte_in_farbklassen(
+                    ergebnis.loc[maske, gaia_farbe], ergebnis.loc[maske, f"{nah_ir}_{band}"],
+                    konfig["farb_bin_breite"], konfig["min_sterne_pro_bin"],
+                )
 
     schwelle = konfig["sigma_schwelle"]
     z_spalten = ["z_ks_w3", "z_ks_w4", "z_w1_w3", "z_w1_w4"]
@@ -173,9 +192,21 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     schwelle = (robuste_schwelle_je_klasse(df["phot_g_mean_mag"], df["ruwe"], float(konfig["helligkeit_bin_mag"]),
                                            float(konfig["sigma"]), float(konfig["schwelle"]), int(konfig["min_sterne_pro_bin"]))
                 if konfig.get("je_helligkeit") else np.full(len(df), float(konfig["schwelle"])))
-    kandidaten = df[df["ruwe"].to_numpy(float) > schwelle].copy()
-    kandidaten["ruwe_schwelle"] = schwelle[df["ruwe"].to_numpy(float) > schwelle]
-    spalten = ["source_id", "distanz_pc", "ruwe", "ruwe_schwelle", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
+    wackelt = df["ruwe"].to_numpy(float) > schwelle
+    # Steht der Stern deutlich ÜBER der Hauptreihe, leuchtet der Begleiter selbst mit (gewöhnlicher Doppelstern).
+    # "Unsichtbar" ist er nur, wenn der Stern so hell ist wie ein Einzelstern seiner Farbe.
+    farbe = df["bp_rp0"] if "bp_rp0" in df.columns else df["bp_rp"]
+    hell = df["abs_g0"] if "abs_g0" in df.columns else df["abs_g"]
+    wz = df["ist_weisser_zwerg"] if "ist_weisser_zwerg" in df.columns else None
+    hoehe = hoehe_ueber_hauptreihe(farbe, hell, wz)
+    grenze = konfig.get("heller_begleiter_mag")
+    sichtbar = (hoehe < -float(grenze)) if grenze else np.zeros(len(df), bool)
+    auswahl = wackelt & ~sichtbar
+    kandidaten = df[auswahl].copy()
+    kandidaten["ruwe_schwelle"] = schwelle[auswahl]
+    kandidaten["hoehe_ueber_hauptreihe"] = hoehe[auswahl]
+    spalten = ["source_id", "distanz_pc", "ruwe", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "phot_g_mean_mag", "bp_rp",
+               "abs_g", "l", "b"]
     return kandidaten[spalten].sort_values("ruwe", ascending=False)
 
 
@@ -198,6 +229,17 @@ def finde_schnelllaeufer(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     return kandidaten[spalten].sort_values("v_lsr_kms", ascending=False)
 
 
+def farbe_verfaelscht(df: pd.DataFrame, konfig: dict) -> pd.Series:
+    """True, wo die BP−RP-Farbe nach Riello et al. (2021) verfälscht ist: |C*| > farbguete_sigma · σ_C*(G).
+    Ohne Prüfwert (ältere Kacheln, Spalte leer) oder ohne Einstellung: nie verfälscht."""
+    n_sigma = konfig.get("farbguete_sigma")
+    if not n_sigma or "phot_bp_rp_excess_factor" not in df.columns:
+        return pd.Series(False, index=df.index)
+    c_stern, sigma = farbguete_c_stern(pd.to_numeric(df["phot_bp_rp_excess_factor"], errors="coerce"),
+                                       df["bp_rp"], df["phot_g_mean_mag"])
+    return pd.Series(np.nan_to_num(np.abs(c_stern) > float(n_sigma) * sigma, nan=0).astype(bool), index=df.index)
+
+
 def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     """Sterne, die für ihre Farbe viel zu hell oder viel zu lichtschwach sind.
 
@@ -206,6 +248,11 @@ def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     (sie verdeckt Sternlicht). Natürliche Erklärungen: metallarme Unterzwerge,
     Staub, fehlerhafte Parallaxen. 'zu hell': Riesen, unaufgelöste Doppelsterne.
     """
+    verfaelscht = farbe_verfaelscht(df, konfig)
+    if verfaelscht.any():
+        # Sterne mit verfälschter BP−RP-Farbe stehen an der falschen Stelle im Diagramm: weder Kandidaten
+        # noch Vergleichssterne (sie füllten sonst die Gegend unter der Hauptreihe auf)
+        df = df[~verfaelscht]
     farbe_ok = (df["bp_rp0"] if "bp_rp0" in df.columns else df["bp_rp"]).notna()
     if konfig.get("methode", "sigma") == "dichte" and int(farbe_ok.sum()) >= int(konfig["min_sterne_dichte"]):
         # Auffällig ist, wer im Diagramm (fast) allein steht. Bekannte, dicht besetzte Gruppen – Riesenast,

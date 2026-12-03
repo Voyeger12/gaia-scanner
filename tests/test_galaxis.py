@@ -850,6 +850,8 @@ def test_alte_kacheln_werden_beim_start_umgerechnet(tmp_path):
     spalten_dr4 = [n[1] for n in g._nachtraege("dr4")]
     assert ["a_g", "e_bp_rp"] in spalten_dr3 and ["a_g", "e_bp_rp"] not in spalten_dr4      # Staub (GSP-Phot) nur für DR3
     assert all(any("pmra_error" in s for s in liste) for liste in (spalten_dr3, spalten_dr4))   # Messfehler für beide
+    messfehler = next(s for s in spalten_dr3 if "pmra_error" in s)
+    assert messfehler[0] == "phot_bp_rp_excess_factor" and "w3mpro_error" in messfehler and len(set(messfehler)) == len(messfehler)
 
 
 def test_staub_wird_herausgerechnet(konfig):
@@ -869,10 +871,41 @@ def test_staub_wird_herausgerechnet(konfig):
     assert "ebpminrp_gspphot AS e_bp_rp" in nur and "BETWEEN 5 AND 9" in nur and "allwise" not in nur
 
 
+def test_ueberlastung_nur_bei_alleinstehender_429():
+    assert archiv.ist_ueberlastet("HTTP Error 429: Too Many Requests")
+    assert archiv.ist_ueberlastet("the maximum number of jobs was reached")
+    # Echter Fall: Speicherfehler, dessen Abfragetext eine Gaia-Nummer mit "429" mittendrin enthält
+    assert not archiv.ist_ueberlastet("BETWEEN 4035225266123964416 AND 4071254063142928383 … ERROR: Out of memory")
+    assert archiv.ist_zu_gross("ERROR: Out of memory  (seg4 slice1)") and not archiv.ist_zu_gross("Timeout")
+
+
+def test_zu_grosse_kachel_wird_in_teilen_nachgetragen(tmp_path, monkeypatch):
+    from webapp.galaxis import DownloadZustand, GalaxisDienst
+    g = GalaxisDienst(lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0)))
+    bereiche = []
+
+    def ersatz(adql, abbrechen=None, zeitlimit_s=None):
+        von, bis = (int(x) for x in adql.split("BETWEEN ")[1].split("\n")[0].split(" AND "))
+        if bis - von > 400:                        # "zu viele Sterne" für den Archiv-Speicher
+            raise RuntimeError("Archiv-Auftrag endete mit Phase ERROR: Out of memory")
+        bereiche.append((von, bis))
+        return pd.DataFrame({"source_id": [von, bis]})
+
+    monkeypatch.setattr(archiv, "lade_kachel", ersatz)
+    k = g.abfrage["dr3"]
+    werte = g._lade_in_teilen(archiv.baue_staub_abfrage, schicht(g.konfig, "nah"), k, 0, 1599, DownloadZustand())
+    assert len(bereiche) == 4 and bereiche[0][0] == 0 and bereiche[-1][1] == 1599          # lückenlos halbiert
+    assert all(b[0] == a[1] + 1 for a, b in zip(bereiche, bereiche[1:])) and len(werte) == 8
+    monkeypatch.setattr(archiv, "lade_kachel", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("Out of memory")))
+    with pytest.raises(RuntimeError):                                                        # höchstens 4 Ebenen tief
+        g._lade_in_teilen(archiv.baue_staub_abfrage, schicht(g.konfig, "nah"), k, 0, 1599, DownloadZustand())
+
+
 def test_alles_unzuverlaessig_loescht_alte_markierungen(tmp_path):
     from webapp.dienst import QUALITAET_BIT
     from webapp.galaxis import GalaxisDienst
     k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    k["ruwe"]["heller_begleiter_mag"] = 0     # hier geht es ums Löschen alter Markierungen: alle Wackler melden
     g = GalaxisDienst(k)
     roh = bj_kachel(100)
     roh["fidelity"], roh["ruwe"] = 0.99, 5.0                          # erst: alle RUWE-Treffer

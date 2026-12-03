@@ -64,7 +64,11 @@ function trefferDetails(tr: Treffer): string {
   if (tr.detektor === "schnelllaeufer") {
     return t(w.v_lsr_3d ? "treffer.schnell3d" : "treffer.schnellQuer", { kategorie: esc(wertText(w.kategorie)) });
   }
-  if (tr.detektor === "unsichtbare_begleiter" && w.ruwe_schwelle) return t("treffer.ruweSchwelle", { s: zahl(w.ruwe_schwelle, 2) });
+  if (tr.detektor === "unsichtbare_begleiter" && w.ruwe_schwelle) {
+    const teile = [t("treffer.ruweSchwelle", { s: zahl(w.ruwe_schwelle, 2) })];
+    if (typeof w.hoehe_ueber_hauptreihe === "number") teile.push(t("treffer.ruweHoehe", { h: zahl(w.hoehe_ueber_hauptreihe, 2) }));
+    return teile.join(" · ");
+  }
   if (tr.detektor === "hr_sonderlinge") {
     return w.nachbarn_im_diagramm !== null && w.nachbarn_im_diagramm !== undefined
       ? t("treffer.hrDichte", { richtung: esc(wertText(w.richtung)), n: ganz(w.nachbarn_im_diagramm) })

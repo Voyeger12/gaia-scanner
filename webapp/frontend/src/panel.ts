@@ -104,6 +104,8 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
 
       <div class="abschnitt" id="p-pruefung"></div>
 
+      <div class="abschnitt" id="p-mitbeweger"></div>
+
       ${d.planeten.length ? `<div class="abschnitt"><h3>Bekannte Planeten</h3>${d.planeten.map((p, i) => `
         <div class="planet-zeile" data-planet="${i}" style="color:${planetenFarbe(p.pl_eqt)}">
           <span class="kugel"></span><span style="color:var(--text)">${esc(p.pl_name)}</span>

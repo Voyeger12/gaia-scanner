@@ -81,6 +81,8 @@ export interface SternFeld {
   vx: Float32Array; vy: Float32Array; vz: Float32Array;
   bp_rp: Float32Array; abs_g: Float32Array; dist: Float32Array; ruwe: Float32Array;
   flags: Uint8Array; planeten: Uint8Array; rv_bekannt: Uint8Array;
+  ir_farbe: Float32Array;          // W1 − W3
+  fidelity: Float32Array;          // Vertrauen in die Messung 0..1
 }
 
 /** Zwei Sternfelder zusammenfügen; doppelte IDs werden nur einmal übernommen. */
@@ -95,6 +97,7 @@ export function verbinde(a: SternFeld, b: SternFeld): SternFeld {
     anzahl: n, id: [...a.id, ...neu.map((j) => b.id[j])],
     x: f(a.x, b.x), y: f(a.y, b.y), z: f(a.z, b.z), vx: f(a.vx, b.vx), vy: f(a.vy, b.vy), vz: f(a.vz, b.vz),
     bp_rp: f(a.bp_rp, b.bp_rp), abs_g: f(a.abs_g, b.abs_g), dist: f(a.dist, b.dist), ruwe: f(a.ruwe, b.ruwe),
+    ir_farbe: f(a.ir_farbe, b.ir_farbe), fidelity: f(a.fidelity, b.fidelity),
     flags: u(a.flags, b.flags), planeten: u(a.planeten, b.planeten), rv_bekannt: u(a.rv_bekannt, b.rv_bekannt),
   };
 }
@@ -144,6 +147,7 @@ export interface GalaxisStatus {
   r0_pc: number;
   bahnmodell: { v_kreis_kms: number; sonne_geschw_kms: [number, number, number]; nu_sonne_pro_myr: number; skalenlaenge_pc: number };
   max_punkte: { global: number; detail: number };
+  mitbeweger: { radius_pc: number; max_dv_kms: number };
   detektoren: Record<string, DetektorInfo>;
 }
 
@@ -160,7 +164,14 @@ export interface GalaxisSuche {
 export interface GalaxisSterne { feld: SternFeld; gesamt: number; grenze: number | null; rest: boolean }
 
 
+export interface Mitbeweger {
+  anzahl: number; geprueft: number; zufall_erwartet: number; radius_pc: number; max_dv_kms: number; hinweis: string | null;
+  treffer: { source_id: string; x: number; y: number; z: number; abstand_pc: number; dv_kms: number; sicher: boolean }[];
+}
+
 export const galaxisApi = {
+  mitbeweger: (q: Quelle, id: string, radius: number, dv: number) =>
+    hole<Mitbeweger>(`/api/galaxis/mitbeweger/${id}?quelle=${q}&radius=${radius}&dv=${dv}`),
   status: () => hole<GalaxisStatus>("/api/galaxis/status"),
   download: (aktion: "start" | "stopp", release: "dr3" | "dr4") => hole("/api/galaxis/download", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aktion, release }) }),
@@ -185,6 +196,7 @@ export const galaxisApi = {
       vx: s.vx as Float32Array, vy: s.vy as Float32Array, vz: s.vz as Float32Array,
       bp_rp: s.bp_rp as Float32Array, abs_g: s.abs_g as Float32Array,
       dist: s.distanz_pc as Float32Array, ruwe: s.ruwe as Float32Array,
+      ir_farbe: s.ir_farbe as Float32Array, fidelity: s.fidelity as Float32Array,
       flags: s.flags as Uint8Array, planeten: s.planeten as Uint8Array, rv_bekannt: s.rv_bekannt as Uint8Array,
     };
     return { feld, gesamt: kopf.gesamt, grenze: kopf.zufall_grenze, rest: kopf.rest_vorhanden };

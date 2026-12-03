@@ -459,3 +459,13 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border: 1px s
   font-size: 13px; padding: 7px 9px; resize: vertical; outline: none; border-radius: 2px; }
 .pr-notiz:focus { border-color: var(--signal); }
 .reiter button { font-size: 11px; letter-spacing: 0.08em; }
+
+/* ---------- Stern-Werkzeuge ---------- */
+#lasso-knopf { position: absolute; right: 14px; bottom: 14px; z-index: 6; background: var(--flaeche); }
+#lasso-knopf.aktiv { border-color: var(--signal); color: var(--signal); }
+#lasso-flaeche { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; cursor: crosshair; touch-action: none; }
+#lasso-flaeche.versteckt { display: none; }
+body.ohne-daten #lasso-knopf { display: none; }
+#p-mitbeweger .paar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+#p-mitbeweger .paar label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text-3); justify-content: space-between; }
+#p-mitbeweger .liste { max-height: 260px; overflow: auto; }

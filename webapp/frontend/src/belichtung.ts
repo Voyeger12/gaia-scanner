@@ -139,6 +139,38 @@ export function mindestGroesse(bedeckung: number): number {
   return 2.6 - 1.5 * dicht;
 }
 
+/** So viele Sterne hebt der Fokus unter der Maus höchstens hervor. */
+export const FOKUS_STERNE = 120;
+
+/**
+ * Geschätzte Zahl der Sterne im Kreis um die Maus (CSS-Pixel), hochgerechnet aus einer Stichprobe.
+ */
+export function sterneImKreis(e: BelichtungsEingabe, mx: number, my: number, radius: number, stichprobe = 12_000): number {
+  if (!e.anzahl || !e.breite || !e.hoehe) return 0;
+  const schritt = Math.max(1, Math.floor(e.anzahl / stichprobe));
+  const ansicht = e.kamera.matrixWorldInverse.elements, proj = e.kamera.projectionMatrix.elements;
+  const jetzt = new THREE.Vector3();
+  let gezaehlt = 0, drin = 0;
+  for (let i = 0; i < e.anzahl; i += schritt) {
+    gezaehlt++;
+    if (e.sicht[i] < 0.5) continue;
+    if (e.ort) e.ort(i, jetzt);
+    else jetzt.set(e.pos[i * 3], e.pos[i * 3 + 1], e.pos[i * 3 + 2]);
+    const { x, y, z } = jetzt;
+    const abstand = -(ansicht[2] * x + ansicht[6] * y + ansicht[10] * z + ansicht[14]);
+    if (abstand <= 0) continue;
+    const sx = (proj[0] * (ansicht[0] * x + ansicht[4] * y + ansicht[8] * z + ansicht[12])) / abstand;
+    const sy = (proj[5] * (ansicht[1] * x + ansicht[5] * y + ansicht[9] * z + ansicht[13])) / abstand;
+    if (Math.hypot((sx + 1) / 2 * e.breite - mx, (1 - sy) / 2 * e.hoehe - my) <= radius) drin++;
+  }
+  return drin * (e.anzahl / gezaehlt);
+}
+
+/** Welcher Anteil der Sterne im Fokus wird hervorgehoben? Wenige: alle; dichtes Feld: eine Auswahl. */
+export function fokusAnteil(imKreis: number): number {
+  return imKreis <= FOKUS_STERNE ? 1 : FOKUS_STERNE / imKreis;
+}
+
 /** Weiche Annäherung an den Zielwert (dt in Sekunden, 'traegheit' = Zeitkonstante). */
 export function naehere(aktuell: number, ziel: number, dt: number, traegheit = 0.35): number {
   const k = 1 - Math.exp(-dt / traegheit);

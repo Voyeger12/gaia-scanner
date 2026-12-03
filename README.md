@@ -11,7 +11,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-126%20pytest%20%2B%2012%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-130%20pytest%20%2B%2020%20Vitest-f2a93b)
 
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
@@ -48,7 +48,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td align="center" width="16%"><h3>±1 Mrd. J.</h3>Zeitreise im Bahnmodell, berechnet im Vertex-Shader</td>
 <td align="center" width="16%"><h3>1,5 s</h3>vier Detektoren über 388 750 Sterne</td>
 <td align="center" width="16%"><h3>137 397 → 266</h3>DR4-Qualitätsfilter, empirisch bestimmt<br><sub>Sterne in 10 pc</sub></td>
-<td align="center" width="16%"><h3>138</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
+<td align="center" width="16%"><h3>150</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
 </tr>
 </table>
 
@@ -95,7 +95,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Qualität & Betrieb**
-- 126 pytest- + 12 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
+- 130 pytest- + 20 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
 - CI-Matrix Ubuntu/Windows × Python 3.10/3.12 + Frontend-Build
 - Verlustfreie 64-Bit-IDs mit Regressionstest über die ganze Kette
 - Zugangsdaten nur lokal, Passwort nie geloggt (per Test geprüft)
@@ -207,6 +207,13 @@ flowchart LR
 
 62 323 Sterne (75 %) waren Scheinnachbarn – nach dem Filter verhält sich die Kachel wie alle anderen.
 
+**Stern-Werkzeuge zum Entdecken**
+
+- **Mitbeweger:** Sterne im Umkreis mit (fast) gleicher Geschwindigkeit – mit Perspektiv-Korrektur, wenn die Radialgeschwindigkeit fehlt („Kandidat“ statt „bestätigt“), und einer **Kontrollprobe**, wie viele Treffer durch Zufall zu erwarten wären. An echten DR3-Daten: zum Hyaden-Stern HD 25825 **132 Mitbeweger bei ~1,3 zufällig erwarteten** – die Hyaden, per Klick wiedergefunden.
+- **Lasso:** Gruppe in der 3D-Karte umkreisen (331 000 Sterne in ~0,5 s), Hervorhebung im HR-Diagramm, Kennzahlen, CSV-Export, Übernahme in die Prüfliste.
+- **Freies Einfärben:** Farbe und Größe nach Entfernung, Tempo, Leuchtkraft, Farbindex, Infrarot (W1−W3), Höhe, RUWE oder Vertrauen; Skala über das 2.–98. Perzentil.
+- **Fokus unter der Maus:** Sterne rund um den Zeiger werden direkt im Vertex-Shader hervorgehoben; in dichten Feldern nur eine feste Auswahl.
+
 **Automatische Falsch-Positiv-Prüfung** (`scanner/pruefung.py`), getrennt von der menschlichen Entscheidung gespeichert (SQLite):
 
 - **Lokal:** Lage zur Milchstraßen-Ebene (|b| < 10°), Entwicklungsstand, Doppelstern (RUWE), WISE-Qualität und die **2MASS-Gegenprobe** – zeigt sich der Überschuss auch in Ks − W3 (≥ 0,5 mag) oder nur gegenüber W1?
@@ -244,8 +251,8 @@ flowchart LR
 
 <br>
 
-- **126 pytest-Tests:** Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
-- **12 Vitest-Tests:** Picking-Kodierung, Belichtung, Helligkeitsregler, Kamera-Anker.
+- **130 pytest-Tests:** Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
+- **20 Vitest-Tests:** Picking-Kodierung, Belichtung, Helligkeitsregler, Kamera-Anker.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 und ein Frontend-Job mit Typprüfung, Tests und Produktions-Build.
 - **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), Passwort weder geloggt noch zurückgegeben (getestet). Filterwerte als SQL-Parameter, Spaltennamen nur aus einer Positivliste, Eingaben mit Pydantic validiert.
 - **Betrieb:** `start.bat`/`start.sh` legen die virtuelle Umgebung an, prüfen die Python-Version und öffnen den Browser. Eine Demo-Galaxis (Anomalien, Demo-TESS-Kandidaten, 2MASS-Werte) verhält sich in allen Funktionen wie echte Daten.
@@ -360,7 +367,7 @@ gaia-scanner/
 │   ├── binaer.py             spaltenweises Binärformat
 │   ├── static/               gebaute Oberfläche (wird mitgeliefert)
 │   └── frontend/src/         karte.ts (GLSL) · picking.ts · belichtung.ts · kamera.ts · galaxis.ts · panel.ts …
-├── tests/                    126 pytest-Tests (ohne Internet)
+├── tests/                    130 pytest-Tests (ohne Internet)
 └── docs/                     Projektseite (GitHub Pages) + Screenshots
 ```
 
@@ -370,11 +377,11 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 126 Tests, ohne Internet
+python -m pytest -v                 # 130 Tests, ohne Internet
 
 cd webapp/frontend                  # Oberfläche (Node.js 18+)
 npm install
-npm test                            # 12 Vitest-Tests
+npm test                            # 20 Vitest-Tests
 npm run dev                         # Entwicklungsserver (zusätzlich: python -m webapp)
 npm run build                       # Typprüfung + Build nach webapp/static/
 ```
@@ -433,7 +440,7 @@ Entwickelt mit KI-Unterstützung (Claude Code). Anforderungen, Prioritäten und 
 - **Data engineering:** async TAP/UWS jobs with server-side abort · HEALPix tiling via `source_id` integer ranges · multi-catalog crossmatch in one ADQL query (AllWISE, 2MASS, Bailer-Jones, DR4→DR3 bridge) · Parquet + DuckDB with window-function dedup, schema evolution and deterministic SplitMix64 sampling · lossless 64-bit columnar binary transport.
 - **Science:** robust z-scores (median/MAD) per colour bin · epicycle orbit model mirrored in Python, TypeScript and GLSL (±1 Gyr) · TESS TOI matching with proper-motion epoch propagation · batched ADQL vetting incl. `CONTAINS` neighbour search.
 - **Graphics:** custom GLSL pipeline · GPU colour picking (8.5× faster than CPU at 226k stars, near-constant cost) · density-based auto-exposure with Khronos PBR Neutral tone mapping · camera anchors for stable time-lapse videos.
-- **Quality:** 126 pytest + 12 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
+- **Quality:** 130 pytest + 20 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
 - **How it was built:** developed with AI assistance (Claude Code); requirements, priorities and testing against real data were mine, large parts of the code were written by the AI.
 
 ---

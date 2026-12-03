@@ -15,6 +15,8 @@ import json
 import logging
 from pathlib import Path
 
+import time
+
 import numpy as np
 import pandas as pd
 
@@ -60,7 +62,7 @@ FILTER_SPALTEN = {
 
 # Was an den Browser geht (Reihenfolge = Reihenfolge im Binärformat)
 AUSGABE_SPALTEN = ["source_id", "x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g",
-                   "distanz_pc", "ruwe", "flags", "rv_bekannt"]
+                   "distanz_pc", "ruwe", "ir_farbe", "fidelity", "flags", "rv_bekannt"]
 
 
 def werte_je_id(ids: pd.Series, zuordnung: dict[int, int]) -> np.ndarray:
@@ -210,6 +212,18 @@ class Katalog:
         df = self._df("SELECT source_id FROM sterne WHERE fidelity < ?", [float(min_vertrauen)])
         return df["source_id"].to_numpy(dtype=np.int64)
 
+    def umgebung(self, x: float, y: float, z: float, radius_pc: float, ohne_bits: int = 0) -> pd.DataFrame:
+        """Alle Sterne im Umkreis (3D) eines Punktes. ohne_bits: Sterne mit diesen Flags weglassen."""
+        r = float(radius_pc)
+        return self._df("""
+            SELECT source_id, x, y, z, vx, vy, vz, flags,
+                   (radial_velocity IS NOT NULL AND NOT isnan(radial_velocity)) AS rv_bekannt
+            FROM sterne
+            WHERE x BETWEEN ? AND ? AND y BETWEEN ? AND ? AND z BETWEEN ? AND ?
+              AND (x - ?) * (x - ?) + (y - ?) * (y - ?) + (z - ?) * (z - ?) <= ?
+              AND (flags & ?) = 0""",
+                        [x - r, x + r, y - r, y + r, z - r, z + r, x, x, y, y, z, z, r * r, int(ohne_bits)])
+
     def hat_daten(self) -> bool:
         return any(self.ordner.glob("*/kachel_*.parquet"))
 
@@ -238,18 +252,32 @@ class Katalog:
     # ---------------------------------------------------------------- DuckDB
     def _df(self, abfrage: str, parameter: list | None = None) -> pd.DataFrame:
         """Abfrage -> Tabelle; die Verbindung wird danach sicher geschlossen."""
-        con = self._sql(abfrage, parameter)
-        try:
-            return con.df()
-        finally:
-            con.close()
+        return self._hole(abfrage, parameter, lambda con: con.df())
 
     def _zeilen(self, abfrage: str, parameter: list | None = None) -> list:
-        con = self._sql(abfrage, parameter)
-        try:
-            return con.fetchall()
-        finally:
-            con.close()
+        return self._hole(abfrage, parameter, lambda con: con.fetchall())
+
+    def _hole(self, abfrage: str, parameter: list | None, lesen):
+        """Führt eine Abfrage aus; scheitert DuckDB, wird GENAU EINMAL neu versucht.
+
+        Anlass: Direkt nach dem Start mit mehreren gleichzeitigen Anfragen kam einmal ein
+        vorübergehender Fehler ("don't know what type"). Ein echter Fehler (falsche Abfrage,
+        kaputte Datei) tritt beim zweiten Versuch wieder auf und wird dann gemeldet.
+        """
+        import duckdb
+        for versuch in (1, 2):
+            con = None
+            try:
+                con = self._sql(abfrage, parameter)
+                return lesen(con)
+            except duckdb.Error as fehler:
+                if versuch == 2:
+                    raise
+                log.warning("Katalog-Abfrage wird wiederholt: %s", str(fehler)[:200])
+                time.sleep(0.2)
+            finally:
+                if con is not None:
+                    con.close()
 
     def _sql(self, abfrage: str, parameter: list | None = None):
         """Neue DuckDB-Verbindung je Abfrage (sicher bei mehreren Threads) mit der
@@ -358,6 +386,7 @@ class Katalog:
             werte = werte + ueb_werte + [float(filter_["ab_zufall"])]
         df = self._df(f"""
             SELECT source_id, dr3_source_id, x, y, z, vx, vy, vz, bp_rp, abs_g, distanz_pc, ruwe, flags,
+                   (w1mpro - w3mpro) AS ir_farbe, fidelity,
                    (radial_velocity IS NOT NULL AND NOT isnan(radial_velocity))::INTEGER AS rv_bekannt,
                    zufall
             FROM sterne WHERE {bedingung} ORDER BY zufall LIMIT ?""", werte + [int(limit)])

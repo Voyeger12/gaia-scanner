@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from scanner import archiv, detektoren
+from scanner import archiv, detektoren, physik
 from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
 from scanner.kacheln import anzahl_kacheln, kachel_bereich, lade_reihenfolge
 from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, werte_je_id
@@ -135,6 +135,8 @@ class GalaxisDienst:
             "bahnmodell": {"v_kreis_kms": self.g["v_kreis_kms"], "sonne_geschw_kms": self.g["sonne_geschw_kms"],
                            "nu_sonne_pro_myr": self.g["nu_sonne_pro_myr"],
                            "skalenlaenge_pc": self.g["scheiben_skalenlaenge_pc"]},
+            "mitbeweger": {"radius_pc": self.konfig["mitbeweger"]["radius_pc"],
+                           "max_dv_kms": self.konfig["mitbeweger"]["max_dv_kms"]},
             "max_punkte": {"global": self.g["max_punkte_global"], "detail": self.g["max_punkte_detail"]},
             "detektoren": {n: {**DETEKTOR_INFO[n], "bit": b} for n, b in DETEKTOR_BITS.items()},
         }
@@ -380,7 +382,7 @@ class GalaxisDienst:
         spalten = {
             "id": ("i8", df["source_id"].to_numpy(dtype=np.int64)),
             **{s: ("f4", df[s].to_numpy(dtype=np.float32)) for s in
-               ("x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe")},
+               ("x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe", "ir_farbe", "fidelity")},
             "flags": ("u1", df["flags"].to_numpy(dtype=np.uint8)),
             "rv_bekannt": ("u1", df["rv_bekannt"].to_numpy(dtype=np.uint8)),
             "planeten": ("u1", np.asarray(anzahl_planeten, dtype=np.uint8)),
@@ -481,6 +483,48 @@ class GalaxisDienst:
         werte["tess"] = self.tess.fuer_stern(werte, epoche, tabelle=self._demo_toi() if quelle == "demo" else None)
         return {"werte": werte, "treffer": treffer, "planeten": planeten, "release": self.release_von(quelle),
                 "demo": quelle == "demo", "links": links(werte, werte["dr3_source_id"] if quelle != "demo" else None)}
+
+    def mitbeweger(self, quelle: str, source_id: int, radius_pc: float | None, max_dv: float | None) -> dict:
+        """Sterne in der Nähe mit (fast) gleicher Geschwindigkeit wie der gewählte Stern."""
+        k = self.konfig["mitbeweger"]
+        radius = float(radius_pc if radius_pc is not None else k["radius_pc"])
+        dv = float(max_dv if max_dv is not None else k["max_dv_kms"])
+        if not 0 < radius <= float(k["max_radius_pc"]) or not 0 < dv <= float(k["max_dv_grenze"]):
+            raise ValueError(f"Umkreis bis {k['max_radius_pc']:g} pc, Unterschied bis {k['max_dv_grenze']:g} km/s.")
+        katalog = self.katalog(quelle)
+        ref = katalog.stern(source_id)
+        if ref is None:
+            raise KeyError(source_id)
+        if not np.isfinite(np.array([ref["vx"], ref["vy"], ref["vz"]], float)).all():
+            raise ValueError("Für diesen Stern ist keine Eigenbewegung bekannt.")
+        mitte = (float(ref["x"]), float(ref["y"]), float(ref["z"]))
+        nah = katalog.umgebung(*mitte, radius, ohne_bits=QUALITAET_BIT)     # Fehlmessungen zählen nicht
+        nah = nah[nah["source_id"] != int(source_id)].reset_index(drop=True)
+        v_ref = np.array([ref["vx"], ref["vy"], ref["vz"]], float)
+        rv = ref.get("radial_velocity")
+        ref_rv = rv is not None and not pd.isna(rv)
+        pos, vel = nah[["x", "y", "z"]].to_numpy(float), nah[["vx", "vy", "vz"]].to_numpy(float)
+        bekannt = np.isfinite(vel).all(axis=1)
+        pos, vel, nah = pos[bekannt], vel[bekannt], nah[bekannt].reset_index(drop=True)
+        if len(nah):
+            abstand_v, sicher = physik.geschwindigkeitsabstand(pos, vel, nah["rv_bekannt"].to_numpy(bool), v_ref, ref_rv)
+            zufall = physik.zufalls_mitbeweger(pos, vel, nah["rv_bekannt"].to_numpy(bool), v_ref, ref_rv, dv)
+        else:
+            abstand_v, sicher, zufall = np.array([]), np.array([], bool), 0.0
+        passt = np.flatnonzero(abstand_v <= dv)
+        entfernung = np.linalg.norm(pos[passt] - np.array(mitte), axis=1) if len(passt) else np.array([])
+        reihenfolge = np.argsort(entfernung)[: int(k["max_treffer"])]
+        treffer = [{"source_id": str(int(nah["source_id"].iloc[passt[j]])),
+                    "x": float(pos[passt[j], 0]), "y": float(pos[passt[j], 1]), "z": float(pos[passt[j], 2]),
+                    "abstand_pc": round(float(entfernung[j]), 3), "dv_kms": round(float(abstand_v[passt[j]]), 2),
+                    "sicher": bool(sicher[passt[j]])} for j in reihenfolge]
+        hinweis = None
+        if int(ref.get("flags") or 0) & QUALITAET_BIT:
+            hinweis = "Achtung: Die Messung des gewählten Sterns gilt als unzuverlässig."
+        elif not ref_rv:
+            hinweis = "Dem gewählten Stern fehlt die Radialgeschwindigkeit – alle Treffer sind nur Kandidaten."
+        return {"anzahl": int(len(passt)), "geprueft": int(len(nah)), "zufall_erwartet": round(zufall, 1),
+                "radius_pc": radius, "max_dv_kms": dv, "treffer": treffer, "hinweis": hinweis}
 
     def _demo_toi(self) -> pd.DataFrame:
         """Künstliche TESS-Kandidaten zur Demo-Galaxis (einmal erzeugt, als Datei gespeichert)."""

@@ -14,6 +14,7 @@ export class HrDiagramm {
   private ctx: CanvasRenderingContext2D;
   private daten: SternFeld | null = null;
   private farbeVon: (i: number) => string = () => "#fff";
+  private gruppe: Set<number> | null = null;
   private hintergrund: HTMLCanvasElement | null = null;   // vorgezeichnete Punktwolke
   private auswahl = -1;
   private rechteck: { x0: number; y0: number; x1: number; y1: number } | null = null;
@@ -29,12 +30,16 @@ export class HrDiagramm {
   }
 
   setzeDaten(d: SternFeld, farbeVon: (i: number) => string): void {
+    this.gruppe = null;
     this.daten = d; this.farbeVon = farbeVon;
     this.rechteck = null;
     this.vorzeichnen(); this.zeichne();
   }
 
   setzeAuswahl(i: number): void { this.auswahl = i; this.zeichne(); }
+
+  /** Eine Gruppe (Lasso, Mitbeweger) im Diagramm hervorheben; null = aufheben. */
+  setzeHervorhebung(menge: Set<number> | null): void { this.gruppe = menge; this.zeichne(); }
 
   bereichLoeschen(): void { this.rechteck = null; this.zeichne(); this.onBereich(null); }
 
@@ -108,8 +113,22 @@ export class HrDiagramm {
     const dpr = this.canvas.width / Math.max(1, this.b);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    if (this.hintergrund) g.drawImage(this.hintergrund, 0, 0);
+    if (this.hintergrund) {
+      g.globalAlpha = this.gruppe ? 0.3 : 1;
+      g.drawImage(this.hintergrund, 0, 0);
+      g.globalAlpha = 1;
+    }
     g.scale(dpr, dpr);
+    if (this.gruppe && this.daten) {
+      g.fillStyle = "#f2a93b";
+      const schritt = Math.max(1, Math.ceil(this.gruppe.size / 20_000));
+      let n = 0;
+      for (const i of this.gruppe) {
+        if (n++ % schritt) continue;
+        const f = this.daten.bp_rp[i], m = this.daten.abs_g[i];
+        if (Number.isFinite(f) && Number.isFinite(m)) g.fillRect(this.xVon(f) - 1, this.yVon(m) - 1, 2.2, 2.2);
+      }
+    }
 
     if (this.rechteck) {
       const { x0, y0, x1, y1 } = this.rechteck;

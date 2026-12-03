@@ -55,6 +55,14 @@ anzahl_laengen_sektoren = 8          # 360° / 8 = 45° pro Sektor
 breiten_grenzen_grad    = [-90, -30, 30, 90]
 distanz_schalen_pc      = [0, 10, 20, 30, 40, 50, 60]
 
+[mitbeweger]
+# Werkzeug "Mitbeweger": Sterne in der Nähe mit (fast) gleicher Geschwindigkeit.
+radius_pc      = 10.0      # Standard-Umkreis in Parsec
+max_dv_kms     = 3.0       # so groß darf der Geschwindigkeits-Unterschied sein (Haufen streuen ~1-2 km/s)
+max_radius_pc  = 50.0      # Obergrenzen für die Eingaben in der Oberfläche
+max_dv_grenze  = 15.0
+max_treffer    = 400
+
 [qualitaet]
 # Unter diesem Vertrauenswert gilt eine Messung als unzuverlässig: Der Stern wird
 # gekennzeichnet (nicht gelöscht) und aus den Detektoren und ihren Vergleichswerten herausgehalten.

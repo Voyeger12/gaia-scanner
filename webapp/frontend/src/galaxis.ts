@@ -51,7 +51,7 @@ const VORLAGEN: { name: string; filter: GalaxisFilter }[] = [
 
 function leeresFeld(): SternFeld {
   const f = () => new Float32Array(0), u = () => new Uint8Array(0);
-  return { anzahl: 0, id: [], x: f(), y: f(), z: f(), vx: f(), vy: f(), vz: f(), bp_rp: f(), abs_g: f(), dist: f(), ruwe: f(), flags: u(), planeten: u(), rv_bekannt: u() };
+  return { anzahl: 0, id: [], x: f(), y: f(), z: f(), vx: f(), vy: f(), vz: f(), bp_rp: f(), abs_g: f(), dist: f(), ruwe: f(), flags: u(), planeten: u(), rv_bekannt: u(), ir_farbe: f(), fidelity: f() };
 }
 
 function mb(bytes: number): string { return `${(bytes / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB`; }
@@ -363,6 +363,10 @@ export class GalaxisModus {
       art: "galaxis", feld, planeten: this.planeten, radius: this.ausdehnung, demo: q === "demo",
       release: q === "dr4" ? "dr4" : "dr3", kandidatQuelle: { quelle: "galaxis", katalog: q },
       stern: (id) => galaxisApi.stern(q, id), live: (id) => galaxisApi.live(q, id),
+      mitbeweger: {
+        standard: this.status?.mitbeweger ?? { radius_pc: 10, max_dv_kms: 3 },
+        suche: (id, radius, dv) => galaxisApi.mitbeweger(q, id, radius, dv),
+      },
     };
   }
 

@@ -731,3 +731,86 @@ def test_vertrauenswert_wird_in_alte_kacheln_nachgetragen(tmp_path, monkeypatch)
     zeile = kat.stern(basis + 1000 + 1)
     assert zeile["fidelity"] == pytest.approx(0.1) and kat.stern(basis + 1000)["fidelity"] == pytest.approx(0.9)
     assert pd.isna(kat.stern(basis + 1000 + 2)["fidelity"])          # ohne Wert bleibt leer
+
+
+# ---------------------------------------------------------------- Mitbeweger
+def test_mitbeweger_rechnung_mit_und_ohne_radialgeschwindigkeit():
+    from scanner import physik
+    v_ref = np.array([20.0, -5.0, 3.0])
+    pos = np.array([[10.0, 0, 0], [10.0, 1, 0], [0, 10.0, 0], [10.0, 0, 1]])
+    quer = lambda v, p: v - (v @ (p / np.linalg.norm(p))) * (p / np.linalg.norm(p))
+    vel = np.array([v_ref + [0.5, 0, 0],            # fast gleich, volle 3D
+                    quer(v_ref, pos[1]),            # gleiche Bewegung, Radialgeschwindigkeit fehlt
+                    quer(v_ref, pos[2]),            # andere Blickrichtung: Perspektive zählt!
+                    v_ref + [0, 40.0, 0]])          # ganz anders
+    abstand, sicher = physik.geschwindigkeitsabstand(pos, vel, [True, False, False, True], v_ref, True)
+    assert abstand[0] == pytest.approx(0.5) and sicher.tolist() == [True, False, False, True]
+    assert abstand[1] == pytest.approx(0, abs=1e-9) and abstand[2] == pytest.approx(0, abs=1e-9)
+    assert abstand[3] > 30
+    _, ohne = physik.geschwindigkeitsabstand(pos, vel, [True] * 4, v_ref, False)
+    assert not ohne.any()                           # fehlt sie beim Bezugsstern: nur Kandidaten
+
+
+def test_mitbeweger_findet_gruppe_und_nicht_den_zufall(tmp_path):
+    from webapp.dienst import QUALITAET_BIT
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    rng = np.random.default_rng(3)
+    n, gruppe = 400, 25
+    df = pd.DataFrame({"source_id": np.arange(1, n + 1, dtype="int64"), "schicht": "nah",
+                       "x": 40 + rng.uniform(-8, 8, n), "y": rng.uniform(-8, 8, n), "z": rng.uniform(-8, 8, n),
+                       "vx": rng.normal(0, 30, n), "vy": rng.normal(0, 30, n), "vz": rng.normal(0, 30, n),
+                       "radial_velocity": 1.0, "zufall": rng.random(n), "fidelity": 1.0})
+    df.loc[:gruppe - 1, ["vx", "vy", "vz"]] = np.array([25.0, -12.0, 4.0]) + rng.normal(0, 0.5, (gruppe, 3))
+    df.loc[:gruppe - 1, ["x", "y", "z"]] = np.array([40.0, 0, 0]) + rng.uniform(-3, 3, (gruppe, 3))
+    k_ = g.kataloge["dr3"]
+    k_.speichere_kachel("nah", 0, bereite_kachel_auf(df.assign(l=0.0, b=0.0, ra=0.0, dec=0.0, parallax=25.0), k["galaxis"]["schichten"][0], 8178.0)
+                        .assign(x=df["x"].astype("float32"), y=df["y"].astype("float32"), z=df["z"].astype("float32"),
+                                vx=df["vx"].astype("float32"), vy=df["vy"].astype("float32"), vz=df["vz"].astype("float32")))
+    r = g.mitbeweger("dr3", 1, 12.0, 3.0)
+    assert r["anzahl"] == gruppe - 1 and {int(t["source_id"]) for t in r["treffer"]} == set(range(2, gruppe + 1))
+    assert r["zufall_erwartet"] < 3 and all(t["sicher"] for t in r["treffer"])
+    assert [t["abstand_pc"] for t in r["treffer"]] == sorted(t["abstand_pc"] for t in r["treffer"])
+    # Fehlmessungen zählen nicht mit
+    k_.speichere_flags(pd.DataFrame({"source_id": [2, 3], "flags": [QUALITAET_BIT] * 2}), {})
+    assert g.mitbeweger("dr3", 1, 12.0, 3.0)["anzahl"] == gruppe - 3
+    with pytest.raises(ValueError):
+        g.mitbeweger("dr3", 1, 9999.0, 3.0)
+    with pytest.raises(KeyError):
+        g.mitbeweger("dr3", 123456789, 10.0, 3.0)
+
+
+def test_api_mitbeweger_in_der_demo(api):
+    _, s = hole_sterne(api, {"bereiche": {"distanz_pc": [None, 60]}})
+    r = api.get(f"/api/galaxis/mitbeweger/{int(s['id'][0])}?quelle=demo").json()
+    assert {"anzahl", "geprueft", "zufall_erwartet", "treffer"} <= set(r) and r["geprueft"] > 0
+    assert api.get(f"/api/galaxis/mitbeweger/{int(s['id'][0])}?quelle=demo&radius=9999").status_code == 422
+    kopf, spalten = hole_sterne(api, {"bereiche": {"distanz_pc": [None, 30]}})
+    assert np.isfinite(spalten["ir_farbe"]).any() and np.isfinite(spalten["fidelity"]).any()
+
+
+def test_katalogabfrage_wird_bei_voruebergehendem_fehler_einmal_wiederholt(tmp_path, konfig, monkeypatch):
+    import duckdb
+    k = Katalog(tmp_path / "k", konfig["galaxis"]["schichten"])
+    k.speichere_kachel("nah", 0, bereite_kachel_auf(bj_kachel(5), schicht(konfig, "nah"), 8178.0))
+    original, aufrufe = k._sql, []
+
+    def einmal_kaputt(*a):
+        aufrufe.append(1)
+        if len(aufrufe) == 1:
+            raise duckdb.Error("don't know what type: ")
+        return original(*a)
+
+    monkeypatch.setattr(k, "_sql", einmal_kaputt)
+    assert len(k.abfrage({}, 0)[0]) == 5
+
+    def immer_kaputt(*a):
+        aufrufe.append(1)
+        raise duckdb.Error("kaputt")
+
+    aufrufe.clear()
+    monkeypatch.setattr(k, "_sql", immer_kaputt)
+    with pytest.raises(duckdb.Error):
+        k.abfrage({}, 0)
+    assert len(aufrufe) == 2                                   # kein endloses Wiederholen

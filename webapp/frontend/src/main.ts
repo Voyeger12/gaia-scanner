@@ -8,12 +8,16 @@ import "./style.css";
 import * as THREE from "three";
 import {
   api, type Kandidat, type KandidatQuelle, type Konfig, type LiveDaten, type Objekt, type Planet,
-  type SternDetails, type SternFeld,
+  kandidatenApi, type Mitbeweger, type SternDetails, type SternFeld,
 } from "./api";
 import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe, sternFarbe } from "./farben";
 import { esc, ganz, jahrText, zahl } from "./format";
 import { richteAnmeldungEin } from "./anmeldung";
 import { GalaxisModus } from "./galaxis";
+import { punktInVieleck } from "./auswahl";
+import { EIGENSCHAFTEN, eigenschaft, farbenFuer, groessenFuer, type Bereich } from "./eigenschaften";
+import { Lasso } from "./lasso";
+import { auswahlTafel, mitbewegerAbschnitt } from "./werkzeuge";
 import { HrDiagramm } from "./hr";
 import { SternKarte, type KameraAnker } from "./karte";
 import { OBJEKT_TITEL, zeigeObjekt, zeigePlanet, zeigeStern } from "./panel";
@@ -42,6 +46,7 @@ export interface Ansicht {
   stern: (id: string) => Promise<SternDetails>;
   live: (id: string) => Promise<LiveDaten>;
   kandidatQuelle: KandidatQuelle;   // damit die Prüfliste den Stern auf dem Server findet
+  mitbeweger: { standard: { radius_pc: number; max_dv_kms: number }; suche: (id: string, radius: number, dv: number) => Promise<Mitbeweger> };
 }
 
 export interface AnsichtOptionen {
@@ -61,8 +66,9 @@ const zustand = {
   ebenen: new Set<string>(["infrarot_ueberschuss", "schnelllaeufer", "hr_sonderlinge", "planeten"]),
   nurMarkierte: false,
   unzuverlaessigAus: false,
-  hrBereich: null as Set<number> | null,
+  hervorgehoben: null as Set<number> | null,      // HR-Rechteck, Lasso oder Mitbeweger
   farbmodus: "stern",
+  groessenmodus: "helligkeit",
   auswahl: -1,
   auswahlToken: 0,
   zeitSpielt: false,
@@ -121,14 +127,9 @@ function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
     liste.push(p);
     zustand.planetenJeStern.set(p.stern_id, liste);
   }
-  // Größe aus der absoluten Helligkeit: hellere Sterne größer (Leuchtkraft^~0.3)
-  const hell = new Float32Array(d.anzahl);
-  for (let i = 0; i < d.anzahl; i++) {
-    const m = d.abs_g[i];
-    hell[i] = Number.isFinite(m) ? Math.min(6, Math.max(0.7, Math.pow(10, -0.12 * (m - 10)))) : 1;
-  }
-  karte.ladeSterne(d, a.radius, berechneFarben(), hell, opt.kamera);
-  zustand.hrBereich = null;
+  karte.ladeSterne(d, a.radius, berechneFarben(), groessenFuer(d, zustand.groessenmodus), opt.kamera);
+  zustand.hervorgehoben = null;
+  karte.zeigeVerbindungen(null);
   $("#hr-reset").classList.add("versteckt");
   aktualisiereMarker();
   hr.setzeDaten(d, (i) => hrFarbe(d.bp_rp[i], d.flags[i]));
@@ -234,24 +235,10 @@ function aktualisiereExport(): void {
 // ------------------------------------------------------------------ Farben & Markierungen
 function berechneFarben(): Float32Array {
   const d = zustand.ansicht!.feld;
-  const f = new Float32Array(d.anzahl * 3);
-  const radius = zustand.ansicht!.radius;
-  for (let i = 0; i < d.anzahl; i++) {
-    let rgb: [number, number, number];
-    switch (zustand.farbmodus) {
-      case "entfernung": rgb = skalenFarbe(Math.log10(1 + d.dist[i]) / Math.log10(1 + radius)); break;
-      case "tempo": {
-        const v = Math.hypot(d.vx[i] || 0, d.vy[i] || 0, d.vz[i] || 0);
-        rgb = skalenFarbe(Math.log10(1 + v) / Math.log10(1 + 250));
-        break;
-      }
-      case "ruwe": rgb = skalenFarbe(((Number.isFinite(d.ruwe[i]) ? d.ruwe[i] : 1) - 0.8) / 2.2); break;
-      default: rgb = sternFarbe(d.bp_rp[i]);
-    }
-    if (d.flags[i] & QUALITAET_BIT) rgb = FARBE_UNZUVERLAESSIG;      // grau: dieser Position nicht trauen
-    f.set(rgb, i * 3);
-  }
-  return f;
+  const { farben, bereich } = farbenFuer(d, zustand.farbmodus);
+  for (let i = 0; i < d.anzahl; i++) if (d.flags[i] & QUALITAET_BIT) farben.set(FARBE_UNZUVERLAESSIG, i * 3);   // grau
+  zeigeLegende(bereich);
+  return farben;
 }
 
 function hrFarbe(bpRp: number, flags: number): string {
@@ -264,20 +251,17 @@ function hrFarbe(bpRp: number, flags: number): string {
   return `rgb(${Math.round(r * 220)},${Math.round(g * 220)},${Math.round(b * 235)})`;
 }
 
-const LEGENDEN: Record<string, [string, string, string]> = {
-  entfernung: ["Entfernung (logarithmisch)", "0 pc", "max."],
-  tempo: ["Geschwindigkeit (3D, rel. zur Sonne)", "0 km/s", "250 km/s"],
-  ruwe: ["RUWE", "0,8", "3,0+"],
-};
-function zeigeLegende(): void {
-  const l = LEGENDEN[zustand.farbmodus];
-  const el = $("#legende");
-  if (!l) {
+function zeigeLegende(bereich: Bereich | null): void {
+  const el = $("#legende"), e = eigenschaft(zustand.farbmodus);
+  if (!e || !bereich) {
     el.innerHTML = `<div class="balken" style="background:linear-gradient(90deg,#9bb0ff,#fff,#ffd27a,#ff8a3c,#ff5a3a)"></div><div class="achse"><span>heiß · blau</span><span>kühl · rot</span></div>`;
     return;
   }
   const stops = Array.from({ length: 6 }, (_, i) => { const [r, g, b] = skalenFarbe(i / 5); return `rgb(${r * 255},${g * 255},${b * 255})`; });
-  el.innerHTML = `<div class="balken" style="background:linear-gradient(90deg,${stops.join(",")})"></div><div class="achse"><span>${l[1]}</span><span>${l[0]}</span><span>${l[2]}</span></div>`;
+  const stellen = Math.abs(bereich.bis) >= 100 ? 0 : 2;
+  el.innerHTML = `<div class="balken" style="background:linear-gradient(90deg,${stops.join(",")})"></div>
+    <div class="achse"><span>${zahl(bereich.von, stellen)} ${e.einheit}</span><span>${e.log ? "logarithmisch" : ""}</span><span>${zahl(bereich.bis, stellen)} ${e.einheit}</span></div>
+    <p class="kleingedruckt">${esc(e.titel)} · dunkelgrau = unbekannt · Skala: 2.–98. Perzentil</p>`;
 }
 
 /** Ringe (welcher Detektor) und Sichtbarkeit (Filter) für jeden Stern berechnen. */
@@ -294,7 +278,7 @@ function aktualisiereMarker(): void {
     else if (zustand.ebenen.has("planeten") && d.planeten[i] > 0) m = MARKER_PLANET;
     marker[i] = m;
     let s = 1;
-    if (zustand.hrBereich) s = zustand.hrBereich.has(i) ? 1 : 0.1;
+    if (zustand.hervorgehoben) s = zustand.hervorgehoben.has(i) ? 1 : 0.1;
     else if (zustand.nurMarkierte) s = m >= 0 ? 1 : 0.1;
     if (zustand.unzuverlaessigAus && d.flags[i] & QUALITAET_BIT) s = 0;
     sicht[i] = s;
@@ -368,6 +352,13 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
       planet: (p) => waehlePlanet(p),
     });
     pruef.imPanel(panel.querySelector<HTMLElement>("#p-pruefung"), d.id[i], details.treffer.length > 0, a.kandidatQuelle);
+    const mb = panel.querySelector<HTMLElement>("#p-mitbeweger");
+    if (mb) mitbewegerAbschnitt(mb, d, i, { standard: a.mitbeweger.standard, suche: (r, dv) => a.mitbeweger.suche(d.id[i], r, dv) }, {
+      hebeHervor, meldung,
+      verbinde: (mitte, andere) => karte.zeigeVerbindungen({ mitte, andere }),
+      waehleStern: (j) => waehleStern(j, true),
+      zeigeOrt: (pos, name) => { const v = new THREE.Vector3(...pos); karte.zeigeOrt(v, name); karte.fliegeZuPunkt(v, Math.max(v.length() * 0.05, 3)); },
+    });
     if (planetName) {
       const p = planeten.find((x) => x.pl_name.toLowerCase() === planetName.toLowerCase());
       if (p) waehlePlanet(p);
@@ -476,12 +467,18 @@ karte.onInteraktion = () => {
 karte.onKameraRuhe = () => { galaxis.kameraRuhe(); };
 hr.onWaehle = (i) => waehleStern(i, true);
 hr.onBereich = (menge) => {
-  zustand.hrBereich = menge && menge.size ? menge : null;
-  $("#hr-reset").classList.toggle("versteckt", !zustand.hrBereich);
-  aktualisiereMarker();
-  if (zustand.hrBereich) meldung(`${ganz(zustand.hrBereich.size)} Sterne im HR-Bereich hervorgehoben.`);
+  hebeHervor(menge && menge.size ? menge : null);
+  if (menge?.size) meldung(`${ganz(menge.size)} Sterne im HR-Bereich hervorgehoben.`);
 };
-$("#hr-reset").addEventListener("click", () => hr.bereichLoeschen());
+/** Eine Gruppe in Karte und HR-Diagramm hervorheben (HR-Rechteck, Lasso, Mitbeweger); null = alles zeigen. */
+function hebeHervor(menge: Set<number> | null): void {
+  zustand.hervorgehoben = menge;
+  if (!menge) karte.zeigeVerbindungen(null);
+  $("#hr-reset").classList.toggle("versteckt", !menge);
+  hr.setzeHervorhebung(menge);
+  aktualisiereMarker();
+}
+$("#hr-reset").addEventListener("click", () => { hr.bereichLoeschen(); hebeHervor(null); });
 $("#hr-klein").addEventListener("click", () => {
   const k = $("#hr-karte").classList.toggle("klein");
   $("#hr-klein").textContent = k ? "+" : "–";
@@ -490,10 +487,39 @@ $("#hr-klein").addEventListener("click", () => {
 // ------------------------------------------------------------------ Darstellung
 $<HTMLInputElement>("#s-unzuverlaessig").addEventListener("change", (e) => { zustand.unzuverlaessigAus = (e.target as HTMLInputElement).checked; aktualisiereMarker(); });
 $<HTMLInputElement>("#nur-markierte").addEventListener("change", (e) => { zustand.nurMarkierte = (e.target as HTMLInputElement).checked; aktualisiereMarker(); });
+$<HTMLSelectElement>("#farbmodus").innerHTML = `<option value="stern">Sternfarbe (wie fürs Auge)</option>`
+  + EIGENSCHAFTEN.map((e) => `<option value="${e.id}">${esc(e.titel)}</option>`).join("");
+$<HTMLSelectElement>("#groessenmodus").innerHTML = `<option value="helligkeit">Leuchtkraft (Standard)</option><option value="gleich">alle gleich groß</option>`
+  + EIGENSCHAFTEN.filter((e) => e.id !== "leuchtkraft").map((e) => `<option value="${e.id}">${esc(e.titel)}</option>`).join("");
 $<HTMLSelectElement>("#farbmodus").addEventListener("change", (e) => {
   zustand.farbmodus = (e.target as HTMLSelectElement).value;
-  zeigeLegende();
-  if (zustand.ansicht) karte.setzeFarben(berechneFarben());
+  if (zustand.ansicht) karte.setzeFarben(berechneFarben()); else zeigeLegende(null);
+});
+$<HTMLSelectElement>("#groessenmodus").addEventListener("change", (e) => {
+  zustand.groessenmodus = (e.target as HTMLSelectElement).value;
+  if (zustand.ansicht) karte.setzeGroessen(groessenFuer(zustand.ansicht.feld, zustand.groessenmodus));
+});
+$<HTMLInputElement>("#s-fokus").addEventListener("change", (e) => karte.setzeFokus((e.target as HTMLInputElement).checked));
+karte.setzeFokus(true);
+const lasso = new Lasso($("#buehne"), $("#lasso-knopf"), (vieleck) => {
+  const a = zustand.ansicht;
+  if (!a) return;
+  const indizes = karte.sterneIm((x, y) => punktInVieleck(x, y, vieleck));
+  if (!indizes.length) { meldung("Im Lasso liegt kein sichtbarer Stern."); return; }
+  schliessePanel();
+  hebeHervor(new Set(indizes));
+  auswahlTafel(oeffnePanel(), a.feld, indizes, {
+    unzuverlaessigBit: QUALITAET_BIT,
+    titelVon: (b) => ({ id: DETEKTOR_REIHE[b], titel: zustand.konfig?.detektoren[DETEKTOR_REIHE[b]]?.titel ?? DETEKTOR_REIHE[b] }),
+    zurPruefliste: async (ids) => {
+      try {
+        const r = await kandidatenApi.hinzufuegen(ids, a.kandidatQuelle);
+        meldung(`${r.neu} neu in der Prüfliste${r.vorhanden ? `, ${r.vorhanden} waren schon drin` : ""}.`);
+        await pruef.laden();
+      } catch (e) { meldung((e as Error).message, true); }
+    },
+    aufheben: () => { hebeHervor(null); schliessePanel(); },
+  });
 });
 $<HTMLInputElement>("#r-helligkeit").addEventListener("input", (e) => karte.setzeHelligkeit(Number((e.target as HTMLInputElement).value)));
 $<HTMLInputElement>("#r-groesse").addEventListener("input", (e) => karte.setzeGroesse(Number((e.target as HTMLInputElement).value)));
@@ -503,7 +529,7 @@ $<HTMLInputElement>("#s-raster").addEventListener("change", (e) => karte.setzeRa
 $<HTMLInputElement>("#s-rotation").addEventListener("change", (e) => karte.setzeAutoRotation((e.target as HTMLInputElement).checked));
 karte.setzeGroesse(1.1);
 karte.setzeAutoRotation(true);
-zeigeLegende();
+zeigeLegende(null);
 
 // ------------------------------------------------------------------ Zeitachse
 // Zwei Modi:
@@ -626,6 +652,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (!$("#anmeldung").classList.contains("versteckt")) $("#anmeldung").classList.add("versteckt");
     else if (!hilfe.classList.contains("versteckt")) hilfe.classList.add("versteckt");
+    else if (lasso.aktiv) lasso.schalte(false);
     else if (imFeld) (e.target as HTMLElement).blur();
     else schliessePanel();
     return;
@@ -635,6 +662,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === " " && zustand.ansicht) { e.preventDefault(); spielen(!zustand.zeitSpielt); }
   else if (e.key.toLowerCase() === "r" && zustand.ansicht) galaxis.startansicht();
   else if (e.key.toLowerCase() === "h") hilfe.classList.toggle("versteckt");
+  else if (e.key.toLowerCase() === "l" && zustand.ansicht) lasso.schalte(!lasso.aktiv);
 });
 
 // ------------------------------------------------------------------ HUD über der Karte

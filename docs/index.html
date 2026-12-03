@@ -99,6 +99,7 @@
     <div class="zelle"><b>Vier Detektoren</b><span>Infrarot-Überschuss (WISE), unsichtbare Begleiter (RUWE), Schnellläufer, HR-Diagramm-Sonderlinge – jeweils mit natürlicher Erklärung.</span></div>
     <div class="zelle"><b>Kandidaten-Prüfung</b><span>SIMBAD-Typ, ausgedehnte WISE-Quelle, mehrdeutige Zuordnung, Signalstärke, helle Nachbarn, Gaia-Klassifikation, 2MASS-Gegenprobe – plus Status und Notizen.</span></div>
     <div class="zelle"><b>Kosmische Zeitachse</b><span>±300 000 Jahre geradlinig oder ±1 Mrd. Jahre im Bahnmodell; Kamera mitfliegen, mitdrehen (Video) oder fest.</span></div>
+    <div class="zelle"><b>Stern-Werkzeuge</b><span>Mitbeweger finden (mit Zufalls-Kontrollprobe), Lasso-Auswahl mit HR-Diagramm und CSV, freies Einfärben, Fokus unter der Maus.</span></div>
     <div class="zelle"><b>Echte Objektkataloge</b><span>~7 000 Sternhaufen, Kugelsternhaufen, Spiralarm-Maser, ~2 500 Pulsare, ~4 800 Planetensysteme – anklickbar.</span></div>
   </div>
 
@@ -115,7 +116,7 @@
     <div class="zelle"><b>GPU-Color-Picking</b><span>21×21-Pixel-Ausschnitt per <code>setViewOffset</code>, ID = <code>gl_VertexID</code> als 24-Bit-Farbe, ein <code>readPixels</code>. Gemessen: 0,34 ms statt 2,89 ms bei 226 000 Sternen, Aufwand nahezu konstant.</span></div>
     <div class="zelle"><b>Belichtung &amp; Tone Mapping</b><span>Bildschirm-Raster, Leuchtfläche je Zelle aus einer Stichprobe, 97-%-Quantil → Helligkeit pro Stern; Khronos-PBR-Neutral erhält die Farbe in dichten Gebieten. Detektor-Ringe als eigener Durchgang auf denselben GPU-Puffern.</span></div>
     <div class="zelle"><b>Kamera-Anker</b><span>Für Videos: Die Kamera dreht mit dem Umlauf um das Zentrum mit, der Anker steht still im Bild; eigene Kamerabewegungen bleiben als Versatz erhalten.</span></div>
-    <div class="zelle"><b>Qualität</b><span>126 pytest- + 12 Vitest-Tests (Physik-Invarianten, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
+    <div class="zelle"><b>Qualität</b><span>130 pytest- + 20 Vitest-Tests (Physik-Invarianten, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
   </div>
   <p class="hinweis" style="margin-top:12px">Ausführlich mit Architektur-Diagramm: <a href="https://github.com/Voyeger12/gaia-scanner#technischer-deep-dive">Technischer Deep Dive im README</a>.</p>
 

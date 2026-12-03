@@ -14,7 +14,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GpuPicker, PICK_FRAGMENT } from "./picking";
 import { fuehreNach, winkelUm } from "./kamera";
-import { korrigiere, mindestGroesse, NAEHE_MAX, NAEHE_MIN, naehere, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
+import { fokusAnteil, korrigiere, mindestGroesse, NAEHE_MAX, NAEHE_MIN, naehere, sterneImKreis, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { Objekt, Planet, SternFeld } from "./api";
@@ -33,6 +33,9 @@ export interface Bahnmodell {
   r0: number;                          // pc
   skalenlaenge: number;                // pc
 }
+/** Ende einer Verbindungslinie: geladener Stern (index) oder feste Position. */
+export interface Linienpunkt { index: number | null; pos: [number, number, number] }
+
 export type ZeitModus = "nah" | "kosmisch";
 /**
  * Was die Kamera bei laufender Zeit tut:
@@ -60,6 +63,11 @@ const STERN_VERTEX = /* glsl */ `
   uniform float uRingPx;      // Mindestgröße markierter Sterne (Ring), siehe belichtung.ringDarstellung
   uniform float uPixelRatio;
   uniform float uMinPx;       // Mindestgröße eines Sterns (siehe belichtung.mindestGroesse)
+  uniform float uFokusPx;     // Radius des Fokus unter der Maus in Gerätepixeln (0 = aus)
+  uniform vec2 uMaus;         // Mausposition in Gerätepixeln (Ursprung unten links)
+  uniform vec2 uAufloesung;   // Bildgröße in Gerätepixeln
+  uniform float uFokusAnteil; // in dichten Feldern nur ein Teil der Sterne (sonst weißer Fleck)
+  varying float vFokus;
   uniform float uGroesse;     // Regler "Sterngröße"
   uniform float uRef;         // Bezugsabstand (wächst mit dem Kamera-Abstand)
   uniform float uModus;       // 0 = "nah" (geradlinig, Ruhesystem der Sonne), 1 = "kosmisch" (Bahnmodell)
@@ -97,6 +105,15 @@ const STERN_VERTEX = /* glsl */ `
     float kern = max(aHell * uGroesse * clamp(uRef / abstand, ${NAEHE_MIN.toFixed(2)}, ${NAEHE_MAX.toFixed(2)}), uMinPx);
     float gesamt = kern * 2.4;
     if (aMarker >= 0.0) gesamt = max(gesamt, uRingPx);
+    // Fokus: Sterne rund um den Mauszeiger werden größer und bekommen einen feinen Ring
+    vFokus = 0.0;
+    bool ausgewaehlt = fract(float(gl_VertexID) * 0.6180339887) <= uFokusAnteil;    // feste Auswahl, flimmert nicht
+    if (uFokusPx > 0.0 && gl_Position.w > 0.0 && aSicht >= 0.5 && ausgewaehlt) {
+      vec2 schirm = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * uAufloesung;
+      vFokus = 1.0 - smoothstep(0.55 * uFokusPx, uFokusPx, distance(schirm, uMaus));
+      kern = mix(kern, max(kern, 3.2), vFokus);
+      gesamt = mix(gesamt, max(gesamt, 12.0), vFokus);
+    }
     vKern = kern / gesamt;
     vFarbe = aFarbe; vMarker = aMarker; vSicht = aSicht;
     gl_PointSize = gesamt * uPixelRatio;
@@ -113,6 +130,7 @@ const PICK_VERTEX = STERN_VERTEX
 
 const STERN_FRAGMENT = /* glsl */ `
   uniform float uHell;        // Helligkeit der Sterne (Belichtungsautomatik, siehe belichtung.ts)
+  varying float vFokus;
   varying vec3 vFarbe;
   varying float vMarker;
   varying float vKern;
@@ -125,6 +143,11 @@ const STERN_FRAGMENT = /* glsl */ `
     float glow = exp(-r * r * 10.0) * 0.10;            // kleiner Schein (sonst Nebel bei vielen Sternen)
     vec3 farbe = (vFarbe * (kern * 1.1 + glow) + vec3(pow(kern, 4.0) * 0.3)) * uHell;
     float alpha = clamp(kern * 0.85 + glow, 0.0, 1.0) * uHell;
+    if (vFokus > 0.0) {
+      float kreis = smoothstep(0.13, 0.0, abs(r - 0.78));
+      farbe += (vFarbe * kern * 0.45 + vec3(0.45, 0.75, 0.85) * kreis * 0.45) * vFokus;
+      alpha = max(alpha, (kern * 0.8 + kreis * 0.6) * vFokus);
+    }
     gl_FragColor = vec4(farbe * vSicht, alpha * vSicht);
   }`;
 
@@ -363,6 +386,8 @@ export class SternKarte {
   private belichtungZeit = 0;
   private belichtungSofort = true;
   private ringZiel = { pixel: 15, deckkraft: 0.9 };
+  private verbindungen: { linien: THREE.LineSegments; mitte: Linienpunkt; andere: Linienpunkt[] } | null = null;
+  private verbindungsZeit = 0;
   private minZiel = 1.1;     // nach dem Laden: Zielwert direkt setzen (kein weißes Aufblitzen)
   private anzahl = 0;
   private radius = 60;
@@ -436,7 +461,8 @@ export class SternKarte {
       vertexShader: STERN_VERTEX, fragmentShader: STERN_FRAGMENT,
       uniforms: {
         uZeit: { value: 0 }, uPixelRatio: { value: this.renderer.getPixelRatio() },
-        uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 }, uMinPx: { value: 1.1 }, uRingPx: { value: 15 }, uRingDeckkraft: { value: 0.9 },
+        uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 }, uMinPx: { value: 1.1 },
+        uFokusPx: { value: 0 }, uFokusAnteil: { value: 1 }, uMaus: { value: new THREE.Vector2(-1e6, -1e6) }, uAufloesung: { value: new THREE.Vector2(1, 1) }, uRingPx: { value: 15 }, uRingDeckkraft: { value: 0.9 },
         uModus: { value: 0 }, uZeitMyr: { value: 0 }, uSgra: { value: new THREE.Vector3(8178, -8, -6.6) },
         uMarkerFarben: { value: Array.from({ length: 6 }, () => new THREE.Color()) },
       },
@@ -449,7 +475,8 @@ export class SternKarte {
         vertexShader: STERN_VERTEX, fragmentShader: RING_FRAGMENT,
         uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
           uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uMarkerFarben: u.uMarkerFarben,
-          uRingPx: u.uRingPx, uMinPx: u.uMinPx, uRingDeckkraft: u.uRingDeckkraft },
+          uRingPx: u.uRingPx, uMinPx: u.uMinPx, uRingDeckkraft: u.uRingDeckkraft,
+          uFokusPx: { value: 0 }, uFokusAnteil: u.uFokusAnteil, uMaus: u.uMaus, uAufloesung: u.uAufloesung },
         transparent: true, depthWrite: false, depthTest: false, blending: THREE.NormalBlending,
       });
     }
@@ -459,7 +486,8 @@ export class SternKarte {
       this.picker = new GpuPicker(this.renderer, new THREE.ShaderMaterial({
         vertexShader: PICK_VERTEX, fragmentShader: PICK_FRAGMENT,
         uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
-          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uRingPx: u.uRingPx, uMinPx: u.uMinPx },
+          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uRingPx: u.uRingPx, uMinPx: u.uMinPx,
+          uFokusPx: { value: 0 }, uFokusAnteil: u.uFokusAnteil, uMaus: u.uMaus, uAufloesung: u.uAufloesung },
         depthTest: true, depthWrite: true, blending: THREE.NoBlending,
       }));
     } catch (fehler) {
@@ -792,6 +820,93 @@ export class SternKarte {
     a.needsUpdate = true;
   }
 
+  /** Größe je Stern neu setzen (Werkzeug "Größe nach …"). */
+  setzeGroessen(groessen: Float32Array): void {
+    if (!this.punkte || groessen.length !== this.anzahl) return;
+    const a = this.punkte.geometry.getAttribute("aHell") as THREE.BufferAttribute;
+    (a.array as Float32Array).set(groessen);
+    this.hell = a.array as Float32Array;
+    a.needsUpdate = true;
+    this.belichtungZeit = 0;
+  }
+
+  /** Fokus unter der Maus ein-/ausschalten (Radius in CSS-Pixeln). */
+  setzeFokus(an: boolean, radiusPx = 70): void {
+    this.material.uniforms.uFokusPx.value = an ? radiusPx * this.renderer.getPixelRatio() : 0;
+  }
+
+  private setzeMaus(clientX: number, clientY: number): void {
+    const r = this.renderer.domElement.getBoundingClientRect(), pr = this.renderer.getPixelRatio();
+    (this.material.uniforms.uMaus.value as THREE.Vector2).set((clientX - r.left) * pr, (r.height - (clientY - r.top)) * pr);
+    (this.material.uniforms.uAufloesung.value as THREE.Vector2).set(r.width * pr, r.height * pr);
+    const u = this.material.uniforms;
+    if (u.uFokusPx.value > 0 && this.anzahl) {
+      this.kamera.updateMatrixWorld();
+      u.uFokusAnteil.value = fokusAnteil(sterneImKreis(this.belichtungsEingabe(), clientX - r.left, clientY - r.top, u.uFokusPx.value / pr));
+    }
+  }
+
+  /** Alles, was die Schätzungen über das Bild brauchen. */
+  private belichtungsEingabe() {
+    const u = this.material.uniforms;
+    return {
+      pos: this.pos, hell: this.hell, sicht: this.sicht, marker: this.marker, anzahl: this.anzahl, kamera: this.kamera,
+      uRef: u.uRef.value, uGroesse: u.uGroesse.value, pixelRatio: u.uPixelRatio.value,
+      breite: this.behaelter.clientWidth, hoehe: this.behaelter.clientHeight,
+      ort: this.zeitJahre !== 0 ? (i: number, ziel: THREE.Vector3) => this.positionVon(i, ziel) : undefined,
+    };
+  }
+
+  /** Alle sichtbaren Sterne, deren Bildpunkt (CSS-Pixel) die Bedingung erfüllt – für das Lasso. */
+  sterneIm(enthalten: (x: number, y: number) => boolean): number[] {
+    const breite = this.renderer.domElement.clientWidth, hoehe = this.renderer.domElement.clientHeight;
+    this.kamera.updateMatrixWorld();
+    const m = new THREE.Matrix4().multiplyMatrices(this.kamera.projectionMatrix, this.kamera.matrixWorldInverse).elements;
+    const p = new THREE.Vector3(), gefunden: number[] = [];
+    for (let i = 0; i < this.anzahl; i++) {
+      if (this.sicht[i] < 0.5) continue;
+      this.positionVon(i, p);
+      const w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+      if (w <= 0) continue;
+      const x = ((m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]) / w + 1) * breite / 2;
+      const y = (1 - (m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]) / w) * hoehe / 2;
+      if (x >= 0 && y >= 0 && x <= breite && y <= hoehe && enthalten(x, y)) gefunden.push(i);
+    }
+    return gefunden;
+  }
+
+  /** Linien von einem Stern zu anderen (Mitbeweger). null = entfernen. Läuft mit der Zeitachse mit. */
+  zeigeVerbindungen(v: { mitte: Linienpunkt; andere: Linienpunkt[] } | null): void {
+    if (this.verbindungen) {
+      this.szene.remove(this.verbindungen.linien);
+      this.verbindungen.linien.geometry.dispose();
+      this.verbindungen = null;
+    }
+    if (!v || !v.andere.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(v.andere.length * 6), 3));
+    const linien = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x5ec8e5, transparent: true, opacity: 0.55, depthTest: false }));
+    linien.frustumCulled = false;
+    linien.renderOrder = 8;
+    this.szene.add(linien);
+    this.verbindungen = { linien, ...v };
+    this.fuehreVerbindungenNach();
+  }
+
+  private fuehreVerbindungenNach(): void {
+    const v = this.verbindungen;
+    if (!v) return;
+    const a = v.linien.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const ort = (q: Linienpunkt) => (q.index !== null && q.index < this.anzahl ? this.positionVon(q.index) : new THREE.Vector3(...q.pos));
+    const start = ort(v.mitte);
+    v.andere.forEach((q, n) => {
+      const ende = ort(q);
+      a.setXYZ(2 * n, start.x, start.y, start.z);
+      a.setXYZ(2 * n + 1, ende.x, ende.y, ende.z);
+    });
+    a.needsUpdate = true;
+  }
+
   setzeMarker(marker: Float32Array, sicht: Float32Array): void {
     if (!this.punkte) return;
     this.marker.set(marker); this.sicht.set(sicht);
@@ -1011,6 +1126,7 @@ export class SternKarte {
     });
     el.addEventListener("pointermove", (e) => {
       letzte = { x: e.clientX, y: e.clientY };
+      this.setzeMaus(e.clientX, e.clientY);
       if (geplant || e.buttons) return;
       geplant = true;
       requestAnimationFrame(() => {
@@ -1025,6 +1141,7 @@ export class SternKarte {
       });
     });
     el.addEventListener("pointerleave", () => {
+      (this.material.uniforms.uMaus.value as THREE.Vector2).set(-1e6, -1e6);
       this.hover = -1; this.hoverRing.visible = false;
       this.onHover(-1, 0, 0); this.onHoverPlanet(null, 0, 0); this.onHoverObjekt(null, 0, 0);
     });
@@ -1127,12 +1244,7 @@ export class SternKarte {
     if (jetzt - this.belichtungZeit > 250 && this.anzahl) {
       this.belichtungZeit = jetzt;
       this.kamera.updateMatrixWorld();
-      const bedeckung = schaetzeBedeckung({
-        pos: this.pos, hell: this.hell, sicht: this.sicht, marker: this.marker, anzahl: this.anzahl, kamera: this.kamera,
-        uRef: u.uRef.value, uGroesse: u.uGroesse.value, pixelRatio: u.uPixelRatio.value,
-        breite: this.behaelter.clientWidth, hoehe: this.behaelter.clientHeight,
-        ort: this.zeitJahre !== 0 ? (i, ziel) => this.positionVon(i, ziel) : undefined,
-      });
+      const bedeckung = schaetzeBedeckung(this.belichtungsEingabe());
       this.belichtungZiel = korrigiere(zielHelligkeit(bedeckung.sterne), this.belichtungKorrektur);
       this.ringZiel = ringDarstellung(bedeckung.ringe);
       this.minZiel = mindestGroesse(bedeckung.sterne);
@@ -1175,6 +1287,7 @@ export class SternKarte {
     this.objektMaterial.uniforms.uRef.value = Math.max(abstand * 0.2, 0.05);
     this.himmel.position.copy(this.kamera.position);
     this.regleBelichtung(jetzt, dt);
+    if (this.verbindungen && this.verbindungsZeit !== this.zeitJahre) { this.verbindungsZeit = this.zeitJahre; this.fuehreVerbindungenNach(); }
 
     // Kosmische Zeitachse: Sonne wandert um das Zentrum; Objektkataloge haben keine
     // Geschwindigkeiten -> ab 1 Mio. Jahren ausblenden (sie würden sonst falsch stehen bleiben)

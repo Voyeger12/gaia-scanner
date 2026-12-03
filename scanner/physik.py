@@ -291,3 +291,46 @@ def partner_im_umkreis(ra, dec, kat_ra, kat_dec, radius_bogensek: float) -> tupl
     drin = abstand <= radius_bogensek
     reihenfolge = np.argsort(abstand[drin])
     return kandidaten[drin][reihenfolge], abstand[drin][reihenfolge]
+
+
+# ---------------------------------------------------------------- Mitbeweger
+def _querkomponente(v: np.ndarray, richtung: np.ndarray) -> np.ndarray:
+    """Anteil der Geschwindigkeit quer zur Blickrichtung (Radialanteil abziehen)."""
+    return v - np.sum(v * richtung, axis=-1, keepdims=True) * richtung
+
+
+def geschwindigkeitsabstand(pos: np.ndarray, vel: np.ndarray, rv_bekannt: np.ndarray,
+                            v_ref: np.ndarray, ref_rv_bekannt: bool) -> tuple[np.ndarray, np.ndarray]:
+    """Wie stark weicht jeder Stern von der Bewegung eines Bezugssterns ab (km/s)?
+
+    pos, vel : (n, 3) sonnenzentriert; vel enthält ohne Radialgeschwindigkeit nur die Querbewegung
+    v_ref    : Geschwindigkeit des Bezugssterns
+    Rückgabe : (Abstand, sicher) – sicher = beide Radialgeschwindigkeiten bekannt, voller 3D-Vergleich.
+
+    Fehlt eine Radialgeschwindigkeit, wird nur quer zur Blickrichtung verglichen: Man legt die
+    Bezugsbewegung auf die Himmelsebene des anderen Sterns (Perspektive!) und vergleicht dort.
+    """
+    pos = np.atleast_2d(np.asarray(pos, float))
+    vel = np.nan_to_num(np.atleast_2d(np.asarray(vel, float)))
+    v_ref = np.nan_to_num(np.asarray(v_ref, float))
+    richtung = pos / np.maximum(np.linalg.norm(pos, axis=1, keepdims=True), 1e-12)
+    sicher = np.asarray(rv_bekannt, bool) & bool(ref_rv_bekannt)
+    voll = np.linalg.norm(vel - v_ref, axis=1)
+    quer = np.linalg.norm(_querkomponente(vel, richtung) - _querkomponente(np.broadcast_to(v_ref, vel.shape), richtung), axis=1)
+    return np.where(sicher, voll, quer), sicher
+
+
+def zufalls_mitbeweger(pos, vel, rv_bekannt, v_ref, ref_rv_bekannt: bool, max_dv: float) -> float:
+    """Kontrollprobe: Wie viele Sterne träfen eine ERFUNDENE Bewegung zufällig?
+
+    Dieselbe Suche mit einer um 4·max_dv verschobenen Bezugsgeschwindigkeit (sechs Richtungen),
+    Mittelwert. Sind die echten Treffer nicht deutlich mehr, ist die "Gruppe" wahrscheinlich Zufall.
+    """
+    zahlen = []
+    for achse in range(3):
+        for vorzeichen in (-1.0, 1.0):
+            verschoben = np.nan_to_num(np.asarray(v_ref, float)).copy()
+            verschoben[achse] += vorzeichen * 4.0 * max_dv
+            abstand, _ = geschwindigkeitsabstand(pos, vel, rv_bekannt, verschoben, ref_rv_bekannt)
+            zahlen.append(int((abstand <= max_dv).sum()))
+    return float(np.mean(zahlen))

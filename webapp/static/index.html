@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="/assets/index-CTm6xSRZ.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-D8W-rN0u.css">
+  <script type="module" crossorigin src="/assets/index-DualCZwT.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-BEiVVgEs.css">
 </head>
 <body>
 <!--
@@ -114,12 +114,10 @@
       <label class="schalter"><input id="nur-markierte" type="checkbox" /><span></span>Nur markierte Sterne zeigen</label>
 
       <h3 class="abschnitt-titel"><i>B</i>Einfärben nach</h3>
-      <select id="farbmodus">
-        <option value="stern">Sternfarbe (BP−RP)</option>
-        <option value="entfernung">Entfernung</option>
-        <option value="tempo">Geschwindigkeit</option>
-        <option value="ruwe">RUWE</option>
-      </select>
+      <label class="feld-label" for="farbmodus">Farbe zeigt</label>
+      <select id="farbmodus"></select>
+      <label class="feld-label" for="groessenmodus">Größe zeigt</label>
+      <select id="groessenmodus"></select>
       <div id="legende" class="legende"></div>
 
       <h3 class="abschnitt-titel"><i>C</i>Darstellung</h3>
@@ -129,6 +127,7 @@
       <label class="regler">Milchstraße<input id="r-milchstrasse" type="range" min="0" max="1.5" step="0.05" value="0.35" /></label>
       <label class="schalter"><input id="s-raster" type="checkbox" checked /><span></span>Entfernungsringe</label>
       <label class="schalter"><input id="s-rotation" type="checkbox" checked /><span></span>Automatisch drehen</label>
+      <label class="schalter" title="Sterne rund um den Mauszeiger werden größer und einzeln erkennbar"><input id="s-fokus" type="checkbox" checked /><span></span>Fokus unter der Maus</label>
       <label class="schalter" title="Sterne mit unglaubwürdiger Messung (grau) ganz ausblenden"><input id="s-unzuverlaessig" type="checkbox" /><span></span>Unzuverlässige Messungen ausblenden</label>
     </section>
 
@@ -176,6 +175,7 @@
   <!-- ===== Karte mit HUD ===== -->
   <main id="buehne">
     <div id="karte"></div>
+    <button id="lasso-knopf" class="knopf" title="Eine Sterngruppe frei umkreisen (Taste L)">◌ Lasso</button>
     <div id="hud" aria-hidden="true">
       <span class="ecke lo"></span><span class="ecke ro"></span><span class="ecke lu"></span><span class="ecke ru"></span>
       <div class="hud-fadenkreuz"></div>
@@ -303,6 +303,7 @@
         <div><kbd>/</kbd> Suche</div>
         <div><kbd>Leertaste</kbd> Zeitachse abspielen</div>
         <div><kbd>R</kbd> Ansicht zurücksetzen</div>
+        <div><kbd>L</kbd> Lasso: Gruppe umkreisen</div>
         <div><kbd>Esc</kbd> Auswahl aufheben</div>
       </div>
       <h2>Was man sieht</h2>

@@ -499,8 +499,16 @@ $<HTMLSelectElement>("#groessenmodus").addEventListener("change", (e) => {
   zustand.groessenmodus = (e.target as HTMLSelectElement).value;
   if (zustand.ansicht) karte.setzeGroessen(groessenFuer(zustand.ansicht.feld, zustand.groessenmodus));
 });
-$<HTMLInputElement>("#s-fokus").addEventListener("change", (e) => karte.setzeFokus((e.target as HTMLInputElement).checked));
-karte.setzeFokus(true);
+// Fokus-Lupe: zuschaltbar. Ohne sie bleibt der einfache Klick auf einen Stern die Auswahl (wie immer).
+let fokusAn = false;
+function schalteFokus(an: boolean): void {
+  fokusAn = an;
+  karte.setzeFokus(an);
+  const knopf = $("#fokus-knopf");
+  knopf.classList.toggle("aktiv", an);
+  knopf.setAttribute("aria-pressed", String(an));
+}
+$("#fokus-knopf").addEventListener("click", () => schalteFokus(!fokusAn));
 const lasso = new Lasso($("#buehne"), $("#lasso-knopf"), (vieleck) => {
   const a = zustand.ansicht;
   if (!a) return;
@@ -653,6 +661,7 @@ document.addEventListener("keydown", (e) => {
     if (!$("#anmeldung").classList.contains("versteckt")) $("#anmeldung").classList.add("versteckt");
     else if (!hilfe.classList.contains("versteckt")) hilfe.classList.add("versteckt");
     else if (lasso.aktiv) lasso.schalte(false);
+    else if (fokusAn) schalteFokus(false);
     else if (imFeld) (e.target as HTMLElement).blur();
     else schliessePanel();
     return;
@@ -663,6 +672,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key.toLowerCase() === "r" && zustand.ansicht) galaxis.startansicht();
   else if (e.key.toLowerCase() === "h") hilfe.classList.toggle("versteckt");
   else if (e.key.toLowerCase() === "l" && zustand.ansicht) lasso.schalte(!lasso.aktiv);
+  else if (e.key.toLowerCase() === "f" && zustand.ansicht) schalteFokus(!fokusAn);
 });
 
 // ------------------------------------------------------------------ HUD über der Karte

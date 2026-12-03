@@ -212,7 +212,7 @@ flowchart LR
 - **Mitbeweger:** Sterne im Umkreis mit (fast) gleicher Geschwindigkeit – mit Perspektiv-Korrektur, wenn die Radialgeschwindigkeit fehlt („Kandidat“ statt „bestätigt“), und einer **Kontrollprobe**, wie viele Treffer durch Zufall zu erwarten wären. An echten DR3-Daten: zum Hyaden-Stern HD 25825 **132 Mitbeweger bei ~1,3 zufällig erwarteten** – die Hyaden, per Klick wiedergefunden.
 - **Lasso:** Gruppe in der 3D-Karte umkreisen (331 000 Sterne in ~0,5 s), Hervorhebung im HR-Diagramm, Kennzahlen, CSV-Export, Übernahme in die Prüfliste.
 - **Freies Einfärben:** Farbe und Größe nach Entfernung, Tempo, Leuchtkraft, Farbindex, Infrarot (W1−W3), Höhe, RUWE oder Vertrauen; Skala über das 2.–98. Perzentil.
-- **Fokus unter der Maus:** Sterne rund um den Zeiger werden direkt im Vertex-Shader hervorgehoben; in dichten Feldern nur eine feste Auswahl.
+- **Fokus-Lupe** (zuschaltbar, Taste F): Sterne rund um den Zeiger werden direkt im Vertex-Shader hervorgehoben; in dichten Feldern nur eine feste Auswahl. Standard bleibt der Einzelklick.
 
 **Automatische Falsch-Positiv-Prüfung** (`scanner/pruefung.py`), getrennt von der menschlichen Entscheidung gespeichert (SQLite):
 
@@ -339,7 +339,7 @@ Caches, Kataloge, Prüfliste und Zugangsdaten landen lokal in `daten/` bzw. `zug
 4. **Empfohlen: Archiv-Konto.** Ohne Anmeldung teilen sich alle eine Warteschlange (Fehler 429). Kostenlos: [ESA Cosmos](https://www.cosmos.esa.int/web/gaia-users/register), dann oben rechts **Anmelden**.
 5. **Kandidaten prüfen:** Treffer anklicken → *Zur Prüfliste* oder Reiter **Prüfung** → *IR übernehmen* → *Prüfen*.
 
-**Bedienung:** Reiter *Ebenen* → Regler **Helligkeit** (z. B. +3, um bei der kosmischen Zeitachse die Scheibe zu sehen) · linke Maustaste drehen · rechte verschieben · Mausrad zoomen · Klick = Details · Doppelklick = hinfliegen · `/` Suche · `Leertaste` Zeitachse · `R` zurücksetzen · `Esc` Auswahl aufheben.
+**Bedienung:** Reiter *Ebenen* → Regler **Helligkeit** (z. B. +3, um bei der kosmischen Zeitachse die Scheibe zu sehen) · linke Maustaste drehen · rechte verschieben · Mausrad zoomen · Klick = Details · Doppelklick = hinfliegen · `/` Suche · `Leertaste` Zeitachse · `F` Fokus-Lupe · `L` Lasso · `R` zurücksetzen · `Esc` Auswahl aufheben.
 **Teilbare Ansichten:** `http://127.0.0.1:8000/?quelle=demo&zentrum=sgra&zeitmodus=kosmisch&zeit=250000000` (Parameter: `quelle`, `zentrum`, `demo=1`, `suche`, `reiter`, `zeitmodus`, `zeit`, `drehen=0`, `panel=0`).
 
 ---

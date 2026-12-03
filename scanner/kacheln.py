@@ -28,6 +28,36 @@ def kachel_bereich(stufe: int, kachel: int) -> tuple[int, int]:
     return kachel * faktor, (kachel + 1) * faktor - 1
 
 
+# Die 12 HEALPix-Grundfelder: 0-3 Nordhimmel, 4-7 Äquator, 8-11 Südhimmel. In dieser Folge
+# liegen aufeinanderfolgende Felder möglichst weit auseinander.
+_GRUNDFELDER_VERTEILT = [0, 6, 8, 2, 4, 10, 1, 7, 9, 3, 5, 11]
+
+
+def lade_reihenfolge(stufe: int, art: str = "verteilt") -> list[int]:
+    """In welcher Reihenfolge die Kacheln geladen werden (alle genau einmal).
+
+    "nummer"   : 0, 1, 2, … – eine Himmelsgegend nach der anderen wird lückenlos fertig
+    "verteilt" : quer über den Himmel – früh ist überall etwas da, die Lücken füllen sich
+
+    Kachelnummer = Grundfeld · 4^Stufe + Teilfeld. Beim Teilfeld werden die Ziffern zur Basis 4
+    umgedreht: So wechselt zuerst das grobe Viertel, dann das feinere.
+    """
+    gesamt = anzahl_kacheln(stufe)
+    if art == "nummer":
+        return list(range(gesamt))
+    if art != "verteilt":
+        raise ValueError(f"Unbekannte Lade-Reihenfolge '{art}' (verteilt oder nummer).")
+    je_feld = 4 ** stufe
+
+    def umgedreht(n: int) -> int:
+        ergebnis = 0
+        for _ in range(stufe):
+            ergebnis, n = ergebnis * 4 + n % 4, n // 4
+        return ergebnis
+
+    return [feld * je_feld + umgedreht(i) for i in range(je_feld) for feld in _GRUNDFELDER_VERTEILT]
+
+
 def kachel_von(source_id: int, stufe: int) -> int:
     """In welcher Kachel liegt dieser Stern?"""
     return int(source_id) // (STUFE_12_FAKTOR * 4 ** (12 - stufe))

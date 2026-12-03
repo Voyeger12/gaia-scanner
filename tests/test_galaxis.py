@@ -563,3 +563,98 @@ def test_planetenzahl_mit_19_stelligen_ids_exakt():
     assert werte_je_id(spalte, {a: 3}).tolist() == [3, 0, 0]
     assert werte_je_id(spalte, {b: 2, a: 3, 5: 1}).tolist() == [3, 2, 0]
     assert werte_je_id(spalte, {}).tolist() == [0, 0, 0]
+
+
+# ---------------------------------------------------------------- Lade-Reihenfolge
+def test_verteilte_reihenfolge_deckt_den_himmel_frueh_ab():
+    r = kacheln.lade_reihenfolge(2, "verteilt")
+    assert sorted(r) == list(range(192))                              # jede Kachel genau einmal
+    assert {k // 16 for k in r[:12]} == set(range(12))                # nach 12 Kacheln: alle Grundfelder
+    assert {(k // 16, (k % 16) // 4) for k in r[:48]} == {(f, v) for f in range(12) for v in range(4)}
+    assert kacheln.lade_reihenfolge(2, "nummer") == list(range(192))
+    assert sorted(kacheln.lade_reihenfolge(0)) == list(range(12))
+    with pytest.raises(ValueError):
+        kacheln.lade_reihenfolge(2, "zufall")
+
+
+def test_download_laedt_verteilt_und_ueberspringt_vorhandene(tmp_path, monkeypatch):
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=1))      # 48 Kacheln
+    k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]
+    g = GalaxisDienst(k)
+    g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(bj_kachel(3), k["galaxis"]["schichten"][0], 8178.0))
+    geladen = []
+    original = g.kataloge["dr3"].speichere_kachel
+    monkeypatch.setattr(g.kataloge["dr3"], "speichere_kachel", lambda s, nr, df: (geladen.append(nr), original(s, nr, df))[1])
+    monkeypatch.setattr(archiv, "lade_kachel", lambda adql, **kw: bj_kachel(3))
+    g.starte_download("dr3")
+    warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"), max_s=120)
+    assert g.downloads["dr3"].status == "fertig"
+    assert geladen == [n for n in kacheln.lade_reihenfolge(1) if n != 0]   # Kachel 0 war schon da
+
+
+# ---------------------------------------------------------------- Wächter: Archiv antwortet nicht
+class HaengendesArchiv:
+    """Ahmt eine Netzverbindung ohne Zeitlimit nach: get_phase kehrt nie zurück."""
+
+    def __init__(self, haengt_bei="phase"):
+        import threading
+        self.haengt_bei, self.nie, self.abbrueche = haengt_bei, threading.Event(), []
+        archiv_ersatz = self
+
+        class Verbindung:
+            def execute_tappost(self, subcontext, data):
+                archiv_ersatz.abbrueche.append(data)
+
+        class Auftrag:
+            jobid, connHandler = "1", Verbindung()
+
+            def get_phase(self, update=False):
+                if archiv_ersatz.haengt_bei == "phase":
+                    archiv_ersatz.nie.wait()
+                return "COMPLETED"
+
+            def get_results(self):
+                archiv_ersatz.nie.wait()
+
+        self.auftrag = Auftrag()
+
+    def launch_job_async(self, adql, background=False):
+        return self.auftrag
+
+    def remove_jobs(self, ids):
+        pass
+
+
+@pytest.mark.parametrize("haengt_bei", ["phase", "ergebnis"])
+def test_anhalten_wirkt_auch_wenn_das_archiv_nicht_antwortet(monkeypatch, haengt_bei):
+    ersatz = HaengendesArchiv(haengt_bei)
+    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: ersatz)
+    start = time.time()
+    with pytest.raises(archiv.DownloadAbgebrochen):
+        archiv.lade_kachel("SELECT 1", abbrechen=lambda: time.time() - start > 0.3, pruef_intervall_s=0.1)
+    assert time.time() - start < 8 and any("ABORT" in a for a in ersatz.abbrueche)
+    ersatz.nie.set()
+
+
+def test_zeitlimit_beendet_endloses_warten(monkeypatch):
+    ersatz = HaengendesArchiv("phase")
+    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: ersatz)
+    start = time.time()
+    with pytest.raises(RuntimeError, match="antwortet nicht"):
+        archiv.lade_kachel("SELECT 1", pruef_intervall_s=0.1, zeitlimit_s=0.5)
+    assert time.time() - start < 8
+    ersatz.nie.set()
+
+
+def test_netz_zeitlimit_gilt_fuer_neue_verbindungen(konfig):
+    import socket
+    alt = socket.getdefaulttimeout()
+    try:
+        archiv.setze_netz_zeitlimit(konfig["abfrage"]["netz_zeitlimit_s"])
+        assert socket.getdefaulttimeout() == 300
+        s = socket.socket()
+        assert s.gettimeout() == 300
+        s.close()
+    finally:
+        socket.setdefaulttimeout(alt)

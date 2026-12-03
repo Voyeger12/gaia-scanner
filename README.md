@@ -11,7 +11,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-114%20pytest%20%2B%2010%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-120%20pytest%20%2B%2010%20Vitest-f2a93b)
 
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
@@ -48,7 +48,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td align="center" width="16%"><h3>±1 Mrd. J.</h3>Zeitreise im Bahnmodell, berechnet im Vertex-Shader</td>
 <td align="center" width="16%"><h3>1,5 s</h3>vier Detektoren über 388 750 Sterne</td>
 <td align="center" width="16%"><h3>137 397 → 266</h3>DR4-Qualitätsfilter, empirisch bestimmt<br><sub>Sterne in 10 pc</sub></td>
-<td align="center" width="16%"><h3>124</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
+<td align="center" width="16%"><h3>130</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
 </tr>
 </table>
 
@@ -95,7 +95,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Qualität & Betrieb**
-- 114 pytest- + 10 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
+- 120 pytest- + 10 Vitest-Tests, u. a. simuliertes Archiv (429, Abbruch, Sitzungsablauf)
 - CI-Matrix Ubuntu/Windows × Python 3.10/3.12 + Frontend-Build
 - Verlustfreie 64-Bit-IDs mit Regressionstest über die ganze Kette
 - Zugangsdaten nur lokal, Passwort nie geloggt (per Test geprüft)
@@ -163,6 +163,7 @@ flowchart LR
   Die DR4-Qualitätsbedingung `unreliable_astrometry = 'False' AND winning_source_id_astro = source_id` wurde empirisch bestimmt: ohne sie **137 397** „Sterne“ innerhalb 10 pc, mit ihr **266** (DR3: 315).
 - **HEALPix-Partitionierung über die `source_id`.** Gaia kodiert die Himmelsposition in der ID: `source_id // 2^35` ist der HEALPix-Index auf Stufe 12. Eine Kachel auf Stufe 2 (192 = 12·4²) ist deshalb ein reiner Ganzzahlbereich
   `source_id BETWEEN k·4¹⁰·2³⁵ AND (k+1)·4¹⁰·2³⁵ − 1` – keine sphärischen Polygon-Abfragen, keine Überlappung, beliebig unterbrech- und fortsetzbar (Abdeckung lückenlos getestet).
+- **Verteilte Lade-Reihenfolge.** Die Kacheln werden quer über den Himmel geladen (Grundfelder im Wechsel Nord/Äquator/Süd, Teilfelder über umgedrehte Basis-4-Ziffern): Schon nach 12 von 192 Kacheln ist jedes HEALPix-Grundfeld vertreten, und die Detektor-Statistik stützt sich früh auf den ganzen Himmel.
 - **Lokaler Katalog: Parquet + DuckDB.** Eine Parquet-Datei pro Kachel; DuckDB fragt sie direkt per `read_parquet(…, union_by_name = true)` ab. Sterne aus mehreren Schichten werden per `QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY <Priorität>) = 1` dedupliziert. **Schema-Evolution:** Spalten, die alte Kacheln noch nicht haben (z. B. 2MASS), ergänzt die View als typisierte `NULL`. Schreiben atomar (temporäre Datei + `replace`), Statistik-Cache über einen Datei-Fingerabdruck.
 - **Deterministische Stichprobe & Level of Detail.** Jeder Stern bekommt beim Einlesen einen festen Pseudo-Zufallswert aus seiner ID (**SplitMix64**, vektorisiert in NumPy). Übersicht = `ORDER BY zufall LIMIT N` (gleichmäßig, reproduzierbar); beim Hineinzoomen werden in einer Box um das Blickziel genau die Sterne mit `zufall > Grenze` nachgeladen – ohne Duplikate oder Lücken. **Ohne Sternlimit:** Die Übersicht zeigt alle geladenen Sterne (Lasttest mit 4,87 Mio. auf dem Entwicklungsrechner: 5 s Ladezeit, ~150 Bilder/s, Browser-Speicher unter 2,7 GB von 4,4 GB). Auf schwächeren Rechnern lässt sich `max_punkte_global` setzen – dann greift Stichprobe + Nachladen.
 - **Binärer Transport.** `[u32 Kopflänge][JSON-Kopf][Spalten, 8-Byte-ausgerichtet]` mit `f4/i8/u1/i4`; der Browser legt `Float32Array`/`BigInt64Array`/`Uint8Array` direkt auf den Puffer. 4,87 Mio. Sterne sind 248 MB und in 2,1 s vom Server geliefert – bewusst ohne GZip, das lokal länger rechnen würde als das Senden dauert. 19-stellige IDs bleiben **verlustfrei** (JavaScript-Zahlen sind ab 2⁵³ ungenau).
@@ -233,7 +234,7 @@ flowchart LR
 
 <br>
 
-- **114 pytest-Tests:** Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
+- **120 pytest-Tests:** Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
 - **10 Vitest-Tests:** Picking-Kodierung, Belichtung, Helligkeitsregler, Kamera-Anker.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 und ein Frontend-Job mit Typprüfung, Tests und Produktions-Build.
 - **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), Passwort weder geloggt noch zurückgegeben (getestet). Filterwerte als SQL-Parameter, Spaltennamen nur aus einer Positivliste, Eingaben mit Pydantic validiert.
@@ -250,6 +251,7 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
 | Symptom | Ursache | Lösung |
 |---|---|---|
 | Sterne „verwechselt“ | 19-stellige IDs liefen kurz über `float64` und wurden gerundet | Ganzzahl-Pfad durch die ganze Kette bis `BigInt64Array`, Regressionstest |
+| Download blieb stundenlang stehen, „Anhalten“ ohne Wirkung | `astroquery` öffnet Verbindungen ohne Zeitlimit; antwortet das Archiv nicht, wartet der Aufruf endlos | Archiv-Arbeit in einem Hilfs-Thread mit Wächter: Anhalten wirkt sofort, nach 20 min wird die Kachel aufgegeben |
 | „Anhalten“ wirkte erst nach Minuten | `job.abort()` greift nur vor dem Start eines Auftrags | Aufträge im Hintergrund starten, regelmäßig abfragen, per UWS `PHASE=ABORT` abbrechen |
 | Archiv am Release-Tag überlastet | gemeinsame anonyme Warteschlange (50 Aufträge) | Pause statt Wiederholungsschleife, eigene Warteschlange per Login, Fortsetzen ohne Doppel-Downloads |
 | HTTP 401 trotz gültigem Konto | abgebrochene Anmeldung hinterließ ein abgelaufenes Sitzungs-Cookie | Cookie verwerfen, genau ein neuer Versuch (getestet: keine Schleife) |
@@ -347,7 +349,7 @@ gaia-scanner/
 │   ├── binaer.py             spaltenweises Binärformat
 │   ├── static/               gebaute Oberfläche (wird mitgeliefert)
 │   └── frontend/src/         karte.ts (GLSL) · picking.ts · belichtung.ts · kamera.ts · galaxis.ts · panel.ts …
-├── tests/                    114 pytest-Tests (ohne Internet)
+├── tests/                    120 pytest-Tests (ohne Internet)
 └── docs/                     Projektseite (GitHub Pages) + Screenshots
 ```
 
@@ -357,7 +359,7 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 114 Tests, ohne Internet
+python -m pytest -v                 # 120 Tests, ohne Internet
 
 cd webapp/frontend                  # Oberfläche (Node.js 18+)
 npm install
@@ -419,7 +421,7 @@ Entwickelt mit KI-Unterstützung (Claude Code). Anforderungen, Prioritäten und 
 - **Data engineering:** async TAP/UWS jobs with server-side abort · HEALPix tiling via `source_id` integer ranges · multi-catalog crossmatch in one ADQL query (AllWISE, 2MASS, Bailer-Jones, DR4→DR3 bridge) · Parquet + DuckDB with window-function dedup, schema evolution and deterministic SplitMix64 sampling · lossless 64-bit columnar binary transport.
 - **Science:** robust z-scores (median/MAD) per colour bin · epicycle orbit model mirrored in Python, TypeScript and GLSL (±1 Gyr) · TESS TOI matching with proper-motion epoch propagation · batched ADQL vetting incl. `CONTAINS` neighbour search.
 - **Graphics:** custom GLSL pipeline · GPU colour picking (8.5× faster than CPU at 226k stars, near-constant cost) · density-based auto-exposure with Khronos PBR Neutral tone mapping · camera anchors for stable time-lapse videos.
-- **Quality:** 114 pytest + 10 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
+- **Quality:** 120 pytest + 10 Vitest tests, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
 - **How it was built:** developed with AI assistance (Claude Code); requirements, priorities and testing against real data were mine, large parts of the code were written by the AI.
 
 ---

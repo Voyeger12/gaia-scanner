@@ -25,7 +25,7 @@ import pandas as pd
 
 from scanner import archiv, detektoren
 from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
-from scanner.kacheln import anzahl_kacheln, kachel_bereich
+from scanner.kacheln import anzahl_kacheln, kachel_bereich, lade_reihenfolge
 from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, werte_je_id
 from scanner.konfiguration import lade_konfiguration
 from scanner.objekte import planetensysteme, vereinheitliche
@@ -189,16 +189,18 @@ class GalaxisDienst:
         for schicht in self.g["schichten"]:
             d.schicht = schicht["name"]
             fertig = katalog.vorhandene_kacheln(schicht["name"])
-            for kachel in range(anzahl_kacheln(stufe)):
+            geschafft = len(fertig)
+            for kachel in lade_reihenfolge(stufe, self.g["lade_reihenfolge"]):
                 if kachel in fertig:
                     continue                           # Fortsetzen: schon da -> überspringen
                 if d.stopp:
                     return "angehalten", "Angehalten – 'Fortsetzen' lädt den Rest."
                 von, bis = kachel_bereich(stufe, kachel)
                 adql = archiv.baue_kachel_abfrage(schicht, konfig_abfrage, self.g, von, bis)
-                d.meldung = f"{schicht['titel']}: Kachel {kachel + 1}/{anzahl_kacheln(stufe)}"
+                d.meldung = f"{schicht['titel']}: Kachel {geschafft + 1}/{anzahl_kacheln(stufe)}"
                 try:
-                    roh = archiv.lade_kachel(adql, abbrechen=lambda: d.stopp)
+                    roh = archiv.lade_kachel(adql, abbrechen=lambda: d.stopp,
+                                             zeitlimit_s=60 * float(self.g["kachel_zeitlimit_min"]))
                     fehler_in_folge = 0
                 except archiv.DownloadAbgebrochen:
                     return "angehalten", "Angehalten – 'Fortsetzen' lädt den Rest (fertige Kacheln bleiben)."
@@ -214,6 +216,7 @@ class GalaxisDienst:
                 katalog.speichere_kachel(schicht["name"], kachel,
                                          bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"])))
                 d.kacheln_diese_sitzung += 1
+                geschafft += 1
                 self._neu_seit_auswertung += 1
                 if self._neu_seit_auswertung >= alle_n:
                     # Zwischenstand: neue Sterne bekommen gleich ihre Markierungen

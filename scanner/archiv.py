@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import socket
 import threading
 import time
 from datetime import datetime, timezone
@@ -218,6 +219,17 @@ def gaia():
                                             "Benutzername/Passwort prüfen (Knopf „Anmelden“ in der App).")
                     log.warning(_anmeldung["fehler"])
     return Gaia
+
+
+def setze_netz_zeitlimit(sekunden: float | None) -> None:
+    """Grundregel für ALLE Netzverbindungen: So lange ohne ein einziges Byte -> Abbruch mit Fehler.
+
+    astroquery setzt selbst kein Zeitlimit. Ohne diese Regel kann eine eingeschlafene Verbindung
+    (auch beim Anmelden oder bei Stern-Details) für immer hängen. Ein laufender, großer Download
+    ist nicht betroffen, solange Daten ankommen.
+    """
+    if sekunden:
+        socket.setdefaulttimeout(float(sekunden))
 
 
 def ist_netzwerkfehler(fehler: Exception) -> bool:
@@ -674,38 +686,71 @@ def _job_abbrechen(Gaia, job) -> None:
     _job_aufraeumen(Gaia, job)
 
 
-def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0) -> pd.DataFrame:
+def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0,
+                zeitlimit_s: float | None = None) -> pd.DataFrame:
     """Schickt eine Kachel-Abfrage ans Gaia-Archiv (asynchron, also ohne Zeilen-Limit).
 
     abbrechen: Funktion ohne Argumente; liefert sie True, wird der laufende Auftrag
-    SOFORT im Archiv abgebrochen (statt bis zu 30 Minuten auf das Ergebnis zu warten).
-    Der Auftrag läuft dafür "im Hintergrund", und wir fragen alle paar Sekunden nach.
+    SOFORT abgebrochen. zeitlimit_s: nach so vielen Sekunden ohne Ergebnis wird aufgegeben.
+
+    Wichtig: Die Netzverbindungen von astroquery haben KEIN eigenes Zeitlimit. Antwortet das
+    Archiv nicht mehr, wartet so ein Aufruf endlos. Darum läuft die Archiv-Arbeit in einem
+    eigenen Hilfs-Thread, und dieser Wächter hier kann jederzeit aufgeben – egal, wo es hängt.
     """
+    aufgeben = threading.Event()
+    ablage: dict = {}
+
     def versuch(Gaia):
         job = Gaia.launch_job_async(adql, background=True)
+        ablage["auftrag"] = (Gaia, job)
         while True:
+            if aufgeben.is_set():
+                raise DownloadAbgebrochen("aufgegeben")
             phase = str(job.get_phase(update=True)).upper()
             if phase in ("COMPLETED", "ERROR", "ABORTED"):
                 break
-            if abbrechen is not None and abbrechen():
-                _job_abbrechen(Gaia, job)
-                raise DownloadAbgebrochen("Vom Nutzer angehalten – laufender Archiv-Auftrag abgebrochen.")
-            time.sleep(pruef_intervall_s)
+            aufgeben.wait(pruef_intervall_s)
         if phase != "COMPLETED":
             raise RuntimeError(f"Archiv-Auftrag endete mit Phase {phase}: {job.get_error() if hasattr(job, 'get_error') else ''}")
         ergebnis = job.get_results()
         _job_aufraeumen(Gaia, job)
         return ergebnis
 
-    try:
-        tabelle = mit_sitzungs_erneuerung(versuch)
-    except DownloadAbgebrochen:
-        raise
-    except Exception as fehler:
+    def arbeite():
+        try:
+            ablage["tabelle"] = mit_sitzungs_erneuerung(versuch)
+        except BaseException as fehler:          # noqa: BLE001 – an den Wächter weiterreichen
+            ablage["fehler"] = fehler
+
+    arbeiter = threading.Thread(target=arbeite, name="archiv-kachel", daemon=True)
+    start = time.monotonic()
+    arbeiter.start()
+    while arbeiter.is_alive():
+        arbeiter.join(min(1.0, pruef_intervall_s))
+        if not arbeiter.is_alive():
+            break
+        if abbrechen is not None and abbrechen():
+            grund = DownloadAbgebrochen("Vom Nutzer angehalten – laufender Archiv-Auftrag abgebrochen.")
+        elif zeitlimit_s and time.monotonic() - start > zeitlimit_s:
+            grund = RuntimeError(f"Das Archiv antwortet nicht (nach {zeitlimit_s / 60:.0f} min aufgegeben).")
+        else:
+            continue
+        aufgeben.set()
+        if "auftrag" in ablage:                  # dem Archiv Bescheid geben – auch das darf nicht hängen
+            melden = threading.Thread(target=_job_abbrechen, args=ablage["auftrag"], daemon=True)
+            melden.start()
+            melden.join(5.0)
+        raise grund
+
+    fehler = ablage.get("fehler")
+    if isinstance(fehler, DownloadAbgebrochen):
+        raise fehler
+    if fehler is not None:
         text = erklaere_archivfehler(fehler)
         if "überlastet" in text:
             raise ArchivUeberlastet(text) from fehler
         raise RuntimeError(text) from fehler
+    tabelle = ablage["tabelle"]
     df = tabelle.to_pandas()
     df.columns = [str(c).lower() for c in df.columns]
     for spalte in ("ph_qual", "cc_flags", "tmass_ph_qual"):

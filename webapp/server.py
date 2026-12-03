@@ -86,6 +86,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     konfig = lade_konfiguration(konfig_pfad)
     # Zugangsdaten (falls vorhanden) – die Anmeldung selbst passiert beim ersten Archivzugriff
     archiv.setze_zugangsdaten(konfig["abfrage"].get("zugangsdaten_datei"))
+    archiv.setze_netz_zeitlimit(konfig["abfrage"].get("netz_zeitlimit_s"))
     galaxis = GalaxisDienst(konfig)
     app = FastAPI(title="Gaia-Scanner", version="3.0")
     # Antworten komprimieren: die Sternliste schrumpft dadurch auf ~1/4

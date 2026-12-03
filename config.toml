@@ -32,6 +32,9 @@ zusatz_bedingung  = ""
 # mit anderen Katalogen (Sterne bewegen sich; siehe [tess]).
 referenzepoche    = 2016.0
 
+# Kommt so viele Sekunden lang gar nichts vom Archiv, gilt die Verbindung als tot.
+netz_zeitlimit_s  = 300
+
 # Nur Sterne mit gut gemessener Entfernung (Parallaxe / Fehler).
 min_parallaxe_snr = 10
 
@@ -132,6 +135,12 @@ katalog_ordner     = "daten/katalog"
 # Der Himmel wird in Kacheln geladen (HEALPix-Stufe 2 = 192 Kacheln je Schicht).
 # Vorteil: kleine Abfragen, Abbruch jederzeit möglich, Fortsetzen ohne Neuladen.
 kachel_stufe       = 2
+# Reihenfolge beim Laden: "verteilt" = quer über den Himmel (früh überall etwas),
+# "nummer" = eine Himmelsgegend nach der anderen lückenlos. Das Endergebnis ist gleich.
+lade_reihenfolge   = "verteilt"
+# Antwortet das Archiv so lange nicht, wird die Kachel aufgegeben und später erneut versucht.
+# (Normal dauert eine Kachel wenige Minuten.)
+kachel_zeitlimit_min = 20
 # So viele Sterne schickt der Server höchstens auf einmal an den Browser:
 max_punkte_global  = 0           # 0 = KEIN Limit: alle geladenen Sterne. Auf schwachen Rechnern z. B. 600000
                                  # eintragen (dann Stichprobe + Nachladen beim Hineinzoomen)

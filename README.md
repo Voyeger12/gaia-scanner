@@ -1,5 +1,7 @@
 <div align="center">
 
+**🇩🇪 Deutsch** · [🇬🇧 English](README.en.md)
+
 <img src="docs/bilder/04_kosmische_zeitachse.png" alt="Gaia Scanner – Milchstraße nach 250 Millionen Jahren im Bahnmodell" width="100%">
 
 # Gaia Scanner
@@ -11,7 +13,8 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-155%20pytest%20%2B%2025%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-159%20pytest%20%2B%2029%20Vitest-f2a93b)
+![Sprachen](https://img.shields.io/badge/UI-Deutsch%20%7C%20English-555)
 ![galpy](https://img.shields.io/badge/galpy-Bahnintegration-6a5acd)
 
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
@@ -25,7 +28,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
 
-**[Projektseite](https://voyeger12.github.io/gaia-scanner/)** · **[Technischer Deep Dive](#technischer-deep-dive)** · **[Engineering-Log](#engineering-log)** · **[Screenshots](#screenshots)** · **[Installation](#installation)** · **[English summary](#english-summary)**
+**[Projektseite](https://voyeger12.github.io/gaia-scanner/)** · **[Technischer Deep Dive](#technischer-deep-dive)** · **[Engineering-Log](#engineering-log)** · **[Screenshots](#screenshots)** · **[Installation](#installation)** · **[English version](README.en.md)**
 
 <br><br>
 
@@ -49,7 +52,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td align="center" width="16%"><h3>±1 Mrd. J.</h3>Zeitreise im Bahnmodell, berechnet im Vertex-Shader</td>
 <td align="center" width="16%"><h3>12 642 → 494</h3>HR-Fehlalarme nach Methodenwechsel<br><sub>dieselben 925 734 echten Sterne</sub></td>
 <td align="center" width="16%"><h3>137 397 → 266</h3>DR4-Qualitätsfilter, empirisch bestimmt<br><sub>Sterne in 10 pc</sub></td>
-<td align="center" width="16%"><h3>180</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
+<td align="center" width="16%"><h3>188</h3>automatische Tests<br><sub>CI: Ubuntu + Windows</sub></td>
 </tr>
 </table>
 
@@ -99,7 +102,8 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Qualität & Betrieb**
-- 155 pytest- + 25 Vitest-Tests, u. a. simuliertes Archiv und Bahnen Python ↔ TypeScript auf < 1 cm
+- 159 pytest- + 29 Vitest-Tests, u. a. simuliertes Archiv und Bahnen Python ↔ TypeScript auf < 1 cm
+- **Zweisprachig (Deutsch/Englisch):** 487 Oberflächen-Texte, Server antwortet in der Sprache der Anfrage
 - CI-Matrix Ubuntu/Windows × Python 3.10/3.12 + Frontend-Build
 - Verlustfreie 64-Bit-IDs mit Regressionstest über die ganze Kette
 - Zugangsdaten nur lokal, Passwort nie geloggt (per Test geprüft)
@@ -271,10 +275,11 @@ flowchart LR
 
 <br>
 
-- **155 pytest-Tests:** Bahnen (galpy gegen astropy, Sonnenbahn), Gebunden-Prüfung samt Perspektive, Detektor-Methoden, Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
-- **25 Vitest-Tests:** Bahnmodell identisch zu Python (< 1 cm nach 333 Mio. Jahren), Picking-Kodierung, Belichtung, Werkzeuge.
+- **159 pytest-Tests:** Sprache je Anfrage und vollständige zweisprachige Tabellen, Bahnen (galpy gegen astropy, Sonnenbahn), Gebunden-Prüfung samt Perspektive, Detektor-Methoden, Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
+- **29 Vitest-Tests:** Sprachpaket (gleiche Schlüssel, Platzhalter und HTML-Tags in beiden Sprachen), Bahnmodell identisch zu Python (< 1 cm nach 333 Mio. Jahren), Picking-Kodierung, Belichtung, Werkzeuge.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 und ein Frontend-Job mit Typprüfung, Tests und Produktions-Build.
 - **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), Passwort weder geloggt noch zurückgegeben (getestet). Filterwerte als SQL-Parameter, Spaltennamen nur aus einer Positivliste, Eingaben mit Pydantic validiert.
+- **Zweisprachigkeit (i18n):** Die Oberfläche holt jeden Text über `t("schlüssel")` aus `texte/de.ts` bzw. `texte/en.ts`; das englische Wörterbuch ist als `Record<Schluessel, string>` getypt, TypeScript meldet also jeden fehlenden Text. Umschalten per Knopf **DE/EN** (gemerkt im Browser) oder `?lang=en`. Der Server setzt die Sprache je Anfrage in eine `ContextVar` – gleichzeitige Anfragen in verschiedenen Sprachen stören sich nicht, Hintergrund-Threads erben sie. Prüfergebnisse werden zweisprachig gespeichert und erst beim Anzeigen lokalisiert.
 - **Betrieb:** `start.bat`/`start.sh` legen die virtuelle Umgebung an, prüfen die Python-Version und öffnen den Browser. Eine Demo-Galaxis (Anomalien, Demo-TESS-Kandidaten, 2MASS-Werte) verhält sich in allen Funktionen wie echte Daten.
 
 </details>
@@ -307,6 +312,8 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
 | Sonne pendelte im Bahnmodell zu weit | Kreisgeschwindigkeit (230) und Sonnentempo (245 km/s) stammten aus verschiedenen Quellen | stimmiges Paar aus Reid & Brunthaler 2020 + Schönrich 2010; Exzentrizität 0,07 → 0,06 |
 | Ein Testlauf rechnete Kacheln des **echten** Katalogs um | ein Test startete die App mit der echten Konfiguration, die Kataloge beim Start pflegt | Tests laufen nur noch in Wegwerf-Ordnern |
 | galpys C-Teil lädt unter Windows nicht | mitgelieferte GSL-Bibliothek nicht ladbar (Fehler 126) | automatischer Rückfall auf `odeint`, Rechnung im Hintergrund mit Zwischenspeicher |
+| Kosmische Zeitachse: grüne Säulen sprangen um das Zentrum | Halo-Sterne auf exzentrischen/steilen Bahnen liefen auf einer Ersatz-Kreisbahn der Epizykel-Näherung | als „nicht darstellbar“ erkannt (auch > 1 kpc senkrechte Schwingung) und ab 2–8 Mio. Jahren ausgeblendet; genaue Bahn per galpy |
+| „Die Sterne laufen bei 0 zusammen und danach in die andere Richtung“ | kein Fehler: geladen sind die *heutigen* Nachbarn; durch differentielle Rotation waren sie früher ein Bogen und werden es wieder (gemessen: 7,3 kpc → 186 pc → 7,3 kpc, Geschwindigkeit bei t = 0 stetig) | Erklärung direkt unter der Zeitachse |
 
 ---
 
@@ -369,6 +376,7 @@ Caches, Kataloge, Prüfliste und Zugangsdaten landen lokal in `daten/` bzw. `zug
 4. **Empfohlen: Archiv-Konto.** Ohne Anmeldung teilen sich alle eine Warteschlange (Fehler 429). Kostenlos: [ESA Cosmos](https://www.cosmos.esa.int/web/gaia-users/register), dann oben rechts **Anmelden**.
 5. **Kandidaten prüfen:** Treffer anklicken → *Zur Prüfliste* oder Reiter **Prüfung** → *IR übernehmen* → *Prüfen*.
 
+**Sprache:** Knopf **DE/EN** oben rechts oder `?lang=en` in der Adresse.
 **Bedienung:** Reiter *Ebenen* → Regler **Helligkeit** (z. B. +3, um bei der kosmischen Zeitachse die Scheibe zu sehen) · linke Maustaste drehen · rechte verschieben · Mausrad zoomen · Klick = Details · Doppelklick = hinfliegen · `/` Suche · `Leertaste` Zeitachse · `F` Fokus-Lupe · `L` Lasso · `R` zurücksetzen · `Esc` Auswahl aufheben.
 **Teilbare Ansichten:** `http://127.0.0.1:8000/?quelle=demo&zentrum=sgra&zeitmodus=kosmisch&zeit=250000000` (Parameter: `quelle`, `zentrum`, `demo=1`, `suche`, `reiter`, `zeitmodus`, `zeit`, `drehen=0`, `panel=0`).
 
@@ -396,8 +404,8 @@ gaia-scanner/
 │   ├── pruefliste.py         Prüfliste (SQLite) + Prüfläufe
 │   ├── binaer.py             spaltenweises Binärformat
 │   ├── static/               gebaute Oberfläche (wird mitgeliefert)
-│   └── frontend/src/         karte.ts (GLSL) · bahn.ts · bahnanzeige.ts · picking.ts · belichtung.ts · panel.ts …
-├── tests/                    155 pytest-Tests (ohne Internet)
+│   └── frontend/src/         karte.ts (GLSL) · bahn.ts · i18n.ts + texte/ (de/en) · picking.ts · belichtung.ts · panel.ts …
+├── tests/                    159 pytest-Tests (ohne Internet)
 └── docs/                     Projektseite (GitHub Pages) + Screenshots
 ```
 
@@ -407,11 +415,11 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 155 Tests, ohne Internet
+python -m pytest -v                 # 159 Tests, ohne Internet
 
 cd webapp/frontend                  # Oberfläche (Node.js 18+)
 npm install
-npm test                            # 25 Vitest-Tests
+npm test                            # 29 Vitest-Tests
 npm run dev                         # Entwicklungsserver (zusätzlich: python -m webapp)
 npm run build                       # Typprüfung + Build nach webapp/static/
 ```
@@ -471,12 +479,14 @@ Entwickelt mit KI-Unterstützung (Claude Code). Anforderungen, Prioritäten und 
 
 ## English summary
 
+> Full English documentation: **[README.en.md](README.en.md)** · the app itself switches between German and English (button **DE/EN**).
+
 **Gaia Scanner** is a decoupled full-stack platform for exploring ESA Gaia DR3/DR4 in an interactive 3D Milky Way and screening stars for anomalies — infrared excess as a possible waste-heat signature, hidden companions, high-velocity and HR-diagram outliers — with automated false-positive vetting (Gaia, AllWISE, 2MASS, SIMBAD) and the most likely natural explanation for every hit.
 
 - **Data engineering:** async TAP/UWS jobs with server-side abort · HEALPix tiling via `source_id` integer ranges · multi-catalog crossmatch in one ADQL query (AllWISE, 2MASS, Bailer-Jones, DR4→DR3 bridge) · Parquet + DuckDB with window-function dedup, schema evolution and deterministic SplitMix64 sampling · lossless 64-bit columnar binary transport.
 - **Science:** numerical orbit integration with **galpy** in the McMillan (2017) potential plus Bensby (2014) population membership · wide-binary boundness test (El-Badry 2021) with perspective correction · CMD outliers by k-d-tree local density instead of σ-clipping (12,642 → 494 false alarms on the same 925,734 stars) · Ks−W3 infrared excess · Lindegren (2021) parallax zero-point and GSP-Phot extinction · Gaia DR3 binary orbits (`nss_two_body_orbit`) · epicycle model mirrored in Python, TypeScript and GLSL (±1 Gyr) · TESS TOI matching with proper-motion epoch propagation · batched ADQL vetting.
 - **Graphics:** custom GLSL pipeline · GPU colour picking (8.5× faster than CPU at 226k stars, near-constant cost) · density-based auto-exposure with Khronos PBR Neutral tone mapping · camera anchors for stable time-lapse videos.
-- **Quality:** 155 pytest + 25 Vitest tests (incl. galpy vs. astropy and Python vs. TypeScript orbit agreement < 1 cm), CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build.
+- **Quality:** 159 pytest + 29 Vitest tests (incl. galpy vs. astropy and Python vs. TypeScript orbit agreement < 1 cm), CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; bilingual UI and API (German/English).
 - **How it was built:** developed with AI assistance (Claude Code); requirements, priorities and testing against real data were mine, large parts of the code were written by the AI.
 
 ---

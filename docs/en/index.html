@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gaia Scanner</title>
+  <meta name="description" content="A 3D map of the Milky Way from ESA Gaia data with a sceptical search for technosignatures." />
+  <link rel="alternate" hreflang="de" href="../" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' fill='%2307080a' stroke='%23f2a93b' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23f2a93b'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root { --bg: #07080a; --flaeche: #0c0e11; --flaeche-2: #11141a; --linie: #1d222a; --linie-hell: #2b323c;
+      --text: #d8dde5; --text-2: #9aa3af; --text-3: #5d6672; --signal: #f2a93b; --daten: #5ec8e5;
+      --schrift: "IBM Plex Sans Condensed", system-ui, sans-serif; --mono: "IBM Plex Mono", monospace; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--schrift); font-size: 16px; line-height: 1.6; }
+    a { color: var(--daten); }
+    header { border-bottom: 1px solid var(--linie); background: var(--flaeche); }
+    .breite { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+    .leiste { display: flex; align-items: center; gap: 16px; height: 52px; }
+    .marke { font-family: var(--mono); font-weight: 600; letter-spacing: .18em; display: flex; align-items: center; gap: 10px; }
+    .marke b { color: var(--signal); }
+    .zeichen { width: 14px; height: 14px; border: 1.5px solid var(--signal); position: relative; }
+    .zeichen::after { content: ""; position: absolute; inset: 3px; background: var(--signal); }
+    .leiste nav { margin-left: auto; display: flex; gap: 18px; font-size: 13px; text-transform: uppercase; letter-spacing: .1em; }
+    .leiste nav a { color: var(--text-2); text-decoration: none; }
+    .leiste nav a:hover { color: var(--text); }
+    .held { padding: 56px 0 28px; }
+    .held i { font-style: normal; font-family: var(--mono); color: var(--text-3); font-size: 13px; }
+    h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.15; margin: 10px 0 14px; font-weight: 600; }
+    .einleitung { color: var(--text-2); font-size: 18px; max-width: 760px; }
+    .knoepfe { display: flex; gap: 10px; flex-wrap: wrap; margin: 26px 0; }
+    .knopf { display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border: 1px solid var(--linie-hell); color: var(--text);
+      text-decoration: none; text-transform: uppercase; letter-spacing: .09em; font-size: 13px; font-weight: 500; }
+    .knopf:hover { border-color: var(--text-3); }
+    .knopf.haupt { background: var(--signal); border-color: var(--signal); color: #160f03; font-weight: 600;
+      clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%); }
+    .bild { border: 1px solid var(--linie-hell); display: block; width: 100%; height: auto; }
+    .hinweis { border-left: 3px solid var(--signal); background: var(--flaeche); padding: 12px 16px; color: var(--text-2); margin: 28px 0; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .18em; color: var(--text-2); font-weight: 500;
+      display: flex; align-items: center; gap: 10px; margin: 56px 0 18px; }
+    h2 i { font-style: normal; font-family: var(--mono); color: var(--signal); }
+    h2::after { content: ""; flex: 1; height: 1px; background: var(--linie); }
+    .raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1px; background: var(--linie); border: 1px solid var(--linie); }
+    .zelle { background: var(--flaeche); padding: 16px 18px; }
+    .zelle b { display: block; margin-bottom: 4px; }
+    .zelle span { color: var(--text-2); font-size: 14px; }
+    .galerie { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    figure { margin: 0; }
+    figcaption { font-size: 13px; color: var(--text-3); margin-top: 6px; }
+    ol.schritte { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 1px; background: var(--linie); border: 1px solid var(--linie); }
+    ol.schritte li { counter-increment: s; background: var(--flaeche); padding: 14px 18px 14px 56px; position: relative; }
+    ol.schritte li::before { content: "0" counter(s); position: absolute; left: 18px; top: 14px; font-family: var(--mono); color: var(--signal); }
+    code, pre { font-family: var(--mono); font-size: 13px; }
+    pre { background: var(--flaeche-2); border: 1px solid var(--linie); padding: 12px 14px; overflow-x: auto; margin: 8px 0 0; }
+    footer { border-top: 1px solid var(--linie); margin-top: 64px; padding: 24px 0 40px; color: var(--text-3); font-size: 13px; }
+    @media (max-width: 640px) { .leiste nav { display: none; } }
+</head>
+<body>
+<header>
+  <div class="breite leiste">
+    <span class="marke"><span class="zeichen"></span>GAIA<b>/</b>SCANNER</span>
+    <nav><a href="#features">Features</a> <a href="#technology">Technology</a><a href="#images">Images</a><a href="#installation">Installation</a><a href="https://github.com/Voyeger12/gaia-scanner/blob/main/README.en.md">GitHub</a><a href="../" hreflang="de" lang="de" style="color:var(--signal)">DE</a></nav>
+  </div>
+</header>
+
+<main class="breite">
+  <section class="held">
+    <i>v2 · ESA Gaia DR3/DR4 · AllWISE · 2MASS · galpy · NASA Exoplanet Archive · Open Source (MIT)</i>
+    <h1>The Milky Way in 3D –<br />with a sceptical search for technosignatures</h1>
+    <p class="einleitung">Gaia Scanner shows real measurements of ESA's Gaia spacecraft as an interactive map, uses four detectors to look
+      for statistical anomalies (e.g. an infrared excess, as the waste heat of a Dyson sphere would produce) –
+      and automatically checks every hit for its most likely natural explanation. For individual stars it computes the exact
+      orbit through the Milky Way, tests whether neighbours are gravitationally bound and shows Gaia's own binary orbits.</p>
+    <div class="knoepfe">
+      <a class="knopf haupt" href="https://github.com/Voyeger12/gaia-scanner/archive/refs/heads/main.zip">Download (ZIP)</a>
+      <a class="knopf" href="https://github.com/Voyeger12/gaia-scanner/blob/main/README.en.md">Source on GitHub</a>
+      <a class="knopf" href="#installation">Installation</a>
+    </div>
+    <img class="bild" src="../bilder/02_galaxis_zentrum.png" alt="Galaxy view centred on the Galactic centre Sgr A*" width="1600" height="900" />
+    <div class="hinweis">A hit means <b>“statistically unusual”</b> – not “unexplained” and not “alien”.
+      Almost every infrared excess comes from dust discs, young stars, background galaxies or measurement artefacts.
+      The tool helps to weed out candidates systematically.</div>
+  </section>
+
+  <h2 id="video">Video</h2>
+  <figure>
+    <video class="bild" controls muted loop playsinline preload="metadata" poster="../video/poster.jpg" style="width:100%;height:auto">
+      <source src="../video/gaia-scanner.mp4" type="video/mp4" />
+    </video>
+    <figcaption>27 seconds: the Galaxy in 3D and 500 million years in time-lapse (demo galaxy, synthetic stars), then real Gaia DR3 measurements and a clicked infrared hit.</figcaption>
+  </figure>
+
+  <h2 id="features"><i>01</i>Features</h2>
+  <div class="raster">
+    <div class="zelle"><b>Galaxy map</b><span>Gaia DR3 or DR4 (or a demo with identical features), centred on the Sun or Sgr A*, all loaded stars at once (load test: 4.9 M).</span></div>
+    <div class="zelle"><b>More wavelengths</b><span>AllWISE W1–W4, 2MASS J/H/Ks, Bailer-Jones distances and TESS planet candidates at the position of every star.</span></div>
+    <div class="zelle"><b>Four detectors</b><span>Infrared excess (Ks − W3), invisible companions (RUWE per magnitude), high-velocity stars (relative to the local standard of rest), rare stars in the HR diagram – each with its natural explanation.</span></div>
+    <div class="zelle"><b>Gravity</b><span>Exact orbit of a star over ±500 Myr (galpy, McMillan 2017), thin/thick disc or halo (Bensby 2014), bound binaries (El-Badry 2021), Gaia's own binary orbits.</span></div>
+    <div class="zelle"><b>Candidate vetting</b><span>SIMBAD type, extended WISE source, ambiguous match, signal strength, bright neighbours, Gaia classification, 2MASS cross-check – plus status and notes.</span></div>
+    <div class="zelle"><b>Cosmic timeline</b><span>±300,000 years in straight lines or ±1 Gyr in the orbit model; camera follows, co-rotates (video) or stays fixed.</span></div>
+    <div class="zelle"><b>Star tools</b><span>Find co-moving stars (with a chance-level control sample), lasso selection with HR diagram and CSV, free colouring, focus under the pointer.</span></div>
+    <div class="zelle"><b>German &amp; English</b><span>The whole app in German or English – DE/EN button at the top right; including the explanations and vetting results from the server.</span></div>
+    <div class="zelle"><b>Real object catalogues</b><span>~7,000 star clusters, globular clusters, spiral-arm masers, ~2,500 pulsars, ~4,800 planetary systems – all clickable.</span></div>
+  </div>
+
+  <h2 id="technology"><i>02</i>Technology in detail</h2>
+  <div class="raster">
+    <div class="zelle"><b>Data pipeline</b><span>Asynchronous TAP/UWS jobs (astroquery) with server-side abort (<code>PHASE=ABORT</code>), pause instead of retry on HTTP 429, a single session renewal on 401.</span></div>
+    <div class="zelle"><b>HEALPix via the ID</b><span>Gaia encodes the position in the <code>source_id</code>: 192 tiles are plain integer ranges <code>k·4¹⁰·2³⁵ … (k+1)·4¹⁰·2³⁵−1</code> – interruptible and resumable, without overlap.</span></div>
+    <div class="zelle"><b>Multi-catalogue crossmatch</b><span>AllWISE and 2MASS via Gaia's official crossmatches, Bailer-Jones distances, DR4 via the bridge <code>dr3_neighbourhood</code> (quality condition determined empirically: 137,397 → 266 stars within 10 pc).</span></div>
+    <div class="zelle"><b>Parquet + DuckDB</b><span>SQL directly on the tiles, de-duplication with <code>QUALIFY row_number()</code>, schema evolution via typed NULL columns, atomic writes, deterministic SplitMix64 sampling for level of detail.</span></div>
+    <div class="zelle"><b>Binary transport</b><span>Columnar, 8-byte aligned; the browser lays <code>Float32Array</code>/<code>BigInt64Array</code> directly over the buffer. 19-digit IDs lossless – with a regression test across the whole chain.</span></div>
+    <div class="zelle"><b>Orbit model on the GPU</b><span>Epicycle approximation (L<sub>z</sub>, R<sub>g</sub>, κ² = 2Ω²(1 + dln v/dln R) with a slightly falling rotation curve, vertical oscillation about the tilted mid-plane) identical in Python, TypeScript and GLSL – time travel over ±1 Gyr without CPU load.</span></div>
+    <div class="zelle"><b>TESS with epoch correction</b><span>Gaia position propagated back to J2000 with the proper motion, haversine match within 2″ – without the correction a fast star would be 16″ off after 16 years.</span></div>
+    <div class="zelle"><b>Orbit integration</b><span>galpy integrates the equations of motion in the McMillan (2017) potential; result in map coordinates, checked against astropy (10⁻¹² pc). Computed in the background with a cache.</span></div>
+    <div class="zelle"><b>Boundness test</b><span>Equal parallax (3σ), velocity difference at a common distance &lt; √(2GM/s), tidal radius – with perspective correction. Check with GJ 338 A/B: 103 au, bound.</span></div>
+    <div class="zelle"><b>Rarity instead of σ</b><span>HR outliers via the local density in the colour–magnitude diagram (k-d tree, <code>scipy</code>): 12,642 → 494 hits on the same 925,734 stars.</span></div>
+    <div class="zelle"><b>Robust statistics &amp; vetting</b><span>z = (x − median)/(1.4826·MAD) per colour bin; vetting with two batched ADQL queries (incl. a <code>CONTAINS(POINT, CIRCLE)</code> neighbour search) and SIMBAD, ranking artefact &gt; natural &gt; incomplete &gt; unexplained.</span></div>
+    <div class="zelle"><b>GPU colour picking</b><span>21×21 pixel window via <code>setViewOffset</code>, ID = <code>gl_VertexID</code> as a 24-bit colour, one <code>readPixels</code>. Measured: 0.34 ms instead of 2.89 ms at 226,000 stars, nearly constant cost.</span></div>
+    <div class="zelle"><b>Exposure &amp; tone mapping</b><span>Screen grid, luminous area per cell from a sample, 97 % quantile → brightness per star; Khronos PBR Neutral preserves colour in dense regions. Detector rings as a separate pass on the same GPU buffers.</span></div>
+    <div class="zelle"><b>Camera anchors</b><span>For videos: the camera co-rotates with the orbit around the centre, the anchor stays still in the frame; your own camera moves are kept as an offset.</span></div>
+    <div class="zelle"><b>Internationalisation</b><span>Typed dictionaries (<code>Record&lt;Key, string&gt;</code> – TypeScript reports missing strings), language per request on the server via a <code>ContextVar</code>, vetting results stored bilingually and localised on display.</span></div>
+    <div class="zelle"><b>Quality</b><span>159 pytest + 29 Vitest tests (physics invariants, Python ↔ TypeScript orbits, language bundle, simulated archive, identical demo behaviour), CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
+  </div>
+  <p class="hinweis" style="margin-top:12px">In depth with an architecture diagram: <a href="https://github.com/Voyeger12/gaia-scanner/blob/main/README.en.md#technical-deep-dive">technical deep dive in the README</a>.</p>
+
+  <h2 id="images"><i>03</i>Images</h2>
+  <div class="galerie">
+    <figure><img class="bild" src="../bilder/09_bahn_galpy.png" alt="Exact orbit of a star with galpy" loading="lazy" /><figcaption>Real DR3 data: galpy orbit of BD+13 4571 over ±500 Myr as a rosette around Sgr A*, with Bensby population.</figcaption></figure>
+    <figure><img class="bild" src="../bilder/10_doppelstern_bahn.png" alt="Gaia binary orbit" loading="lazy" style="max-height:640px;width:auto" /><figcaption>Gaia's own binary orbit: 1,164 days, 0.84 + 0.78 solar masses – the explanation for RUWE 51.</figcaption></figure>
+    <figure><img class="bild" src="../bilder/04_kosmische_zeitachse.png" alt="Cosmic timeline after 250 million years" loading="lazy" /><figcaption>Cosmic timeline: +250 Myr – differential rotation shears groups of stars into arcs.</figcaption></figure>
+    <figure><img class="bild" src="../bilder/06_kandidaten_pruefung.png" alt="Candidate vetting" loading="lazy" /><figcaption>Candidate vetting: hit, natural explanation, individual checks, decision.</figcaption></figure>
+    <figure><img class="bild" src="../bilder/03_plejaden.png" alt="Info panel of the Pleiades" loading="lazy" /><figcaption>Object info panel: the Pleiades from the Hunt &amp; Reffert (2023) catalogue.</figcaption></figure>
+    <figure><img class="bild" src="../bilder/05_planetensystem.png" alt="Planetary system" loading="lazy" /><figcaption>Planetary systems with clickable planets (orbits schematic).</figcaption></figure>
+    <figure><img class="bild" src="../bilder/07_filter.png" alt="Filters" loading="lazy" /><figcaption>Filters with presets, layers and value ranges.</figcaption></figure>
+    <figure><img class="bild" src="../bilder/08_tess_2mass.png" alt="TESS candidate and 2MASS in the info panel" loading="lazy" /><figcaption>TESS planet candidate (position match with proper motion) and 2MASS J/H/Ks in the info panel.</figcaption></figure>
+    <figure><img class="bild" src="../bilder/02_galaxis_zentrum.png" alt="Galaxy with Sgr A* at the centre" loading="lazy" /><figcaption>Galaxy: auto-exposure and tone mapping keep dense regions readable.</figcaption></figure>
+    <figure><img class="bild" src="../bilder/01_start.png" alt="Start screen" loading="lazy" /><figcaption>Start screen.</figcaption></figure>
+  </div>
+  <p style="color:var(--text-3);font-size:13px">The screenshots show the German UI; the app switches to English with the DE/EN button.</p>
+
+  <h2 id="installation"><i>04</i>Installation</h2>
+  <ol class="schritte">
+    <li><b>Install Python 3.10+</b> – <a href="https://www.python.org/downloads/">python.org</a> (Windows: tick “Add python.exe to PATH”). Node.js is not needed.</li>
+    <li><b>Download</b> – unzip the <a href="https://github.com/Voyeger12/gaia-scanner/archive/refs/heads/main.zip">ZIP</a> or
+      <pre>git clone https://github.com/Voyeger12/gaia-scanner.git</pre></li>
+    <li><b>Start</b> – Windows: double-click <code>start.bat</code> · macOS/Linux: <code>./start.sh</code>.
+      The first start sets everything up; then <code>http://127.0.0.1:8000</code> opens. Switch the language with <b>DE/EN</b> at the top right.</li>
+    <li><b>Optional: ESA account</b> – for your own queue in the Gaia archive
+      (<a href="https://www.cosmos.esa.int/web/gaia-users/register">register for free</a>), then “Log in” at the top right of the app.</li>
+  </ol>
+  <p class="einleitung" style="font-size:15px;margin-top:16px">The app runs locally on your computer and loads the data directly from the archives.
+    This page is only the project description – there is no online version, because the archive queries need a local Python server.</p>
+
+  <h2><i>05</i>Sources</h2>
+  <p style="color:var(--text-2);font-size:14px">Data: ESA Gaia (DPAC), NASA WISE/AllWISE, Bailer-Jones et al. 2021, Hunt &amp; Reffert 2023, Harris (2010),
+    Reid et al. 2019, ATNF pulsar catalogue, NASA Exoplanet Archive, SIMBAD/VizieR (CDS Strasbourg). Method inspired by Project Hephaistos
+    (Suazo et al. 2024). Orbits: galpy (Bovy 2015), McMillan (2017), Bensby et al. (2014); binaries: El-Badry et al. (2021), Gaia NSS (Arenou et al. 2023). Full citation notes in the <a href="https://github.com/Voyeger12/gaia-scanner/blob/main/README.en.md#sources-and-citation-notes">README</a>.</p>
+</main>
+
+<footer>
+  <div class="breite">Gaia Scanner · Open Source (MIT) · A learning and hobby project, not affiliated with ESA. Developed with AI assistance (Claude Code). Screenshots show demo data, public catalogues and real Gaia DR3 measurements.</div>
+</footer>
+</body>
+</html>

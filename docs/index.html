@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gaia Scanner</title>
   <meta name="description" content="3D-Karte der Milchstraße mit ESA-Gaia-Daten und einer skeptischen Suche nach Technosignaturen." />
+  <link rel="alternate" hreflang="en" href="en/" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' fill='%2307080a' stroke='%23f2a93b' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23f2a93b'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -62,7 +63,7 @@
 <header>
   <div class="breite leiste">
     <span class="marke"><span class="zeichen"></span>GAIA<b>/</b>SCANNER</span>
-    <nav><a href="#funktionen">Funktionen</a> <a href="#technik">Technik</a><a href="#bilder">Bilder</a><a href="#installation">Installation</a><a href="https://github.com/Voyeger12/gaia-scanner">GitHub</a></nav>
+    <nav><a href="#funktionen">Funktionen</a> <a href="#technik">Technik</a><a href="#bilder">Bilder</a><a href="#installation">Installation</a><a href="https://github.com/Voyeger12/gaia-scanner">GitHub</a><a href="en/" hreflang="en" lang="en" style="color:var(--signal)">EN</a></nav>
   </div>
 </header>
 
@@ -102,6 +103,7 @@
     <div class="zelle"><b>Kandidaten-Prüfung</b><span>SIMBAD-Typ, ausgedehnte WISE-Quelle, mehrdeutige Zuordnung, Signalstärke, helle Nachbarn, Gaia-Klassifikation, 2MASS-Gegenprobe – plus Status und Notizen.</span></div>
     <div class="zelle"><b>Kosmische Zeitachse</b><span>±300 000 Jahre geradlinig oder ±1 Mrd. Jahre im Bahnmodell; Kamera mitfliegen, mitdrehen (Video) oder fest.</span></div>
     <div class="zelle"><b>Stern-Werkzeuge</b><span>Mitbeweger finden (mit Zufalls-Kontrollprobe), Lasso-Auswahl mit HR-Diagramm und CSV, freies Einfärben, Fokus unter der Maus.</span></div>
+    <div class="zelle"><b>Deutsch &amp; Englisch</b><span>Die ganze App auf Deutsch oder Englisch – Knopf DE/EN oben rechts; auch die Erklärungen und Prüfergebnisse vom Server.</span></div>
     <div class="zelle"><b>Echte Objektkataloge</b><span>~7 000 Sternhaufen, Kugelsternhaufen, Spiralarm-Maser, ~2 500 Pulsare, ~4 800 Planetensysteme – anklickbar.</span></div>
   </div>
 
@@ -121,7 +123,7 @@
     <div class="zelle"><b>GPU-Color-Picking</b><span>21×21-Pixel-Ausschnitt per <code>setViewOffset</code>, ID = <code>gl_VertexID</code> als 24-Bit-Farbe, ein <code>readPixels</code>. Gemessen: 0,34 ms statt 2,89 ms bei 226 000 Sternen, Aufwand nahezu konstant.</span></div>
     <div class="zelle"><b>Belichtung &amp; Tone Mapping</b><span>Bildschirm-Raster, Leuchtfläche je Zelle aus einer Stichprobe, 97-%-Quantil → Helligkeit pro Stern; Khronos-PBR-Neutral erhält die Farbe in dichten Gebieten. Detektor-Ringe als eigener Durchgang auf denselben GPU-Puffern.</span></div>
     <div class="zelle"><b>Kamera-Anker</b><span>Für Videos: Die Kamera dreht mit dem Umlauf um das Zentrum mit, der Anker steht still im Bild; eigene Kamerabewegungen bleiben als Versatz erhalten.</span></div>
-    <div class="zelle"><b>Qualität</b><span>155 pytest- + 25 Vitest-Tests (Physik-Invarianten, Bahnen Python ↔ TypeScript, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
+    <div class="zelle"><b>Qualität</b><span>159 pytest- + 29 Vitest-Tests (Physik-Invarianten, Bahnen Python ↔ TypeScript, Sprachpaket, simuliertes Archiv, Demo-Gleichverhalten), CI auf Ubuntu/Windows × Python 3.10/3.12 plus Frontend-Build; Zugangsdaten nur lokal.</span></div>
   </div>
   <p class="hinweis" style="margin-top:12px">Ausführlich mit Architektur-Diagramm: <a href="https://github.com/Voyeger12/gaia-scanner#technischer-deep-dive">Technischer Deep Dive im README</a>.</p>
 

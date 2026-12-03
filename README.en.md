@@ -1,0 +1,484 @@
+<div align="center">
+
+[🇩🇪 Deutsch](README.md) · **🇬🇧 English**
+
+<img src="docs/bilder/04_kosmische_zeitachse.png" alt="Gaia Scanner – the Milky Way after 250 million years in the orbit model" width="100%">
+
+# Gaia Scanner
+
+**The Milky Way in 3D – from real measurements of ESA's Gaia spacecraft.**<br>
+A full-stack platform that moves hundreds of thousands of stars in real time on the GPU and uses robust statistics to search for anomalies that *could* hint at technosignatures – automatically checking every hit for its most likely natural explanation.
+
+[![Tests](https://github.com/Voyeger12/gaia-scanner/actions/workflows/tests.yml/badge.svg)](https://github.com/Voyeger12/gaia-scanner/actions/workflows/tests.yml)
+![License](https://img.shields.io/badge/License-MIT-2ea44f)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Tests](https://img.shields.io/badge/Tests-159%20pytest%20%2B%2029%20Vitest-f2a93b)
+![galpy](https://img.shields.io/badge/galpy-orbit%20integration-6a5acd)
+![Languages](https://img.shields.io/badge/UI-Deutsch%20%7C%20English-555)
+
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
+![Apache Parquet](https://img.shields.io/badge/Parquet-50ABF1?logo=apacheparquet&logoColor=white)
+![pandas](https://img.shields.io/badge/pandas-150458?logo=pandas&logoColor=white)
+![NumPy](https://img.shields.io/badge/NumPy-013243?logo=numpy&logoColor=white)
+![Astropy](https://img.shields.io/badge/Astropy-astroquery-D84315)
+![Three.js](https://img.shields.io/badge/Three.js-WebGL2%20%2B%20GLSL-000000?logo=threedotjs&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
+
+**[Project page](https://voyeger12.github.io/gaia-scanner/en/)** · **[Technical deep dive](#technical-deep-dive)** · **[Engineering log](#engineering-log)** · **[Screenshots](#screenshots)** · **[Installation](#installation)**
+
+<br><br>
+
+<a href="https://voyeger12.github.io/gaia-scanner/en/#video"><img src="docs/video/vorschau.webp" alt="Camera flight: 500 million years in time-lapse and real Gaia DR3 stars in motion" width="100%"></a>
+
+**[▶ Watch the full video (27 s)](https://voyeger12.github.io/gaia-scanner/en/#video)** · <sub>time-lapse of the demo galaxy, then real Gaia DR3 measurements (partial catalogue)</sub>
+
+</div>
+
+> [!IMPORTANT]
+> A hit means *“statistically unusual”* – not *“unexplained”*, and certainly not *“alien”*. Almost every infrared excess has a natural cause (dust disc, young star, background galaxy, measurement artefact). The tool helps to **systematically weed out** candidates.
+
+---
+
+## At a glance
+
+<table>
+<tr>
+<td align="center" width="16%"><h3>4.9 M</h3>stars at once in WebGL, ~150 fps<br><sub>load test, synthetic data</sub></td>
+<td align="center" width="16%"><h3>0.34 ms</h3>GPU picking per mouse move<br><sub>CPU before: 2.89 ms</sub></td>
+<td align="center" width="16%"><h3>±1 Gyr</h3>time travel in the orbit model, computed in the vertex shader</td>
+<td align="center" width="16%"><h3>12,642 → 494</h3>HR false alarms after a method change<br><sub>same 925,734 real stars</sub></td>
+<td align="center" width="16%"><h3>137,397 → 266</h3>DR4 quality filter, determined empirically<br><sub>stars within 10 pc</sub></td>
+<td align="center" width="16%"><h3>188</h3>automated tests<br><sub>CI: Ubuntu + Windows</sub></td>
+</tr>
+</table>
+
+**What's behind it, in a few sentences:** A custom data pipeline loads the sky asynchronously from the ESA archive in 192 HEALPix tiles – stoppable, resumable, with crossmatches to AllWISE, 2MASS and Bailer-Jones distances. The tiles are stored as Parquet files and filtered, de-duplicated and deterministically thinned with DuckDB. A columnar binary format brings the stars into the browser losslessly (19-digit IDs as 64-bit integers), where custom GLSL shaders compute every stellar orbit in the epicycle model. Four detectors with robust statistics flag anomalies, and an automatic vetting step with Gaia, AllWISE, 2MASS and SIMBAD data weeds out false alarms. For individual stars, gravity comes in: numerical orbits in the Milky Way potential (galpy, McMillan 2017), a test whether two stars are bound to each other, and Gaia's own binary orbits. The whole app – and this README – is available in German and English.
+
+---
+
+## Highlights
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Data engineering**
+- Asynchronous TAP/UWS jobs with server-side abort (`PHASE=ABORT`)
+- HEALPix tiling purely via integer ranges of the `source_id`
+- Multi-catalogue crossmatch in **one** ADQL query (AllWISE, 2MASS, Bailer-Jones, DR4→DR3 bridge)
+- Parquet + DuckDB, schema evolution without re-download, atomic writes
+- Deterministic SplitMix64 sampling → level of detail without duplicates
+
+</td>
+<td width="50%" valign="top">
+
+**Graphics & performance**
+- Orbit model (epicycles) identical in Python, TypeScript **and GLSL**
+- GPU colour picking: constant cost instead of O(N) on the CPU
+- Auto-exposure + Khronos PBR Neutral tone mapping
+- Marker pass sharing the GPU buffers with the stars
+- Camera anchors for smooth videos over millions of years
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Scientific methodology**
+- Numerical orbits with **galpy** in the McMillan (2017) potential, classification after Bensby et al. (2014)
+- Boundness test for wide binaries (El-Badry et al. 2021) with perspective correction
+- HR outliers via **rarity** in the diagram (k-d tree) instead of σ distance – 25× fewer false alarms
+- Parallax zero-point (Lindegren 2021) and extinction correction (GSP-Phot)
+- Position matching with proper-motion back-propagation (TESS, J2000)
+- False-positive vetting: two batched ADQL queries + SIMBAD
+- Infrared via Ks − W3 (2MASS), independent of W1 measurement errors
+- Fixed verdict ranking, honestly “incomplete” when data are missing
+
+</td>
+<td width="50%" valign="top">
+
+**Quality & operations**
+- 159 pytest + 29 Vitest tests, incl. a simulated archive and Python ↔ TypeScript orbits to < 1 cm
+- CI matrix Ubuntu/Windows × Python 3.10/3.12 + frontend build
+- Lossless 64-bit IDs with a regression test across the whole chain
+- **Bilingual (German/English):** 487 UI strings, the server answers in the language of the request
+- Credentials stay local, password never logged (verified by a test)
+- One-click start, pre-built UI included (no Node.js needed)
+
+</td>
+</tr>
+</table>
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Quellen["Public data sources"]
+    GA["ESA Gaia archive · TAP/ADQL<br/>DR3, DR4, AllWISE, 2MASS, Bailer-Jones"]
+    EX["NASA Exoplanet Archive<br/>planets + TESS TOIs"]
+    VZ["VizieR · SIMBAD/Sesame"]
+  end
+  subgraph Domaene["scanner/ – domain (no HTTP)"]
+    AR["archiv.py<br/>the only network access"]
+    KA["kacheln.py + katalog.py<br/>HEALPix · Parquet · DuckDB"]
+    PH["physik.py<br/>coordinates · epicycles · galpy · crossmatch"]
+    DE["detektoren.py · pruefung.py<br/>robust statistics · vetting"]
+  end
+  subgraph Web["webapp/ – FastAPI"]
+    GD["galaxis.py<br/>download · evaluation · TESS"]
+    BI["binaer.py<br/>columnar binary format"]
+    PL["pruefliste.py<br/>SQLite"]
+  end
+  subgraph Browser["Browser – TypeScript / WebGL2"]
+    GL["karte.ts · GLSL<br/>orbit model on the GPU"]
+    PK["picking.ts · belichtung.ts · kamera.ts · i18n.ts"]
+  end
+  GA & EX & VZ --> AR --> KA --> DE --> KA
+  PH --> KA
+  KA --> GD --> BI -- "BigInt64 / Float32" --> GL
+  GD --> PL
+  GL <--> PK
+```
+
+**Principles:** network access only in `archiv.py` · computations only in `physik.py` · all thresholds and table names in `config.toml` · a failing detector or catalogue never stops the rest · Gaia IDs never pass through floating-point numbers. *(The code itself is written in German – identifiers, comments and commit messages.)*
+
+---
+
+## Technical deep dive
+
+<details open>
+<summary><b>1 · System architecture &amp; data pipeline</b> — TAP/UWS, crossmatch, HEALPix, Parquet/DuckDB, binary transport</summary>
+
+<br>
+
+- **Strict separation of concerns.** `scanner/` contains the pure domain logic, `webapp/server.py` only translates between HTTP and the service layer, and the frontend talks to the server exclusively through `api.ts`. DR3 and DR4 differ only in configuration (`config.toml` / `config_dr4.toml`).
+- **Asynchronous TAP/ADQL jobs with a real abort.** Tiles run as UWS background jobs (`launch_job_async(background=True)`) polled every 5 s; “Stop” sends `PHASE=ABORT` to the archive – effective within seconds instead of after up to 30 minutes. HTTP 429 (queue full) → **pause instead of retry**, so the shared queue isn't clogged. HTTP 401 “Credentials expiration” → drop the session cookie, **exactly one** retry.
+- **Multi-catalogue crossmatch in one query.** `gaia_source` is joined via `LEFT OUTER JOIN` (stars without a counterpart are kept) through Gaia's official crossmatch tables:
+
+  | Catalogue | Path | Result |
+  |---|---|---|
+  | **AllWISE** | `allwise_best_neighbour` → `allwise_original_valid` | W1–W4, `ph_qual`, `cc_flags` |
+  | **2MASS** | `tmass_psc_xsc_best_neighbour` → `tmass_psc_xsc_join` (`clean_tmass_psc_xsc_oid`) → `tmass_original_valid` (`designation`) | J, H, Ks + quality – path verified live against the archive |
+  | **Bailer-Jones** | `external.gaiaedr3_distance` (`INNER JOIN`) | estimated distances for distant stars |
+  | **DR4** | `gaiadr4.dr3_neighbourhood` (`probable_match = 'True'`) → the same star in DR3 → everything above | DR4 has no crossmatch tables of its own yet |
+
+  The DR4 quality condition `unreliable_astrometry = 'False' AND winning_source_id_astro = source_id` was determined empirically: without it **137,397** “stars” within 10 pc, with it **266** (DR3: 315).
+- **HEALPix partitioning via the `source_id`.** Gaia encodes the sky position in the ID: `source_id // 2^35` is the HEALPix index at level 12. A level-2 tile (192 = 12·4²) is therefore a plain integer range
+  `source_id BETWEEN k·4¹⁰·2³⁵ AND (k+1)·4¹⁰·2³⁵ − 1` – no spherical polygon queries, no overlap, interruptible and resumable at any time (gap-free coverage tested).
+- **Distributed loading order.** Tiles are loaded across the whole sky (base pixels alternating north/equator/south, sub-pixels by reversed base-4 digits): after just 12 of 192 tiles every HEALPix base pixel is represented, so the detector statistics rest on the whole sky early on.
+- **Local catalogue: Parquet + DuckDB.** One Parquet file per tile; DuckDB queries them directly via `read_parquet(…, union_by_name = true)`. Stars from several layers are de-duplicated with `QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY <priority>) = 1`. **Schema evolution:** columns that older tiles lack (e.g. 2MASS) are added by the view as typed `NULL`. Atomic writes (temporary file + `replace`), statistics cache keyed by a file fingerprint.
+- **Deterministic sampling & level of detail.** Every star gets a fixed pseudo-random value from its ID when it is read (**SplitMix64**, vectorised in NumPy). Overview = `ORDER BY zufall LIMIT N` (uniform, reproducible); when zooming in, exactly the stars with `zufall > limit` are loaded in a box around the view target – no duplicates, no gaps. **No star limit:** the overview shows all loaded stars (load test with 4.87 M on the development machine: 5 s load time, ~150 fps, browser memory below 2.7 GB of 4.4 GB). On weaker machines `max_punkte_global` can be set – sampling and progressive loading then take over.
+- **Binary transport.** `[u32 header length][JSON header][columns, 8-byte aligned]` with `f4/i8/u1/i4`; the browser lays `Float32Array`/`BigInt64Array`/`Uint8Array` directly over the buffer. 4.87 M stars are 248 MB, delivered by the server in 2.1 s – deliberately without GZip, which would take longer to compute locally than sending. 19-digit IDs stay **lossless** (JavaScript numbers are inexact beyond 2⁵³).
+- **Incremental evaluation.** The detectors run after every new tile (configurable) and when stopping (388,750 stars in ~1.5 s); the UI labels this an “interim result”, because the comparison statistics still shift with more data.
+
+</details>
+
+<details>
+<summary><b>2 · Astrometric &amp; kinematic engine</b> — coordinates, epicycle orbits, galpy, epoch correction</summary>
+
+<br>
+
+- **Vectorised coordinate transformation** (`scanner/physik.py`, NumPy): ICRS position (α, δ), parallax ϖ, proper motion (μα\*, μδ) and radial velocity → heliocentric Cartesian (X, Y, Z) and space velocity (U, V, W) via the ICRS→Galactic rotation matrix; v_tan = 4.74047 · μ · d. Galactocentric frame: R₀ = 8,178 pc (GRAVITY 2019), z⊙ = 20.8 pc (Bennett & Bovy 2019), Sgr A\* at l = 359.944°, b = −0.046°.
+- **Parallax zero-point (Lindegren et al. 2021).** Gaia DR3 parallaxes are on average 0.017 mas too small (measured on quasars). The correction is applied before every distance computation: ϖ_corr = ϖ − ϖ₀; the raw value is kept, the applied zero-point is stored per star in the catalogue and in the metadata of every evaluation. Older tiles are recomputed locally from their raw values at start-up (no re-download). Deliberately the global value – the full recipe also depends on magnitude, colour and ecliptic latitude (residual errors mostly < 0.02 mas).
+- **Extinction correction.** A_G and E(BP−RP) from Gaia's own stellar analysis (GSP-Phot) are downloaded or back-filled into older tiles; the HR comparison and the colour bins of the infrared detector work with M_G − A_G and (BP−RP) − E(BP−RP). Stars without a value stay uncorrected.
+- **Analytic orbit model (epicycle approximation, Binney & Tremaine).** Per star: angular momentum L_z, guiding centre R_g from R_g · v_c(R_g) = |L_z| with a slightly falling rotation curve v_c(R) = 236.3 km/s − 1.7 km/s/kpc · (R − R₀) (Eilers et al. 2019), Ω = v_c / R_g, epicycle frequency κ² = 2Ω²(1 + dln v_c / dln R), amplitudes a = R − R_g and b = v_R / κ, tangential displacement with γ = 2Ω/κ, vertical frequency ν(R) = ν⊙ · exp(−(R_g − R₀) / 2h_R). Stars the approximation cannot represent (strongly eccentric, or vertical excursions > 1 kpc – mostly halo stars, ~2 %) are flagged and faded out on the cosmic timeline instead of moving on made-up orbits. Consistent solar motion: 248.5 km/s in the direction of rotation from the proper motion of Sgr A\* (Reid & Brunthaler 2020) = v_c + 12.2 km/s peculiar motion (Schönrich et al. 2010). The vertical oscillation runs about the **true mid-plane** (through Sgr A\*, z⊙ below the Sun, tilted ~0.1° against b = 0). Tests check invariants: position exact at t = 0, circular orbits stay circular, solar orbital period ≈ 225 Myr, eccentricity of the solar orbit ≈ 0.06, vertical period ≈ 85 Myr, and that TypeScript yields the same orbits as Python (deviation < 1 cm after 333 Myr).
+- **The same formulas on three levels:** Python (reference + tests), TypeScript (orbit parameters on load) and **GLSL** (position per star and frame in the vertex shader).
+- **Numerical orbit integration for individual stars** (`physik.integriere_bahn`): the fast epicycle approximation moves millions of stars at once; for the *exact* orbit of one star, [galpy](https://www.galpy.org) (Bovy 2015) integrates the equations of motion in the McMillan (2017) mass model – discs, bulge, gas, dark halo. Result in map coordinates (Milky Way rest frame, heliocentric), checked against an independent astropy transformation (deviation at t = 0: 10⁻¹² pc). Runs in the background with a cache; uses galpy's C integrator where it loads, otherwise `odeint`.
+- **Kinematic population** (Bensby et al. 2014): probability of thin disc, thick disc, halo and Hercules stream from the 3D velocity relative to the local standard of rest.
+- **Gravitationally bound?** (`physik.gebunden_pruefung`, after El-Badry et al. 2021): equal parallax (3σ), transverse velocity difference at a *common* distance below the escape velocity √(2GM/s), separation within the tidal radius (Jiang & Tremaine 2010). **Perspective** is removed: two stars with identical 3D motion 1° apart show different proper motions – naively that would be 0.6 km/s, almost five times the escape velocity (test). Masses roughly from M_G (Pecaut & Mamajek 2013).
+- **Crossmatch with epoch correction (TESS).** The TOI table has no Gaia ID. The Gaia position (epoch 2016.0; DR4: 2017.5) is propagated back to J2000 with the proper motion (μα\* correctly divided by cos δ) and matched within 2″ by haversine distance (numerically stable, with a declination pre-filter). Without the correction a star moving 1″/yr would be 16″ off after 16 years – captured as a test.
+
+</details>
+
+<details>
+<summary><b>3 · Anomaly detection &amp; verification</b> — robust statistics, four detectors, automatic false-positive vetting</summary>
+
+<br>
+
+**Four independent detectors** (`scanner/detektoren.py`) – result as a bit mask per star, multiple hits reported separately. Comparison values as robust z-scores: **z = (x − median) / (1.4826 · MAD)** per BP−RP colour bin (0.25 mag, at least 20 stars) – outliers don't shift the reference, even though they are exactly what we're looking for.
+
+| Detector | Criterion | Most likely natural explanation |
+|---|---|---|
+| **Infrared excess** | **Ks−W3 / Ks−W4** (2MASS, independent of the often distorted W1) > 5σ above stars of the same dust-free colour; stars without good Ks via W1−W3/W1−W4, each group with its own statistics; only `ph_qual` A/B, `cc_flags` = 0, unsaturated (inspired by *Project Hephaistos*, Suazo et al. 2024) | dust/debris disc, young star, background galaxy in the blurry WISE image |
+| **Invisible companion** | RUWE above max(1.4; median + 5σ) **per magnitude bin** (bright stars scatter more even when single); the info panel also shows Gaia's own binary orbit (`nss_two_body_orbit`, `binary_masses`) | binary, brown dwarf, giant planet |
+| **High-velocity star** | speed **relative to the local standard of rest** > 200 km/s (> 500: extreme); with radial velocity fully 3D, otherwise transverse only (lower limit) | halo star, ejected from a binary |
+| **HR outlier** | **rarity in the colour–magnitude diagram** (dust-free): fewer than 3 in a million stars within an ellipse of ±0.08 mag colour / ±0.3 mag brightness (k-d tree, `scipy`) – the giant branch, binary sequence and white dwarfs are densely populated and don't count | subdwarf, unresolved binary, wrong parallax |
+
+**Quality filter for spurious measurements.** Every DR3 star gets the fidelity value `fidelity_v2` (Rybizki et al. 2022, `external.gaiaedr3_spurious`). Below 0.5 it is marked grey (not deleted), can be hidden and counts neither in the detectors nor in their reference statistics. Tiles already loaded are back-filled. **Finding on real data** (tile towards the Galactic centre):
+
+| | before the filter | plausible remainder | other tiles |
+|---|---:|---:|---:|
+| Stars in the tile | 83,133 | **20,810** | ~18,200 |
+| RUWE (median) | 1.58 | 1.02 | 1.03 |
+| “HR outliers” | 30 % | **2.6 %** | 2 % |
+
+62,323 stars (75 %) were spurious neighbours – after the filter the tile behaves like all the others.
+
+**Better detectors – before/after on the same 925,734 real stars:**
+
+| Detector | before | after | Change |
+|---|---:|---:|---|
+| HR outlier | 12,642 (1.37 %) | **494** (0.05 %) | density instead of σ distance: known groups (binary sequence, giants, subdwarfs) no longer count |
+| Invisible companion | 105,340 (11.4 %) | **89,403** (9.7 %) | threshold per magnitude |
+| Infrared excess | 6,490 | 7,697 | 4,609 now compared via Ks (independent of W1) |
+| High-velocity star | 2,413 | 2,540 | relative to the LSR; 1,072 with full 3D velocity |
+
+**Star tools for exploration**
+
+- **Exact orbit (galpy):** the “Compute orbit” button integrates the star's orbit numerically over ±500 Myr with [galpy](https://www.galpy.org) (Bovy 2015) in the McMillan (2017) Milky Way mass model – pericentre, apocentre, maximum height, eccentricity, orbital period, the orbit as a line on the map and the position at the selected time. Plus membership of thin disc, thick disc, halo or Hercules stream after Bensby et al. (2014). Hyades star HD 25825: 7.3–8.9 kpc, e = 0.10, 98.8 % thin disc. Computed in the background with a cache (without galpy's C extension ~25 s, otherwise < 1 s).
+- **Gravitationally bound?** Every co-moving star is tested as in El-Badry et al. (2021): equal parallax (3σ), transverse velocity difference (at a common distance, with perspective correction) below the escape velocity √(2GM/s) with masses from the luminosity (Pecaut & Mamajek 2013), separation within the tidal radius. Check with GJ 338 A/B: 103 au, 2.85 km/s < 4.5 km/s → bound.
+- **Co-moving stars:** stars within a radius with (nearly) the same velocity – with perspective correction when the radial velocity is missing (“candidate” instead of “confirmed”), and a **control sample** of how many hits to expect by chance. On real DR3 data: for the Hyades star HD 25825 **132 co-moving stars against ~1.3 expected by chance** – the Hyades, rediscovered with one click.
+- **Lasso:** encircle a group in the 3D map (331,000 stars in ~0.5 s), highlighting in the HR diagram, key figures, CSV export, transfer to the vetting list.
+- **Free colouring:** colour and size by distance, speed, luminosity, colour index, infrared (W1−W3), height, RUWE or fidelity; scale over the 2nd–98th percentile.
+- **Focus magnifier** (optional, key F): stars around the pointer are highlighted directly in the vertex shader; in crowded fields only a fixed subset. Single click stays the default.
+
+**Automatic false-positive vetting** (`scanner/pruefung.py`), stored separately from the human decision (SQLite):
+
+- **Local:** position relative to the Galactic plane (|b| < 10°), evolutionary stage, binarity (RUWE), WISE quality and the **2MASS cross-check** – does the excess also show in Ks − W3 (≥ 0.5 mag) or only relative to W1?
+- **Archive – two batched ADQL queries for all candidates:** (1) Gaia classification (DSC galaxy/quasar probability, `in_galaxy_candidates`), variability, AllWISE match (separation, neighbours, multiple mates), extended source (`ext_flag`), W3/W4 signal-to-noise; (2) bright Gaia neighbours within the WISE resolution via `CONTAINS(POINT, CIRCLE(…, 15″))`.
+- **SIMBAD** via Sesame: known natural infrared sources (young stars, AGB stars, Be stars …).
+- **Verdict in a fixed ranking:** artefact > naturally explained > incomplete > unexplained. If data are missing, it honestly says “incomplete”.
+
+</details>
+
+<details>
+<summary><b>4 · Real-time 3D rendering</b> — GLSL, exposure, tone mapping, GPU picking, camera anchors</summary>
+
+<br>
+
+- **Custom shader pipeline** (Three.js, WebGL2): position (straight line over ±300,000 years or epicycle orbit), point size (from M_G and distance) and colour (BP−RP → temperature → black-body colour) are computed in the vertex shader; additive blending in float render targets, UnrealBloom and **Khronos PBR Neutral tone mapping** (dense regions are compressed instead of clipped to white, colour is preserved).
+- **Compression of bright areas:** a custom post-processing pass gently compresses the brightest colour channel (unchanged below 0.4, never above 0.92). Dense clusters thus don't turn white while every single star stays visible.
+- **Auto-exposure** (`belichtung.ts`): every 250 ms at most 8,000 stars are projected onto the screen and their luminous area is summed per cell of a grid; the 97 % quantile of the occupied cells sets the brightness per star (smoothly tracked, τ = 0.35 s) – with a lower bound so that single stars never vanish.
+- **Marker pass on shared buffers:** a second `Points` geometry shares all GPU buffers with the stars and draws only the marked ones via an index buffer – no duplicate memory. Normal transparency instead of additive; size (7–15 px) and opacity adapt to the marker density.
+- **GPU colour picking** (`picking.ts`): only a 21 × 21 pixel window around the pointer is rendered (via `camera.setViewOffset`) into an off-screen `WebGLRenderTarget` – every star with `gl_VertexID + 1` as a 24-bit RGB colour, without blending, with depth test. One `readRenderTargetPixels` returns the star closest to the centre.
+
+  | Stars in view | CPU projection (before) | GPU picking | Factor |
+  |---:|---:|---:|---:|
+  | 40,491 | 0.50 ms | 0.31 ms | 1.6× |
+  | 226,065 | 2.89 ms | 0.34 ms | **8.5×** |
+
+  The cost on the main thread stays nearly constant. Because the same vertex shader is used, picking is exact on the cosmic timeline as well (30/30 samples at +250 Myr).
+- **Camera anchors** (`kamera.ts`): *follow*, *co-rotate* (additionally rotating with the orbit around the centre – the anchor stays still in the frame, the Galaxy turns past it) or *fixed*. Only the change per frame is applied, so your own camera moves are kept as an offset; a star is followed by its Gaia ID even across progressive loading. Measured: the anchor's screen position stays constant to three decimals over 30 Myr.
+- **Brightness slider:** exposure correction in stops on top of the automatic exposure – in the full-Galaxy view the dense clump around the Sun would otherwise set the exposure and leave the disc dark.
+- **Linked 2D/3D view:** a rectangle in the HR diagram (M_G vs. BP−RP) dims all other stars in the 3D map.
+
+</details>
+
+<details>
+<summary><b>5 · Quality, security &amp; operations</b> — tests, CI, validation, i18n, one-click start</summary>
+
+<br>
+
+- **159 pytest tests:** language per request and complete bilingual tables, orbits (galpy against astropy, solar orbit), boundness test incl. perspective, detector methods, physics invariants, coordinates, tile boundaries, lossless IDs, binary format, detectors, vetting rules, DR4 bridge, schema evolution, simulated archive (429 pause and resume, abort in the middle of a tile, expired session), API tests with `TestClient`, identical behaviour of demo and real data (TESS, 2MASS).
+- **29 Vitest tests:** language bundle (same keys, placeholders and HTML tags in both languages), orbit model identical to Python (< 1 cm after 333 Myr), picking encoding, exposure, tools.
+- **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12 plus a frontend job with type check, tests and production build.
+- **Security:** credentials stay local (login dialog in the app, file excluded via `.gitignore`), password neither logged nor returned (tested). Filter values as SQL parameters, column names only from an allow-list, input validated with Pydantic.
+- **Bilingual UI (i18n):** the UI takes every string via `t("key")` from `texte/de.ts` or `texte/en.ts`; the English dictionary is typed as `Record<Schluessel, string>`, so TypeScript reports every missing string. Switch with the **DE/EN** button (remembered in the browser) or `?lang=en`. The server stores the language per request in a `ContextVar` – concurrent requests in different languages don't interfere, background threads inherit it. Vetting results are stored bilingually and localised only when displayed.
+- **Operations:** `start.bat`/`start.sh` create the virtual environment, check the Python version and open the browser. A demo galaxy (anomalies, demo TESS candidates, 2MASS values) behaves like real data in every feature.
+
+</details>
+
+---
+
+## Engineering log
+
+Problems that came up while running on real data – with cause and fix:
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Stars “mixed up” | 19-digit IDs briefly passed through `float64` and were rounded | integer path through the whole chain up to `BigInt64Array`, regression test |
+| Download stuck for hours, “Stop” without effect | `astroquery` opens connections without a timeout; if the archive doesn't answer, the call waits forever | archive work in a helper thread with a watchdog: stop takes effect immediately, a tile is given up after 20 min |
+| “Stop” only took effect after minutes | `job.abort()` only works before a job has started | start jobs in the background, poll regularly, abort via UWS `PHASE=ABORT` |
+| Archive overloaded on release day | shared anonymous queue (50 jobs) | pause instead of a retry loop, own queue via login, resume without duplicate downloads |
+| HTTP 401 despite a valid account | an aborted login left an expired session cookie | drop the cookie, exactly one retry (tested: no loop) |
+| DR4 returned 137,397 stars within 10 pc | sources in crowded fields inherit the astrometry of a neighbour | condition on `winning_source_id_astro` / `unreliable_astrometry` → 266 |
+| Markers only after 576 tiles | detectors only ran at the end of the download | interim evaluation every *N* tiles and when stopping |
+| Loaded stars practically invisible | the auto-exposure darkened *all* stars because of the dense centre; only the marker rings remained visible | lower bound for star brightness + compression pass for dense areas |
+| A sky tile with 4.6× as many “nearby” stars | spurious parallaxes in the crowded field towards the Galactic centre | download and back-fill `fidelity_v2`, 62,323 stars excluded – unremarkable afterwards |
+| Dense regions white | additive overlap of many points, ACES pulls highlights to white | auto-exposure (grid + 97 % quantile) + Neutral tone mapping |
+| Black polygons in the sky | near/far up to 1 : 25 M → sky triangles clipped at the far plane; plus `pow(x, 2.0)` with x < 0 (undefined in GLSL) | fix the sky sphere's depth, squares as multiplication |
+| Camera “lost” the star on the timeline | progressive loading reset the follow target | follow by Gaia ID, camera anchor with delta tracking |
+| Browser memory tight with millions of stars | a second lookup table over all 19-digit IDs | search instead of a table (only needed on clicks), HR diagram draws a sample – peak from 3.2 to 2.7 GB, start-up from up to 3.2 to 0.9 GB |
+| Hover cost grew with the number of stars | the CPU projected all stars on every mouse move | GPU colour picking (8.5× faster at 226,000 stars) |
+| 12,642 “HR outliers” (1.4 %) at a 5σ threshold | the distribution has heavy tails: binary sequence, giants and subdwarfs are *normal* but far from the median | rarity in the diagram (k-d tree) instead of σ distance → 494 |
+| The new density method flagged almost everything in small samples | a fixed neighbour count depends on the number of loaded stars | threshold relative to the sample (3 per million), a floor for rare pairs; σ method below 20,000 stars |
+| Known binary GJ 338 A/B missing among the co-moving stars | its orbital motion (3.2 km/s) exceeded the velocity limit for clusters | bound partners appear regardless of the limit |
+| The Sun swung too far in the orbit model | circular velocity (230) and solar velocity (245 km/s) came from different sources | consistent pair from Reid & Brunthaler 2020 + Schönrich 2010; eccentricity 0.07 → 0.06 |
+| A test run recomputed tiles of the **real** catalogue | one test started the app with the real configuration, which maintains catalogues at start-up | tests only run in throw-away folders |
+| galpy's C extension doesn't load on Windows | bundled GSL library cannot be loaded (error 126) | automatic fallback to `odeint`, computed in the background with a cache |
+| Cosmic timeline: green columns jumping around the centre | halo stars on eccentric/steep orbits ran on a fallback circular orbit of the epicycle approximation | flagged as “not representable” (also > 1 kpc vertical oscillation) and faded out from 2–8 Myr; exact orbit via galpy |
+| “The stars converge at 0 and then run the other way” | not a bug: the loaded stars are *today's* neighbours; due to differential rotation they were an arc in the past and will be again (measured: 7.3 kpc → 186 pc → 7.3 kpc, velocity continuous at t = 0) | explanation right below the timeline |
+
+---
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="docs/bilder/02_galaxis_zentrum.png" alt="Galaxy with Sgr A* at the centre"><br><b>Galaxy</b> – Sgr A* as the centre; auto-exposure and tone mapping keep dense regions readable</td>
+<td width="50%"><img src="docs/bilder/08_tess_2mass.png" alt="TESS candidate and 2MASS in the info panel"><br><b>TESS + 2MASS</b> – planet candidate at the star's position (matched with proper motion), near infrared J/H/Ks</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/bilder/06_kandidaten_pruefung.png" alt="Candidate vetting"><br><b>Candidate vetting</b> – hit, natural explanation, individual checks incl. the 2MASS cross-check, status and notes</td>
+<td width="50%"><img src="docs/bilder/03_plejaden.png" alt="Info panel of the Pleiades"><br><b>Object info panel</b> – the Pleiades from the Hunt &amp; Reffert (2023) catalogue</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/bilder/05_planetensystem.png" alt="Planetary system"><br><b>Planetary systems</b> – clickable planets (orbits schematic)</td>
+<td width="50%"><img src="docs/bilder/07_filter.png" alt="Filters"><br><b>Filters</b> – presets, layers, value ranges, detector hits</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/bilder/09_bahn_galpy.png" alt="Exact orbit of a star with galpy"><br><b>Orbit in the Milky Way potential</b> – BD+13 4571 (real DR3 data): galpy orbit over ±500 Myr as a rosette around Sgr A*, key figures and Bensby population</td>
+<td width="50%"><img src="docs/bilder/10_doppelstern_bahn.png" alt="Gaia binary orbit in the info panel" width="60%"><br><b>Gaia's own binary orbit</b> – 1,164-day period, masses 0.84 + 0.78 M☉: explains the RUWE of 51</td>
+</tr>
+</table>
+
+<sub>The screenshots show the German UI (switchable to English with the DE/EN button). Images 01–08 show the demo galaxy with real, public object catalogues; 09–10 real Gaia DR3 data.</sub>
+
+---
+
+## Installation
+
+**Requirements:** [Python 3.10+](https://www.python.org/downloads/) (Windows: tick *“Add python.exe to PATH”*) and internet. **Node.js is not needed** – the UI comes pre-built.
+
+1. **Download:** **Code → Download ZIP** above and unzip – or
+   ```bash
+   git clone https://github.com/Voyeger12/gaia-scanner.git
+   cd gaia-scanner
+   ```
+2. **Start:** Windows → double-click **`start.bat`** · macOS/Linux → `./start.sh`
+3. **Done.** The first start sets everything up (1–3 minutes), then **http://127.0.0.1:8000** opens.
+
+<details>
+<summary>Manual installation</summary>
+
+```bash
+python -m venv .venv
+# Windows:      .venv\Scripts\activate
+# macOS/Linux:  source .venv/bin/activate
+pip install -r requirements.txt
+python -m webapp --browser
+```
+</details>
+
+Caches, catalogues, the vetting list and credentials are stored locally in `daten/` and `zugang_gaia.txt` – both are **never** uploaded with Git.
+
+### First steps
+
+1. **Language:** button **DE/EN** at the top right (or `?lang=en` in the address).
+2. **Try it without the archive:** start screen → **Demo**. A synthetic galaxy with built-in anomalies, demo TESS candidates and 2MASS values; the object catalogues are real.
+3. **Real Gaia data:** start screen → **Galaxy** → *Data* tab → **DR3** or **DR4** → *Load tier S*. 192 tiles, stoppable and resumable at any time; the detectors already evaluate during the download.
+4. **Cosmic timeline:** *Cosmic* at the bottom → ▶. For videos set the camera to **Co-rotate**.
+5. **Recommended: an archive account.** Without logging in everyone shares one queue (error 429). Free: [ESA Cosmos](https://www.cosmos.esa.int/web/gaia-users/register), then **Log in** at the top right.
+6. **Vet candidates:** click a hit → *Add to vetting list*, or *Vetting* tab → *Add IR hits* → *Vet*.
+
+**Controls:** *Layers* tab → **Brightness** slider (e.g. +3 to see the disc on the cosmic timeline) · left mouse button rotate · right pan · mouse wheel zoom · click = details · double click = fly there · `/` search · `Space` timeline · `F` focus magnifier · `L` lasso · `R` reset · `Esc` clear selection.
+**Shareable views:** `http://127.0.0.1:8000/?lang=en&quelle=demo&zentrum=sgra&zeitmodus=kosmisch&zeit=250000000` (parameters: `lang`, `quelle`, `zentrum`, `demo=1`, `suche`, `reiter`, `zeitmodus`, `zeit`, `drehen=0`, `panel=0`).
+
+---
+
+## Project layout
+
+```
+gaia-scanner/
+├── start.bat / start.sh      start with automatic setup
+├── main.py                   command-line pipeline (report as Markdown + plots)
+├── config.toml               all settings (DR3) · config_dr4.toml (DR4)
+├── scanner/                  domain – no HTTP, easy to test
+│   ├── archiv.py             the ONLY module with network access (Gaia, VizieR, NASA, SIMBAD)
+│   ├── physik.py             coordinates, kinematics, statistics, epicycles, galpy orbits, boundness, crossmatch
+│   ├── detektoren.py         the four detectors
+│   ├── pruefung.py           rules of the false-positive vetting
+│   ├── kacheln.py            HEALPix tiles via the source_id
+│   ├── katalog.py            Parquet catalogue + DuckDB queries
+│   ├── sprache.py            language per request (de/en)
+│   └── …                     objekte, objekttypen, demo_daten, pipeline, bericht, sektoren, konfiguration
+├── webapp/
+│   ├── server.py             HTTP interface (FastAPI, OpenAPI at /docs)
+│   ├── galaxis.py            download, evaluation, stars, objects, TESS, orbits
+│   ├── dienst.py             TESS matching, live data, links
+│   ├── pruefliste.py         vetting list (SQLite) + vetting runs
+│   ├── binaer.py             columnar binary format
+│   ├── static/               pre-built UI (shipped)
+│   └── frontend/src/         karte.ts (GLSL) · bahn.ts · i18n.ts + texte/ (de/en) · picking.ts · belichtung.ts · panel.ts …
+├── tests/                    159 pytest tests (no internet)
+└── docs/                     project page (GitHub Pages, de + en) + screenshots
+```
+
+---
+
+## Development
+
+```bash
+pip install -r requirements.txt
+python -m pytest -v                 # 159 tests, no internet
+cd webapp/frontend                  # UI (Node.js 18+)
+npm install
+npm test                            # 29 Vitest tests
+npm run dev                         # dev server (plus: python -m webapp)
+npm run build                       # type check + build into webapp/static/
+```
+
+Command line without the UI: `python main.py --demo` (trial run) · `python main.py` (report on the solar neighbourhood) · `python main.py --config config_dr4.toml` · `python main.py --spalten` (show table columns).
+
+<details>
+<summary><b>Common problems</b></summary>
+
+| Problem | Solution |
+|---|---|
+| Error **429** / “archive overloaded” | Anonymous users share one queue. Try again later or log in with a free ESA account. |
+| Download very slow | Normal on release days. Stop/resume at any time, finished tiles are kept. |
+| “Login rejected” | Check username/password; new accounts must first be confirmed via the e-mail link. |
+| “Archive currently unreachable” | Connection dropped – not a wrong password; it is retried on the next access. |
+| `start.bat` reports an error | Install Python 3.10+ with *“Add to PATH”*, delete `.venv`, restart. |
+| Object catalogues missing | VizieR briefly unreachable – mirror servers are tried, otherwise again every 10 minutes. |
+| Older tiles without 2MASS | Tiles from before 2MASS show “–”; newly loaded tiles contain J/H/Ks. |
+| “Compute orbit” takes ~25 s | galpy's C extension doesn't load on this machine (Windows); the result is cached, the second call is instant. |
+
+</details>
+
+---
+
+## Limitations and honest assessment
+
+- Gaia sees only **~1 % of the stars in the Milky Way**; precise distances exist only within a “bubble” of a few thousand light years. The far side of the Galaxy is hidden behind dust.
+- The **Milky Way schematic** (spiral arms, bar) is a **model for orientation, not a measurement**. The masers show measured spiral arms.
+- The **map's orbit model** (epicycles) is an approximation for disc stars; stars it can't represent are faded out. The **exact orbit** (galpy) applies to every star, but the McMillan (2017) potential is also axisymmetric: bar, spiral arms and encounters with gas clouds are missing. Without a radial velocity the orbit is only *one* possibility.
+- **Bound** means: consistent with the measurements. Masses are rough estimates (±15 %), very wide pairs can be chance alignments.
+- Gaia's **binary solutions** with a dark, massive companion often turn out to be spurious on follow-up – the app says so.
+- WISE is **blurry** (6–12″): infrared light from neighbours or background galaxies can be attributed to a star – that's exactly what the vetting is for.
+- A learning and hobby project, **not affiliated with ESA**.
+
+---
+
+## Sources and citation notes
+
+- **Gaia:** *This work has made use of data from the European Space Agency (ESA) mission Gaia (https://www.cosmos.esa.int/gaia), processed by the Gaia Data Processing and Analysis Consortium (DPAC, https://www.cosmos.esa.int/web/gaia/dpac/consortium). Funding for the DPAC has been provided by national institutions, in particular the institutions participating in the Gaia Multilateral Agreement.* – Gaia Collaboration, Vallenari et al. 2023, A&A 674, A1 (DR3).
+- **AllWISE:** Wright et al. 2010, AJ 140, 1868; Cutri et al. 2013. **2MASS:** Skrutskie et al. 2006, AJ 131, 1163.
+- **Distances:** Bailer-Jones et al. 2021, AJ 161, 147. **TESS TOIs:** Guerrero et al. 2021, ApJS 254, 39; NASA Exoplanet Archive.
+- **Star clusters:** Hunt & Reffert 2023, A&A 673, A114. **Globular clusters:** Harris 1996 (2010 edition). **Masers:** Reid et al. 2019, ApJ 885, 131. **Pulsars:** ATNF, Manchester et al. 2005, AJ 129, 1993.
+- **Exoplanets:** NASA Exoplanet Archive (Caltech/IPAC). **Object names:** SIMBAD and Sesame, CDS Strasbourg.
+- **Astrometric quality:** Rybizki et al. 2022, MNRAS 510, 2597 (`fidelity_v2`).
+- **Infrared-excess method:** inspired by *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695. **Orbit model:** Binney & Tremaine, *Galactic Dynamics*.
+- **Orbits:** galpy – Bovy 2015, ApJS 216, 29; potential McMillan 2017, MNRAS 465, 76; rotation curve Eilers et al. 2019, ApJ 871, 120; solar motion Schönrich et al. 2010, MNRAS 403, 1829 and Reid & Brunthaler 2020, ApJ 892, 39. **Populations:** Bensby et al. 2014, A&A 562, A71.
+- **Wide binaries:** El-Badry et al. 2021, MNRAS 506, 2269; tidal radius Jiang & Tremaine 2010, MNRAS 401, 977; masses after Pecaut & Mamajek 2013, ApJS 208, 9. **Gaia binary orbits:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
+- **Parallax zero-point:** Lindegren et al. 2021, A&A 649, A4. **Extinction (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.
+
+---
+
+## How it was built
+
+Developed with AI assistance (Claude Code). Requirements, priorities and the testing against real data were mine; large parts of the code were written by the AI.
+
+---
+
+<div align="center">
+
+[MIT License](LICENSE) · The repository contains **no** astronomical data – it is loaded from the archives at runtime; the terms of the respective providers apply.
+
+</div>

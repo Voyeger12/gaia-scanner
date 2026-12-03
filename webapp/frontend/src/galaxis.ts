@@ -198,7 +198,12 @@ export class GalaxisModus {
       const neueAuswertung = vorher?.kataloge[r]?.auswertung?.ausgewertet_am !== st.kataloge[r]?.auswertung?.ausgewertet_am
         && !!st.kataloge[r]?.auswertung;
       if (aufgehoert) this.k.meldung(`${r.toUpperCase()}: ${neu.meldung}`, neu.status === "fehler" || neu.status === "pausiert");
-      if ((aufgehoert || neueAuswertung) && this.quelle === r && this.k.aktiv() && st.kataloge[r].sterne) await this.laden(false);
+      // Neue Kachel gespeichert -> Karte gleich nachladen (Kamera, Zeit und Auswahl bleiben)
+      const dazu = (st.kataloge[r]?.sterne ?? 0) - (vorher?.kataloge[r]?.sterne ?? 0);
+      if ((aufgehoert || neueAuswertung || dazu > 0) && this.quelle === r && this.k.aktiv() && st.kataloge[r].sterne) {
+        await this.laden(false);
+        if (dazu > 0 && !aufgehoert) this.k.meldung(`${ganz(dazu)} neue Sterne geladen – Karte aktualisiert.`);
+      }
     }
   }
 

@@ -11,9 +11,10 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GpuPicker, PICK_FRAGMENT } from "./picking";
 import { fuehreNach, winkelUm } from "./kamera";
-import { korrigiere, NAEHE_MAX, NAEHE_MIN, naehere, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
+import { korrigiere, NAEHE_MAX, NAEHE_MIN, naehere, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { Objekt, Planet, SternFeld } from "./api";
@@ -246,6 +247,24 @@ const HIMMEL_FRAGMENT = /* glsl */ `
     vec3 grund = vec3(0.006, 0.008, 0.02) + vec3(0.018, 0.010, 0.035) * fbm(d * 2.2);
     gl_FragColor = vec4(grund + farbe * hell * uStaerke, 1.0);
   }`;
+
+// Verdichtung heller Bildstellen (wie belichtung.stauche): läuft nach dem Zeichnen der Sterne auf
+// dem Gesamtbild. Der hellste Farbkanal bestimmt den Faktor -> die Farbe bleibt erhalten.
+const STAUCH_SHADER = {
+  uniforms: { tDiffuse: { value: null }, uKnie: { value: STAUCHUNG.knie }, uGrenze: { value: STAUCHUNG.grenze }, uWeite: { value: STAUCHUNG.weite } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float uKnie; uniform float uGrenze; uniform float uWeite;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      float l = max(c.r, max(c.g, c.b));
+      if (l > uKnie) c.rgb *= (uKnie + (uGrenze - uKnie) * (1.0 - exp(-(l - uKnie) / uWeite))) / l;
+      gl_FragColor = c;
+    }`,
+};
 
 // ------------------------------------------------------------------ Hilfen
 function kreisTextur(innen: string, aussen: string, ring = false): THREE.CanvasTexture {
@@ -483,7 +502,8 @@ export class SternKarte {
     // Nachbearbeitung: "Bloom" lässt helle Sterne leuchten
     this.komposition = new EffectComposer(this.renderer);
     this.komposition.addPass(new RenderPass(this.szene, this.kamera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.4, 0.3);
+    this.komposition.addPass(new ShaderPass(STAUCH_SHADER));      // vor dem Leuchten, sonst überstrahlt es
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.4, 0.55);
     this.komposition.addPass(this.bloom);
     this.komposition.addPass(new OutputPass());
 

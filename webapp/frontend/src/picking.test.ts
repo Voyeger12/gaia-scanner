@@ -1,7 +1,7 @@
 // Tests für die reine Logik von GPU-Picking und Belichtungsautomatik (ohne Grafikkarte).
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { korrigiere, naehere, quantil, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
+import { korrigiere, MIN_HELLIGKEIT, naehere, stauche, STAUCHUNG, quantil, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
 import { fuehreNach, winkelUm } from "./kamera";
 import { dekodiereId, kodiereId, MAX_PICK_ID, naechsterTreffer } from "./picking";
 
@@ -31,7 +31,14 @@ describe("Belichtungsautomatik", () => {
   it("dunkelt erst ab der Zielbedeckung ab, nie unter das Minimum", () => {
     expect(zielHelligkeit(0.1)).toBe(1);
     expect(zielHelligkeit(1.0)).toBeCloseTo(0.5);
-    expect(zielHelligkeit(1e6)).toBe(0.004);
+    expect(zielHelligkeit(1e6)).toBe(MIN_HELLIGKEIT);        // einzelne Sterne bleiben sichtbar
+  });
+
+  it("Verdichtung: schwaches Licht bleibt, viel Licht wird hell, aber nie reinweiß", () => {
+    expect(stauche(0.2)).toBe(0.2);
+    expect(stauche(STAUCHUNG.knie)).toBe(STAUCHUNG.knie);
+    expect(stauche(2)).toBeGreaterThan(stauche(1));              // dichter bleibt heller
+    expect(stauche(1000)).toBeLessThanOrEqual(STAUCHUNG.grenze);
   });
 
   it("Helligkeitsregler: verstärkt die Automatik, höchstens volle Helligkeit", () => {
@@ -67,7 +74,7 @@ describe("Belichtungsautomatik", () => {
     };
     const b = schaetzeBedeckung(eingabe);
     expect(b.sterne).toBeGreaterThan(10);             // Haufen ist "überbelichtet" -> wird abgedunkelt
-    expect(zielHelligkeit(b.sterne)).toBeLessThan(0.1);
+    expect(zielHelligkeit(b.sterne)).toBe(MIN_HELLIGKEIT);
     expect(b.ringe).toBe(0);
 
     eingabe.marker.fill(0);                           // alle markiert -> Ringe werden klein und durchsichtig
@@ -78,7 +85,7 @@ describe("Belichtungsautomatik", () => {
 
     // Zeitreise: Der Haufen hat sich verteilt -> geringere Bedeckung -> Sterne wieder heller
     const verteilt = schaetzeBedeckung({ ...eingabe, ort: (i, ziel) => ziel.set((i % 200) - 100, Math.floor(i / 200) - 50, 0) });
-    expect(zielHelligkeit(verteilt.sterne)).toBeGreaterThan(3 * zielHelligkeit(schaetzeBedeckung(eingabe).sterne));
+    expect(verteilt.sterne).toBeLessThan(schaetzeBedeckung(eingabe).sterne / 3);
 
     eingabe.sicht.fill(0);                            // alles ausgefiltert -> nichts zu regeln
     expect(schaetzeBedeckung(eingabe).sterne).toBe(0);

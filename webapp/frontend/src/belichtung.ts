@@ -98,10 +98,29 @@ export function quantil(sortiert: number[], q: number): number {
 }
 
 /**
+ * So dunkel darf ein Stern höchstens werden, damit er EINZELN sichtbar bleibt. Dichte Stellen
+ * werden nicht über die Sterne, sondern nachträglich über stauche() gebändigt.
+ */
+export const MIN_HELLIGKEIT = 0.3;
+
+/** Verdichtungs-Kurve für helle Bildstellen (gleiche Zahlen wie der Shader in karte.ts). */
+export const STAUCHUNG = { knie: 0.4, grenze: 0.92, weite: 3.0 };
+
+/**
+ * Helligkeit eines Bildpunkts stauchen: bis 'knie' unverändert (einzelne Sterne bleiben, wie sie
+ * sind), darüber sanft gegen 'grenze' – hundert übereinanderliegende Sterne werden hell, aber
+ * nie reinweiß, und dichtere Stellen bleiben heller als weniger dichte.
+ */
+export function stauche(l: number, k = STAUCHUNG): number {
+  if (l <= k.knie) return l;
+  return k.knie + (k.grenze - k.knie) * (1 - Math.exp(-(l - k.knie) / k.weite));
+}
+
+/**
  * Ziel-Helligkeit pro Stern aus der Bedeckung. Unterhalb von 'ziel' bleibt alles bei 1
  * (wenige Sterne: volle Helligkeit), darüber wird proportional abgedunkelt.
  */
-export function zielHelligkeit(bedeckung: number, ziel = 0.5, minimum = 0.004): number {
+export function zielHelligkeit(bedeckung: number, ziel = 0.5, minimum = MIN_HELLIGKEIT): number {
   if (bedeckung <= ziel) return 1;
   return Math.max(minimum, ziel / bedeckung);
 }

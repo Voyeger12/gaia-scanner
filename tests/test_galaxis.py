@@ -19,7 +19,7 @@ import pytest
 PROJEKT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJEKT))
 
-from scanner import archiv, kacheln, objekte  # noqa: E402
+from scanner import archiv, detektoren, kacheln, objekte  # noqa: E402
 from scanner.demo_daten import erzeuge_demo_daten  # noqa: E402
 from scanner.katalog import Katalog, bereite_kachel_auf, werte_je_id, zufallswert  # noqa: E402
 from scanner.konfiguration import lade_konfiguration  # noqa: E402
@@ -814,3 +814,89 @@ def test_katalogabfrage_wird_bei_voruebergehendem_fehler_einmal_wiederholt(tmp_p
     with pytest.raises(duckdb.Error):
         k.abfrage({}, 0)
     assert len(aufrufe) == 2                                   # kein endloses Wiederholen
+
+
+# ---------------------------------------------------------------- Parallaxen-Nullpunkt, Staub, Export, Suche
+def test_nullpunkt_wird_vor_der_entfernung_abgezogen(konfig):
+    roh = bj_kachel(50)
+    ohne = bereite_kachel_auf(roh, schicht(konfig, "nah"), 8178.0)
+    mit = bereite_kachel_auf(roh, schicht(konfig, "nah"), 8178.0, nullpunkt_mas=-0.017)
+    assert np.allclose(mit["parallax"], roh["parallax"])                     # Rohwert bleibt erhalten
+    assert np.allclose(mit["distanz_pc"], 1000.0 / (roh["parallax"] + 0.017))
+    assert (mit["distanz_pc"] < ohne["distanz_pc"]).all()                    # korrigiert: etwas näher
+    assert (mit["parallaxe_nullpunkt"] == -0.017).all()
+    # Bailer-Jones-Schichten sind schon korrigiert -> dort nichts abziehen
+    fern = bereite_kachel_auf(roh, schicht(konfig, "fern"), 8178.0, nullpunkt_mas=-0.017)
+    assert np.allclose(fern["distanz_pc"], roh["r_med_geo"]) and (fern["parallaxe_nullpunkt"] == 0).all()
+
+
+def test_alte_kacheln_werden_beim_start_umgerechnet(tmp_path):
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    kat = Katalog(k["galaxis"]["katalog_ordner"], k["galaxis"]["schichten"])
+    roh = bj_kachel(200)
+    alt = bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0).drop(columns=["parallaxe_nullpunkt", "a_g", "e_bp_rp"])
+    kat.speichere_kachel("nah", 3, alt)
+    g = GalaxisDienst(k)                                   # Pflege läuft im Arbeiter
+    warte(lambda: not kat.kacheln_ohne_spalte("nah", "parallaxe_nullpunkt"))
+    g._arbeiter.submit(lambda: None).result(timeout=60)    # Auswertung danach abwarten
+    neu = pd.read_parquet(kat.kachel_datei("nah", 3))
+    assert "a_g" not in neu.columns                        # Staubwerte bleiben "fehlend" -> werden nachgetragen
+    assert np.allclose(neu["distanz_pc"], 1000.0 / (alt["parallax"] + 0.017))
+    assert kat.auswertung()["parallaxe_nullpunkt_mas"] == pytest.approx(-0.017)
+    assert g._nachtraege("dr3")[-1][1] == ["a_g", "e_bp_rp"] and not any(n[0] == "Staubwerte" for n in g._nachtraege("dr4"))
+
+
+def test_staub_wird_herausgerechnet(konfig):
+    roh = erzeuge_demo_daten(40, seed=3)
+    roh["a_g"], roh["e_bp_rp"] = 0.3, 0.15
+    roh.loc[roh.index[:5], ["a_g", "e_bp_rp"]] = np.nan              # ohne Wert -> unverändert
+    hr = dict(konfig["hr_diagramm"], staub_korrektur=True)
+    d = detektoren.bereite_vor(roh, hr)
+    assert np.allclose(d["abs_g0"].iloc[5:], d["abs_g"].iloc[5:] - 0.3)
+    assert np.allclose(d["bp_rp0"].iloc[5:], d["bp_rp"].iloc[5:] - 0.15)
+    assert np.allclose(d["abs_g0"].iloc[:5], d["abs_g"].iloc[:5])
+    aus = detektoren.bereite_vor(roh, dict(hr, staub_korrektur=False))
+    assert np.allclose(aus["abs_g0"], aus["abs_g"])
+    nah = schicht(konfig, "nah")
+    assert "g.ag_gspphot AS a_g" in archiv.baue_kachel_abfrage(nah, konfig["abfrage"], konfig["galaxis"], 0, 1)
+    nur = archiv.baue_staub_abfrage(nah, konfig["abfrage"], 5, 9)
+    assert "ebpminrp_gspphot AS e_bp_rp" in nur and "BETWEEN 5 AND 9" in nur and "allwise" not in nur
+
+
+def test_alles_unzuverlaessig_loescht_alte_markierungen(tmp_path):
+    from webapp.dienst import QUALITAET_BIT
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    roh = bj_kachel(100)
+    roh["fidelity"], roh["ruwe"] = 0.99, 5.0                          # erst: alle RUWE-Treffer
+    g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0))
+    g.werte_detektoren_aus("dr3")
+    assert (g.kataloge["dr3"].abfrage({}, 0)[0]["flags"] == 2).all()
+    roh["fidelity"] = 0.01                                            # jetzt: alle unglaubwürdig
+    g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0))
+    g.werte_detektoren_aus("dr3")
+    assert (g.kataloge["dr3"].abfrage({}, 0)[0]["flags"] == QUALITAET_BIT).all()
+
+
+def test_suche_mit_zu_langer_nummer(api):
+    antwort = api.get("/api/galaxis/suche?quelle=demo&q=99999999999999999999")
+    assert antwort.status_code == 200 and "19 Stellen" in antwort.json()["meldung"]
+
+
+def test_export_meldet_abschneiden(api):
+    galaxis = api.app.state.galaxis
+    antwort = api.post("/api/galaxis/export?quelle=demo", json={"bereiche": {"distanz_pc": [None, 30]}})
+    assert antwort.headers["X-Export-Geliefert"] == antwort.headers["X-Export-Passend"]
+    alt = galaxis.g.get("max_export_sterne")
+    galaxis.g["max_export_sterne"] = 5
+    try:
+        antwort = api.post("/api/galaxis/export?quelle=demo", json={"bereiche": {"distanz_pc": [None, 30]}})
+    finally:
+        galaxis.g["max_export_sterne"] = alt
+    assert antwort.headers["X-Export-Geliefert"] == "5" and int(antwort.headers["X-Export-Passend"]) > 5
+    with zipfile.ZipFile(io.BytesIO(antwort.content)) as z:
+        meta = json.loads(z.read("metadaten.json"))
+        assert meta["abgeschnitten"] is True and "max_export_sterne" in meta["hinweis"]
+        assert len(pd.read_csv(z.open("sterne.csv"))) == 5

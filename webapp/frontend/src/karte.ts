@@ -14,6 +14,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GpuPicker, PICK_FRAGMENT } from "./picking";
 import { fuehreNach, winkelUm } from "./kamera";
+import { bahnParameter, bahnPunkt, type Bahnmodell as BahnDaten } from "./bahn";
 import { fokusAnteil, korrigiere, mindestGroesse, NAEHE_MAX, NAEHE_MIN, naehere, sterneImKreis, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
@@ -22,17 +23,9 @@ import { hexZuRgb, planetenFarbe } from "./farben";
 
 /** 1 km/s entspricht 1.0227e-6 Parsec pro Jahr (= 1,0227 pc pro Million Jahre). */
 const PC_PRO_JAHR_PRO_KMS = 1.0227e-6;
-const PC_PRO_MYR_PRO_KMS = 1.0227;
 
-/** Parameter des Bahnmodells (kommen aus config.toml über den Server). */
-export interface Bahnmodell {
-  sgra: THREE.Vector3;
-  vSonne: [number, number, number];   // km/s
-  vKreis: number;                      // km/s
-  nuSonne: number;                     // 1/Myr
-  r0: number;                          // pc
-  skalenlaenge: number;                // pc
-}
+/** Parameter des Bahnmodells (siehe bahn.ts); das Zentrum als three.js-Vektor. */
+export interface Bahnmodell extends BahnDaten { sgra: THREE.Vector3 }
 /** Ende einer Verbindungslinie: geladener Stern (index) oder feste Position. */
 export interface Linienpunkt { index: number | null; pos: [number, number, number] }
 
@@ -73,10 +66,11 @@ const STERN_VERTEX = /* glsl */ `
   uniform float uModus;       // 0 = "nah" (geradlinig, Ruhesystem der Sonne), 1 = "kosmisch" (Bahnmodell)
   uniform float uZeitMyr;     // Zeit in Millionen Jahren (für das Bahnmodell)
   uniform vec3 uSgra;         // Position des galaktischen Zentrums
+  uniform float uZSonne;      // Höhe der Sonne über der Mittelebene (die Ebene ist leicht gekippt)
   attribute vec3 aVel;        // km/s
   attribute vec4 aBahnA;      // Rg, Winkel des Führungszentrums, Omega (mit Drehsinn), kappa
   attribute vec4 aBahnB;      // a, b (radiale Schwingung), z0, zv (vertikale Schwingung)
-  attribute float aBahnNu;    // vertikale Frequenz
+  attribute vec2 aBahnC;      // vertikale Frequenz, gamma (Verhältnis tangentiale/radiale Auslenkung)
   attribute vec3 aFarbe;
   attribute float aHell;      // Grundgröße aus der absoluten Helligkeit
   attribute float aMarker;    // -1 = kein Ring, sonst Index der Ringfarbe
@@ -91,11 +85,13 @@ const STERN_VERTEX = /* glsl */ `
       // Epizykel-Näherung (gleiche Formeln wie physik.epizykel_position)
       float kt = aBahnA.w * uZeitMyr;
       float xr = aBahnB.x * cos(kt) + aBahnB.y * sin(kt);
-      float yr = -1.41421356 * (aBahnB.x * sin(kt) - aBahnB.y * cos(kt));
+      float yr = -aBahnC.y * (aBahnB.x * sin(kt) - aBahnB.y * cos(kt));
       float R = aBahnA.x + xr;
       float phi = aBahnA.y + aBahnA.z * uZeitMyr + sign(aBahnA.z) * yr / aBahnA.x;
-      float nt = aBahnNu * uZeitMyr;
-      p = vec3(R * cos(phi), R * sin(phi), aBahnB.z * cos(nt) + aBahnB.w * sin(nt)) + uSgra;
+      float nt = aBahnC.x * uZeitMyr;
+      float gx = R * cos(phi) + uSgra.x;
+      float mitte = -uZSonne + gx * (uSgra.z + uZSonne) / uSgra.x;      // Mittelebene an dieser Stelle
+      p = vec3(gx, R * sin(phi) + uSgra.y, aBahnB.z * cos(nt) + aBahnB.w * sin(nt) + mitte);
     } else {
       p = position + aVel * (uZeit * ${PC_PRO_JAHR_PRO_KMS.toExponential()});
     }
@@ -372,10 +368,10 @@ export class SternKarte {
   private vel = new Float32Array(0);
   private bahnA = new Float32Array(0);
   private bahnB = new Float32Array(0);
-  private bahnNu = new Float32Array(0);
+  private bahnC = new Float32Array(0);
   private bahnmodell: Bahnmodell | null = null;
   zeitModus: ZeitModus = "nah";
-  private sonneBahn: { a: Float32Array; b: Float32Array; nu: number } | null = null;
+  private sonneBahn: { a: Float32Array; b: Float32Array; c: Float32Array } | null = null;
   private rasterFolgtSonne = true;
   private sicht = new Float32Array(0);
   private marker = new Float32Array(0);
@@ -463,7 +459,7 @@ export class SternKarte {
         uZeit: { value: 0 }, uPixelRatio: { value: this.renderer.getPixelRatio() },
         uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 }, uMinPx: { value: 1.1 },
         uFokusPx: { value: 0 }, uFokusAnteil: { value: 1 }, uMaus: { value: new THREE.Vector2(-1e6, -1e6) }, uAufloesung: { value: new THREE.Vector2(1, 1) }, uRingPx: { value: 15 }, uRingDeckkraft: { value: 0.9 },
-        uModus: { value: 0 }, uZeitMyr: { value: 0 }, uSgra: { value: new THREE.Vector3(8178, -8, -6.6) },
+        uModus: { value: 0 }, uZeitMyr: { value: 0 }, uSgra: { value: new THREE.Vector3(8178, -8, -6.6) }, uZSonne: { value: 20.8 },
         uMarkerFarben: { value: Array.from({ length: 6 }, () => new THREE.Color()) },
       },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -474,7 +470,7 @@ export class SternKarte {
       this.ringMaterial = new THREE.ShaderMaterial({
         vertexShader: STERN_VERTEX, fragmentShader: RING_FRAGMENT,
         uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
-          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uMarkerFarben: u.uMarkerFarben,
+          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uZSonne: u.uZSonne, uMarkerFarben: u.uMarkerFarben,
           uRingPx: u.uRingPx, uMinPx: u.uMinPx, uRingDeckkraft: u.uRingDeckkraft,
           uFokusPx: { value: 0 }, uFokusAnteil: u.uFokusAnteil, uMaus: u.uMaus, uAufloesung: u.uAufloesung },
         transparent: true, depthWrite: false, depthTest: false, blending: THREE.NormalBlending,
@@ -486,7 +482,7 @@ export class SternKarte {
       this.picker = new GpuPicker(this.renderer, new THREE.ShaderMaterial({
         vertexShader: PICK_VERTEX, fragmentShader: PICK_FRAGMENT,
         uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
-          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uRingPx: u.uRingPx, uMinPx: u.uMinPx,
+          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uZSonne: u.uZSonne, uRingPx: u.uRingPx, uMinPx: u.uMinPx,
           uFokusPx: { value: 0 }, uFokusAnteil: u.uFokusAnteil, uMaus: u.uMaus, uAufloesung: u.uAufloesung },
         depthTest: true, depthWrite: true, blending: THREE.NoBlending,
       }));
@@ -660,7 +656,7 @@ export class SternKarte {
     this.berechneBahnen();
     geo.setAttribute("aBahnA", new THREE.BufferAttribute(this.bahnA, 4));
     geo.setAttribute("aBahnB", new THREE.BufferAttribute(this.bahnB, 4));
-    geo.setAttribute("aBahnNu", new THREE.BufferAttribute(this.bahnNu, 1));
+    geo.setAttribute("aBahnC", new THREE.BufferAttribute(this.bahnC, 2));
     geo.setAttribute("aFarbe", new THREE.BufferAttribute(farben, 3));
     geo.setAttribute("aHell", new THREE.BufferAttribute(hell, 1));
     geo.setAttribute("aMarker", new THREE.BufferAttribute(this.marker, 1));
@@ -701,68 +697,35 @@ export class SternKarte {
   setzeBahnmodell(m: Bahnmodell): void {
     this.bahnmodell = m;
     this.material.uniforms.uSgra.value.copy(m.sgra);
+    this.material.uniforms.uZSonne.value = m.zSonne;
     if (this.punkte) {
       this.berechneBahnen();
-      for (const n of ["aBahnA", "aBahnB", "aBahnNu"]) {
+      for (const n of ["aBahnA", "aBahnB", "aBahnC"]) {
         const attr = this.punkte.geometry.getAttribute(n) as THREE.BufferAttribute;
-        (attr.array as Float32Array).set(n === "aBahnA" ? this.bahnA : n === "aBahnB" ? this.bahnB : this.bahnNu);
+        (attr.array as Float32Array).set(n === "aBahnA" ? this.bahnA : n === "aBahnB" ? this.bahnB : this.bahnC);
         attr.needsUpdate = true;
       }
     }
   }
 
-  /** Bahnparameter je Stern – identisch zu physik.epizykel_parameter (dort getestet). */
+  /** Bahnparameter je Stern (bahn.ts – identisch zu physik.epizykel_parameter, dort getestet). */
   private berechneBahnen(): void {
     const n = this.anzahl;
     this.bahnA = new Float32Array(n * 4);
     this.bahnB = new Float32Array(n * 4);
-    this.bahnNu = new Float32Array(n);
+    this.bahnC = new Float32Array(n * 2);
     const m = this.bahnmodell;
     if (!m) return;
-    const parameter = (x: number, y: number, z: number, vx: number, vy: number, vz: number) => {
-      const X = x - m.sgra.x, Y = y - m.sgra.y, Z = z - m.sgra.z;
-      const vX = ((vx || 0) + m.vSonne[0]) * PC_PRO_MYR_PRO_KMS;
-      const vY = ((vy || 0) + m.vSonne[1]) * PC_PRO_MYR_PRO_KMS;
-      const vZ = ((vz || 0) + m.vSonne[2]) * PC_PRO_MYR_PRO_KMS;
-      const vc = m.vKreis * PC_PRO_MYR_PRO_KMS;
-      const R = Math.max(Math.hypot(X, Y), 1e-6);
-      const phi = Math.atan2(Y, X);
-      const vR = (X * vX + Y * vY) / R;
-      const Lz = X * vY - Y * vX;
-      const s = Lz >= 0 ? 1 : -1;
-      let Rg = Math.max(Math.abs(Lz) / vc, 50);
-      let omega = vc / Rg;
-      let kappa = Math.SQRT2 * omega;
-      let a = R - Rg, b = vR / kappa;
-      // Nur kleine Abweichungen und nicht im Zentrum -> sonst reine Kreisbahn
-      if (!(Math.abs(a) < 0.5 * Rg && Rg > 1000 && Math.hypot(a, b) < 0.5 * Rg)) {
-        a = 0; b = 0; Rg = R; omega = vc / R; kappa = Math.SQRT2 * omega;
-      }
-      const phig0 = phi - (s * Math.SQRT2 * b) / Rg;
-      const nu = Math.min(0.5, Math.max(0.02, m.nuSonne * Math.exp(-(Rg - m.r0) / (2 * m.skalenlaenge))));
-      return [Rg, phig0, s * omega, kappa, a, b, Z, vZ / nu, nu];
-    };
     for (let i = 0; i < n; i++) {
-      const q = parameter(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2],
+      const q = bahnParameter(m, this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2],
         this.vel[i * 3], this.vel[i * 3 + 1], this.vel[i * 3 + 2]);
       this.bahnA.set(q.slice(0, 4), i * 4);
       this.bahnB.set(q.slice(4, 8), i * 4);
-      this.bahnNu[i] = q[8];
+      this.bahnC.set(q.slice(8, 10), i * 2);
     }
     // Die Sonne selbst (Position 0, Geschwindigkeit 0 relativ zu sich) bewegt sich mit
-    const sq = parameter(0, 0, 0, 0, 0, 0);
-    this.sonneBahn = { a: Float32Array.from(sq.slice(0, 4)), b: Float32Array.from(sq.slice(4, 8)), nu: sq[8] };
-  }
-
-  private static bahnPunkt(A: ArrayLike<number>, ia: number, B: ArrayLike<number>, nu: number, tMyr: number,
-    sgra: THREE.Vector3, ziel: THREE.Vector3): THREE.Vector3 {
-    const kt = A[ia + 3] * tMyr;
-    const xr = B[ia] * Math.cos(kt) + B[ia + 1] * Math.sin(kt);
-    const yr = -Math.SQRT2 * (B[ia] * Math.sin(kt) - B[ia + 1] * Math.cos(kt));
-    const R = A[ia] + xr;
-    const phi = A[ia + 1] + A[ia + 2] * tMyr + (Math.sign(A[ia + 2]) * yr) / A[ia];
-    const nt = nu * tMyr;
-    return ziel.set(R * Math.cos(phi) + sgra.x, R * Math.sin(phi) + sgra.y, B[ia + 2] * Math.cos(nt) + B[ia + 3] * Math.sin(nt) + sgra.z);
+    const sq = bahnParameter(m, 0, 0, 0, 0, 0, 0);
+    this.sonneBahn = { a: Float32Array.from(sq.slice(0, 4)), b: Float32Array.from(sq.slice(4, 8)), c: Float32Array.from(sq.slice(8, 10)) };
   }
 
   setzeKameraAnker(anker: KameraAnker): void {
@@ -810,7 +773,8 @@ export class SternKarte {
   /** Wo steht die Sonne zur aktuellen Zeit? (im Modus "nah" immer im Ursprung) */
   sonnePosition(ziel = new THREE.Vector3()): THREE.Vector3 {
     if (!this.kosmisch || !this.sonneBahn) return ziel.set(0, 0, 0);
-    return SternKarte.bahnPunkt(this.sonneBahn.a, 0, this.sonneBahn.b, this.sonneBahn.nu, this.zeitJahre / 1e6, this.bahnmodell!.sgra, ziel);
+    const p = bahnPunkt(this.sonneBahn.a, this.sonneBahn.b, 0, this.sonneBahn.c, 0, this.zeitJahre / 1e6, this.bahnmodell!);
+    return ziel.set(p.x, p.y, p.z);
   }
 
   setzeFarben(farben: Float32Array): void {
@@ -983,7 +947,8 @@ export class SternKarte {
   /** Position eines Sterns zur aktuellen Animationszeit. */
   positionVon(i: number, ziel = new THREE.Vector3()): THREE.Vector3 {
     if (this.kosmisch) {
-      return SternKarte.bahnPunkt(this.bahnA, i * 4, this.bahnB, this.bahnNu[i], this.zeitJahre / 1e6, this.bahnmodell!.sgra, ziel);
+      const p = bahnPunkt(this.bahnA, this.bahnB, i * 4, this.bahnC, i * 2, this.zeitJahre / 1e6, this.bahnmodell!);
+      return ziel.set(p.x, p.y, p.z);
     }
     const k = this.zeitJahre * PC_PRO_JAHR_PRO_KMS;
     return ziel.set(this.pos[i * 3] + this.vel[i * 3] * k,

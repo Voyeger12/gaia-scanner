@@ -79,6 +79,30 @@ class GalaxisDienst:
         self._sperre = threading.Lock()
         self._auswerte_sperre = threading.Lock()   # nie zwei Auswertungen gleichzeitig
         self._arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="galaxis")
+        # Kacheln aus älteren Versionen auf den Stand bringen – im selben Arbeiter wie die Downloads,
+        # damit nie zwei Stellen gleichzeitig dieselbe Datei schreiben
+        self._arbeiter.submit(self._pflege_kataloge)
+
+    def nullpunkt(self, quelle: str) -> float:
+        """Parallaxen-Nullpunkt (mas) des Releases; Demo wie DR3 (die Demo-Parallaxen enthalten ihn)."""
+        return float(self.abfrage[self.release_von(quelle)].get("parallaxe_nullpunkt_mas", 0.0))
+
+    def _pflege_kataloge(self) -> None:
+        """Ältere Kacheln ohne Nullpunkt-Korrektur lokal neu berechnen (kein Download nötig)."""
+        for quelle, katalog in self.kataloge.items():
+            try:
+                geaendert = 0
+                for schicht in self.g["schichten"]:
+                    if schicht["entfernung"] != "parallaxe":
+                        continue
+                    for nr in katalog.kacheln_ohne_spalte(schicht["name"], "parallaxe_nullpunkt"):
+                        katalog.korrigiere_nullpunkt(schicht, nr, float(self.g["r0_pc"]), self.nullpunkt(quelle))
+                        geaendert += 1
+                if geaendert:
+                    log.info("%s: %d Kacheln mit Parallaxen-Nullpunkt neu berechnet.", quelle, geaendert)
+                    self._werte_sicher_aus(quelle, vollstaendig=self.ist_vollstaendig(quelle))
+            except Exception:                         # noqa: BLE001 – darf den Start nie verhindern
+                log.exception("Pflege des Katalogs %s fehlgeschlagen", quelle)
 
     @staticmethod
     def _quelle(quelle: str) -> str:
@@ -134,7 +158,9 @@ class GalaxisDienst:
             # Für die kosmische Zeitachse (gleiche Formeln wie physik.epizykel_parameter)
             "bahnmodell": {"v_kreis_kms": self.g["v_kreis_kms"], "sonne_geschw_kms": self.g["sonne_geschw_kms"],
                            "nu_sonne_pro_myr": self.g["nu_sonne_pro_myr"],
-                           "skalenlaenge_pc": self.g["scheiben_skalenlaenge_pc"]},
+                           "skalenlaenge_pc": self.g["scheiben_skalenlaenge_pc"],
+                           "steigung_kms_pro_pc": float(self.g.get("rotationskurve_steigung_kms_pro_kpc", 0.0)) / 1000.0,
+                           "z_sonne_pc": float(self.g["z_sonne_pc"])},
             "mitbeweger": {"radius_pc": self.konfig["mitbeweger"]["radius_pc"],
                            "max_dv_kms": self.konfig["mitbeweger"]["max_dv_kms"]},
             "max_punkte": {"global": self.g["max_punkte_global"], "detail": self.g["max_punkte_detail"]},
@@ -181,20 +207,35 @@ class GalaxisDienst:
             self._werte_sicher_aus(release, vollstaendig=False)
         d.status, d.meldung = status, meldung
 
+    def _nachtraege(self, release: str) -> list[tuple[str, list[str], object]]:
+        """Was in älteren Kacheln fehlen kann: (Beschreibung, Spalten, Abfrage-Baustein)."""
+        konfig_abfrage = self.abfrage[release]
+        liste = []
+        if str(konfig_abfrage.get("fidelity_tabelle", "")).strip():
+            liste.append(("Qualitätswerte", ["fidelity"], archiv.baue_fidelity_abfrage))
+        if konfig_abfrage.get("mit_staubwerten"):
+            liste.append(("Staubwerte", ["a_g", "e_bp_rp"], archiv.baue_staub_abfrage))
+        return liste
+
     def _trage_vertrauen_nach(self, release: str) -> tuple[str, str] | None:
-        """Ältere Kacheln ohne Vertrauenswert ergänzen. None = weiter mit dem normalen Download."""
+        """Ältere Kacheln um fehlende Spalten ergänzen (Qualität, Staub). None = weiter mit dem Download."""
+        for titel, spalten, baue in self._nachtraege(release):
+            ende = self._trage_spalten_nach(release, titel, spalten, baue)
+            if ende:
+                return ende
+        return None
+
+    def _trage_spalten_nach(self, release: str, titel: str, spalten: list[str], baue) -> tuple[str, str] | None:
         d, katalog, konfig_abfrage = self.downloads[release], self.kataloge[release], self.abfrage[release]
-        if not str(konfig_abfrage.get("fidelity_tabelle", "")).strip():
-            return None
         stufe = int(self.g["kachel_stufe"])
         alle_n = max(1, int(self.g["auswerten_alle_kacheln"]))
-        offen = [(s, nr) for s in self.g["schichten"] for nr in katalog.kacheln_ohne_spalte(s["name"], "fidelity")]
+        offen = [(s, nr) for s in self.g["schichten"] for nr in katalog.kacheln_ohne_spalte(s["name"], spalten[0])]
         fehler_in_folge = 0
         for i, (schicht, nr) in enumerate(offen):
             if d.stopp:
                 return "angehalten", "Angehalten – 'Fortsetzen' macht weiter."
-            d.meldung = f"Qualitätswerte nachtragen: Kachel {i + 1}/{len(offen)}"
-            adql = archiv.baue_fidelity_abfrage(schicht, konfig_abfrage, *kachel_bereich(stufe, nr))
+            d.meldung = f"{titel} nachtragen: Kachel {i + 1}/{len(offen)}"
+            adql = baue(schicht, konfig_abfrage, *kachel_bereich(stufe, nr))
             try:
                 werte = archiv.lade_kachel(adql, abbrechen=lambda: d.stopp,
                                            zeitlimit_s=60 * float(self.g["kachel_zeitlimit_min"]))
@@ -205,11 +246,11 @@ class GalaxisDienst:
                 return "pausiert", str(fehler)
             except Exception as fehler:               # noqa: BLE001
                 fehler_in_folge += 1
-                log.warning("Qualitätswerte für Kachel %s/%d fehlgeschlagen: %s", schicht["name"], nr, fehler)
+                log.warning("%s für Kachel %s/%d fehlgeschlagen: %s", titel, schicht["name"], nr, fehler)
                 if fehler_in_folge >= 3:
                     return "fehler", f"3 Fehler in Folge, angehalten. Letzter: {fehler}"
                 continue
-            katalog.trage_nach(schicht["name"], nr, werte, "fidelity")
+            katalog.trage_nach(schicht["name"], nr, werte, spalten)
             self._neu_seit_auswertung += 1
             if self._neu_seit_auswertung >= alle_n:
                 self._werte_sicher_aus(release, vollstaendig=False)
@@ -254,7 +295,7 @@ class GalaxisDienst:
                         return "fehler", f"3 Fehler in Folge, angehalten. Letzter: {fehler}"
                     continue
                 katalog.speichere_kachel(schicht["name"], kachel,
-                                         bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"])))
+                                         bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"]), self.nullpunkt(release)))
                 d.kacheln_diese_sitzung += 1
                 geschafft += 1
                 self._neu_seit_auswertung += 1
@@ -281,6 +322,8 @@ class GalaxisDienst:
             # Sonnenumgebung: künstliche Sterne bis 250 pc (dünner besetzt als in echt)
             nah = erzeuge_demo_daten(250.0, dichte_pro_pc3=0.004, seed=21)
             nah["parallax_error"] = nah["parallax"] / nah["parallax_over_error"]
+            # "Beobachtet wie von Gaia": mit demselben Nullpunkt-Fehler – die Korrektur hebt ihn wieder auf
+            nah["parallax"] = nah["parallax"] + self.nullpunkt("demo")
             fern = erzeuge_demo_galaxis(r0, float(self.g["z_sonne_pc"]))
             teile = []
             if "nah" in schichten:
@@ -291,7 +334,8 @@ class GalaxisDienst:
                 # In 12 "Kacheln" aufteilen (Zeilennummern teilen – np.array_split auf einer
                 # Tabelle liefert in neuen numpy-Versionen nackte Arrays ohne Spaltennamen)
                 for k, zeilen in enumerate(np.array_split(np.arange(len(df)), 12)):
-                    katalog.speichere_kachel(name, k, bereite_kachel_auf(df.iloc[zeilen], schichten[name], r0))
+                    katalog.speichere_kachel(name, k, bereite_kachel_auf(df.iloc[zeilen], schichten[name], r0,
+                                                                         self.nullpunkt("demo")))
             (katalog.ordner / "toi_demo.csv").unlink(missing_ok=True)
             self._demo_toi_tabelle = None
             self.werte_detektoren_aus("demo")
@@ -328,9 +372,11 @@ class GalaxisDienst:
         schlecht = detektoren.ist_unzuverlaessig(roh, grenze)
         ohne_wert = int(roh["fidelity"].isna().sum()) if "fidelity" in roh else len(roh)
         if schlecht.all():
-            return 0
-        daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"])
-        ergebnisse = detektoren.fuehre_alle_aus(daten, self.konfig)
+            # Nichts Glaubwürdiges zum Auswerten – trotzdem speichern, sonst blieben alte Markierungen stehen
+            daten, ergebnisse = pd.DataFrame({"source_id": pd.Series(dtype="int64"), "hr_z": pd.Series(dtype=float)}), {}
+        else:
+            daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"], self.nullpunkt(quelle))
+            ergebnisse = detektoren.fuehre_alle_aus(daten, self.konfig)
         flags = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "flags": 0})
         # hr_z für ALLE Sterne (nicht nur Treffer) – wird in der Infotafel angezeigt
         werte = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "hr_z": daten["hr_z"]})
@@ -360,7 +406,11 @@ class GalaxisDienst:
             "ausgewertet_am": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "sterne": int(len(daten)),
             "vollstaendig": bool(vollstaendig),
-            "treffer": {n: int(len(t)) for n, t in ergebnisse.items()},
+            "treffer": {n: int(len(ergebnisse.get(n, []))) for n in DETEKTOR_BITS},
+            # Nachvollziehbarkeit: mit welchen Korrekturen ausgewertet wurde
+            "parallaxe_nullpunkt_mas": self.nullpunkt(quelle),
+            "staub_korrigiert": int(pd.to_numeric(daten.get("a_g"), errors="coerce").notna().sum())
+                                if "a_g" in daten and self.konfig["hr_diagramm"].get("staub_korrektur") else 0,
         })
         return int((flags["flags"] > 0).sum())      # Detektor-Treffer
 
@@ -572,7 +622,9 @@ class GalaxisDienst:
         if not text:
             return {"gefunden": False, "meldung": "Bitte einen Namen oder eine Nummer eingeben."}
         katalog = self.katalog(quelle)
-        if text.isdigit():
+        if text.isascii() and text.isdigit():
+            if len(text) > 19 or int(text) >= 2 ** 63:
+                return {"gefunden": False, "meldung": "Gaia-Nummern haben höchstens 19 Stellen – bitte die Nummer prüfen."}
             if katalog.stern(int(text)) is not None:
                 return {"gefunden": True, "art": "stern", "source_id": text}
             treffer = katalog.zuordnung_dr3([int(text)])            # DR3-Nummer im DR4-Katalog?
@@ -636,8 +688,13 @@ class GalaxisDienst:
         return None
 
     # ---------------------------------------------------------------- Export
-    def export_zip(self, quelle: str, filter_: dict) -> bytes:
+    def export_zip(self, quelle: str, filter_: dict) -> tuple[bytes, dict]:
+        """ZIP mit Metadaten + CSV. Rückgabe: (Datei, {"geliefert", "passend"}) – der Aufrufer muss
+        melden, wenn nicht alle passenden Sterne in die Datei gepasst haben."""
         katalog = self.katalog(quelle)
+        grenze = int(self.g.get("max_export_sterne", 1_000_000))
+        passend = katalog.anzahl(filter_)
+        info = {"geliefert": min(passend, grenze), "passend": passend}
         puffer = io.BytesIO()
         with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("metadaten.json", json.dumps({
@@ -649,7 +706,12 @@ class GalaxisDienst:
                                                            self.g, 0, 0).replace(
                     "BETWEEN 0 AND 0", "BETWEEN <kachel_von> AND <kachel_bis>"),
                 "katalog": katalog.statistik(),
+                "sterne_im_export": info["geliefert"], "sterne_passend": info["passend"],
+                "abgeschnitten": passend > grenze,
+                "hinweis": (f"Nur die {grenze:,} nächsten von {passend:,} passenden Sternen (Grenze max_export_sterne "
+                            "in config.toml). Für alle: Filter enger stellen.").replace(",", ".") if passend > grenze else None,
+                "parallaxe_nullpunkt_mas": self.nullpunkt(quelle),
                 "zitierhinweis": ZITIERHINWEIS + " Distances: Bailer-Jones et al. (2021), AJ 161, 147.",
             }, indent=2, ensure_ascii=False, default=str))
-            z.writestr("sterne.csv", katalog.export_csv(filter_, 1_000_000))
-        return puffer.getvalue()
+            z.writestr("sterne.csv", katalog.export_csv(filter_, grenze))
+        return puffer.getvalue(), info

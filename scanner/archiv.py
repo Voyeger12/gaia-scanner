@@ -72,6 +72,18 @@ def baue_fidelity_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_
             + (f"\n  AND ({zusatz})" if zusatz else ""))
 
 
+# Staubwerte aus Gaias eigener Sternanalyse (GSP-Phot) – bei uns mit kurzen Namen
+STAUB_SPALTEN = ["g.ag_gspphot AS a_g", "g.ebpminrp_gspphot AS e_bp_rp"]
+
+
+def baue_staub_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
+    """Nur die Staubwerte EINER schon geladenen Kachel (zum Nachtragen)."""
+    zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
+    return (f"SELECT g.source_id, {', '.join(STAUB_SPALTEN)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g\n"
+            f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"
+            + (f"\n  AND ({zusatz})" if zusatz else ""))
+
+
 def baue_adql_abfrage(konfig_abfrage: dict) -> str:
     """Erzeugt die ADQL-Abfrage (SQL-Dialekt der Astronomie).
 
@@ -662,6 +674,8 @@ def baue_kachel_abfrage(schicht: dict, konfig_abfrage: dict, konfig_galaxis: dic
     spalten = ["g.source_id", "g.ra", "g.dec", "g.l", "g.b", "g.parallax", "g.parallax_error",
                "g.parallax_over_error", "g.pmra", "g.pmdec", "g.radial_velocity",
                "g.phot_g_mean_mag", "g.bp_rp", "g.ruwe"]
+    if konfig_abfrage.get("mit_staubwerten"):
+        spalten += STAUB_SPALTEN
     verbindung = ""
     dr3_schluessel = "g.source_id"
     bruecke = str(konfig_abfrage.get("dr3_bruecke", "")).strip()

@@ -184,39 +184,86 @@ def sektor_volumen(l_breite_grad: float, b_unten_grad: float, b_oben_grad: float
 # mit Radius Rg und pendelt darum
 #   - radial (nach innen/außen) mit der Epizykelfrequenz kappa,
 #   - vertikal (durch die Scheibe) mit der Frequenz nu.
-# Annahmen: flache Rotationskurve (v_kreis überall gleich) -> kappa = sqrt(2) * Omega,
-# achsensymmetrische Galaxis (KEINE Spiralarme, KEIN Balken), kleine Abweichungen.
+# Annahmen: achsensymmetrische Galaxis (KEINE Spiralarme, KEIN Balken), kleine Abweichungen.
+# Rotationskurve: leicht fallend, v(R) = v0 + Steigung · (R − R0) (Eilers et al. 2019: −1,7 km/s/kpc).
 # Für Halo-Sterne und Sterne im Zentrum ist das ungenau -> dort nur Kreisbahn.
+#
+# Mittelebene: Die galaktische Ebene b = 0 geht durch die SONNE. Die Sonne steht aber ~21 pc
+# ÜBER der wahren Mittelebene, Sgr A* liegt ~7 pc unter b = 0. Die Mittelebene ist darum leicht
+# gekippt (~0,1°): sie geht durch Sgr A* und durch den Punkt 21 pc unter der Sonne.
 
 PC_PRO_MYR_PRO_KMS = 1.0227    # 1 km/s = 1,0227 pc pro Million Jahre
 
 
+def kreisgeschwindigkeit(R, v0_kms: float, r0_pc: float, steigung_kms_pro_pc: float = 0.0):
+    """Geschwindigkeit einer Kreisbahn im Abstand R vom Zentrum (km/s), nie unter 20 % von v0."""
+    return np.maximum(v0_kms + steigung_kms_pro_pc * (np.asarray(R, float) - r0_pc), 0.2 * v0_kms)
+
+
+def fuehrungsradius(lz_kms_pc, v0_kms: float, r0_pc: float, steigung_kms_pro_pc: float = 0.0):
+    """Radius der Kreisbahn mit gleichem Drehimpuls: löst R · v(R) = |Lz| (Lz in km/s · pc).
+
+    Mit v(R) = v0 + s (R − R0) ist das eine quadratische Gleichung s R² + (v0 − s R0) R − |Lz| = 0.
+    """
+    L = np.abs(np.asarray(lz_kms_pc, float))
+    s = float(steigung_kms_pro_pc)
+    if s == 0.0:
+        return L / v0_kms
+    c = v0_kms - s * r0_pc
+    diskriminante = c * c + 4.0 * s * L
+    with np.errstate(invalid="ignore"):
+        rg = (-c + np.sqrt(np.maximum(diskriminante, 0.0))) / (2.0 * s)
+    # Jenseits des Gültigkeitsbereichs (riesiger Drehimpuls): mit der Mindestgeschwindigkeit rechnen
+    return np.where(diskriminante > 0, rg, L / (0.2 * v0_kms))
+
+
+def mittelebene_z(x, sgra, z_sonne_pc: float):
+    """Höhe der galaktischen Mittelebene (Kartenkoordinaten) an der Stelle x.
+
+    Geht durch Sgr A* (bei x = sgra.x) und liegt bei x = 0 (Sonne) z_sonne_pc unter der Sonne.
+    """
+    return -z_sonne_pc + np.asarray(x, float) * (sgra[2] + z_sonne_pc) / sgra[0]
+
+
 def epizykel_parameter(x, y, z, vx, vy, vz, sgra, v_sonne_kms, v_kreis_kms: float,
-                       nu_sonne_pro_myr: float, r0_pc: float, skalenlaenge_pc: float) -> dict:
+                       nu_sonne_pro_myr: float, r0_pc: float, skalenlaenge_pc: float,
+                       steigung_kms_pro_pc: float = 0.0, z_sonne_pc: float | None = None) -> dict:
     """Berechnet aus heutiger Position + Geschwindigkeit die Bahnparameter jedes Sterns.
 
     x, y, z     : sonnenzentriert (pc), wie in der Karte
     vx, vy, vz  : Geschwindigkeit relativ zur Sonne (km/s); NaN -> 0
     sgra        : Position des galaktischen Zentrums (pc), sonnenzentriert
     v_sonne_kms : Geschwindigkeit der Sonne um das Zentrum (km/s, gleiche Achsen)
+    v_kreis_kms : Kreisgeschwindigkeit bei der Sonne (Abstand r0_pc)
+    steigung_kms_pro_pc : Änderung der Kreisgeschwindigkeit nach außen (0 = flache Kurve)
+    z_sonne_pc  : Höhe der Sonne über der Mittelebene (None = Ebene waagrecht durch Sgr A*)
     """
     X = np.asarray(x, float) - sgra[0]
     Y = np.asarray(y, float) - sgra[1]
-    Z = np.asarray(z, float) - sgra[2]
+    z_mitte = sgra[2] if z_sonne_pc is None else mittelebene_z(x, sgra, z_sonne_pc)
+    Z = np.asarray(z, float) - z_mitte
     # galaktozentrische Geschwindigkeit in pc/Myr = eigene (relativ zur Sonne) + die der Sonne
     vX = (np.nan_to_num(np.asarray(vx, float)) + v_sonne_kms[0]) * PC_PRO_MYR_PRO_KMS
     vY = (np.nan_to_num(np.asarray(vy, float)) + v_sonne_kms[1]) * PC_PRO_MYR_PRO_KMS
     vZ = (np.nan_to_num(np.asarray(vz, float)) + v_sonne_kms[2]) * PC_PRO_MYR_PRO_KMS
-    vc = v_kreis_kms * PC_PRO_MYR_PRO_KMS
+
+    def frequenzen(radius):
+        """Winkelgeschwindigkeit Omega und Epizykelfrequenz kappa (1/Myr) auf einer Kreisbahn.
+
+        kappa² = 2 Omega² (1 + dlnv/dlnR); flache Kurve -> kappa = sqrt(2) Omega.
+        """
+        v = kreisgeschwindigkeit(radius, v_kreis_kms, r0_pc, steigung_kms_pro_pc)
+        omega = v * PC_PRO_MYR_PRO_KMS / radius
+        beta = np.clip(steigung_kms_pro_pc * radius / v, -0.5, 1.0)
+        return omega, omega * np.sqrt(2.0 * (1.0 + beta))
 
     R = np.maximum(np.hypot(X, Y), 1e-6)
     phi = np.arctan2(Y, X)
     vR = (X * vX + Y * vY) / R
-    Lz = X * vY - Y * vX                        # Drehimpuls (Vorzeichen = Drehsinn)
+    Lz = X * vY - Y * vX                        # Drehimpuls (Vorzeichen = Drehsinn), pc²/Myr
     s = np.where(Lz >= 0, 1.0, -1.0)
-    Rg = np.maximum(np.abs(Lz) / vc, 50.0)      # Radius der Kreisbahn mit gleichem Drehimpuls
-    omega = vc / Rg                             # Winkelgeschwindigkeit (rad/Myr)
-    kappa = np.sqrt(2.0) * omega                # flache Rotationskurve
+    Rg = np.maximum(fuehrungsradius(Lz / PC_PRO_MYR_PRO_KMS, v_kreis_kms, r0_pc, steigung_kms_pro_pc), 50.0)
+    omega, kappa = frequenzen(Rg)
     a, b = R - Rg, vR / kappa
 
     # Gültigkeit: kleine Abweichung und nicht im Zentrum -> sonst nur Kreisbahn
@@ -224,27 +271,29 @@ def epizykel_parameter(x, y, z, vx, vy, vz, sgra, v_sonne_kms, v_kreis_kms: floa
     a = np.where(gueltig, a, 0.0)
     b = np.where(gueltig, b, 0.0)
     Rg = np.where(gueltig, Rg, R)
-    omega = np.where(gueltig, omega, vc / R)
-    kappa = np.sqrt(2.0) * omega
-    gamma = np.sqrt(2.0)                        # 2 Omega / kappa
+    omega, kappa = frequenzen(Rg)
+    gamma = 2.0 * omega / kappa                 # Verhältnis tangentiale/radiale Auslenkung
     y0 = gamma * b
     phig0 = phi - s * y0 / Rg                   # Winkel des Führungszentrums bei t = 0
 
     # Vertikale Frequenz: nimmt nach außen ab (Scheibe wird dünner)
     nu = np.clip(nu_sonne_pro_myr * np.exp(-(Rg - r0_pc) / (2 * skalenlaenge_pc)), 0.02, 0.5)
-    return {"rg": Rg, "phig0": phig0, "s_omega": s * omega, "kappa": kappa, "a": a, "b": b,
-            "z0": Z, "zv": vZ / nu, "nu": nu, "gueltig": gueltig}
+    return {"rg": Rg, "phig0": phig0, "s_omega": s * omega, "kappa": kappa, "gamma": gamma, "a": a, "b": b,
+            "z0": Z, "zv": vZ / nu, "nu": nu, "gueltig": gueltig, "z_sonne": z_sonne_pc}
 
 
 def epizykel_position(p: dict, t_myr: float, sgra) -> tuple:
     """Position (sonnenzentrierte Kartenkoordinaten, pc) zur Zeit t (Millionen Jahre)."""
     kt = p["kappa"] * t_myr
+    gamma = p.get("gamma", np.sqrt(2.0))
     xr = p["a"] * np.cos(kt) + p["b"] * np.sin(kt)                  # radiale Abweichung
-    yr = -np.sqrt(2.0) * (p["a"] * np.sin(kt) - p["b"] * np.cos(kt))  # tangentiale Abweichung
+    yr = -gamma * (p["a"] * np.sin(kt) - p["b"] * np.cos(kt))      # tangentiale Abweichung
     R = p["rg"] + xr
     phi = p["phig0"] + p["s_omega"] * t_myr + np.sign(p["s_omega"]) * yr / p["rg"]
     z = p["z0"] * np.cos(p["nu"] * t_myr) + p["zv"] * np.sin(p["nu"] * t_myr)
-    return R * np.cos(phi) + sgra[0], R * np.sin(phi) + sgra[1], z + sgra[2]
+    x_neu = R * np.cos(phi) + sgra[0]
+    z_mitte = sgra[2] if p.get("z_sonne") is None else mittelebene_z(x_neu, sgra, p["z_sonne"])
+    return x_neu, R * np.sin(phi) + sgra[1], z + z_mitte
 
 
 # ---------------------------------------------------------------- Positionsabgleich

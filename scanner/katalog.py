@@ -35,6 +35,8 @@ KATALOG_SPALTEN = {
     "w4mpro": "float64", "ph_qual": "string", "cc_flags": "string",
     "j_m": "float64", "h_m": "float64", "ks_m": "float64", "tmass_ph_qual": "string",   # 2MASS
     "fidelity": "float64",        # Vertrauen in die Messung (0..1); leer = noch nicht nachgetragen
+    "a_g": "float64", "e_bp_rp": "float64",   # Staub: Abschwächung in G, Rötung in BP−RP (mag; GSP-Phot)
+    "parallaxe_nullpunkt": "float64",         # abgezogener Parallaxen-Nullpunkt (mas); 0 = keine Korrektur
     "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
     "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",
     "vx": "float32", "vy": "float32", "vz": "float32", "abs_g": "float32",
@@ -100,8 +102,12 @@ def zufallswert(source_ids) -> np.ndarray:
     return (x >> np.uint64(11)).astype(np.float64) / float(2 ** 53)
 
 
-def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float) -> pd.DataFrame:
-    """Rohdaten einer Archiv-Kachel -> einheitliche Katalog-Tabelle mit 3D-Größen."""
+def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt_mas: float = 0.0) -> pd.DataFrame:
+    """Rohdaten einer Archiv-Kachel -> einheitliche Katalog-Tabelle mit 3D-Größen.
+
+    nullpunkt_mas: systematischer Fehler der Parallaxen (siehe config.toml), wird VOR der
+    Entfernungsrechnung abgezogen. Die Spalte 'parallax' bleibt der Rohwert aus dem Archiv.
+    """
     df = roh.copy()
     df.columns = [str(c).lower() for c in df.columns]
     if "dr3_abstand" in df.columns:
@@ -118,7 +124,8 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float) -> pd.Dat
     df["schicht"] = schicht["name"]
 
     if schicht["entfernung"] == "parallaxe":
-        p = df["parallax"].astype(float)
+        df["parallaxe_nullpunkt"] = float(nullpunkt_mas)
+        p = df["parallax"].astype(float) - float(nullpunkt_mas)
         e = df["parallax_error"].astype(float)
         with np.errstate(divide="ignore", invalid="ignore"):
             df["distanz_pc"] = np.where(p > 0, 1000.0 / p, np.nan)
@@ -130,6 +137,7 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float) -> pd.Dat
         df["distanz_lo"] = roh["r_lo_geo"].astype(float)
         df["distanz_hi"] = roh["r_hi_geo"].astype(float)
         df["distanz_quelle"] = "bailer_jones"
+        df["parallaxe_nullpunkt"] = 0.0          # Bailer-Jones haben den Nullpunkt schon berücksichtigt
 
     df = df[df["distanz_pc"].notna() & (df["distanz_pc"] > 0)].copy()
     d = df["distanz_pc"].to_numpy(float)
@@ -196,14 +204,28 @@ class Katalog:
                 fehlend.append((-datei.stat().st_size, nr))
         return [nr for _, nr in sorted(fehlend)]
 
-    def trage_nach(self, schicht: str, kachel: int, werte: pd.DataFrame, spalte: str) -> None:
-        """Eine Spalte in eine vorhandene Kachel ergänzen (Zuordnung über die exakte source_id)."""
+    def trage_nach(self, schicht: str, kachel: int, werte: pd.DataFrame, spalten: str | list[str]) -> None:
+        """Spalten in eine vorhandene Kachel ergänzen (Zuordnung über die exakte source_id)."""
         df = pd.read_parquet(self.kachel_datei(schicht, kachel))
-        neu = pd.Series(pd.to_numeric(werte[spalte], errors="coerce").to_numpy(dtype=float),
-                        index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))
-        neu = neu[~neu.index.duplicated()]
-        df[spalte] = neu.reindex(pd.Index(df["source_id"].to_numpy(dtype=np.int64))).to_numpy()
+        ziel = pd.Index(df["source_id"].to_numpy(dtype=np.int64))
+        for spalte in [spalten] if isinstance(spalten, str) else spalten:
+            neu = pd.Series(pd.to_numeric(werte[spalte], errors="coerce").to_numpy(dtype=float),
+                            index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))
+            neu = neu[~neu.index.duplicated()]
+            df[spalte] = neu.reindex(ziel).to_numpy()
         self.speichere_kachel(schicht, kachel, df)
+
+    def korrigiere_nullpunkt(self, schicht: dict, kachel: int, r0_pc: float, nullpunkt_mas: float) -> None:
+        """Ältere Kachel (ohne Nullpunkt-Korrektur) aus ihren gespeicherten Rohwerten neu berechnen.
+
+        Kein Download nötig: Parallaxe, Position und Eigenbewegung stehen in der Kachel. Spalten,
+        die die Kachel bisher nicht hatte, werden NICHT ergänzt (sonst sähe das Nachtragen von
+        Staub- oder Qualitätswerten sie fälschlich als "schon vorhanden" an).
+        """
+        alt = pd.read_parquet(self.kachel_datei(schicht["name"], kachel))
+        neu = bereite_kachel_auf(alt, schicht, r0_pc, nullpunkt_mas)
+        behalten = [s for s in neu.columns if s in alt.columns or s == "parallaxe_nullpunkt"]
+        self.speichere_kachel(schicht["name"], kachel, neu[behalten])
 
     def unzuverlaessige_ids(self, min_vertrauen: float) -> np.ndarray:
         """Nummern aller Sterne (alle Schichten) mit einem Vertrauenswert unter der Grenze."""
@@ -416,6 +438,13 @@ class Katalog:
             return {int(a): int(b) for a, b in zeilen}
         finally:
             con.close()
+
+    def anzahl(self, filter_: dict) -> int:
+        """Wie viele Sterne passen zum Filter?"""
+        if not self.hat_daten():
+            return 0
+        bedingung, werte = self.baue_bedingung(filter_)
+        return int(self._zeilen(f"SELECT count(*) FROM sterne WHERE {bedingung}", werte)[0][0])
 
     def export_csv(self, filter_: dict, limit: int) -> str:
         bedingung, werte = self.baue_bedingung(filter_)

@@ -145,7 +145,8 @@ export interface GalaxisStatus {
   objekttypen: Record<string, string>;
   sgra: { x: number; y: number; z: number };
   r0_pc: number;
-  bahnmodell: { v_kreis_kms: number; sonne_geschw_kms: [number, number, number]; nu_sonne_pro_myr: number; skalenlaenge_pc: number };
+  bahnmodell: { v_kreis_kms: number; sonne_geschw_kms: [number, number, number]; nu_sonne_pro_myr: number; skalenlaenge_pc: number;
+    steigung_kms_pro_pc?: number; z_sonne_pc?: number };
   max_punkte: { global: number; detail: number };
   mitbeweger: { radius_pc: number; max_dv_kms: number };
   detektoren: Record<string, DetektorInfo>;
@@ -202,11 +203,14 @@ export const galaxisApi = {
     return { feld, gesamt: kopf.gesamt, grenze: kopf.zufall_grenze, rest: kopf.rest_vorhanden };
   },
 
-  async exportiere(q: Quelle, filter: GalaxisFilter): Promise<Blob> {
+  /** ZIP-Export; geliefert < passend heißt: an der Grenze abgeschnitten. */
+  async exportiere(q: Quelle, filter: GalaxisFilter): Promise<{ datei: Blob; geliefert: number; passend: number }> {
     const antwort = await fetch(`/api/galaxis/export?quelle=${q}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(filter) });
     if (!antwort.ok) throw new Error(antwort.statusText);
-    return antwort.blob();
+    const geliefert = Number(antwort.headers.get("X-Export-Geliefert") ?? NaN);
+    const passend = Number(antwort.headers.get("X-Export-Passend") ?? NaN);
+    return { datei: await antwort.blob(), geliefert, passend };
   },
 };
 

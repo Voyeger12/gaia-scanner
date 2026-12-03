@@ -170,9 +170,12 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
 
     @app.post("/api/galaxis/export")
     async def galaxis_export(f: GalaxisFilter, quelle: str = "echt"):
-        daten = await run_in_threadpool(pruefe, galaxis.export_zip, quelle, f.model_dump())
+        daten, info = await run_in_threadpool(pruefe, galaxis.export_zip, quelle, f.model_dump())
         return Response(daten, media_type="application/zip",
-                        headers={"Content-Disposition": f'attachment; filename="gaia_galaxis_{quelle}.zip"'})
+                        headers={"Content-Disposition": f'attachment; filename="gaia_galaxis_{quelle}.zip"',
+                                 # damit die Oberfläche warnen kann, wenn nicht alles hineinpasste
+                                 "X-Export-Geliefert": str(info["geliefert"]), "X-Export-Passend": str(info["passend"]),
+                                 "Access-Control-Expose-Headers": "X-Export-Geliefert, X-Export-Passend"})
 
     # ---- Anmeldung beim Gaia-Archiv (Anmeldefenster der Oberfläche)
     # Das Passwort kommt nur im Inhalt der Anfrage (nie in der Adresse), wird nicht

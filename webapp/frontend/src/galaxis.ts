@@ -8,7 +8,7 @@ import {
   type Planet, type Quelle, type SternFeld,
 } from "./api";
 import { PLANETEN_FARBE } from "./farben";
-import { esc, ganz } from "./format";
+import { dauerText, esc, ganz } from "./format";
 import type { Bahnmodell, SternKarte } from "./karte";
 import type { Ansicht, AnsichtOptionen } from "./main";
 import { OBJEKT_TITEL } from "./panel";
@@ -94,6 +94,7 @@ export class GalaxisModus {
     const b = this.status?.bahnmodell;
     if (!b) return null;
     return { sgra: this.sgraPosition, vSonne: b.sonne_geschw_kms, vKreis: b.v_kreis_kms,
+      steigung: b.steigung_kms_pro_pc ?? 0, zSonne: b.z_sonne_pc ?? 20.8,
       nuSonne: b.nu_sonne_pro_myr, r0: this.r0, skalenlaenge: b.skalenlaenge_pc };
   }
 
@@ -270,7 +271,7 @@ export class GalaxisModus {
         : `<button id="g-start" class="knopf haupt" ${fertig ? "disabled" : ""}>${kat.sterne ? `${this.quelle.toUpperCase()} fortsetzen` : `${this.quelle.toUpperCase()} Stufe S laden`}</button>`;
       if (kat.sterne) knoepfe += `<button id="g-neu" class="knopf geist" title="Ansicht mit dem aktuellen Stand neu laden">↻ Ansicht</button>`
         + `<button id="g-auswerten" class="knopf geist" title="Detektoren (IR, RUWE, Geschwindigkeit, HR) jetzt über alle geladenen Sterne laufen lassen">Auswerten</button>`;
-      const rest = d.restzeit_s ? ` · noch ca. ${Math.ceil(d.restzeit_s / 60)} min` : "";
+      const rest = d.restzeit_s ? ` · noch ca. ${dauerText(d.restzeit_s)}` : "";
       text = (d.meldung ? esc(d.meldung).replace(/\n/g, "<br>") : "Lädt die Kacheln nacheinander vom Gaia-Archiv. Abbrechen jederzeit möglich – bereits geladene Kacheln bleiben gespeichert.") + rest;
       if (d.status === "pausiert") text = `<span style="color:var(--gelb)">⏸ Pausiert:</span> ${text}`;
       // Anmeldung beim Archiv: eigene Warteschlange statt der gemeinsamen anonymen
@@ -527,12 +528,15 @@ export class GalaxisModus {
   async exportieren(): Promise<void> {
     try {
       this.k.meldung("Export wird erstellt …");
-      const blob = await galaxisApi.exportiere(this.quelle, this.filter);
+      const { datei, geliefert, passend } = await galaxisApi.exportiere(this.quelle, this.filter);
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      a.href = URL.createObjectURL(datei);
       a.download = `gaia_galaxis_${this.quelle}.zip`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      if (passend > geliefert) {
+        this.k.meldung(`Export enthält nur die ${ganz(geliefert)} nächsten von ${ganz(passend)} passenden Sternen – für alle den Filter enger stellen.`, true);
+      } else this.k.meldung(`Export: ${ganz(geliefert)} Sterne.`);
     } catch (e) {
       this.k.meldung(`Export fehlgeschlagen: ${(e as Error).message}`, true);
     }

@@ -20,9 +20,30 @@ from webapp.dienst import DETEKTOR_BITS  # noqa: E402
 from webapp.server import erstelle_app  # noqa: E402
 
 
+def ohne_echte_daten(text: str, ordner: Path) -> str:
+    """Konfigurationstext so ändern, dass Tests NIE die echten Daten (Katalog, Prüfliste) anfassen.
+
+    Wichtig: Beim Start pflegt der Galaxis-Dienst den Katalog (rechnet alte Kacheln um). Mit der
+    echten config.toml würde ein Testlauf das am echten Katalog tun – parallel zu einem laufenden Download.
+    """
+    ersetzen = {
+        'katalog_ordner     = "daten/katalog"': f'katalog_ordner = "{(ordner / "katalog").as_posix()}"',
+        'datenbank             = "daten/pruefliste.sqlite"': f'datenbank = "{(ordner / "pruefliste.sqlite").as_posix()}"',
+        'releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }':
+            f'releases = {{ dr3 = "{(PROJEKT / "config.toml").as_posix()}", dr4 = "{(PROJEKT / "config_dr4.toml").as_posix()}" }}',
+    }
+    for a, n in ersetzen.items():
+        assert a in text, a
+        text = text.replace(a, n)
+    return text
+
+
 @pytest.fixture(scope="module")
-def client():
-    return TestClient(erstelle_app(str(PROJEKT / "config.toml")))
+def client(tmp_path_factory):
+    ordner = tmp_path_factory.mktemp("webapp")
+    (ordner / "config.toml").write_text(ohne_echte_daten((PROJEKT / "config.toml").read_text(encoding="utf-8"), ordner),
+                                        encoding="utf-8")
+    return TestClient(erstelle_app(str(ordner / "config.toml")))
 
 
 def test_konfig_fuer_die_oberflaeche(client):
@@ -45,9 +66,7 @@ def test_anmeldefenster_api(tmp_path, monkeypatch):
     from tests.test_scanner import ErsatzGaia
     text = (PROJEKT / "config.toml").read_text(encoding="utf-8").replace(
         'zugangsdaten_datei = "zugang_gaia.txt"', f'zugangsdaten_datei = "{(tmp_path / "zugang.txt").as_posix()}"')
-    text = text.replace('releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }',
-                        f'releases = {{ dr3 = "{(PROJEKT / "config.toml").as_posix()}", dr4 = "{(PROJEKT / "config_dr4.toml").as_posix()}" }}')
-    (tmp_path / "config.toml").write_text(text, encoding="utf-8")
+    (tmp_path / "config.toml").write_text(ohne_echte_daten(text, tmp_path), encoding="utf-8")
     client = TestClient(erstelle_app(str(tmp_path / "config.toml")))
     datei = tmp_path / "zugang.txt"
     try:

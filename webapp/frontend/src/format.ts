@@ -18,6 +18,17 @@ export function esc(v: unknown): string {
 
 export const LICHTJAHRE_PRO_PC = 3.26156;
 
+/** Restzeit lesbar: "45 min", "3 h 20 min", "2 Tage 5 h". */
+export function dauerText(sekunden: number): string {
+  if (!Number.isFinite(sekunden) || sekunden < 0) return "–";
+  const min = Math.ceil(sekunden / 60);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h ${min % 60} min`;
+  const tage = Math.floor(h / 24);
+  return `${tage} ${tage === 1 ? "Tag" : "Tage"} ${h % 24} h`;
+}
+
 export function jahrText(jahre: number): string {
   const vorzeichen = jahre > 0 ? "+" : jahre < 0 ? "−" : "±";
   const b = Math.abs(jahre);

@@ -34,6 +34,17 @@ zusatz_bedingung  = ""
 # mit anderen Katalogen (Sterne bewegen sich; siehe [tess]).
 referenzepoche    = 2016.0
 
+# Nullpunkt der Gaia-Parallaxen: Gaia DR3 misst im Mittel um 0,017 mas zu KLEINE Parallaxen
+# (Lindegren et al. 2021, A&A 649, A4; Median über Quasare, die eigentlich Parallaxe 0 haben).
+# Korrigiert wird: Parallaxe_korrigiert = Parallaxe − Nullpunkt. Die Rohwerte bleiben gespeichert.
+# Hinweis: Das ist der GLOBALE Wert. Lindegrens volle Formel hängt noch von Helligkeit, Farbe und
+# Himmelsposition ab (Abweichungen meist < 0,02 mas). Bailer-Jones-Entfernungen sind schon korrigiert.
+parallaxe_nullpunkt_mas = -0.017
+
+# Staub zwischen uns und dem Stern macht ihn dunkler und röter. Gaia schätzt das je Stern
+# (GSP-Phot: ag_gspphot, ebpminrp_gspphot). true = diese Werte mitladen.
+mit_staubwerten   = true
+
 # Kommt so viele Sekunden lang gar nichts vom Archiv, gilt die Verbindung als tot.
 netz_zeitlimit_s  = 300
 
@@ -98,6 +109,9 @@ farb_bin_breite    = 0.25
 min_sterne_pro_bin = 20
 # Weiße Zwerge bilden eine eigene Sequenz im HR-Diagramm und werden vorher
 # abgetrennt: Weißer Zwerg, wenn  M_G > wd_steigung * (BP-RP) + wd_achsenabschnitt
+# Staub herausrechnen (A_G, E(BP−RP) von Gaia), bevor Sterne verglichen werden.
+# Fehlt der Wert für einen Stern, wird er unkorrigiert verglichen.
+staub_korrektur    = true
 wd_steigung        = 3.0
 wd_achsenabschnitt = 9.5
 
@@ -160,6 +174,7 @@ kachel_zeitlimit_min = 20
 max_punkte_global  = 0           # 0 = KEIN Limit: alle geladenen Sterne. Auf schwachen Rechnern z. B. 600000
                                  # eintragen (dann Stichprobe + Nachladen beim Hineinzoomen)
 max_punkte_detail  = 300000      # Nachladen beim Hineinzoomen
+max_export_sterne  = 1000000     # so viele Sterne höchstens im ZIP-Export (sonst wird die Datei riesig)
 # Detektoren schon WÄHREND des Downloads auswerten (Zwischenstand), damit echte Sterne
 # gleich markiert werden: alle N neu geladenen Kacheln. 1 = nach jeder Kachel (die Auswertung
 # dauert Sekunden, eine Kachel Minuten).
@@ -170,8 +185,13 @@ z_sonne_pc         = 20.8        # Höhe der Sonne über der Ebene (Bennett & Bo
 sgra_l             = 359.944     # Richtung zum Schwarzen Loch Sgr A* (galaktische Länge)
 sgra_b             = -0.046
 # Bahnmodell für die kosmische Zeitachse (Epizykel-Näherung, siehe physik.py)
-v_kreis_kms        = 230                     # Kreisgeschwindigkeit, flache Rotationskurve
-sonne_geschw_kms   = [11.1, 245.0, 7.3]      # Sonne um das Zentrum (x, y, z); Schönrich et al. 2010
+# Die Werte passen zueinander: Gesamttempo der Sonne in Drehrichtung aus der Eigenbewegung von
+# Sgr A* (6,411 mas/Jahr, Reid & Brunthaler 2020) bei r0: 4,74 · 6,411 · 8,178 = 248,5 km/s.
+# Davon ist 12,2 km/s die Eigenbewegung der Sonne (Schönrich et al. 2010) -> Kreisbahn 236,3 km/s.
+# (Früher 230 + 245 km/s: passte nicht zusammen, die Sonne pendelte dadurch ±530 pc.)
+v_kreis_kms        = 236.3                   # Kreisgeschwindigkeit bei der Sonne
+rotationskurve_steigung_kms_pro_kpc = -1.7   # leicht fallende Rotationskurve (Eilers et al. 2019)
+sonne_geschw_kms   = [11.1, 248.5, 7.25]     # Sonne um das Zentrum (x, y, z); U, W: Schönrich et al. 2010
 nu_sonne_pro_myr   = 0.074                   # vertikale Schwingung bei der Sonne (Periode ~85 Mio. J.)
 scheiben_skalenlaenge_pc = 2600
 # Entfernungen für schwach gemessene Sterne: Bailer-Jones et al. (2021), im Gaia-Archiv

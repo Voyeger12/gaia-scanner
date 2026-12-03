@@ -531,13 +531,52 @@ def test_zufallswert_schnell_fest_und_gleichverteilt():
 
 # ---------------------------------------------------------------- Bahnmodell (kosmische Zeitachse)
 SGRA = (8178.0, -8.0, -6.6)
-SONNE_V = (11.1, 245.0, 7.3)
+SONNE_V = (11.1, 248.5, 7.25)
+V_KREIS, STEIGUNG, Z_SONNE = 236.3, -0.0017, 20.8      # wie in config.toml
 
 
-def bahn(x, y, z, vx, vy, vz):
+def bahn(x, y, z, vx, vy, vz, steigung=STEIGUNG, z_sonne=Z_SONNE):
     return physik.epizykel_parameter(np.atleast_1d(x), np.atleast_1d(y), np.atleast_1d(z),
                                      np.atleast_1d(vx), np.atleast_1d(vy), np.atleast_1d(vz),
-                                     SGRA, SONNE_V, 230.0, 0.074, 8178.0, 2600.0)
+                                     SGRA, SONNE_V, V_KREIS, 0.074, 8178.0, 2600.0,
+                                     steigung_kms_pro_pc=steigung, z_sonne_pc=z_sonne)
+
+
+def test_bahnmodell_werte_passen_zur_konfiguration():
+    g = lade_konfiguration("config.toml")["galaxis"]
+    assert (g["v_kreis_kms"], tuple(g["sonne_geschw_kms"]), g["z_sonne_pc"]) == (V_KREIS, SONNE_V, Z_SONNE)
+    assert g["rotationskurve_steigung_kms_pro_kpc"] / 1000 == pytest.approx(STEIGUNG)
+    # Gesamttempo der Sonne = Kreisbahn + Eigenbewegung (Schönrich: 12,24 km/s) – sonst pendelt sie unnötig
+    assert SONNE_V[1] - V_KREIS == pytest.approx(12.2, abs=0.1)
+
+
+def test_fuehrungsradius_loest_drehimpuls():
+    for steigung in (0.0, STEIGUNG, 0.002):
+        rg = physik.fuehrungsradius(np.array([8000 * 240.0, 3000 * 200.0]), V_KREIS, 8178.0, steigung)
+        v = physik.kreisgeschwindigkeit(rg, V_KREIS, 8178.0, steigung)
+        assert np.allclose(rg * v, [8000 * 240.0, 3000 * 200.0], rtol=1e-9)
+
+
+def test_flache_kurve_wie_frueher():
+    # Ohne Steigung gilt die alte Formel: kappa = sqrt(2) * Omega, gamma = sqrt(2)
+    p = bahn(100.0, 50.0, 0.0, 10.0, 5.0, 0.0, steigung=0.0)
+    assert p["kappa"][0] == pytest.approx(np.sqrt(2) * abs(p["s_omega"][0]))
+    assert p["gamma"][0] == pytest.approx(np.sqrt(2))
+
+
+def test_fallende_kurve_aendert_epizykelfrequenz():
+    # kappa² = 2 Omega² (1 + dlnv/dlnR): bei fallender Kurve etwas kleiner als sqrt(2) Omega
+    p = bahn(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    beta = STEIGUNG * p["rg"][0] / physik.kreisgeschwindigkeit(p["rg"][0], V_KREIS, 8178.0, STEIGUNG)
+    assert p["kappa"][0] == pytest.approx(abs(p["s_omega"][0]) * np.sqrt(2 * (1 + beta)))
+    assert p["gamma"][0] > np.sqrt(2)
+
+
+def test_sonne_steht_ueber_der_mittelebene():
+    # Die Sonne liegt z_sonne über der Mittelebene -> schwingt bis knapp darunter durch die Ebene
+    p = bahn(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    assert p["z0"][0] == pytest.approx(Z_SONNE)
+    assert physik.mittelebene_z(SGRA[0], SGRA, Z_SONNE) == pytest.approx(SGRA[2])   # Ebene geht durch Sgr A*
 
 
 def test_bahn_heute_exakt():
@@ -554,8 +593,10 @@ def test_bahn_kreisbahn_bleibt_kreis():
     # Stern genau auf der Kreisbahn (v = v_kreis, tangential) -> Radius bleibt konstant
     X, Y = -6000.0, 0.0                                   # 6 kpc vom Zentrum, auf der Linie zur Sonne
     x, y = X + SGRA[0], Y + SGRA[1]
-    # v_gc = (0, +230) km/s  (gleicher Drehsinn wie die Sonne) -> relativ zur Sonne:
-    p = bahn(x, y, SGRA[2], 0 - SONNE_V[0], 230 - SONNE_V[1], 0 - SONNE_V[2])
+    # v_gc = (0, v_kreis(6 kpc)) km/s  (gleicher Drehsinn wie die Sonne) -> relativ zur Sonne:
+    v = float(physik.kreisgeschwindigkeit(6000.0, V_KREIS, 8178.0, STEIGUNG))
+    z = float(physik.mittelebene_z(x, SGRA, Z_SONNE))
+    p = bahn(x, y, z, 0 - SONNE_V[0], v - SONNE_V[1], 0 - SONNE_V[2])
     for t in (10, 100, 500, 1000):
         px, py, _ = physik.epizykel_position(p, t, SGRA)
         assert np.hypot(px - SGRA[0], py - SGRA[1])[0] == pytest.approx(6000, rel=1e-6)
@@ -564,7 +605,7 @@ def test_bahn_kreisbahn_bleibt_kreis():
 def test_bahn_sonne_umlauf():
     # Die Sonne (Position 0, Geschwindigkeit 0 relativ zu sich selbst) braucht ~2*pi*R/v
     p = bahn(0, 0, 0, 0, 0, 0)
-    umlauf = 2 * np.pi * p["rg"][0] / (230 * physik.PC_PRO_MYR_PRO_KMS)
+    umlauf = 2 * np.pi / abs(p["s_omega"][0])
     assert 200 < umlauf < 240                              # bekannt: ~220–230 Mio. Jahre
     # Die Sonne ist etwas schneller als die Kreisgeschwindigkeit -> sie pendelt radial
     # (Epizykel) zwischen Rg - A und Rg + A. Die Pendelperiode ist um den Faktor sqrt(2)
@@ -576,7 +617,9 @@ def test_bahn_sonne_umlauf():
         radien.append(np.hypot(x1[0] - SGRA[0], y1[0] - SGRA[1]))
     assert min(radien) >= p["rg"][0] - A - 1 and max(radien) <= p["rg"][0] + A + 1
     assert min(radien) == pytest.approx(p["rg"][0] - A, abs=5)     # Umkehrpunkte werden erreicht
-    assert 300 < A < 800                                            # ~0,5 kpc bei 245 vs. 230 km/s
+    # Exzentrizität der Sonnenbahn: in der Literatur ~0,06 (A ≈ 0,5 kpc). Mit den alten, nicht
+    # zueinander passenden Werten (230 / 245 km/s) waren es ~0,07.
+    assert 0.05 < A / p["rg"][0] < 0.066
 
 
 def test_bahn_kurzzeit_wie_geradeaus():
@@ -590,11 +633,13 @@ def test_bahn_kurzzeit_wie_geradeaus():
 
 
 def test_bahn_vertikale_schwingung():
-    p = bahn(0, 0, 50.0, 0, 0, -SONNE_V[2])                # 50 pc über der Ebene, vertikal in Ruhe
+    p = bahn(0, 0, 50.0, 0, 0, -SONNE_V[2])                # 50 pc über b = 0, vertikal in Ruhe
     periode = 2 * np.pi / p["nu"][0]
     assert 70 < periode < 100                              # ~85 Mio. Jahre in Sonnennähe
-    _, _, z_halb = physik.epizykel_position(p, periode / 2, SGRA)
-    assert (z_halb[0] - SGRA[2]) == pytest.approx(-(50.0 - SGRA[2]), rel=0.01)   # auf der anderen Seite
+    x_halb, _, z_halb = physik.epizykel_position(p, periode / 2, SGRA)
+    mitte = physik.mittelebene_z(x_halb[0], SGRA, Z_SONNE)
+    # 70,8 pc über der Mittelebene -> eine halbe Periode später 70,8 pc darunter
+    assert (z_halb[0] - mitte) == pytest.approx(-(50.0 + Z_SONNE), rel=0.01)
 
 
 

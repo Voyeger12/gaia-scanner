@@ -37,7 +37,8 @@ def analysiere(rohdaten: pd.DataFrame, konfig: dict) -> Auswertung:
     if schlecht.any():
         log.info("%d Sterne mit unzuverlässiger Messung ausgeklammert.", int(schlecht.sum()))
         rohdaten = rohdaten[~schlecht]
-    daten = detektoren.bereite_vor(rohdaten, konfig["hr_diagramm"])
+    daten = detektoren.bereite_vor(rohdaten, konfig["hr_diagramm"],
+                                   float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)))
     daten = sektoren.ordne_sektoren_zu(daten, konfig["sektoren"])
     dichte = sektoren.dichte_tabelle(daten, konfig["sektoren"])
     richtungen = sektoren.gesamt_dichte_nach_richtung(dichte)

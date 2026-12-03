@@ -37,21 +37,46 @@ def ist_unzuverlaessig(df: pd.DataFrame, min_vertrauen: float) -> pd.Series:
     return pd.to_numeric(df["fidelity"], errors="coerce").astype(float) < float(min_vertrauen)
 
 
-def bereite_vor(df: pd.DataFrame, konfig_hr: dict) -> pd.DataFrame:
-    """Berechnet abgeleitete Größen, die mehrere Detektoren brauchen."""
+def korrigierte_parallaxe(df: pd.DataFrame, nullpunkt_mas: float = 0.0) -> pd.Series:
+    """Parallaxe minus Nullpunkt. Steht der Nullpunkt je Stern in der Tabelle (Katalog), gilt der."""
+    if "parallaxe_nullpunkt" in df.columns:
+        np_wert = pd.to_numeric(df["parallaxe_nullpunkt"], errors="coerce").astype(float).fillna(nullpunkt_mas)
+    else:
+        np_wert = float(nullpunkt_mas)
+    return df["parallax"].astype(float) - np_wert
+
+
+def staub_bereinigt(df: pd.DataFrame, aktiv: bool) -> tuple[pd.Series, pd.Series]:
+    """(BP−RP, M_G) ohne Staub: Farbe − E(BP−RP), Helligkeit − A_G. Ohne Wert: unverändert."""
+    farbe, hell = df["bp_rp"].astype(float), df["abs_g"].astype(float)
+    if not aktiv or "a_g" not in df.columns:
+        return farbe, hell
+    a_g = pd.to_numeric(df["a_g"], errors="coerce").astype(float).fillna(0.0)
+    e = pd.to_numeric(df.get("e_bp_rp"), errors="coerce").astype(float).fillna(0.0)
+    return farbe - e, hell - a_g
+
+
+def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0) -> pd.DataFrame:
+    """Berechnet abgeleitete Größen, die mehrere Detektoren brauchen.
+
+    nullpunkt_mas: Parallaxen-Nullpunkt (gilt nur, wenn die Tabelle keine eigene Spalte dafür hat).
+    Neue Spalten bp_rp0 / abs_g0: Farbe und Helligkeit OHNE Staub (siehe staub_bereinigt).
+    """
     df = df.copy()
-    df["distanz_pc"] = distanz_pc(df["parallax"])
-    df["abs_g"] = absolute_helligkeit(df["phot_g_mean_mag"], df["parallax"])
-    df["v_tan_kms"] = tangentialgeschwindigkeit(df["pmra"], df["pmdec"], df["parallax"])
+    p = korrigierte_parallaxe(df, nullpunkt_mas)
+    df["distanz_pc"] = distanz_pc(p)
+    df["abs_g"] = absolute_helligkeit(df["phot_g_mean_mag"], p)
+    df["v_tan_kms"] = tangentialgeschwindigkeit(df["pmra"], df["pmdec"], p)
+    df["bp_rp0"], df["abs_g0"] = staub_bereinigt(df, bool(konfig_hr.get("staub_korrektur", False)))
     df["ist_weisser_zwerg"] = (
-        df["abs_g"] > konfig_hr["wd_steigung"] * df["bp_rp"] + konfig_hr["wd_achsenabschnitt"]
+        df["abs_g0"] > konfig_hr["wd_steigung"] * df["bp_rp0"] + konfig_hr["wd_achsenabschnitt"]
     ).fillna(False).astype(bool)
 
-    # Abweichung im HR-Diagramm (nur für Nicht-Weiße-Zwerge sinnvoll)
+    # Abweichung im HR-Diagramm (nur für Nicht-Weiße-Zwerge sinnvoll), ohne Staub verglichen
     normal = ~df["ist_weisser_zwerg"]
     df["hr_z"] = np.nan
     df.loc[normal, "hr_z"] = z_werte_in_farbklassen(
-        df.loc[normal, "bp_rp"], df.loc[normal, "abs_g"],
+        df.loc[normal, "bp_rp0"], df.loc[normal, "abs_g0"],
         konfig_hr["farb_bin_breite"], konfig_hr["min_sterne_pro_bin"],
     )
     return df
@@ -91,13 +116,15 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     ergebnis["z_w1_w3"] = np.nan
     ergebnis["z_w1_w4"] = np.nan
 
+    # Vergleichsgruppe nach der Farbe OHNE Staub (Staub rötet BP−RP, W1−W3 kaum)
+    gaia_farbe = "bp_rp0" if "bp_rp0" in ergebnis.columns else "bp_rp"
     for band, farbe, z_spalte in (("w3", "w1_w3", "z_w1_w3"), ("w4", "w1_w4", "z_w1_w4")):
         maske = w1_ok & wise_band_sauber(df, band, erlaubt)
         if maske.sum() < konfig["min_sterne_pro_bin"]:
             log.warning("Zu wenige saubere WISE-%s-Messungen für eine Statistik.", band.upper())
             continue
         ergebnis.loc[maske, z_spalte] = z_werte_in_farbklassen(
-            ergebnis.loc[maske, "bp_rp"], ergebnis.loc[maske, farbe],
+            ergebnis.loc[maske, gaia_farbe], ergebnis.loc[maske, farbe],
             konfig["farb_bin_breite"], konfig["min_sterne_pro_bin"],
         )
 

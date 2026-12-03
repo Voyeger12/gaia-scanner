@@ -1,0 +1,92 @@
+// Bahnmodell für die kosmische Zeitachse (Epizykel-Näherung) – reine Rechnung, ohne Grafik.
+// Gleiche Formeln wie scanner/physik.py (epizykel_parameter / epizykel_position); dort ausführlich
+// erklärt und getestet. Der Vertex-Shader in karte.ts rechnet die Position genauso.
+
+/** 1 km/s = 1,0227 pc pro Million Jahre */
+export const PC_PRO_MYR_PRO_KMS = 1.0227;
+
+export interface Punkt3 { x: number; y: number; z: number }
+
+/** Parameter des Bahnmodells (kommen aus config.toml über den Server). */
+export interface Bahnmodell {
+  sgra: Punkt3;
+  vSonne: [number, number, number];   // km/s
+  vKreis: number;                      // km/s bei der Sonne
+  steigung: number;                    // km/s pro pc (Rotationskurve), 0 = flach
+  zSonne: number;                      // Höhe der Sonne über der Mittelebene (pc)
+  nuSonne: number;                     // 1/Myr
+  r0: number;                          // pc
+  skalenlaenge: number;                // pc
+}
+
+/** Kreisgeschwindigkeit im Abstand R (km/s), nie unter 20 % des Wertes bei der Sonne. */
+export function kreisgeschwindigkeit(R: number, m: Bahnmodell): number {
+  return Math.max(m.vKreis + m.steigung * (R - m.r0), 0.2 * m.vKreis);
+}
+
+/** Radius der Kreisbahn mit gleichem Drehimpuls: R · v(R) = |Lz| (Lz in km/s · pc). */
+export function fuehrungsradius(lz: number, m: Bahnmodell): number {
+  const L = Math.abs(lz), s = m.steigung;
+  if (s === 0) return L / m.vKreis;
+  const c = m.vKreis - s * m.r0;
+  const d = c * c + 4 * s * L;
+  return d > 0 ? (-c + Math.sqrt(d)) / (2 * s) : L / (0.2 * m.vKreis);
+}
+
+/** Höhe der galaktischen Mittelebene an der Stelle x (geht durch Sgr A*, zSonne unter der Sonne). */
+export function mittelebeneZ(x: number, m: Bahnmodell): number {
+  return -m.zSonne + (x * (m.sgra.z + m.zSonne)) / m.sgra.x;
+}
+
+/** Omega und kappa (1/Myr) auf einer Kreisbahn mit Radius R. */
+function frequenzen(R: number, m: Bahnmodell): [number, number] {
+  const v = kreisgeschwindigkeit(R, m);
+  const omega = (v * PC_PRO_MYR_PRO_KMS) / R;
+  const beta = Math.min(1, Math.max(-0.5, (m.steigung * R) / v));
+  return [omega, omega * Math.sqrt(2 * (1 + beta))];
+}
+
+/**
+ * Bahnparameter eines Sterns aus heutiger Position (sonnenzentriert, pc) und Geschwindigkeit
+ * relativ zur Sonne (km/s). Ergebnis (10 Zahlen):
+ *   [Rg, Winkel des Führungszentrums, Omega mit Drehsinn, kappa, a, b, z0, zv, nu, gamma]
+ */
+export function bahnParameter(m: Bahnmodell, x: number, y: number, z: number, vx: number, vy: number, vz: number): number[] {
+  const X = x - m.sgra.x, Y = y - m.sgra.y, Z = z - mittelebeneZ(x, m);
+  const vX = ((vx || 0) + m.vSonne[0]) * PC_PRO_MYR_PRO_KMS;
+  const vY = ((vy || 0) + m.vSonne[1]) * PC_PRO_MYR_PRO_KMS;
+  const vZ = ((vz || 0) + m.vSonne[2]) * PC_PRO_MYR_PRO_KMS;
+  const R = Math.max(Math.hypot(X, Y), 1e-6);
+  const phi = Math.atan2(Y, X);
+  const vR = (X * vX + Y * vY) / R;
+  const Lz = X * vY - Y * vX;
+  const s = Lz >= 0 ? 1 : -1;
+  let Rg = Math.max(fuehrungsradius(Lz / PC_PRO_MYR_PRO_KMS, m), 50);
+  let [omega, kappa] = frequenzen(Rg, m);
+  let a = R - Rg, b = vR / kappa;
+  // Nur kleine Abweichungen und nicht im Zentrum -> sonst reine Kreisbahn
+  if (!(Math.abs(a) < 0.5 * Rg && Rg > 1000 && Math.hypot(a, b) < 0.5 * Rg)) {
+    a = 0; b = 0; Rg = R;
+    [omega, kappa] = frequenzen(Rg, m);
+  }
+  const gamma = (2 * omega) / kappa;
+  const phig0 = phi - (s * gamma * b) / Rg;
+  const nu = Math.min(0.5, Math.max(0.02, m.nuSonne * Math.exp(-(Rg - m.r0) / (2 * m.skalenlaenge))));
+  return [Rg, phig0, s * omega, kappa, a, b, Z, vZ / nu, nu, gamma];
+}
+
+/**
+ * Position zur Zeit t (Millionen Jahre). A = [Rg, phig0, Omega, kappa], B = [a, b, z0, zv],
+ * C = [nu, gamma] – jeweils ab den Stellen ia (A, B) bzw. ic (C).
+ */
+export function bahnPunkt(A: ArrayLike<number>, B: ArrayLike<number>, ia: number, C: ArrayLike<number>, ic: number,
+  tMyr: number, m: Bahnmodell): Punkt3 {
+  const kt = A[ia + 3] * tMyr, gamma = C[ic + 1];
+  const xr = B[ia] * Math.cos(kt) + B[ia + 1] * Math.sin(kt);
+  const yr = -gamma * (B[ia] * Math.sin(kt) - B[ia + 1] * Math.cos(kt));
+  const R = A[ia] + xr;
+  const phi = A[ia + 1] + A[ia + 2] * tMyr + (Math.sign(A[ia + 2]) * yr) / A[ia];
+  const nt = C[ic] * tMyr;
+  const x = R * Math.cos(phi) + m.sgra.x;
+  return { x, y: R * Math.sin(phi) + m.sgra.y, z: B[ia + 2] * Math.cos(nt) + B[ia + 3] * Math.sin(nt) + mittelebeneZ(x, m) };
+}

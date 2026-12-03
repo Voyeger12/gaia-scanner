@@ -55,6 +55,9 @@ function leeresFeld(): SternFeld {
 
 function mb(bytes: number): string { return `${(bytes / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB`; }
 
+/** So lange wird nach neuen Sternen höchstens auf die Detektor-Auswertung gewartet. */
+const WARTEN_AUF_AUSWERTUNG_MS = 60_000;
+
 export class GalaxisModus {
   private status: GalaxisStatus | null = null;
   private quelle: Quelle = "dr3";
@@ -62,6 +65,8 @@ export class GalaxisModus {
   private global: SternFeld | null = null;
   private grenze: number | null = null;
   private gesamt = 0;
+  private neueSterne = 0;                  // seit dem letzten Nachladen dazugekommen
+  private neueSterneSeit = 0;
   private rest = false;                    // gibt es Sterne, die (noch) nicht gezeigt werden?
   private detailBox: { mitte: THREE.Vector3; halb: number } | null = null;
   private detailToken = 0;
@@ -198,11 +203,17 @@ export class GalaxisModus {
       const neueAuswertung = vorher?.kataloge[r]?.auswertung?.ausgewertet_am !== st.kataloge[r]?.auswertung?.ausgewertet_am
         && !!st.kataloge[r]?.auswertung;
       if (aufgehoert) this.k.meldung(`${r.toUpperCase()}: ${neu.meldung}`, neu.status === "fehler" || neu.status === "pausiert");
-      // Neue Kachel gespeichert -> Karte gleich nachladen (Kamera, Zeit und Auswahl bleiben)
+      // Neue Kachel gespeichert -> Karte nachladen (Kamera, Zeit und Auswahl bleiben). Kurz auf die
+      // Auswertung warten, damit die neuen Sterne gleich MIT Markierungen erscheinen (nur einmal laden).
       const dazu = (st.kataloge[r]?.sterne ?? 0) - (vorher?.kataloge[r]?.sterne ?? 0);
-      if ((aufgehoert || neueAuswertung || dazu > 0) && this.quelle === r && this.k.aktiv() && st.kataloge[r].sterne) {
+      if (this.quelle !== r) continue;
+      if (dazu > 0) { this.neueSterne += dazu; this.neueSterneSeit ||= Date.now(); }
+      const zuLange = this.neueSterneSeit > 0 && Date.now() - this.neueSterneSeit > WARTEN_AUF_AUSWERTUNG_MS;
+      if ((aufgehoert || neueAuswertung || zuLange) && this.k.aktiv() && st.kataloge[r].sterne) {
+        const gemeldet = this.neueSterne;
+        this.neueSterne = 0; this.neueSterneSeit = 0;
         await this.laden(false);
-        if (dazu > 0 && !aufgehoert) this.k.meldung(`${ganz(dazu)} neue Sterne geladen – Karte aktualisiert.`);
+        if (gemeldet > 0 && !aufgehoert) this.k.meldung(`${ganz(gemeldet)} neue Sterne geladen – Karte aktualisiert.`);
       }
     }
   }

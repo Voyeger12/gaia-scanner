@@ -662,3 +662,8 @@ def test_netz_zeitlimit_gilt_fuer_neue_verbindungen(konfig):
         s.close()
     finally:
         socket.setdefaulttimeout(alt)
+
+
+def test_standard_wertet_nach_jeder_kachel_aus(konfig):
+    """Neue Kuchenstücke sollen nicht lange ohne Markierungen bleiben."""
+    assert konfig["galaxis"]["auswerten_alle_kacheln"] == 1

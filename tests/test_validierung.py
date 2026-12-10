@@ -39,6 +39,22 @@ def test_hr_detektor_ignoriert_verfaelschte_farben():
     assert not detektoren.farbe_verfaelscht(df.drop(columns="phot_bp_rp_excess_factor"), {"farbguete_sigma": 3}).any()
 
 
+def test_saubere_hr_stichprobe_nach_babusiaux():
+    k = {**KONFIG["hr_diagramm"], "saubere_stichprobe": True}
+    df = pd.DataFrame({"parallax": [10.0, 10.0, 0.5, 10.0, 10.0, 10.0], "parallax_error": 0.1,
+                       "ruwe": [1.0, 1.0, 1.0, 2.0, 1.0, 1.0],
+                       "phot_g_mean_flux_over_error": 500.0,
+                       "phot_bp_mean_flux_over_error": [100.0, 100.0, 100.0, 100.0, 5.0, np.nan],
+                       "phot_rp_mean_flux_over_error": 100.0, "visibility_periods_used": 15})
+    ok, uebersprungen = detektoren.hr_sauber(df, k)
+    # 0, 1 sauber; 2 Parallaxe zu ungenau (SNR 5), 3 RUWE 2, 4 BP-Fluss verrauscht, 5 Wert fehlt
+    assert list(ok) == [True, True, False, False, False, False] and uebersprungen == []
+    # Noch nicht nachgetragene Spalte (überall leer): Bedingung übersprungen und gemeldet
+    ok2, uebersprungen2 = detektoren.hr_sauber(df.assign(visibility_periods_used=np.nan), k)
+    assert list(ok2) == list(ok) and uebersprungen2 == ["visibility_periods_used"]
+    assert detektoren.hr_sauber(df, {**k, "saubere_stichprobe": False})[0].all()          # abschaltbar
+
+
 def test_hoehe_ueber_hauptreihe_und_ruwe_nur_fuer_unsichtbare_begleiter():
     rng = np.random.default_rng(0)
     n = 30000                                                      # wie echt: das Fenster überdeckt nur ein kleines Farbstück
@@ -97,3 +113,43 @@ def test_schwelle_50():
     assert validierung.schwelle_50(stufen) == pytest.approx(1.75)
     assert validierung.schwelle_50([{"staerke": 1.0, "quote": 0.1}]) is None
     assert validierung.schwelle_50([{"staerke": 1.0, "quote": 0.7}]) == 1.0
+
+
+def test_gruppensuche_pruefen_zaehlt_ueberlappende_katalogeintraege_richtig():
+    """Zwei bekannte Einträge an fast derselben Stelle (wie oft bei großen HSC-Gruppen): Wird die Gruppe gefunden,
+    zählt sie für BEIDE – nicht nur für den Eintrag, der zufällig ein paar pc näher liegt."""
+    rng = np.random.default_rng(1)
+    mitte = np.array([60.0, 20.0, 10.0])
+    feld = mitte + rng.uniform(-40, 40, (4000, 3))
+    feld_v = rng.normal([-10, -20, -7], 25, (4000, 3))
+    haufen_pos = mitte + rng.normal(0, 2.0, (150, 3))
+    haufen_v = np.array([-30.0, -15.0, -5.0]) + rng.normal(0, 0.4, (150, 3))
+    pos, vel = np.vstack([haufen_pos, feld]), np.vstack([haufen_v, feld_v])
+    sterne = pd.DataFrame({"x": pos[:, 0], "y": pos[:, 1], "z": pos[:, 2], "vx": vel[:, 0], "vy": vel[:, 1], "vz": vel[:, 2],
+                           "parallax": 1000.0 / np.linalg.norm(pos, axis=1), "parallax_error": 0.01, "rv_bekannt": True})
+
+    class Katalog:
+        def umgebung(self, x, y, z, r, ohne_bits=0):
+            return sterne[np.linalg.norm(sterne[["x", "y", "z"]].to_numpy() - [x, y, z], axis=1) <= r].reset_index(drop=True)
+
+    def eintrag(name, versatz):
+        x, y, z = mitte + versatz
+        return {"name": name, "typ": "sternhaufen", "x": x, "y": y, "z": z, "distanz_pc": float(np.linalg.norm([x, y, z])),
+                "extra": {"r50pc": 3.0, "N": 150}}
+    tabelle = pd.DataFrame([eintrag("A", np.array([0.0, 0.0, 0.0])), eintrag("B", np.array([1.5, 0.0, 0.0]))])
+    ergebnis = validierung.gruppensuche_pruefen(KONFIG, Katalog(), tabelle)
+    einzeln = {z["name"]: z["gefunden"] for z in ergebnis["einzeln"]}
+    assert einzeln == {"A": True, "B": True}
+
+
+def test_ruwe_ohne_farbe_wird_nicht_als_unsichtbar_gemeldet():
+    rng = np.random.default_rng(0)
+    n = 5000
+    farbe = rng.uniform(0.5, 3.0, n)
+    hell = 2.0 + 3.0 * farbe + rng.normal(0, 0.05, n)
+    df = pd.DataFrame({"source_id": np.arange(n), "ruwe": 1.0, "phot_g_mean_mag": 12.0, "bp_rp": farbe, "abs_g": hell,
+                       "distanz_pc": 50.0, "l": 0.0, "b": 0.0, "ist_weisser_zwerg": False})
+    df.loc[[10, 11], "ruwe"] = 3.0
+    df.loc[11, ["bp_rp", "abs_g"]] = np.nan                       # ohne Farbe: Lage zur Hauptreihe unbekannt
+    treffer = detektoren.finde_unsichtbare_begleiter(df, {**KONFIG["ruwe"], "je_helligkeit": False})
+    assert list(treffer["source_id"]) == [10]

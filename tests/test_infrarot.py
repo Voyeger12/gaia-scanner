@@ -68,3 +68,29 @@ def test_farbfehler_addiert_beide_baender():
     f = farb_fehler(df, "ks", "w3")
     assert f.iloc[0] == pytest.approx(0.05) and np.isnan(f.iloc[1])
     assert farb_fehler(pd.DataFrame({"x": [1.0]}), "w1", "w4").isna().all()       # Spalten fehlen ganz
+
+
+def test_photosphaere_nach_pecaut_mamajek():
+    from scanner import sternfarben
+    # G2V (BP−RP 0,823): Ks−W1 0,061 + W1−W3 −0,040 = 0,021 (Tabelle Version 2022.04.16)
+    assert sternfarben.photosphaere([0.823])[0] == pytest.approx(0.021)
+    # M-Zwerg: Tabelle hat dort kein W1−W3 -> keine Gegenprobe statt geraten
+    assert np.isnan(sternfarben.photosphaere([2.5])[0])
+    ueber, ok = sternfarben.ueber_photosphaere([0.6, 0.06, 0.6], [0.823, 0.823, 2.5], [0.05, 0.05, 0.05])
+    assert list(ok) == [True, False, False] and ueber[0] == pytest.approx(0.579)
+
+
+@pytest.mark.parametrize("fall", ["ohne_wise", "ohne_2mass", "leer", "ein_stern"])
+def test_detektoren_ueberstehen_luecken(fall):
+    """Zu Beginn eines Downloads fehlen ganze Spalten (z. B. keine einzige WISE-Messung in einer Kachel).
+    Dann darf kein Detektor scheitern – früher fiel der Infrarot-Detektor dabei stillschweigend aus."""
+    from scanner import archiv, detektoren
+    from scanner.demo_daten import erzeuge_demo_daten
+    from scanner.konfiguration import lade_konfiguration
+    KONFIG = lade_konfiguration(Path(__file__).resolve().parents[1] / "config.toml")
+    df = archiv.normalisiere(erzeuge_demo_daten(25, seed=3))
+    df = {"ohne_wise": df.assign(w1mpro=np.nan, w2mpro=np.nan, w3mpro=np.nan, w4mpro=np.nan, ph_qual=None, cc_flags=None),
+          "ohne_2mass": df.assign(ks_m=np.nan, tmass_ph_qual=None), "leer": df.iloc[0:0], "ein_stern": df.iloc[:1]}[fall]
+    erg = detektoren.fuehre_alle_aus(detektoren.bereite_vor(df, KONFIG["hr_diagramm"]), KONFIG)
+    assert set(erg) == set(detektoren.DETEKTOREN)
+    assert all("fehler" not in t.attrs for t in erg.values())

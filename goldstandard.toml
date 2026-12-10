@@ -1,0 +1,100 @@
+# ============================================================
+#  Goldstandard: bekannte Objekte aus der Fachliteratur als Gegenprobe für die Detektoren
+#  (python -m scanner.validierung --goldstandard)
+#
+#  Eingeschleuste Testfälle (Injection-Recovery) sind künstlich. Hier steht die stärkere Probe: echte,
+#  gut untersuchte Objekte. "erwartet" = welcher Detektor anschlagen SOLLTE; "nicht" = welcher NICHT
+#  anschlagen darf (Gegenproben). Die Namen werden über SIMBAD/Sesame in Gaia-DR3-Nummern übersetzt.
+#  Nur Objekte innerhalb ~250 pc (Schicht "Sonnenumgebung", dort laufen die Detektoren).
+# ============================================================
+
+# --- Staub- und Trümmerscheiben: deutlicher Infrarot-Überschuss bei 12/22 µm (natürliche Ursache!)
+[[objekt]]
+name = "AU Mic"
+erwartet = ["infrarot_ueberschuss"]
+quelle = "Kalas et al. 2004 (Trümmerscheibe, 9,7 pc)"
+
+[[objekt]]
+name = "TW Hya"
+erwartet = ["infrarot_ueberschuss"]
+quelle = "Calvet et al. 2002 (Gas- und Staubscheibe, 60 pc)"
+
+[[objekt]]
+name = "HR 4796"
+erwartet = ["infrarot_ueberschuss"]
+quelle = "Jura 1991; Schneider et al. 1999 (helle Trümmerscheibe, 72 pc)"
+
+[[objekt]]
+name = "HD 181327"
+erwartet = ["infrarot_ueberschuss"]
+quelle = "Schneider et al. 2006 (Trümmerring, 48 pc)"
+
+[[objekt]]
+name = "HD 141569"
+erwartet = ["infrarot_ueberschuss"]
+quelle = "Weinberger et al. 1999 (Übergangsscheibe, 111 pc)"
+
+[[objekt]]
+name = "HD 107146"
+erwartet = ["infrarot_ueberschuss"]
+quelle = "Williams et al. 2004 (Trümmerscheibe, 27 pc)"
+
+[[objekt]]
+name = "HD 61005"
+erwartet = ["infrarot_ueberschuss"]
+quelle = "Hines et al. 2007 (\"Motte\", Trümmerscheibe, 37 pc)"
+
+[[objekt]]
+name = "V4046 Sgr"
+erwartet = ["infrarot_ueberschuss"]
+quelle = "Rodriguez et al. 2010 (Scheibe um einen Doppelstern, 72 pc)"
+
+# --- Alte Halo-Sterne: sehr schnell gegenüber der Sonnenumgebung
+[[objekt]]
+name = "Kapteyn's star"
+erwartet = ["schnelllaeufer"]
+quelle = "Kapteyn 1897; Halo-Unterzwerg sdM1, ~290 km/s"
+
+[[objekt]]
+name = "Groombridge 1830"
+erwartet = ["schnelllaeufer"]
+quelle = "metallarmer Halo-Stern, ~340 km/s"
+
+[[objekt]]
+name = "HD 140283"
+erwartet = ["schnelllaeufer"]
+quelle = "Bond et al. 2013 (\"Methusalem\", Halo, ~370 km/s)"
+
+[[objekt]]
+name = "HD 84937"
+erwartet = ["schnelllaeufer"]
+quelle = "metallarmer Halo-Zwerg"
+
+[[objekt]]
+name = "HD 19445"
+erwartet = ["schnelllaeufer"]
+quelle = "metallarmer Halo-Zwerg"
+
+# --- Gegenproben: bekannte, gewöhnliche oder nur mäßig schnelle Sterne – hier darf NICHTS anschlagen
+[[objekt]]
+name = "Barnard's star"
+nicht = ["schnelllaeufer", "infrarot_ueberschuss"]
+quelle = "alter Stern der dicken Scheibe, ~140 km/s – schnell, aber kein Halo-Stern"
+
+[[objekt]]
+name = "51 Peg"
+nicht = ["schnelllaeufer", "infrarot_ueberschuss", "hr_sonderlinge"]
+quelle = "sonnenähnlicher Hauptreihenstern"
+
+[[objekt]]
+name = "Tau Ceti"
+nicht = ["schnelllaeufer", "hr_sonderlinge"]
+quelle = "sonnenähnlicher Stern (schwache Trümmerscheibe, für WISE zu schwach)"
+
+[[objekt]]
+name = "61 Cyg A"
+nicht = ["schnelllaeufer", "infrarot_ueberschuss", "hr_sonderlinge"]
+quelle = "K-Zwerg der Scheibe"
+
+# --- Bahnbewegung um einen Begleiter: Gaias eigene Bahnlösungen werden zusätzlich automatisch geladen
+#     (gaiadr3.nss_two_body_orbit, Lösungen "Orbital" innerhalb der Sonnenumgebung) – siehe validierung.py.

@@ -10,7 +10,6 @@ import { en } from "./texte/en";
 
 export type Sprache = "de" | "en";
 export type { Schluessel };
-export const SPRACHEN: Sprache[] = ["de", "en"];
 const SPEICHER = "gaia-scanner:sprache";
 const WOERTERBUCH: Record<Sprache, Record<Schluessel, string>> = { de, en };
 

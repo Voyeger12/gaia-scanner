@@ -17,3 +17,13 @@ pyarrow>=14           # Parquet-Dateien lesen/schreiben
 galpy>=1.9
 # Gruppensuche: HDBSCAN (Campello et al. 2013) – wie in der Haufen-Durchmusterung von Hunt & Reffert
 scikit-learn>=1.3
+# Parallaxen-Nullpunkt je Stern (Lindegren et al. 2021) – offizielles Paket der Gaia-Mission
+gaiadr3-zeropoint>=0.0.5
+# Windows: galpys mitgelieferte GSL-Bibliothek braucht Intels mkl_rt.3.dll, die galpy nicht mitbringt –
+# ohne dieses Paket rechnet galpy ~30-mal langsamer (Python statt C). Siehe physik._galpy_c_vorbereiten.
+mkl>=2025.0; sys_platform == "win32"
+# 3D-Staubkarte (Edenhofer et al. 2024) lesen – HEALPix-Pixel ↔ Himmelsrichtung (läuft auch unter Windows)
+astropy-healpix>=1.0
+# Typprüfung und statische Prüfung (nur Entwicklung/CI)
+mypy>=1.8
+ruff>=0.5

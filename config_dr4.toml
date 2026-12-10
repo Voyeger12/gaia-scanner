@@ -50,8 +50,8 @@ binaer_massen_tabelle = "gaiadr3.binary_masses"
 # Nur Sterne mit gut gemessener Entfernung (Parallaxe / Fehler).
 min_parallaxe_snr = 10
 
-# Zwischenspeicher, damit nicht jedes Mal neu heruntergeladen wird.
-cache_datei       = "daten/gaia_dr4_cache.csv"
+# Zwischenspeicher: eine Datei je Abfrage (Name aus der ADQL-Abfrage – DR3 und DR4 kommen sich nicht in die Quere).
+cache_ordner      = "daten/cache"
 
 # Anmeldung beim Gaia-Archiv (optional, eigene Warteschlange statt der gemeinsamen).
 # Erstellen mit:  python main.py --anmelden   – die Datei enthält dein Passwort,
@@ -147,10 +147,6 @@ cache_max_alter_tage = 7                 # Katalog ändert sich langsam -> 1x pr
 host                   = "127.0.0.1"     # nur auf diesem Rechner erreichbar
 port                   = 8000
 cache_ordner           = "daten/cache"   # eine Datei pro unterschiedlicher Abfrage
-max_radius_pc          = 150             # größer wird für Browser und Archiv zu schwer
-anzahl_distanz_schalen = 6               # Schalen werden automatisch zum Radius erzeugt
-max_gespeicherte_scans = 5               # ältere Scans werden aus dem Arbeitsspeicher entfernt
-max_kandidaten_liste   = 100             # so viele Treffer je Detektor in der Seitenleiste
 # Welche Konfigurationsdatei zu welchem Gaia-Release gehört
 releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }
 

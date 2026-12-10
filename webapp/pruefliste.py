@@ -17,7 +17,9 @@ import json
 import logging
 import sqlite3
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -66,11 +68,18 @@ class Pruefliste:
                 status TEXT DEFAULT 'offen', notiz TEXT DEFAULT '',
                 pruefung TEXT, geprueft_am TEXT, hinzugefuegt TEXT)""")
 
-    def _verbindung(self) -> sqlite3.Connection:
-        # Eine Verbindung pro Vorgang: sicher, wenn mehrere Threads zugreifen
+    @contextmanager
+    def _verbindung(self) -> Iterator[sqlite3.Connection]:
+        """Eine Verbindung pro Vorgang (sicher bei mehreren Threads): Änderungen werden am Ende gespeichert
+        (bei einem Fehler verworfen) und die Verbindung IMMER geschlossen. Achtung: Pythons eigenes
+        „with sqlite3.connect(...)“ speichert nur und lässt die Datei offen."""
         db = sqlite3.connect(self.pfad, timeout=10)
         db.row_factory = sqlite3.Row
-        return db
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
 
     @staticmethod
     def _als_dict(zeile: sqlite3.Row) -> dict:
@@ -113,7 +122,9 @@ class Pruefliste:
                 db.execute("UPDATE kandidaten SET status = ? WHERE source_id = ?", [status, source_id])
             if notiz is not None:
                 db.execute("UPDATE kandidaten SET notiz = ? WHERE source_id = ?", [notiz[:5000], source_id])
-        return self.hole(source_id)
+        eintrag = self.hole(source_id)
+        assert eintrag is not None          # oben geprüft: der Eintrag existiert
+        return eintrag
 
     def loesche(self, source_id: str) -> None:
         with self._sperre, self._verbindung() as db:
@@ -148,12 +159,18 @@ class PruefDienst:
         self.liste = liste
         self.zustand = {"laeuft": False, "meldung": "", "fertig": 0, "gesamt": 0}
         self._arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pruefung")
+        self._start_sperre = threading.Lock()      # zwei schnelle Klicks dürfen keine zwei Läufe starten
 
     def zustand_lokal(self) -> dict:
         """Zustand des Prüflaufs; Meldungen (zweisprachig gespeichert) in der Sprache der Anfrage."""
-        return {**self.zustand, "meldung": sprache.text(self.zustand["meldung"]) or ""}
+        meldung: dict | str | None = self.zustand["meldung"]  # type: ignore[assignment]
+        return {**self.zustand, "meldung": sprache.text(meldung) or ""}
 
     def starte(self, ids: list[str] | None = None) -> dict:
+        with self._start_sperre:
+            return self._starte(ids)
+
+    def _starte(self, ids: list[str] | None) -> dict:
         if self.zustand["laeuft"]:
             return self.zustand_lokal()
         alle = self.liste.liste()
@@ -200,17 +217,18 @@ class PruefDienst:
         w = kand["werte"]
         checks = pruefung.lokale_pruefungen(w, self.k)
         simbad, name = None, None
+        hinweis: dict | None
         if kand["demo"]:
             hinweis = _z("Demo-Stern: Archiv- und SIMBAD-Prüfungen sind für künstliche Daten nicht möglich.",
                          "Demo star: archive and SIMBAD checks are not possible for synthetic data.")
         else:
-            hinweis = archiv_fehler
+            hinweis = _z(archiv_fehler, archiv_fehler) if archiv_fehler else None
             try:
                 simbad = archiv.frage_sesame(f"Gaia DR3 {kand['dr3_id']}", self.konfig["simbad"]) or {"unbekannt": True}
                 name = simbad.get("hauptname")
             except Exception as fehler:         # noqa: BLE001
                 weg = _z(f"SIMBAD nicht erreichbar ({type(fehler).__name__})", f"SIMBAD not reachable ({type(fehler).__name__})")
-                hinweis = {s: (hinweis + "; " if hinweis else "") + weg[s] for s in ("de", "en")}
+                hinweis = {s: (hinweis[s] + "; " if hinweis else "") + weg[s] for s in ("de", "en")}
         info = infos.get(int(kand["dr3_id"])) if kand.get("dr3_id") and infos else None
         checks += pruefung.archiv_pruefungen(info, simbad, self.k)
         ergebnis = {"checks": checks, "urteil": pruefung.gesamturteil(checks), "hinweis": hinweis}
@@ -218,7 +236,7 @@ class PruefDienst:
 
 
 def snapshot_aus_details(details: dict) -> dict:
-    """Aus der Antwort von stern_json (Scan oder Galaxis) einen Listeneintrag machen."""
+    """Aus der Antwort von stern_json (Galaxis) einen Listeneintrag machen."""
     w = details["werte"]
     werte = {f: w.get(f) for f in SNAPSHOT_FELDER}
     for t in details.get("treffer", []):               # Detektor-Werte (z. B. auf_hauptreihe)

@@ -139,40 +139,6 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
     })
 
 
-def erzeuge_demo_planeten(sterne: pd.DataFrame, anzahl_systeme: int = 25,
-                          seed: int = 7) -> pd.DataFrame:
-    """Künstliche Planetensysteme für den Demo-Modus (Namen beginnen mit 'DEMO').
-
-    Gleiche Spalten wie der echte NASA-Katalog, damit die Web-App beide
-    gleich behandeln kann. Die 'dr3_source_id' verweist auf Demo-Sterne.
-    """
-    rng = np.random.default_rng(seed)
-    # bevorzugt nahe Sterne – wie in der Realität (dort sind Planeten leichter zu finden)
-    nah = sterne[(1000.0 / sterne["parallax"]) < 25]
-    wirte = nah.sample(min(anzahl_systeme, len(nah)), random_state=seed)
-    zeilen = []
-    for nr, (_, stern) in enumerate(wirte.iterrows(), start=1):
-        halbachse = np.sort(rng.uniform(0.03, 6.0, rng.integers(1, 6)))
-        for i, a in enumerate(halbachse):
-            masse_erden = float(10 ** rng.uniform(-0.3, 3.0))
-            zeilen.append({
-                "pl_name": f"DEMO-{nr} {'bcdefgh'[i]}",
-                "hostname": f"DEMO-{nr}",
-                "gaia_dr3_id": f"Gaia DR3 {int(stern['source_id'])}",
-                "sy_dist": 1000.0 / stern["parallax"],
-                "ra": stern["ra"], "dec": stern["dec"],
-                "pl_orbsmax": float(a),
-                "pl_orbper": float(365.25 * a ** 1.5),           # 3. Keplersches Gesetz (1 Sonnenmasse)
-                "pl_orbeccen": float(rng.uniform(0, 0.3)),
-                "pl_rade": float(np.clip(masse_erden ** 0.55, 0.5, 15)),
-                "pl_bmasse": masse_erden,
-                "pl_eqt": float(278 / np.sqrt(a)),
-                "discoverymethod": "DEMO (künstlich)",
-                "disc_year": 2026,
-            })
-    return pd.DataFrame(zeilen)
-
-
 # =====================================================================
 #  Demo-Galaxis (künstlich!) für den Galaxis-Modus ohne Archivzugang
 # =====================================================================
@@ -252,7 +218,7 @@ def erzeuge_demo_galaxis(r0_pc: float = 8178.0, z_sonne_pc: float = 20.8,
     if len(sel) > 200_000:                              # Stichprobe wie random_index
         sel = rng.choice(sel, 200_000, replace=False)
 
-    x, y, z, d, l, b, G, M, R, riese = (v[sel] for v in (x, y, z, d, l, b, G, M, R, riese))
+    x, y, z, d, l, b, G, M, R, riese = (np.asarray(v)[sel] for v in (x, y, z, d, l, b, G, M, R, riese))
     phi_s = np.arctan2(Y[sel], X[sel])
     bp_rp = np.where(riese, rng.normal(1.25, 0.15, len(sel)), np.clip(0.05 + 0.29 * M + rng.normal(0, 0.08, len(sel)), -0.2, 3.5))
     bp_rp = bp_rp + staub[sel] * 0.45                   # Rötung durch Staub

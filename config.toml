@@ -40,6 +40,9 @@ referenzepoche    = 2016.0
 # Hinweis: Das ist der GLOBALE Wert. Lindegrens volle Formel hängt noch von Helligkeit, Farbe und
 # Himmelsposition ab (Abweichungen meist < 0,02 mas). Bailer-Jones-Entfernungen sind schon korrigiert.
 parallaxe_nullpunkt_mas = -0.017
+# Nullpunkt JE STERN nach Lindegren et al. (2021) mit dem offiziellen Paket gaiadr3-zeropoint (Helligkeit, Farbe,
+# ekliptische Breite). Der Pauschalwert oben gilt dann nur noch, wo Werte fehlen oder außerhalb der Kalibrierung.
+parallaxe_nullpunkt_je_stern = true
 
 # Staub zwischen uns und dem Stern macht ihn dunkler und röter. Gaia schätzt das je Stern
 # (GSP-Phot: ag_gspphot, ebpminrp_gspphot). true = diese Werte mitladen.
@@ -56,8 +59,9 @@ netz_zeitlimit_s  = 300
 # Nur Sterne mit gut gemessener Entfernung (Parallaxe / Fehler).
 min_parallaxe_snr = 10
 
-# Zwischenspeicher, damit nicht jedes Mal neu heruntergeladen wird.
-cache_datei       = "daten/gaia_cache.csv"
+# Zwischenspeicher, damit nicht jedes Mal neu heruntergeladen wird: eine Datei JE ABFRAGE (Name aus dem
+# Fingerabdruck des ADQL-Textes) + Metadaten (Abfrage, Tabelle, Zeitpunkt). Andere Einstellungen = neue Datei.
+cache_ordner      = "daten/cache"
 
 # Anmeldung beim Gaia-Archiv (optional, eigene Warteschlange statt der gemeinsamen).
 # Erstellen mit:  python main.py --anmelden   – die Datei enthält dein Passwort,
@@ -97,8 +101,18 @@ max_anteil_gruppe  = 0.25      # größte Gruppe als Anteil aller Sterne – son
                                # ganzen dichten Vordergrund als EINE Riesengruppe (um die Hyaden: 44 % aller Sterne)
 mitglied_max_abw_kms   = 2.0   # Stufe 2: Mitglied, wer höchstens so stark von der gemeinsamen Bewegung abweicht ...
 mitglied_radius_faktor = 2.5   # ... und höchstens 2,5 · r50 (des Kandidaten) von der Mitte entfernt ist
-min_kontrast       = 5.0       # mindestens 5-mal so viele Sterne mit dieser Bewegung wie bei zufälliger Mischung
+min_kontrast       = 4.0       # mindestens 4-mal so viele Sterne mit dieser Bewegung wie bei zufälliger Mischung
+                               # kalibriert: Zufallsgruppen (vertauschte Bewegungen, 12 Felder um bekannte Haufen)
+                               # erreichen höchstens 3,7; ab 4 bleibt keine übrig, darunter steigen sie steil an
 max_ausdehnung_anteil = 0.5    # Gruppe so weit verteilt wie das Suchgebiet = nur Häufung in der Bewegung, kein Haufen
+# Ob eine Gruppe echt ist, entscheidet der Cluster-Signifikanztest (CST) von Hunt & Reffert (2021, Abschn. 4.2):
+# Abstand zum 9. Nachbarn in der Gruppe gegen 100–500 Feldsterne daneben, einseitiger Mann-Whitney-U-Test.
+# Dort: ≥ 3σ für den Katalog, ≥ 5σ für neue Kandidaten. "kontrast" = alte, eigene Regel (min_kontrast).
+signifikanz        = "cst"
+cst_k              = 9
+cst_min_sigma      = 3.0
+cst_min_feld       = 100
+cst_max_feld       = 500
 abgleich_faktor    = 2.0       # bekannter Haufen passt, wenn die Mitten < 2 · r50 + 2 pc auseinander liegen ...
 abgleich_dv_kms    = 2.5       # ... und sich die Querbewegungen um weniger als 2,5 km/s unterscheiden
 
@@ -144,9 +158,11 @@ potential          = "McMillan17"
 zeitraum_myr       = 500       # so weit in Vergangenheit UND Zukunft
 schritte           = 1001      # Punkte entlang der Bahn (insgesamt)
 # Bahnfächer aus den Messfehlern (Monte-Carlo): so viele weitere Bahnen mit gezogenen Messwerten.
-# Ohne galpys C-Teil (manche Windows-Rechner) dauert jede Bahn ~20 s – dann weniger Ziehungen.
-monte_carlo        = 20
-monte_carlo_ohne_c = 6
+# Mit galpys C-Teil ~0,04 s je Bahn (200 Bahnen ~8 s) – gleich viele Ziehungen wie bei den Mitbewegern.
+# Ohne C-Teil (fehlt unter Windows ohne das Paket „mkl“, siehe physik._galpy_c_vorbereiten) ~20 s je Bahn.
+monte_carlo        = 200
+monte_carlo_ohne_c = 12             # parallel auf mehreren Prozessorkernen (16 Kerne: ~1 Minute)
+monte_carlo_anzeige = 50            # so viele Fächer-Bahnen werden in der Karte gezeigt (Statistik: alle)
 monte_carlo_schritte = 201     # Punkte je Fächer-Bahn (nur für die Anzeige)
 # Eigenbewegung der Sonne: siehe [geschwindigkeit] sonne_pekuliar_kms
 
@@ -179,6 +195,10 @@ ks_saettigung_mag  = 4.5                # heller überbelichtet 2MASS
 # der Nachweisgrenze und der steile Farbverlauf der M-Zwerge, kein echter Überschuss.
 methode            = "gleitend"
 fenster_sterne     = 401
+# Verschmelzung im WISE-Bildpunkt (6–12″) schon im Detektor aussortieren: weitere Gaia-Sterne an derselben
+# WISE-Quelle, Zuordnung weiter als wise_max_abstand_bogensek oder ausgedehnte Quelle (ext_flag, Galaxie).
+verschmolzene_ausschliessen = true
+wise_max_abstand_bogensek   = 1.5
 
 [ruwe]
 # RUWE > 1.4 deutet auf einen unsichtbaren Begleiter hin (Doppelstern, Brauner Zwerg,
@@ -195,6 +215,10 @@ min_sterne_pro_bin = 50
 # Anlass (03.12.2026, 400 000 echte Sterne): 20 424 von 36 728 RUWE-Treffern standen > 0,3 mag über der
 # Hauptreihe; dort sind 32 % aller Sterne "Wackler", auf der Hauptreihe nur 6 %. 0 = alle melden (alt).
 heller_begleiter_mag = 0.3
+# Gaias Bildanalyse: Zeigt das Bild in vielen Durchgängen zwei Lichtflecken oder ist es unrund, dann "wackelt"
+# die Messung wegen eines aufgelösten Nachbarn – kein Begleiter auf einer Bahn (Fabricius et al. 2021).
+max_ipd_mehrgipflig_prozent = 10.0     # ipd_frac_multi_peak: Anteil der Durchgänge mit zwei Gipfeln (%)
+max_ipd_harmonisch          = 0.1      # ipd_gof_harmonic_amplitude: Unrundheit des Bildes
 
 [geschwindigkeit]
 # Tangentialgeschwindigkeit in km/s. Sterne der Scheibe: meist < 100 km/s.
@@ -226,10 +250,31 @@ min_sterne_pro_bin = 20
 # Staub herausrechnen (A_G, E(BP−RP) von Gaia), bevor Sterne verglichen werden.
 # Fehlt der Wert für einen Stern, wird er unkorrigiert verglichen.
 staub_korrektur    = true
+# Quelle der Staubwerte: "karte" = 3D-Staubkarte von Edenhofer et al. (2024) (python -m scanner.staubkarte erzeugt
+# sie einmal, ~90 MB), "gspphot" = Gaias Schätzung je Stern (für nahe Sterne laut Andrae et al. 2023 zu hoch).
+# Ohne erzeugte Karte wird automatisch GSP-Phot genommen.
+staub_quelle       = "karte"
+staubkarte         = "daten/staubkarte.npz"
+# Umrechnung der Karteneinheit E (Zhang, Green & Rix 2023, ≈ E(B−V)) nach Casagrande & VandenBerg (2018)
+# Umrechnung der Karten-Einheit E in Gaia-Bänder: "kurve" = farbabhängig aus der Extinktionskurve der Karte
+# (Zhang, Green & Rix 2023) über die Gaia-Filterkurven integriert (scanner/extinktion.py; bei BP−RP = 1:
+# A_G = 2,14 E, E(BP−RP) = 1,16 E). "fest" = die festen Faktoren darunter (Casagrande & VandenBerg 2018).
+karte_umrechnung   = "kurve"
+karte_a_g_je_e     = 2.740
+karte_e_bp_rp_je_e = 1.339
 # Verfälschte Farben aussortieren (Riello et al. 2021): |C*| > farbguete_sigma · σ_C*(G). Anlass (03.12.2026):
 # eingeschleuste Teststerne 3 mag unter der Hauptreihe hatten dort im Median 100 Nachbarn – die Gegend war mit
 # lichtschwachen roten Sternen gefüllt, deren BP-Licht durch Nachbarn verfälscht ist. 0 = aus.
 farbguete_sigma    = 3.0
+# Saubere Stichprobe nach Gaia Collaboration, Babusiaux et al. (2018): nur Sterne, die verlässlich im Diagramm
+# stehen, sind Kandidaten UND Vergleich. Anlass (04.12.2026): selbst nach der Farbgüte lagen bei G = 19–20 die
+# Hälfte der roten Sterne scheinbar > 1,5 mag unter der Hauptreihe (BP-Fluss lichtschwacher Sterne zu hoch).
+saubere_stichprobe        = true
+sauber_min_parallaxe_snr  = 10.0   # Parallaxe / Fehler
+sauber_min_g_snr          = 50.0   # phot_g_mean_flux_over_error
+sauber_min_bp_rp_snr      = 20.0   # phot_bp/rp_mean_flux_over_error
+sauber_min_sichtbarkeit   = 8      # visibility_periods_used (mehr als)
+sauber_max_ruwe           = 1.4    # statt astrometric_chi2_al (Lindegren et al. 2018)
 wd_steigung        = 3.0
 wd_achsenabschnitt = 9.5
 
@@ -259,10 +304,6 @@ cache_max_alter_tage = 7                 # Katalog ändert sich langsam -> 1x pr
 host                   = "127.0.0.1"     # nur auf diesem Rechner erreichbar
 port                   = 8000
 cache_ordner           = "daten/cache"   # eine Datei pro unterschiedlicher Abfrage
-max_radius_pc          = 150             # größer wird für Browser und Archiv zu schwer
-anzahl_distanz_schalen = 6               # Schalen werden automatisch zum Radius erzeugt
-max_gespeicherte_scans = 5               # ältere Scans werden aus dem Arbeitsspeicher entfernt
-max_kandidaten_liste   = 100             # so viele Treffer je Detektor in der Seitenleiste
 # Welche Konfigurationsdatei zu welchem Gaia-Release gehört
 releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }
 

@@ -158,7 +158,7 @@ def _markdown_tabelle(df: pd.DataFrame, max_zeilen: int = 10) -> str:
     return kopf + trenner + zeilen + rest
 
 
-def erstelle_bericht(df, ergebnisse, mehrfach, dichte, richtungen, konfig, ist_demo) -> Path:
+def erstelle_bericht(df, ergebnisse, mehrfach, dichte, richtungen, konfig, ist_demo, abfrage_meta: dict | None = None) -> Path:
     ordner = Path(konfig["ausgabe"]["ordner"])
     ordner.mkdir(parents=True, exist_ok=True)
 
@@ -196,6 +196,18 @@ def erstelle_bericht(df, ergebnisse, mehrfach, dichte, richtungen, konfig, ist_d
              f"(≈ {konfig['abfrage']['max_distanz_pc'] * 3.26:.0f} Lichtjahre)  \n")
     z.append(f"Untersuchte Sterne: **{len(df):,}**".replace(",", ".") + "  \n")
     z.append(f"davon mit WISE-Infrarotdaten: {df['w1mpro'].notna().sum():,}".replace(",", ".") + "\n")
+    # Herkunft: Code-Stand, Fingerabdruck der Einstellungen, Abfrage – damit das Ergebnis nachvollziehbar bleibt
+    from .herkunft import herkunft
+    h = herkunft(konfig, {"sterne": int(len(df))})
+    z.append("\n<details><summary>Herkunft dieses Berichts</summary>\n\n")
+    z.append(f"- Code-Stand: `{h['code']['commit']}`"
+             + (" (mit ungespeicherten Änderungen)" if h["code"].get("ungespeicherte_aenderungen") else "") + "  \n")
+    z.append(f"- Einstellungen (Fingerabdruck): `{h['einstellungen']}`  \n")
+    if abfrage_meta:
+        z.append(f"- Archiv-Abfrage vom {abfrage_meta.get('abgefragt_am', '?')}"
+                 + (" (aus dem Zwischenspeicher)" if abfrage_meta.get("aus_cache") else "") + ":\n\n")
+        z.append(f"```sql\n{str(abfrage_meta.get('adql', '')).strip()}\n```\n")
+    z.append("\n</details>\n")
 
     z.append("\n## Zusammenfassung\n\n| Suche | Treffer |\n|---|---|\n")
     for name, tabelle in ergebnisse.items():

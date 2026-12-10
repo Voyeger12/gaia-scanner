@@ -1,0 +1,138 @@
+"""Tests: Parallaxen-Nullpunkt je Stern (Lindegren), 3D-Staubkarte, Goldstandard-Auswertung – ohne Internet."""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+PROJEKT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJEKT))
+
+from scanner import archiv, detektoren, extinktion, goldstandard, physik, staubkarte  # noqa: E402
+from scanner.konfiguration import lade_konfiguration  # noqa: E402
+
+KONFIG = lade_konfiguration(PROJEKT / "config.toml")
+
+
+# ---------------------------------------------------------------- D6 Nullpunkt je Stern
+def test_nullpunkt_je_stern_mit_rueckfall_auf_den_pauschalwert():
+    z = physik.nullpunkt_je_stern([12.0, 18.0, 22.0, np.nan, 12.0], [1.5, 1.4, 1.5, 1.5, np.nan], [np.nan] * 5,
+                                  [10.0, -40.0, 0.0, 10.0, 30.0], [31, 31, 31, 31, 3], -0.017)
+    assert -0.05 < z[0] < 0.0 and -0.05 < z[1] < 0.0 and z[0] != z[1]       # Lindegren: je Stern verschieden
+    assert z[2] == z[3] == z[4] == -0.017                                  # außerhalb / unvollständig / 2-Parameter
+
+
+def test_kachel_nutzt_nullpunkt_je_stern():
+    from scanner.katalog import bereite_kachel_auf
+    sys.path.insert(0, str(PROJEKT / "tests"))
+    from test_galaxis import bj_kachel, schicht
+    roh = bj_kachel(20, seed=1).reset_index(drop=True)
+    roh["parallax_error"] = 0.05
+    roh["nu_eff_used_in_astrometry"], roh["pseudocolour"], roh["ecl_lat"], roh["astrometric_params_solved"] = 1.5, np.nan, 20.0, 31
+    pauschal = bereite_kachel_auf(roh, schicht(KONFIG, "nah"), 8178.0, -0.017)
+    je = bereite_kachel_auf(roh, schicht(KONFIG, "nah"), 8178.0, -0.017, je_stern=True)
+    assert (pauschal["parallaxe_nullpunkt"] == -0.017).all() and je["parallaxe_nullpunkt"].nunique() > 1
+    assert np.allclose(je["distanz_pc"], 1000.0 / (roh.set_index("source_id").loc[je["source_id"], "parallax"].to_numpy()
+                                                   - je["parallaxe_nullpunkt"].to_numpy()))
+
+
+# ---------------------------------------------------------------- D9 Staubkarte
+def kleine_karte():
+    """nside 1 (12 Pixel), Grenzen 50/100/200 pc; Pixel 0 staubig: 0,01 E/pc ab 50 pc, innen 0,1."""
+    teile = [{"grenzen": np.array([50.0, 100.0, 200.0]), "innen": np.array([0.1] + [0.0] * 47, np.float32),
+              "nside": 2, "radien": np.array([75.0, 150.0]), "anzahl_schichten": 2},
+             np.array([0.01] + [0.0] * 47, np.float32), np.array([0.01] + [0.0] * 47, np.float32)]
+    return physik.baue_staubkarte(iter(teile), 1)
+
+
+def test_staubkarte_aufbau_und_abfrage():
+    karte = kleine_karte()
+    assert karte["kumuliert"].shape == (3, 12)
+    # nside 2 -> 1: Mittel über 4 Unterpixel (Pixel 0 hat 1 staubigen von 4)
+    assert karte["kumuliert"][:, 0] == pytest.approx([0.025, 0.025 + 0.125, 0.025 + 0.375])
+    import astropy.units as u
+    from astropy_healpix import HEALPix
+    l, b = HEALPix(nside=1, order="nested").healpix_to_lonlat([0, 5])
+    l, b = l.to_value(u.deg), b.to_value(u.deg)
+    e = physik.staub_entlang(karte, [l[0]] * 4 + [l[1]], [b[0]] * 4 + [b[1]], [25.0, 50.0, 150.0, 500.0, 150.0])
+    assert e[0] == pytest.approx(0.0125) and e[1] == pytest.approx(0.025)          # innen gleichmäßig verteilt
+    assert e[2] == pytest.approx(0.025 + 0.25) and np.isnan(e[3]) and e[4] == 0.0    # jenseits der Karte: NaN
+
+
+def test_detektoren_nehmen_die_staubkarte(monkeypatch, tmp_path):
+    karte = kleine_karte()
+    monkeypatch.setattr(staubkarte, "lade", lambda pfad: karte)
+    df = pd.DataFrame({"bp_rp": [1.0], "abs_g": [5.0], "l": [45.0], "b": [40.0], "distanz_pc": [150.0], "a_g": [0.9],
+                       "e_bp_rp": [0.5]})
+    konfig = {**KONFIG["hr_diagramm"], "staub_quelle": "karte", "staubkarte": str(tmp_path / "x.npz")}
+    farbe, hell = detektoren.staub_bereinigt(df, True, konfig)
+    e = physik.staub_entlang(karte, [45.0], [40.0], [150.0])[0]
+    _, e_start = extinktion.koeffizienten([1.0 - 1.2 * e])               # farbabhängig (Zhang, Green & Rix 2023):
+    a_je_e, e_je_e = extinktion.koeffizienten([1.0 - e_start[0] * e])     # entröten, dann nachschlagen
+    assert hell[0] == pytest.approx(5.0 - a_je_e[0] * e, rel=1e-3) and farbe[0] == pytest.approx(1.0 - e_je_e[0] * e, rel=1e-3)
+    farbe, hell = detektoren.staub_bereinigt(df, True, {**konfig, "karte_umrechnung": "fest"})
+    assert hell[0] == pytest.approx(5.0 - 2.740 * e) and farbe[0] == pytest.approx(1.0 - 1.339 * e)
+    farbe, hell = detektoren.staub_bereinigt(df, True, {**konfig, "staub_quelle": "gspphot"})
+    assert hell[0] == pytest.approx(4.1) and farbe[0] == pytest.approx(0.5)              # GSP-Phot wie bisher
+
+
+def test_extinktion_aus_der_kurve():
+    # Tabelle liegt im Repository (python -m scanner.extinktion); rote Sterne verlieren in G weniger Licht
+    a1, e1 = extinktion.koeffizienten([0.5])
+    a2, e2 = extinktion.koeffizienten([2.5])
+    assert a2[0] < a1[0] and e2[0] < e1[0]
+    # Gegenprobe mit Gaias eigenem Gesetz (Babusiaux et al. 2018, Gl. 1 + Tab. 1, für A0 -> 0) bei BP−RP = 1:
+    # k_G = 0,815, k_BP − k_RP = 0,460 je A0; A0 ≈ A_V ≈ 2,8 E (Edenhofer et al. 2024). Andere Kurve
+    # (Fitzpatrick 1999) -> Übereinstimmung auf ~10 % erwartet, nicht exakt
+    a, e = extinktion.koeffizienten([1.0])
+    assert a[0] == pytest.approx(0.815 * 2.8, rel=0.10) and e[0] == pytest.approx(0.460 * 2.8, rel=0.12)
+    # Integration selbst: graue Kurve (überall gleich) -> jedes Band hat genau diesen Wert
+    lam = np.linspace(300, 1100, 400)
+    grau = np.column_stack([lam, np.full_like(lam, 2.0)])
+    durchlass = np.exp(-0.5 * ((lam - 650) / 80) ** 2)
+    assert extinktion.band_koeffizient(lam, durchlass, grau, 5000.0) == pytest.approx(2.0, rel=1e-6)
+
+
+def test_fits_kopf_lesen():
+    zeilen = ["SIMPLE  =                    T", "NAXIS1  =               786432", "NSIDE   =                  256 / Aufloesung",   # FITS-Köpfe sind reines ASCII
+              "EXTNAME = 'MEAN    '           / Name", "END"]
+    kopf = "".join(z.ljust(80) for z in zeilen).encode().ljust(2880, b" ")
+    assert archiv._fits_wert(kopf, "NAXIS1") == "786432" and archiv._fits_wert(kopf, "NSIDE") == "256"
+    assert archiv._fits_wert(kopf, "EXTNAME") == "MEAN" and archiv._fits_kopf_ende(kopf, 0) == 2880
+
+
+# ---------------------------------------------------------------- B3 Goldstandard
+def test_goldstandard_bewertung():
+    objekte = [{"name": "A", "dr3": 1, "erwartet": ["infrarot_ueberschuss"], "nicht": [], "quelle": ""},
+               {"name": "B", "dr3": 2, "erwartet": ["infrarot_ueberschuss"], "nicht": ["schnelllaeufer"], "quelle": ""},
+               {"name": "C", "dr3": 99, "erwartet": ["schnelllaeufer"], "nicht": [], "quelle": ""},
+               {"name": "D", "dr3": None, "erwartet": ["schnelllaeufer"], "nicht": [], "quelle": ""},
+               {"name": "E", "dr3": 3, "erwartet": [], "nicht": ["schnelllaeufer"], "quelle": ""}]
+    tab = goldstandard.bewerte(objekte, {1, 2, 3}, {"infrarot_ueberschuss": {1}, "schnelllaeufer": {3}})
+    status = dict(zip(tab["name"] + "/" + tab["detektor"], tab["status"]))
+    assert status == {"A/infrarot_ueberschuss": "gefunden", "B/infrarot_ueberschuss": "verpasst",
+                      "B/schnelllaeufer": "richtig still", "C/schnelllaeufer": "nicht im Katalog",
+                      "D/schnelllaeufer": "nicht aufgelöst", "E/schnelllaeufer": "Fehlalarm"}
+    z = goldstandard.zusammenfassung(tab)
+    assert z["infrarot_ueberschuss"] == {"gefunden": 1, "geprueft": 2, "fehlalarme": 0, "gegenproben": 0, "nicht_im_katalog": 0}
+    assert z["schnelllaeufer"]["fehlalarme"] == 1 and z["schnelllaeufer"]["gegenproben"] == 2
+    assert len(goldstandard.lade_liste(PROJEKT / "goldstandard.toml")) >= 15
+
+
+def test_bahn_gegenprobe():
+    b = goldstandard.bahn_gegenprobe([1, 2, 3, 4, 5], {1, 2, 3, 4}, {1, 2}, {1: 0.0, 2: 0.1, 3: -1.0, 4: 0.0}, 0.3)
+    assert b == {"im_katalog": 4, "ueber_hauptreihe": 1, "geprueft": 3, "gefunden": 2, "quote": pytest.approx(2 / 3)}
+
+
+# ---------------------------------------------------------------- E12 Herkunft
+def test_herkunft_jedes_ergebnisses():
+    from scanner import herkunft
+    k2 = {**KONFIG, "infrarot": {**KONFIG["infrarot"], "sigma_schwelle": 4.0}}
+    assert herkunft.fingerabdruck(KONFIG) == herkunft.fingerabdruck(dict(reversed(list(KONFIG.items()))))  # Reihenfolge egal
+    assert herkunft.fingerabdruck(KONFIG) != herkunft.fingerabdruck(k2)                                     # Schwelle zählt
+    assert herkunft.fingerabdruck(KONFIG) == herkunft.fingerabdruck({**KONFIG, "webapp": {"port": 1}})       # Oberfläche nicht
+    h = herkunft.herkunft(KONFIG, {"kacheln": {"nah": 3}})
+    assert set(h) == {"erstellt_am", "code", "einstellungen", "daten"} and h["daten"]["kacheln"]["nah"] == 3
+    assert h["code"]["commit"] != "" and len(h["einstellungen"]) == 16

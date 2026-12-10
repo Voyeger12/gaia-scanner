@@ -23,6 +23,9 @@ function ladeJson<T>(datei: string): Promise<T> {
     json.set(datei, fetch(BASIS + datei).then((a) => {
       if (!a.ok) throw new Error(`${datei}: ${a.status}`);
       return a.json();
+    }).catch((fehler) => {
+      json.delete(datei);            // Fehlschlag nicht merken: der nächste Zugriff versucht es erneut
+      throw fehler;
     }));
   }
   return json.get(datei) as Promise<T>;
@@ -38,6 +41,9 @@ export function sterneLaden(): Promise<Bestand> {
       const index = new Map<string, number>();
       for (let i = 0; i < ids.length; i++) index.set(ids[i].toString(), i);
       return { kopf, spalten, index };
+    }).catch((fehler) => {
+      bestand = null;                // wie oben: ein Netzaussetzer darf die Demo nicht dauerhaft lahmlegen
+      throw fehler;
     });
   }
   return bestand;
@@ -125,6 +131,7 @@ export async function statischeAntwort<T>(url: string): Promise<T> {
   if (pfad === "/api/galaxis/status") return ladeJson<T>(`status_${sprache}.json`);
   if (pfad === "/api/galaxis/objekte") return ladeJson<T>("objekte.json");
   if (pfad === "/api/galaxis/planeten") return ladeJson<T>("planeten.json");
+  if (pfad === "/api/galaxis/validierung") return ladeJson<T>("validierung.json").catch(() => ({}) as T);
   if (pfad === "/api/galaxis/suche") return suche(parameter.get("q") ?? "") as Promise<T>;
   if ((m = pfad.match(/^\/api\/galaxis\/stern\/(\d+)\/live$/))) return { hinweis: t("statisch.keineLiveDaten") } as T;
   if ((m = pfad.match(/^\/api\/galaxis\/stern\/(\d+)$/))) return sternDetails(m[1]) as Promise<T>;

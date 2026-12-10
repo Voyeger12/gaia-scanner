@@ -4,7 +4,7 @@
 import { nachfrageAbstand } from "./nachfragen";
 import * as THREE from "three";
 import {
-  galaxisApi, verbinde, type DetektorInfo, type GalaxisFilter, type GalaxisStatus, type Objekt,
+  galaxisApi, verbinde, type Auswertung, type DetektorInfo, type GalaxisFilter, type GalaxisStatus, type Objekt,
   type Planet, type Quelle, type SternFeld,
 } from "./api";
 import { PLANETEN_FARBE } from "./farben";
@@ -49,6 +49,20 @@ const VORLAGEN: { name: string; filter: GalaxisFilter }[] = [
   { name: t("vorlage.kpc"), filter: { bereiche: { distanz_pc: [null, 1000] } } },
   { name: t("vorlage.auffaellige"), filter: { flags_maske: 1 | 4 | 8 } },
 ];
+
+/** Je Detektor: Treffer und wie viele davon durch Zufall/Messfehler zu erwarten sind (Server: detektoren.py). */
+export function fehlalarmZeilen(a: Auswertung, detektoren: Record<string, DetektorInfo>): string {
+  // Ein abgebrochener Detektor meldet 0 Treffer – das darf nicht wie „nichts gefunden“ aussehen
+  const kaputt = Object.entries(a.fehlgeschlagen ?? {});
+  const warnung = kaputt.length
+    ? `<div class="hinweis">${t("galaxis.detektorFehler", { namen: kaputt.map(([n]) => esc(detektoren[n]?.titel ?? n)).join(", ") })}</div>`
+    : "";
+  const eintraege = Object.entries(a.fehlalarme ?? {}).filter(([, f]) => f && f.erwartet !== null && f.erwartet !== undefined);
+  if (!eintraege.length) return warnung;
+  return warnung + `<div class="kleingedruckt"><b>${t("galaxis.zufallErwartet")}</b> ` + eintraege.map(([n, f]) =>
+    t("galaxis.zufallZeile", { titel: esc(detektoren[n]?.titel ?? n), erwartet: ganz(f.erwartet ?? 0), treffer: ganz(a.treffer[n] ?? 0) }))
+    .join(" · ") + `</div>`;
+}
 
 function leeresFeld(): SternFeld {
   const f = () => new Float32Array(0), u = () => new Uint8Array(0);
@@ -255,7 +269,7 @@ export class GalaxisModus {
         + (a.unzuverlaessig !== undefined ? t("galaxis.unzuverlaessig", { n: ganz(a.unzuverlaessig) }) + (a.ohne_vertrauenswert ? t("galaxis.ungeprueft", { n: ganz(a.ohne_vertrauenswert) }) : "") + " · " : "")
         + `${esc(a.ausgewertet_am.replace("T", " ").replace("+00:00", " UTC"))}`
         + (a.vollstaendig === false ? ` · ${t("galaxis.zwischenstand")}` : "")
-        + `</div>`
+        + `</div>` + fehlalarmZeilen(a, st.detektoren)
       : `<div class="kleingedruckt"><b>${t("galaxis.detektoren")}</b> ${t("galaxis.nichtAusgewertet")}</div>`;
     $("#g-katalog").innerHTML = zeilen + auswertung + `<div class="kleingedruckt">${this.quelle === "demo"
         ? t("galaxis.insgesamtDemo", { n: ganz(kat.sterne) })

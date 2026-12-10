@@ -11,6 +11,7 @@ Zweisprachige Texte sind Wörterbücher {"de": "...", "en": "..."}; text() wähl
 from __future__ import annotations
 
 from contextvars import ContextVar, Token
+from typing import overload
 
 SPRACHEN = ("de", "en")
 STANDARD = "de"
@@ -28,6 +29,14 @@ def zuruecksetzen(token: Token) -> None:
 
 def aktuell() -> str:
     return _aktuell.get()
+
+
+@overload
+def text(zweisprachig: dict | str, **werte) -> str: ...
+@overload
+def text(zweisprachig: None, **werte) -> None: ...
+@overload
+def text(zweisprachig: dict | str | None, **werte) -> str | None: ...
 
 
 def text(zweisprachig: dict | str | None, **werte) -> str | None:

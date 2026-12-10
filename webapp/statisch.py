@@ -30,7 +30,7 @@ from scanner.katalog import werte_je_id
 from scanner.konfiguration import lade_konfiguration
 
 from . import binaer
-from .dienst import DETEKTOR_BITS, konfig_fuer_oberflaeche, json_wert
+from .dienst import DETEKTOR_BITS, json_wert, konfig_fuer_oberflaeche, ohne_nan
 from .galaxis import DETEKTOR_WERTE, GalaxisDienst
 
 log = logging.getLogger(__name__)
@@ -117,16 +117,18 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
             status["statisch"] = stand
             status["downloads"] = {r: {**d, "status": "statisch", "meldung": ""} for r, d in status["downloads"].items()}
             status["archiv"] = {"datei_vorhanden": False, "angemeldet": False, "benutzer": None, "fehler": None, "hinweis": None}
-            (ziel / f"status_{sp}.json").write_text(json.dumps(status, ensure_ascii=False, default=json_wert), encoding="utf-8")
+            (ziel / f"status_{sp}.json").write_text(json.dumps(ohne_nan(status), ensure_ascii=False, default=json_wert, allow_nan=False), encoding="utf-8")
             (ziel / f"konfig_{sp}.json").write_text(json.dumps(konfig_fuer_oberflaeche(konfig), ensure_ascii=False),
                                                     encoding="utf-8")
         finally:
             sprache.zuruecksetzen(marke)
-    (ziel / "objekte.json").write_text(json.dumps(dienst.objekte(), ensure_ascii=False), encoding="utf-8")
+    (ziel / "objekte.json").write_text(json.dumps(ohne_nan(dienst.objekte()), ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    # Güte der Detektoren (falls gemessen) – in der Demo im Reiter Ebenen sichtbar
+    (ziel / "validierung.json").write_text(json.dumps(ohne_nan(dienst.validierung()), ensure_ascii=False, default=str, allow_nan=False), encoding="utf-8")
     df = waehle_sterne(dienst, quelle, anzahl)
     ids = set(df["source_id"].astype(str))
     planeten = [p for p in dienst.planeten_im_katalog(quelle) if p["stern_id"] in ids]
-    (ziel / "planeten.json").write_text(json.dumps(planeten, ensure_ascii=False), encoding="utf-8")
+    (ziel / "planeten.json").write_text(json.dumps(ohne_nan(planeten), ensure_ascii=False, allow_nan=False), encoding="utf-8")
     hr = konfig["hr_diagramm"]
     daten = kodiere_sterne(df, quelle, stand, {"wd_steigung": hr["wd_steigung"], "wd_achsenabschnitt": hr["wd_achsenabschnitt"],
                                                "min_vertrauen": konfig["qualitaet"]["min_vertrauen"]})

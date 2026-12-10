@@ -16,8 +16,11 @@ import logging
 import numpy as np
 import pandas as pd
 
-from .physik import (absolute_helligkeit, distanz_pc, farbguete_c_stern, hoehe_ueber_hauptreihe, nachbarn_im_diagramm,
-                     raumgeschwindigkeit_galaktisch,
+from .physik import (absolute_helligkeit, bewegung_aus_ziehungen, distanz_pc, empirische_fdr, farbguete_c_stern,
+                     gespiegelte_fehlalarme,
+                     hoehe_ueber_hauptreihe, nachbarn_im_diagramm, poisson_unter, raumgeschwindigkeit_galaktisch,
+                     staub_entlang,
+                     wahrscheinlichkeit_ueber_schwelle, ziehe_messwerte,
                      robuste_schwelle_je_klasse, tangentialgeschwindigkeit, tempo_gegen_lsr,
                      z_werte_gleitend, z_werte_in_farbklassen)
 
@@ -48,9 +51,35 @@ def korrigierte_parallaxe(df: pd.DataFrame, nullpunkt_mas: float = 0.0) -> pd.Se
     return df["parallax"].astype(float) - np_wert
 
 
-def staub_bereinigt(df: pd.DataFrame, aktiv: bool) -> tuple[pd.Series, pd.Series]:
-    """(BP−RP, M_G) ohne Staub: Farbe − E(BP−RP), Helligkeit − A_G. Ohne Wert: unverändert."""
+def staub_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> tuple[pd.Series, pd.Series] | None:
+    """(A_G, E(BP−RP)) aus der 3D-Staubkarte (staubkarte.py) – oder None, wenn keine Karte da ist."""
+    from . import staubkarte
+    pfad = konfig_hr.get("staubkarte")
+    karte = staubkarte.lade(str(pfad)) if pfad and konfig_hr.get("staub_quelle", "gspphot") == "karte" else None
+    if karte is None or not {"l", "b", "distanz_pc"} <= set(df.columns):
+        return None
+    e = staub_entlang(karte, df["l"], df["b"], df["distanz_pc"])
+    if konfig_hr.get("karte_umrechnung", "kurve") == "kurve":
+        # Farbabhängig aus der Extinktionskurve der Karte (Zhang, Green & Rix 2023, extinktion.py): erst mit
+        # einem mittleren Wert entröten, dann mit der so geschätzten staubfreien Farbe nachschlagen
+        from .extinktion import koeffizienten
+        farbe = pd.to_numeric(df["bp_rp"], errors="coerce").to_numpy(float)
+        _, e_je_e = koeffizienten(farbe - 1.2 * np.nan_to_num(e))
+        a_je_e, e_je_e = koeffizienten(farbe - e_je_e * np.nan_to_num(e))
+        return pd.Series(e * a_je_e, index=df.index), pd.Series(e * e_je_e, index=df.index)
+    return (pd.Series(e * float(konfig_hr.get("karte_a_g_je_e", 2.740)), index=df.index),
+            pd.Series(e * float(konfig_hr.get("karte_e_bp_rp_je_e", 1.339)), index=df.index))
+
+
+def staub_bereinigt(df: pd.DataFrame, aktiv: bool, konfig_hr: dict | None = None) -> tuple[pd.Series, pd.Series]:
+    """(BP−RP, M_G) ohne Staub: Farbe − E(BP−RP), Helligkeit − A_G. Ohne Wert: unverändert.
+    Quelle: 3D-Staubkarte (wenn eingestellt und vorhanden), sonst Gaias GSP-Phot-Werte je Stern."""
     farbe, hell = df["bp_rp"].astype(float), df["abs_g"].astype(float)
+    if aktiv and konfig_hr is not None:
+        karte = staub_aus_karte(df, konfig_hr)
+        if karte is not None:
+            a_g, e = karte
+            return farbe - e.fillna(0.0), hell - a_g.fillna(0.0)
     if not aktiv or "a_g" not in df.columns:
         return farbe, hell
     a_g = pd.to_numeric(df["a_g"], errors="coerce").astype(float).fillna(0.0)
@@ -72,7 +101,7 @@ def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0) -
     # 3D-Bewegung (relativ zur Sonne) aus denselben, korrigierten Werten – für den Schnellläufer-Detektor
     df["vx"], df["vy"], df["vz"] = raumgeschwindigkeit_galaktisch(df["ra"], df["dec"], df["pmra"], df["pmdec"],
                                                                   df["radial_velocity"], p)
-    df["bp_rp0"], df["abs_g0"] = staub_bereinigt(df, bool(konfig_hr.get("staub_korrektur", False)))
+    df["bp_rp0"], df["abs_g0"] = staub_bereinigt(df, bool(konfig_hr.get("staub_korrektur", False)), konfig_hr)
     df["ist_weisser_zwerg"] = (
         df["abs_g0"] > konfig_hr["wd_steigung"] * df["bp_rp0"] + konfig_hr["wd_achsenabschnitt"]
     ).fillna(False).astype(bool)
@@ -94,10 +123,12 @@ def wise_band_sauber(df: pd.DataFrame, band: str, erlaubte_qualitaet: list[str])
     def zeichen(code, position):
         return code[position] if isinstance(code, str) and len(code) == 4 else None
 
-    qualitaet_ok = df["ph_qual"].map(lambda c: zeichen(c, i) in erlaubte_qualitaet)
-    flags_ok = df["cc_flags"].map(lambda c: zeichen(c, i) == "0")
-    wert_ok = df[f"{band}mpro"].notna()
-    return (qualitaet_ok & flags_ok & wert_ok).astype(bool)
+    # Ausdrücklich als Wahrheitswerte (nicht .map): pandas gibt bei einer ganz leeren Textspalte sonst Text zurück,
+    # und das & scheitert – der Infrarot-Detektor fiel dann für Kacheln ohne WISE-Werte stillschweigend aus
+    qualitaet_ok = np.array([zeichen(c, i) in erlaubte_qualitaet for c in df["ph_qual"]], dtype=bool)
+    flags_ok = np.array([zeichen(c, i) == "0" for c in df["cc_flags"]], dtype=bool)
+    wert_ok = df[f"{band}mpro"].notna().to_numpy(dtype=bool)
+    return pd.Series(qualitaet_ok & flags_ok & wert_ok, index=df.index)
 
 
 # ------------------------------------------------------------------ Detektoren
@@ -105,9 +136,9 @@ def tmass_ks_sauber(df: pd.DataFrame, erlaubte_qualitaet: list[str], saettigung_
     """True, wenn das 2MASS-Ks gemessen, gut (A/B) und nicht überbelichtet ist."""
     if "ks_m" not in df.columns or "tmass_ph_qual" not in df.columns:
         return pd.Series(False, index=df.index)
-    qual = df["tmass_ph_qual"].map(lambda c: isinstance(c, str) and len(c) == 3 and c[2] in erlaubte_qualitaet)
+    qual = np.array([isinstance(c, str) and len(c) == 3 and c[2] in erlaubte_qualitaet for c in df["tmass_ph_qual"]], dtype=bool)
     ks = pd.to_numeric(df["ks_m"], errors="coerce")
-    return (qual.astype(bool) & ks.notna() & (ks > saettigung_mag)).astype(bool)
+    return pd.Series(qual & ks.notna().to_numpy(dtype=bool) & (ks > saettigung_mag).to_numpy(dtype=bool), index=df.index)
 
 
 FEHLER_SPALTE = {"w1": "w1mpro_error", "w3": "w3mpro_error", "w4": "w4mpro_error", "ks": "ks_msigcom"}
@@ -176,10 +207,49 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     kandidaten["auf_hauptreihe"] = (~kandidaten["ist_weisser_zwerg"]) & (kandidaten["hr_z"].abs() < 3)
     kandidaten["staerke_sigma"] = kandidaten[z_spalten].max(axis=1)
     kandidaten["ir_basis"] = np.where(kandidaten[["z_ks_w3", "z_ks_w4"]].notna().any(axis=1), "Ks", "W1")
+    # Sicherheit je Treffer: Wahrscheinlichkeit, dass der WAHRE Überschuss über der Schwelle liegt
+    kandidaten["p_infrarot"] = wahrscheinlichkeit_ueber_schwelle(kandidaten["staerke_sigma"], schwelle)
+    kandidaten["wise_verschmolzen"] = wise_verschmolzen(kandidaten, konfig)
+    # Unabhängige Gegenprobe: Überschuss über die Photosphäre laut Farbtabelle von Pecaut & Mamajek (2013)
+    # (nur B9V–K5V – für M-Zwerge hat die Tabelle keine W3-Werte -> NaN)
+    from .sternfarben import ueber_photosphaere
+    ueber, bestaetigt = ueber_photosphaere(kandidaten["ks_w3"], kandidaten[gaia_farbe],
+                                           farb_fehler(kandidaten, "ks", "w3"), "w3")
+    kandidaten["ks_w3_ueber_photosphaere"] = ueber
+    kandidaten["photosphaere_bestaetigt"] = bestaetigt
+    # Fehlentdeckungsrate je Treffer (Efron 2004): Nullverteilung = gespiegelte Seite (stärkstes DEFIZIT)
+    z_alle = ergebnis[z_spalten].to_numpy(float)
+    bewertet = np.isfinite(z_alle).any(axis=1)
+    hoch = np.where(bewertet, np.nanmax(np.where(np.isfinite(z_alle), z_alle, -np.inf), axis=1), np.nan)
+    tief = np.where(bewertet, -np.nanmin(np.where(np.isfinite(z_alle), z_alle, np.inf), axis=1), np.nan)
+    fdr = empirische_fdr(hoch, tief, schwelle)
+    zeile = pd.Series(np.arange(len(ergebnis)), index=ergebnis.index)
+    kandidaten["fdr_infrarot"] = fdr["lfdr"][zeile.loc[kandidaten.index].to_numpy()]
+    kandidaten["q_infrarot"] = fdr["q"][zeile.loc[kandidaten.index].to_numpy()]
     spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4",
                "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4", "ir_basis",
-               "staerke_sigma", "auf_hauptreihe", "ruwe", "l", "b"]
-    return kandidaten[spalten].sort_values("staerke_sigma", ascending=False)
+               "staerke_sigma", "p_infrarot", "fdr_infrarot", "q_infrarot", "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt",
+               "wise_verschmolzen", "auf_hauptreihe", "ruwe", "l", "b"]
+    if konfig.get("verschmolzene_ausschliessen", False):
+        kandidaten = kandidaten[~kandidaten["wise_verschmolzen"]]
+    ergebnis_tabelle = kandidaten[spalten].sort_values("staerke_sigma", ascending=False)
+    # Erwartete Fehlalarme: Summe der lokalen fdr der gemeldeten Treffer (Efron); zum Vergleich die einfache
+    # Zählung der gespiegelten Seite (Infrarot-DEFIZITE gibt es physikalisch kaum -> Rauschen)
+    ergebnis_tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(ergebnis_tabelle["fdr_infrarot"]), 1)),
+                                            "gespiegelt": gespiegelte_fehlalarme(z_alle[bewertet], schwelle),
+                                            "bewertet": int(bewertet.sum()), "methode": "efron_lfdr"}
+    return ergebnis_tabelle
+
+
+def wise_verschmolzen(df: pd.DataFrame, konfig: dict) -> pd.Series:
+    """Liegt im WISE-Bildpunkt (6–12″) mehr als ein Gaia-Stern oder eine ausgedehnte Quelle? Dann kann das
+    Infrarot-Licht von einem Nachbarn oder einer Hintergrundgalaxie stammen.
+    wise_mates: weitere Gaia-Sterne an derselben WISE-Quelle; wise_abstand: Abstand der Zuordnung (″);
+    ext_flag > 0: in 2MASS/WISE ausgedehnt."""
+    def spalte(name):
+        return pd.to_numeric(df[name], errors="coerce") if name in df.columns else pd.Series(np.nan, index=df.index)
+    max_abstand = float(konfig.get("wise_max_abstand_bogensek", 1.0))
+    return ((spalte("wise_mates") > 0) | (spalte("wise_abstand") > max_abstand) | (spalte("ext_flag") > 0)).fillna(False).astype(bool)
 
 
 def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
@@ -200,14 +270,75 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     wz = df["ist_weisser_zwerg"] if "ist_weisser_zwerg" in df.columns else None
     hoehe = hoehe_ueber_hauptreihe(farbe, hell, wz)
     grenze = konfig.get("heller_begleiter_mag")
-    sichtbar = (hoehe < -float(grenze)) if grenze else np.zeros(len(df), bool)
-    auswahl = wackelt & ~sichtbar
+    # Ohne Farbe ist die Lage zur Hauptreihe unbekannt -> „unsichtbar“ lässt sich nicht zeigen, also nicht melden
+    sichtbar = ((hoehe < -float(grenze)) | ~np.isfinite(hoehe)) if grenze else np.zeros(len(df), bool)
+    # Bildanalyse: Sieht Gaia im Bild zwei Lichtflecken (ipd_frac_multi_peak) oder ein unrundes Bild
+    # (ipd_gof_harmonic_amplitude)? Dann "wackelt" die Messung wegen eines AUFGELÖSTEN Nachbarn – kein Begleiter auf
+    # einer Bahn (Lindegren et al. 2021; Fabricius et al. 2021).
+    doppelbild = ruwe_doppelbild(df, konfig)
+    auswahl = wackelt & ~sichtbar & ~doppelbild
+    # Fehlentdeckungsrate je Treffer (Efron 2004): Prüfgröße = Überschuss über den Median der Helligkeitsklasse
+    # in Einheiten des Abstands Schwelle–Median; Nullverteilung = derselbe Abstand nach UNTEN (Einzelsterne
+    # streuen symmetrisch um den Median, ein RUWE unter dem Median hat keine physikalische Ursache).
+    g = pd.to_numeric(df["phot_g_mean_mag"], errors="coerce")
+    klasse = np.floor(g / float(konfig["helligkeit_bin_mag"]))
+    median = df["ruwe"].groupby(klasse).transform("median").to_numpy(float)
+    gleiche_auswahl = ~sichtbar & ~doppelbild
+    mass = np.where(gleiche_auswahl, (df["ruwe"].to_numpy(float) - median) / np.maximum(schwelle - median, 1e-6), np.nan)
+    fdr = empirische_fdr(mass, -mass, 1.0, bin_breite=0.25)
     kandidaten = df[auswahl].copy()
+    kandidaten["fdr_ruwe"] = fdr["lfdr"][auswahl]
+    kandidaten["q_ruwe"] = fdr["q"][auswahl]
     kandidaten["ruwe_schwelle"] = schwelle[auswahl]
     kandidaten["hoehe_ueber_hauptreihe"] = hoehe[auswahl]
-    spalten = ["source_id", "distanz_pc", "ruwe", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "phot_g_mean_mag", "bp_rp",
-               "abs_g", "l", "b"]
-    return kandidaten[spalten].sort_values("ruwe", ascending=False)
+    kandidaten["wackel_mas"] = wackel_amplitude_mas(kandidaten["ruwe"], kandidaten["phot_g_mean_mag"],
+                                                    kandidaten["parallax_error"] if "parallax_error" in kandidaten else None)
+    # Gl. 3 dort: δa [AE] = δθ [mas] · D [kpc]. Bei dunklem Begleiter (l = 0) ist die Bahn a = δa · (1 + q)/q,
+    # also IMMER größer als δa (Gl. 4/5) – δa ist eine Untergrenze für den Abstand der beiden Körper.
+    kandidaten["wackel_ae"] = kandidaten["wackel_mas"] * kandidaten["distanz_pc"] / 1000.0
+    spalten = ["source_id", "distanz_pc", "ruwe", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
+               "fdr_ruwe", "q_ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
+    tabelle = kandidaten[spalten].sort_values("ruwe", ascending=False)
+    tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(tabelle["fdr_ruwe"]), 1)),
+                                   "gespiegelt": fdr["gespiegelt"],
+                                   "bewertet": int(np.sum(np.isfinite(df["ruwe"].to_numpy(float)))), "methode": "efron_lfdr",
+                                   "doppelbild_ausgeschlossen": int(np.sum(wackelt & ~sichtbar & doppelbild))}
+    return tabelle
+
+
+def ruwe_doppelbild(df: pd.DataFrame, konfig: dict) -> np.ndarray:
+    """Gaia-Bildanalyse deutet auf zwei aufgelöste Quellen (Grenzen aus config.toml [ruwe])."""
+    def spalte(name):
+        return pd.to_numeric(df[name], errors="coerce").to_numpy(float) if name in df.columns else np.full(len(df), np.nan)
+    mehrgipflig = spalte("ipd_frac_multi_peak") > float(konfig.get("max_ipd_mehrgipflig_prozent", 101))
+    unrund = spalte("ipd_gof_harmonic_amplitude") > float(konfig.get("max_ipd_harmonisch", 1e9))
+    return np.nan_to_num(mehrgipflig | unrund, nan=0).astype(bool)
+
+
+# Mittlere Zahl guter Einzelmessungen (CCD, entlang der Abtastrichtung) je Stern nach Helligkeit:
+# Lindegren et al. (2021, A&A 649, A2), Tabelle 4 (5-Parameter-Lösungen, Spalten G = 9–12, 13, …, 21)
+_N_AL_G = np.array([11.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0])
+_N_AL = np.array([378.0, 378.0, 377.0, 376.0, 374.0, 374.0, 376.0, 368.0, 334.0, 175.0])
+
+
+def wackel_amplitude_mas(ruwe, g_mag, parallax_error=None) -> np.ndarray:
+    """Größe des Wackelns des Lichtschwerpunkts (mas) nach Belokurov et al. (2020, MNRAS 496, 1922, Gl. 2):
+    δθ ≈ σ_AL · √(RUWE² − 1).
+
+    σ_AL, die Genauigkeit EINER Gaia-Einzelmessung, je Stern aus seinem eigenen Parallaxenfehler:
+    σ_AL ≈ 0,53 · √N · σ_ϖ (Belokurov et al. 2020, Abschn. 2.1), mit N = typische Zahl der Einzelmessungen bei
+    seiner Helligkeit (Lindegren et al. 2021, Tab. 4). Ohne Parallaxenfehler: der Median-Parallaxenfehler aus
+    derselben Tabelle. Bahnform, Blickwinkel und Abtastmuster gehen nicht ein – eine Abschätzung, keine Bahn."""
+    g = np.asarray(g_mag, float)
+    n = np.interp(g, _N_AL_G, _N_AL)
+    if parallax_error is None:
+        fehler = np.full(g.shape, np.nan)
+    else:
+        fehler = np.asarray(parallax_error, float)
+    # Median-Parallaxenfehler je Helligkeit, Lindegren et al. (2021), Tab. 4 – Ersatz, wo der eigene fehlt
+    median = np.interp(g, _N_AL_G, [0.018, 0.015, 0.019, 0.027, 0.042, 0.069, 0.120, 0.221, 0.459, 1.320])
+    sigma_al = 0.53 * np.sqrt(n) * np.where(np.isfinite(fehler) & (fehler > 0), fehler, median)
+    return sigma_al * np.sqrt(np.maximum(np.asarray(ruwe, float) ** 2 - 1.0, 0.0))
 
 
 def finde_schnelllaeufer(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
@@ -224,9 +355,79 @@ def finde_schnelllaeufer(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     kandidaten = ergebnis[ergebnis["v_lsr_kms"] > konfig["halo_schwelle_kms"]].copy()
     kandidaten["kategorie"] = np.where(
         kandidaten["v_lsr_kms"] > konfig["extrem_schwelle_kms"], "extrem schnell", "Halo-Stern")
+    # Sicherheit je Treffer: Anteil der Monte-Carlo-Ziehungen (Parallaxe, Eigenbewegung, RV mit Fehlern und
+    # Korrelationen), in denen der Stern über der Schwelle bleibt
+    kandidaten["p_schnell"] = schnell_wahrscheinlichkeit(kandidaten, konfig)
     spalten = ["source_id", "distanz_pc", "v_tan_kms", "v_lsr_kms", "v_lsr_3d", "radial_velocity", "kategorie",
-               "phot_g_mean_mag", "bp_rp", "l", "b"]
-    return kandidaten[spalten].sort_values("v_lsr_kms", ascending=False)
+               "p_schnell", "phot_g_mean_mag", "bp_rp", "l", "b"]
+    tabelle = kandidaten[spalten].sort_values("v_lsr_kms", ascending=False)
+    p = tabelle["p_schnell"].to_numpy(float)
+    # Erwartete Fehlalarme durch Messfehler: Summe der Wahrscheinlichkeiten, NICHT über der Schwelle zu sein
+    tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(1.0 - p), 1)) if np.isfinite(p).any() else None,
+                                   "bewertet": int(len(df)), "methode": "messfehler"}
+    return tabelle
+
+
+def schnell_wahrscheinlichkeit(kandidaten: pd.DataFrame, konfig: dict, n: int = 200) -> np.ndarray:
+    """Monte-Carlo je Kandidat: In welchem Anteil der Ziehungen liegt das Tempo gegen den LSR über der Schwelle?
+    Ohne Fehlerspalten (ältere Kacheln): NaN."""
+    if not len(kandidaten) or "pmra_error" not in kandidaten.columns:
+        return np.full(len(kandidaten), np.nan)
+    w = {s: pd.to_numeric(kandidaten[s], errors="coerce").to_numpy(float) if s in kandidaten.columns
+         else np.full(len(kandidaten), np.nan)
+         for s in ("parallax", "parallax_error", "parallaxe_nullpunkt", "pmra", "pmdec", "pmra_error", "pmdec_error",
+                   "pmra_pmdec_corr", "parallax_pmra_corr", "parallax_pmdec_corr", "radial_velocity", "rv_fehler",
+                   "distanz_pc", "distanz_lo", "distanz_hi")}
+    w["parallaxe_nullpunkt"] = np.nan_to_num(w["parallaxe_nullpunkt"])
+    if "rv_fehler" not in kandidaten.columns and "radial_velocity_error" in kandidaten.columns:
+        w["rv_fehler"] = pd.to_numeric(kandidaten["radial_velocity_error"], errors="coerce").to_numpy(float)
+    w["distanz_quelle"] = (kandidaten["distanz_quelle"].astype(str).to_numpy() if "distanz_quelle" in kandidaten.columns
+                           else np.full(len(kandidaten), "parallaxe"))
+    z = ziehe_messwerte(w, n, seed=0)
+    pos = kandidaten[["x", "y", "z"]].to_numpy(float) if {"x", "y", "z"} <= set(kandidaten.columns) else None
+    if pos is None:
+        return np.full(len(kandidaten), np.nan)
+    richtung = pos / np.maximum(np.linalg.norm(pos, axis=1, keepdims=True), 1e-12)
+    _, vel = bewegung_aus_ziehungen(kandidaten["ra"], kandidaten["dec"], richtung, z)
+    rv_bekannt = np.isfinite(w["radial_velocity"])
+    ueber = np.zeros(len(kandidaten))
+    for j in range(n):
+        tempo, _ = tempo_gegen_lsr(kandidaten["l"], kandidaten["b"], vel[:, j, 0], vel[:, j, 1], vel[:, j, 2], rv_bekannt,
+                                   konfig["sonne_pekuliar_kms"])
+        ueber += np.nan_to_num(tempo > float(konfig["halo_schwelle_kms"]), nan=0)
+    p = ueber / n
+    return np.where(z["fehler_bekannt"], p, np.nan)
+
+
+def hr_wahrscheinlichkeit(kandidaten: pd.DataFrame, farbe: pd.Series, hell: pd.Series, farb_radius: float,
+                          hell_radius: float, grenze: float, n: int = 100) -> np.ndarray:
+    """Wie sicher steht ein Kandidat allein? Die absolute Helligkeit hängt an der Parallaxe; die wird n-mal
+    innerhalb ihres Fehlers gezogen, und jedes Mal werden die Nachbarn im Diagramm neu gezählt.
+    p = Anteil der Ziehungen mit weniger als 'grenze' Nachbarn. Ohne Parallaxenfehler: NaN."""
+    from scipy.spatial import cKDTree
+    if not len(kandidaten) or "parallax_error" not in kandidaten.columns:
+        return np.full(len(kandidaten), np.nan)
+    f_alle, h_alle = np.asarray(farbe, float), np.asarray(hell, float)
+    ok = np.isfinite(f_alle) & np.isfinite(h_alle)
+    baum = cKDTree(np.column_stack([f_alle[ok] / farb_radius, h_alle[ok] / hell_radius]))
+    nullpunkt = (np.nan_to_num(pd.to_numeric(kandidaten["parallaxe_nullpunkt"], errors="coerce").to_numpy(float))
+                 if "parallaxe_nullpunkt" in kandidaten.columns else 0.0)
+    plx = pd.to_numeric(kandidaten["parallax"], errors="coerce").to_numpy(float) - nullpunkt
+    fehler = pd.to_numeric(kandidaten["parallax_error"], errors="coerce").to_numpy(float)
+    f_k = (kandidaten["bp_rp0"] if "bp_rp0" in kandidaten.columns else kandidaten["bp_rp"]).to_numpy(float)
+    h_k = (kandidaten["abs_g0"] if "abs_g0" in kandidaten.columns else kandidaten["abs_g"]).to_numpy(float)
+    gezogen = plx[:, None] + fehler[:, None] * np.random.default_rng(0).standard_normal((len(plx), n))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        h_neu = h_k[:, None] + 5.0 * np.log10(gezogen / plx[:, None])          # M = m + 5 log10(ϖ/100)
+    punkte = np.column_stack([np.repeat(f_k, n) / farb_radius, h_neu.reshape(-1) / hell_radius])
+    gueltig = np.isfinite(punkte).all(axis=1)
+    anzahl = np.full(len(punkte), np.inf)
+    anzahl[gueltig] = baum.query_ball_point(punkte[gueltig], r=1.0, return_length=True)
+    # sich selbst (an der ursprünglichen Stelle) nicht mitzählen, falls die Ziehung ihn noch einschließt
+    selbst = np.abs(h_neu.reshape(-1) - np.repeat(h_k, n)) <= hell_radius
+    anzahl = anzahl - selbst
+    p = (anzahl.reshape(len(plx), n) < grenze).mean(axis=1)
+    return np.where(np.isfinite(plx) & np.isfinite(fehler) & (plx > 0), p, np.nan)
 
 
 def farbe_verfaelscht(df: pd.DataFrame, konfig: dict) -> pd.Series:
@@ -238,6 +439,45 @@ def farbe_verfaelscht(df: pd.DataFrame, konfig: dict) -> pd.Series:
     c_stern, sigma = farbguete_c_stern(pd.to_numeric(df["phot_bp_rp_excess_factor"], errors="coerce"),
                                        df["bp_rp"], df["phot_g_mean_mag"])
     return pd.Series(np.nan_to_num(np.abs(c_stern) > float(n_sigma) * sigma, nan=0).astype(bool), index=df.index)
+
+
+# Saubere Stichprobe für das HR-Diagramm nach Gaia Collaboration, Babusiaux et al. (2018, A&A 616, A10, Abschn. 2.1):
+# Spalte -> (Einstellung, Vergleich). Die Farbgüte (dort phot_bp_rp_excess_factor) prüft schon farbe_verfaelscht
+# mit der neueren Form von Riello et al. (2021); statt astrometric_chi2_al gilt RUWE < 1,4 (Lindegren et al. 2018).
+HR_SAUBER = {
+    "phot_g_mean_flux_over_error": ("sauber_min_g_snr", "min"),
+    "phot_bp_mean_flux_over_error": ("sauber_min_bp_rp_snr", "min"),
+    "phot_rp_mean_flux_over_error": ("sauber_min_bp_rp_snr", "min"),
+    "visibility_periods_used": ("sauber_min_sichtbarkeit", "min"),
+    "ruwe": ("sauber_max_ruwe", "max"),
+}
+
+
+def hr_sauber(df: pd.DataFrame, konfig: dict) -> tuple[pd.Series, list[str]]:
+    """Welche Sterne stehen verlässlich im HR-Diagramm? (Babusiaux et al. 2018)
+
+    Ohne diese Auswahl füllen lichtschwache rote Sterne die Gegend unter der Hauptreihe: Ihr BP-Fluss ist durch
+    Hintergrund überschätzt, die Farbe zu blau – bei G = 19–20 liegt die Hälfte von ihnen scheinbar > 1,5 mag
+    unter der Hauptreihe (gemessen). Fehlt ein Wert bei einem Stern, gilt er als nicht sauber. Hat KEIN Stern
+    einen Wert (Spalte fehlt oder noch nicht nachgetragen), wird diese Bedingung übersprungen und zurückgemeldet.
+    Rückgabe: (Maske, übersprungene Spalten)."""
+    ok = pd.Series(True, index=df.index)
+    if not konfig.get("saubere_stichprobe"):
+        return ok, []
+    uebersprungen = []
+    fehler = pd.to_numeric(df["parallax_error"], errors="coerce") if "parallax_error" in df.columns else None
+    if fehler is None or not fehler.notna().any():
+        uebersprungen.append("parallax_error")
+    else:
+        ok &= (korrigierte_parallaxe(df) / fehler > float(konfig["sauber_min_parallaxe_snr"])).fillna(False)
+    for spalte, (einstellung, art) in HR_SAUBER.items():
+        werte = pd.to_numeric(df[spalte], errors="coerce") if spalte in df.columns else None
+        if werte is None or not werte.notna().any():
+            uebersprungen.append(spalte)
+            continue
+        grenze = float(konfig[einstellung])
+        ok &= ((werte > grenze) if art == "min" else (werte < grenze)).fillna(False)
+    return ok, uebersprungen
 
 
 def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
@@ -253,6 +493,10 @@ def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
         # Sterne mit verfälschter BP−RP-Farbe stehen an der falschen Stelle im Diagramm: weder Kandidaten
         # noch Vergleichssterne (sie füllten sonst die Gegend unter der Hauptreihe auf)
         df = df[~verfaelscht]
+    # Nur Sterne, die verlässlich im Diagramm stehen – als Kandidaten UND als Vergleich
+    sauber, uebersprungen = hr_sauber(df, konfig)
+    nicht_sauber = int((~sauber).sum())
+    df = df[sauber]
     farbe_ok = (df["bp_rp0"] if "bp_rp0" in df.columns else df["bp_rp"]).notna()
     if konfig.get("methode", "sigma") == "dichte" and int(farbe_ok.sum()) >= int(konfig["min_sterne_dichte"]):
         # Auffällig ist, wer im Diagramm (fast) allein steht. Bekannte, dicht besetzte Gruppen – Riesenast,
@@ -267,8 +511,20 @@ def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
         # Richtung: über oder unter dem Normalwert seiner Farbe (hr_z; Weiße Zwerge haben keinen -> "Weißer Zwerg")
         kandidaten["richtung"] = np.where(kandidaten["ist_weisser_zwerg"], "Weißer-Zwerg-Bereich",
                                           np.where(kandidaten["hr_z"] > 0, "zu lichtschwach", "zu hell"))
-        spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "hr_z", "nachbarn_im_diagramm", "richtung", "ruwe", "l", "b"]
-        return kandidaten[spalten].sort_values("nachbarn_im_diagramm")
+        fr, hr = float(konfig["dichte_farbe_mag"]), float(konfig["dichte_hell_mag"])
+        kandidaten["p_hr"] = hr_wahrscheinlichkeit(kandidaten, farbe, hell, fr, hr, grenze)
+        spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "hr_z", "nachbarn_im_diagramm", "richtung", "p_hr",
+                   "ruwe", "l", "b"]
+        tabelle = kandidaten[spalten].sort_values("nachbarn_im_diagramm")
+        # Erwartete Fehlalarme bei GLATTER Dichte: Erwartung je Stern aus einer 3-mal so großen Ellipse (9-fache
+        # Fläche, eigene Lage nicht mitgezählt), dann Poisson: Wie wahrscheinlich hat er trotzdem < grenze Nachbarn?
+        gross = nachbarn_im_diagramm(farbe, hell, 3 * fr, 3 * hr)
+        lam = np.where(gross >= 0, gross / 9.0, np.nan)
+        tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(poisson_unter(lam, int(np.ceil(grenze)))), 1)),
+                                       "bewertet": int((nachbarn >= 0).sum()), "methode": "poisson",
+                                       "farbe_verfaelscht": int(verfaelscht.sum()), "nicht_sauber": nicht_sauber,
+                                       "sauber_uebersprungen": uebersprungen}
+        return tabelle
     schwelle = konfig["sigma_schwelle"]
     kandidaten = df[df["hr_z"].abs() > schwelle].copy()
     kandidaten["richtung"] = np.where(kandidaten["hr_z"] > 0, "zu lichtschwach", "zu hell")
@@ -293,9 +549,11 @@ def fuehre_alle_aus(df: pd.DataFrame, konfig: dict) -> dict[str, pd.DataFrame]:
         try:
             ergebnisse[name] = funktion(df, konfig[abschnitt])
             log.info("Detektor %-22s: %d Treffer", name, len(ergebnisse[name]))
-        except Exception:
+        except Exception as fehler:
             log.exception("Detektor %s ist fehlgeschlagen – wird übersprungen.", name)
+            # Leere Tabelle, aber als FEHLGESCHLAGEN markiert – sonst sähe ein Ausfall aus wie „0 Treffer“
             ergebnisse[name] = pd.DataFrame()
+            ergebnisse[name].attrs["fehler"] = f"{type(fehler).__name__}: {fehler}"[:300]
     return ergebnisse
 
 

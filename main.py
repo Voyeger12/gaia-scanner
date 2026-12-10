@@ -59,6 +59,7 @@ def main(argv=None) -> int:
         return 0
 
     # 1) Daten beschaffen
+    abfrage_meta: dict = {}
     try:
         if args.demo:
             log.info("DEMO-Modus: erzeuge künstliche Daten ...")
@@ -66,7 +67,8 @@ def main(argv=None) -> int:
                 konfig["ausgabe"]["ordner"] += "_demo"  # echte Ergebnisse nicht überschreiben
             rohdaten = archiv.normalisiere(erzeuge_demo_daten(konfig["abfrage"]["max_distanz_pc"]))
         else:
-            rohdaten = archiv.lade_daten(konfig["abfrage"], neu_laden=args.neu_laden)
+            rohdaten, abfrage_meta = archiv.lade_daten_gecacht(konfig["abfrage"], konfig["abfrage"]["cache_ordner"],
+                                                                neu_laden=args.neu_laden)
     except (RuntimeError, ValueError) as fehler:
         log.error("%s", fehler)
         return 1
@@ -80,7 +82,7 @@ def main(argv=None) -> int:
 
     # 4) Bericht
     pfad = erstelle_bericht(a.daten, a.ergebnisse, a.mehrfach, a.dichte, a.richtungen,
-                            konfig, args.demo)
+                            konfig, args.demo, abfrage_meta)
     log.info("Fertig! Bericht: %s", pfad)
     return 0
 

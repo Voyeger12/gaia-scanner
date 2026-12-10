@@ -476,6 +476,13 @@ body.ohne-daten #werkzeugleiste { display: none; }
 #p-gruppen .liste { max-height: 320px; overflow: auto; margin-top: 8px; }
 #p-gruppen .zeile { cursor: pointer; }
 
+/* Güte der Detektoren (Reiter Ebenen) */
+.guete-detektor { margin: 8px 0; }
+.guete-karte summary { cursor: pointer; font-size: 11.5px; color: var(--text-2); margin-top: 4px; }
+.guete-karte table { border-collapse: collapse; font-family: var(--mono); font-size: 10.5px; margin-top: 4px; width: 100%; }
+.guete-karte th, .guete-karte td { padding: 2px 4px; text-align: center; border: 1px solid rgba(255,255,255,0.06); }
+.guete-karte th { color: var(--text-3); font-weight: normal; }
+
 /* Online-Demo (ohne Server): Server-Funktionen ausblenden, Hinweisband unten */
 body.statisch .nur-lokal { display: none !important; }
 .statisch-band {

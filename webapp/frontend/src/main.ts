@@ -8,8 +8,9 @@ import "./style.css";
 import * as THREE from "three";
 import {
   api, type Kandidat, type KandidatQuelle, type Konfig, type LiveDaten, type Objekt, type Planet,
-  kandidatenApi, type Bahn, type Haufensuche, type Mitbeweger, type SternDetails, type SternFeld,
+  galaxisApi, kandidatenApi, type Bahn, type Haufensuche, type Mitbeweger, type SternDetails, type SternFeld,
 } from "./api";
+import { gueteHtml } from "./guete";
 import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe, sternFarbe } from "./farben";
 import { esc, ganz, jahrText, zahl } from "./format";
 import { setzeSprache, sprache, t, uebersetzeSeite } from "./i18n";
@@ -317,7 +318,10 @@ function baueEbenen(): void {
        <div class="ebene-info">${t("ebenen.mehrfachInfo")}</div></div>`
     + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:#8f8780"></span><span>${t("ebenen.unzuverlaessig")}</span><span class="anzahl">${ganz(anzahl(QUALITAET_BIT))}</span><span></span>
        <div class="ebene-info">${t("ebenen.unzuverlaessigInfo")}</div></div>`
-    + `<p class="kleingedruckt">${t("ebenen.zahlenInfo")}</p>`;
+    + `<p class="kleingedruckt">${t("ebenen.zahlenInfo")}</p><div id="ebenen-guete"></div>`;
+  galaxisApi.validierung()
+    .then((v) => { const el = document.querySelector("#ebenen-guete"); if (el) el.innerHTML = gueteHtml(v, (n) => k.detektoren[n]?.titel ?? n); })
+    .catch(() => { /* ohne Messung kein Abschnitt */ });
   $$("[data-ebene]").forEach((el) => el.addEventListener("click", (ev) => {
     ev.preventDefault();
     const id = el.dataset.ebene!;

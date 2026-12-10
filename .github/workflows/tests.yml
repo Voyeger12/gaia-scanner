@@ -23,6 +23,12 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Tests
         run: python -m pytest -q
+      - name: Typprüfung (mypy)
+        if: matrix.python == '3.12'
+        run: python -m mypy
+      - name: Statische Prüfung (ruff – ungenutzter Code, undefinierte Namen, typische Fehlermuster)
+        if: matrix.python == '3.12'
+        run: python -m ruff check scanner webapp main.py tests --select F,B006,B008,E9,PLE
 
   oberflaeche:
     # Oberfläche: Typprüfung, Vitest-Tests (Picking, Belichtung) und Bauen

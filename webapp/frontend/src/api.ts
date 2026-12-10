@@ -140,6 +140,10 @@ export interface Auswertung {
   unzuverlaessig?: number;         // Sterne mit unglaubwürdiger Messung (ausgeklammert)
   ohne_vertrauenswert?: number;    // Sterne, deren Qualitätswert noch fehlt
   treffer: Record<string, number>;
+  /** je Detektor: wie viele Treffer schon durch Zufall/Messfehler zu erwarten sind */
+  fehlalarme?: Record<string, { erwartet: number | null; bewertet?: number; methode: string }>;
+  /** Detektoren, die mit einem Fehler abgebrochen sind (Name -> Fehlermeldung) */
+  fehlgeschlagen?: Record<string, string>;
 }
 
 export interface KatalogStatistik {
@@ -208,7 +212,7 @@ export interface Bahn {
   population: { wahrscheinlichkeit: Record<string, number>; v_lsr_kms: [number, number, number] } | null;
 }
 
-/** Gruppensuche (HDBSCAN + Konvergenzpunkt) – erst "rechnet", dann "fertig". Nur Gruppen mit deutlichem Kontrast. */
+/** Gruppensuche (HDBSCAN + Konvergenzpunkt) – erst "rechnet", dann "fertig". Nur signifikante Gruppen (CST, Hunt & Reffert 2021). */
 export interface Haufensuche {
   status: "rechnet" | "fertig" | "fehler"; meldung?: string; rechenzeit_s?: number;
   geprueft?: number; radius_pc?: number; radius_effektiv_pc?: number; mitte?: number[];
@@ -218,11 +222,30 @@ export interface Haufensuche {
     nr: number; anzahl: number; mitte: number[]; entfernung_pc: number; r50_pc: number; streuung_kms: number;
     /** gemeinsame 3D-Bewegung (U, V, W) – null, wenn der Anteil entlang der Sichtlinie nicht festliegt */
     v_raum: number[] | null; v_quer: number[]; mit_rv: number; erwartet: number; kontrast: number;
+    /** Signifikanz nach dem Cluster-Signifikanztest von Hunt & Reffert (2021) in σ (null: nicht berechnet) */
+    cst_sigma?: number | null;
     bekannt: string | null; bekannt_abstand_pc?: number; bekannt_dv_kms?: number | null; mitglieder: string[];
   }[];
 }
 
+/** Ergebnisse von scanner/validierung.py (Server: /api/galaxis/validierung). */
+export interface Validierung {
+  empfindlichkeit?: {
+    sterne: number; anzahl_je_stufe: number;
+    arten: Record<string, {
+      grundrate: number; schwelle_50: number | null; stufen: { staerke: number; quote: number }[];
+      karte?: { staerke: number; zeilen: string[]; spalten: string[]; quote: (number | null)[][]; anzahl: (number | null)[][] };
+    }>;
+  };
+  goldstandard?: {
+    zusammenfassung: Record<string, { gefunden: number; geprueft: number; fehlalarme: number; gegenproben: number }>;
+    bahnloesungen?: { geprueft: number; gefunden: number; quote: number | null; ueber_hauptreihe: number };
+  };
+  gruppensuche?: { haufen: number; gefunden?: number; nach_entfernung_pc?: Record<string, { anzahl: number; quote: number }> };
+}
+
 export const galaxisApi = {
+  validierung: () => hole<Validierung>("/api/galaxis/validierung"),
   bahn: (q: Quelle, id: string) => hole<Bahn>(`/api/galaxis/bahn/${id}?quelle=${q}`),
   haufen: (q: Quelle, id: string, radius: number) => hole<Haufensuche>(`/api/galaxis/haufen/${id}?quelle=${q}&radius=${radius}`),
   mitbeweger: (q: Quelle, id: string, radius: number, dv: number) =>

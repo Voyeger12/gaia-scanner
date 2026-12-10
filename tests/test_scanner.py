@@ -102,8 +102,6 @@ def test_raumgeschwindigkeit():
     vx, vy, vz = physik.raumgeschwindigkeit_galaktisch([30.0], [20.0], [300.0], [400.0], [np.nan], [50.0])
     v_tan = physik.tangentialgeschwindigkeit([300.0], [400.0], [50.0])[0]
     assert np.hypot(np.hypot(vx, vy), vz)[0] == pytest.approx(v_tan)
-    # 1 km/s für 1 Mio. Jahre ≈ 1 pc
-    assert physik.PC_PRO_JAHR_PRO_KMS * 1e6 == pytest.approx(1.0227)
 
 
 def test_z_werte_ungueltige_binbreite():
@@ -165,8 +163,9 @@ def test_adql_dr4_mit_bruecke():
     assert "n.probable_match = 'True'" in abfrage
     assert "n.dr3_source_id = x.source_id" in abfrage
     assert "g.source_id = x.source_id" not in abfrage     # direkter Weg wäre falsch
-    # Cache und Ergebnisse dürfen die DR3-Dateien nicht überschreiben
-    assert konfig_dr4["abfrage"]["cache_datei"].endswith("gaia_dr4_cache.csv")
+    # Cache und Ergebnisse dürfen die DR3-Dateien nicht überschreiben (Cache: Dateiname aus der Abfrage selbst)
+    konfig_dr3 = lade_konfiguration(PROJEKT / "config.toml")
+    assert archiv.cache_schluessel(abfrage) != archiv.cache_schluessel(archiv.baue_adql_abfrage(konfig_dr3["abfrage"]))
     assert konfig_dr4["ausgabe"]["ordner"].endswith("ergebnisse_dr4")
 
 
@@ -290,13 +289,14 @@ def test_kompletter_demo_lauf(tmp_path):
         assert (ausgabe / name).is_file(), name
 
 
-def test_cache_wird_gelesen_ohne_internet(tmp_path):
+def test_cache_wird_gelesen_ohne_internet(tmp_path, konfig, monkeypatch):
     df = erzeuge_demo_daten(20, seed=5)
     df.loc[:10, "ph_qual"] = None                      # fehlende WISE-Daten simulieren
-    cache = tmp_path / "cache.csv"
-    df.to_csv(cache, index=False)
-    geladen = archiv.lade_daten({"cache_datei": str(cache)})
-    assert len(geladen) == len(df)
+    monkeypatch.setattr(archiv, "_frage_archiv_ab", lambda k: archiv.normalisiere(df))
+    archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)                 # schreibt den Cache
+    monkeypatch.setattr(archiv, "_frage_archiv_ab", lambda k: pytest.fail("Internet!"))
+    geladen, meta = archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)
+    assert meta["aus_cache"] and len(geladen) == len(df)
     assert geladen["source_id"].dtype == "int64"       # IDs dürfen nicht zu Kommazahlen werden
 
 
@@ -359,15 +359,6 @@ def test_exoplaneten_ausfall_bricht_nicht_ab(tmp_path, konfig, monkeypatch):
     monkeypatch.setattr(requests, "get", kaputt)
     planeten = archiv.lade_exoplaneten(20, konfig["exoplaneten"], tmp_path)
     assert planeten.empty and "dr3_source_id" in planeten.columns
-
-
-def test_demo_planeten_gehoeren_zu_demo_sternen():
-    from scanner.demo_daten import erzeuge_demo_planeten
-    sterne = erzeuge_demo_daten(30, seed=2)
-    planeten = archiv.ergaenze_dr3_nummer(erzeuge_demo_planeten(sterne))
-    assert len(planeten) > 0
-    assert planeten["dr3_source_id"].isin(sterne["source_id"]).all()
-    assert planeten["pl_name"].str.startswith("DEMO").all()
 
 
 def test_pipeline_wie_main(konfig):

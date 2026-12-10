@@ -17,6 +17,7 @@ Galaxis (quelle = "dr3", "dr4" oder "demo"):
   GET  /galaxis/mitbeweger/{sid}     Sterne in der Nähe mit gleicher Bewegung
   GET  /galaxis/bahn/{sid}           genaue Bahn im Milchstraßen-Potential (galpy, im Hintergrund)
   GET  /galaxis/haufen/{sid}         Sternhaufen/Bewegungsgruppen im Umkreis finden (HDBSCAN, im Hintergrund)
+  GET  /galaxis/validierung          Güte der Detektoren (Injection-Recovery, Goldstandard, Gruppensuche)
   GET  /galaxis/suche?q=…            Suche (Nummer, Objekt, Planet, SIMBAD)
   POST /galaxis/export?quelle=…      gefilterte Sterne als ZIP
 Die interaktive Dokumentation gibt es automatisch unter /docs.
@@ -25,11 +26,12 @@ Die interaktive Dokumentation gibt es automatisch unter /docs.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -37,7 +39,7 @@ from scanner import archiv, sprache
 
 from scanner.konfiguration import lade_konfiguration
 
-from .dienst import konfig_fuer_oberflaeche
+from .dienst import konfig_fuer_oberflaeche, ohne_nan
 from .galaxis import GalaxisDienst
 from .pruefliste import PruefDienst, Pruefliste, snapshot_aus_details, status_texte
 
@@ -85,13 +87,20 @@ class Anmeldung(BaseModel):
     passwort: str = Field(..., max_length=500)
 
 
+class SichereJSONAntwort(JSONResponse):
+    """Wie JSONResponse, aber NaN/±∞ werden zu null (sonst Fehler 500 statt Antwort)."""
+
+    def render(self, content) -> bytes:
+        return super().render(ohne_nan(content))
+
+
 def erstelle_app(konfig_pfad: str) -> FastAPI:
     konfig = lade_konfiguration(konfig_pfad)
     # Zugangsdaten (falls vorhanden) – die Anmeldung selbst passiert beim ersten Archivzugriff
     archiv.setze_zugangsdaten(konfig["abfrage"].get("zugangsdaten_datei"))
     archiv.setze_netz_zeitlimit(konfig["abfrage"].get("netz_zeitlimit_s"))
     galaxis = GalaxisDienst(konfig)
-    app = FastAPI(title="Gaia-Scanner", version="3.0")
+    app = FastAPI(title="Gaia-Scanner", version="3.0", default_response_class=SichereJSONAntwort)
     # Antworten komprimieren: die Sternliste schrumpft dadurch auf ~1/4
     app.add_middleware(GZipMiddleware, minimum_size=2000)
 
@@ -169,7 +178,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
 
     @app.get("/api/galaxis/stern/{source_id}/live")
     async def galaxis_live(source_id: int, quelle: str = "echt"):
-        return await run_in_threadpool(galaxis.live_json, quelle, source_id)
+        return await run_in_threadpool(pruefe, galaxis.live_json, quelle, source_id)
 
     @app.get("/api/galaxis/mitbeweger/{source_id}")
     async def galaxis_mitbeweger(source_id: int, quelle: str = "echt", radius: float | None = None, dv: float | None = None):
@@ -178,6 +187,10 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     @app.get("/api/galaxis/bahn/{source_id}")
     async def galaxis_bahn(source_id: int, quelle: str = "echt"):
         return await run_in_threadpool(pruefe, galaxis.bahn, quelle, source_id)
+
+    @app.get("/api/galaxis/validierung")
+    async def galaxis_validierung():
+        return await run_in_threadpool(galaxis.validierung)
 
     @app.get("/api/galaxis/haufen/{source_id}")
     async def galaxis_haufen(source_id: int, quelle: str = "echt", radius: float | None = None):
@@ -228,7 +241,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     @app.post("/api/kandidaten")
     async def kandidaten_hinzufuegen(neu: KandidatenNeu):
         def hinzufuegen():
-            ergebnis = {"neu": 0, "vorhanden": 0, "fehler": []}
+            ergebnis: dict[str, Any] = {"neu": 0, "vorhanden": 0, "fehler": []}
             for e in neu.eintraege:
                 try:
                     if e.quelle != "galaxis":

@@ -1,0 +1,334 @@
+"""Galaxis-Dienst, Teil Werkzeuge: Mitbeweger, Bahnen (mit Monte-Carlo-Fächer) und Gruppensuche um einen Stern.
+
+Als Mixin in GalaxisDienst eingebunden (webapp/galaxis.py). Ausgelagert nur der Übersicht wegen.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import json
+import os
+import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+import pandas as pd
+
+from scanner import archiv, physik, sprache
+from scanner.katalog import Katalog
+
+from .dienst import QUALITAET_BIT, json_wert
+from .galaxis_download import _z
+
+log = logging.getLogger(__name__)
+
+
+def _integriere_bahn_auftrag(auftrag: tuple) -> dict:
+    """Eine Fächer-Bahn (auf oberster Ebene, damit ein eigener Prozess sie ausführen kann)."""
+    return physik.integriere_bahn(*auftrag)
+
+
+class WerkzeugMixin:
+    # Was dieser Teil vom GalaxisDienst benutzt (dort angelegt) – nur für die Typprüfung angegeben
+    konfig: dict
+    g: dict
+    _sperre: threading.Lock
+    _bahn_arbeiter: ThreadPoolExecutor
+    _bahnen: dict[str, dict]
+    _haufen_arbeiter: ThreadPoolExecutor
+    _haufen: dict[str, dict]
+    _quelle: Callable[[str], str]
+    katalog: Callable[[str], Katalog]
+    objekte: Callable[[], dict]
+
+    def mitbeweger(self, quelle: str, source_id: int, radius_pc: float | None, max_dv: float | None) -> dict:
+        """Sterne in der Nähe mit (fast) gleicher Geschwindigkeit wie der gewählte Stern."""
+        k = self.konfig["mitbeweger"]
+        radius = float(radius_pc if radius_pc is not None else k["radius_pc"])
+        dv = float(max_dv if max_dv is not None else k["max_dv_kms"])
+        if not 0 < radius <= float(k["max_radius_pc"]) or not 0 < dv <= float(k["max_dv_grenze"]):
+            raise ValueError(sprache.text(_z(f"Umkreis bis {k['max_radius_pc']:g} pc, Unterschied bis {k['max_dv_grenze']:g} km/s.",
+                                             f"Radius up to {k['max_radius_pc']:g} pc, difference up to {k['max_dv_grenze']:g} km/s.")))
+        katalog = self.katalog(quelle)
+        ref = katalog.stern(source_id)
+        if ref is None:
+            raise KeyError(source_id)
+        if not np.isfinite(np.array([ref["vx"], ref["vy"], ref["vz"]], float)).all():
+            raise ValueError(sprache.text(_z("Für diesen Stern ist keine Eigenbewegung bekannt.", "No proper motion is known for this star.")))
+        mitte = (float(ref["x"]), float(ref["y"]), float(ref["z"]))
+        nah = katalog.umgebung(*mitte, radius, ohne_bits=QUALITAET_BIT)     # Fehlmessungen zählen nicht
+        nah = nah[nah["source_id"] != int(source_id)].reset_index(drop=True)
+        v_ref = np.array([ref["vx"], ref["vy"], ref["vz"]], float)
+        rv = ref.get("radial_velocity")
+        ref_rv = rv is not None and not pd.isna(rv)
+        pos, vel = nah[["x", "y", "z"]].to_numpy(float), nah[["vx", "vy", "vz"]].to_numpy(float)
+        bekannt = np.isfinite(vel).all(axis=1)
+        pos, vel, nah = pos[bekannt], vel[bekannt], nah[bekannt].reset_index(drop=True)
+        if len(nah):
+            abstand_v, sicher = physik.geschwindigkeitsabstand(pos, vel, nah["rv_bekannt"].to_numpy(bool), v_ref, ref_rv)
+            zufall = physik.zufalls_mitbeweger(pos, vel, nah["rv_bekannt"].to_numpy(bool), v_ref, ref_rv, dv)
+        else:
+            abstand_v, sicher, zufall = np.array([]), np.array([], bool), 0.0
+        # Gebunden-Prüfung für ALLE Nachbarn: Ein gebundener Partner bewegt sich per Definition mit, auch
+        # wenn seine Bahnbewegung (bei engen Paaren einige km/s) über der Tempo-Grenze für Haufen liegt
+        alle_bindung = self._bindung(ref, nah) if len(nah) else None
+        gebunden_alle = alle_bindung["gebunden"] if alle_bindung else np.zeros(len(nah), bool)
+        passt = np.flatnonzero((abstand_v <= dv) | gebunden_alle)
+        bindung = {s: w[passt] for s, w in alle_bindung.items()} if alle_bindung and len(passt) else None
+        entfernung = np.linalg.norm(pos[passt] - np.array(mitte), axis=1) if len(passt) else np.array([])
+        reihenfolge = np.argsort(entfernung)[: int(k["max_treffer"])]
+        treffer = [{"source_id": str(int(nah["source_id"].iloc[passt[j]])),
+                    "x": float(pos[passt[j], 0]), "y": float(pos[passt[j], 1]), "z": float(pos[passt[j], 2]),
+                    "abstand_pc": round(float(entfernung[j]), 3), "dv_kms": round(float(abstand_v[passt[j]]), 2),
+                    "sicher": bool(sicher[passt[j]]),
+                    **({"gebunden": bool(bindung["gebunden"][j]), "s_pc": round(float(bindung["s_pc"][j]), 4),
+                        "dv_quer_kms": round(float(bindung["dv_quer_kms"][j]), 3),
+                        "v_flucht_kms": round(float(bindung["v_flucht_kms"][j]), 3)} if bindung else {})}
+                   for j in reihenfolge]
+        # Messfehler: Wie sicher ist jeder Treffer? (Monte-Carlo, physik.mitbewegung_wahrscheinlichkeit)
+        n_mc = int(k.get("monte_carlo", 0))
+        mit_fehlern = False
+        if n_mc and treffer:
+            auswahl = nah.iloc[[passt[j] for j in reihenfolge]].reset_index(drop=True)
+            w_n, w_r = self._mc_werte(auswahl), self._mc_werte(pd.DataFrame([ref]))
+            mit_fehlern = bool(np.isfinite(w_r["pmra_error"]).all())
+            if mit_fehlern:
+                w_r1 = {s: v[0] for s, v in w_r.items()}
+                p = physik.mitbewegung_wahrscheinlichkeit(w_r1, w_n, dv, n_mc)
+                masse_ref = float(self._masse(ref["abs_g"], ref["bp_rp"]))
+                p_bindung = physik.bindung_wahrscheinlichkeit(
+                    w_r1, w_n, masse_ref, self._masse(auswahl["abs_g"].to_numpy(float), auswahl["bp_rp"].to_numpy(float)), n_mc)
+                for t, pw, pb, fehler_da in zip(treffer, p, p_bindung, w_n["fehler_bekannt"]):
+                    if fehler_da:
+                        t["wahrscheinlichkeit"] = round(float(pw), 3)
+                        t["p_gebunden"] = round(float(pb), 3)
+        hinweis = None
+        if int(ref.get("flags") or 0) & QUALITAET_BIT:
+            hinweis = sprache.text(_z("Achtung: Die Messung des gewählten Sterns gilt als unzuverlässig.",
+                                      "Caution: the measurement of the selected star is considered unreliable."))
+        elif not ref_rv:
+            hinweis = sprache.text(_z("Dem gewählten Stern fehlt die Radialgeschwindigkeit – alle Treffer sind nur Kandidaten.",
+                                      "The selected star has no radial velocity – all hits are only candidates."))
+        return {"anzahl": int(len(passt)), "geprueft": int(len(nah)), "zufall_erwartet": round(zufall, 1),
+                "gebunden": int(bindung["gebunden"].sum()) if bindung else 0,
+                "masse_sonnen": round(float(self._masse(ref["abs_g"], ref["bp_rp"])), 2),
+                "radius_pc": radius, "max_dv_kms": dv, "treffer": treffer, "hinweis": hinweis,
+                "monte_carlo": n_mc if mit_fehlern else 0,
+                "wahrscheinlich": sum(1 for t in treffer if float(t.get("wahrscheinlichkeit") or 0) >= 0.9)}  # type: ignore[arg-type,misc]
+
+    @staticmethod
+    def _mc_werte(df: pd.DataFrame) -> dict:
+        """Tabelle -> Spalten-Arrays für physik.ziehe_messwerte (+ Blickrichtung aus x, y, z, rv_bekannt)."""
+        spalten = ("ra", "dec", "parallax", "parallax_error", "parallaxe_nullpunkt", "pmra", "pmdec", "pmra_error",
+                   "pmdec_error", "pmra_pmdec_corr", "parallax_pmra_corr", "parallax_pmdec_corr", "radial_velocity",
+                   "rv_fehler", "distanz_pc", "distanz_lo", "distanz_hi")
+        w = {s: pd.to_numeric(df[s], errors="coerce").to_numpy(float) if s in df else np.full(len(df), np.nan) for s in spalten}
+        w["parallaxe_nullpunkt"] = np.nan_to_num(w["parallaxe_nullpunkt"])
+        w["distanz_quelle"] = df["distanz_quelle"].astype(str).to_numpy() if "distanz_quelle" in df else np.full(len(df), "parallaxe")
+        pos = df[["x", "y", "z"]].to_numpy(float)
+        w["richtung"] = pos / np.maximum(np.linalg.norm(pos, axis=1, keepdims=True), 1e-12)
+        w["rv_bekannt"] = np.isfinite(w["radial_velocity"])
+        w["fehler_bekannt"] = np.isfinite(w["pmra_error"]) & np.isfinite(w["pmdec_error"])
+        return w
+
+    # ---------------------------------------------------------------- Bahn eines Sterns (galpy)
+    def bahn(self, quelle: str, source_id: int) -> dict:
+        """Genaue Bahn im Milchstraßen-Potential. Erster Aufruf startet die Rechnung im Hintergrund
+        ({"status": "rechnet"}); danach kommt das Ergebnis aus dem Zwischenspeicher."""
+        quelle = self._quelle(quelle)
+        zeile = self.katalog(quelle).stern(source_id)
+        if zeile is None:
+            raise KeyError(source_id)
+        werte = {k: json_wert(zeile.get(k)) for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec", "radial_velocity",
+                                                      "vx", "vy", "vz", "flags", "x", "y", "z",
+                                                      # Messfehler für den Bahnfächer (Monte-Carlo)
+                                                      "parallax", "parallax_error", "parallaxe_nullpunkt", "pmra_error",
+                                                      "pmdec_error", "pmra_pmdec_corr", "parallax_pmra_corr",
+                                                      "parallax_pmdec_corr", "rv_fehler", "distanz_lo", "distanz_hi",
+                                                      "distanz_quelle")}
+        if any(werte[k] is None for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec")):
+            raise ValueError(sprache.text(_z("Für diesen Stern fehlen Entfernung oder Eigenbewegung – keine Bahn möglich.",
+                                             "Distance or proper motion missing for this star – no orbit possible.")))
+        kb = self.konfig["bahnen"]
+        einstellung = {"potential": kb["potential"], "zeitraum_myr": float(kb["zeitraum_myr"]),
+                       "schritte": int(kb["schritte"]), "sonne_pekuliar_kms": list(self.konfig["geschwindigkeit"]["sonne_pekuliar_kms"]),
+                       "z_sonne_pc": float(self.g["z_sonne_pc"]),
+                       "monte_carlo": int(kb.get("monte_carlo", 0) if physik.galpy_mit_c() else kb.get("monte_carlo_ohne_c", 0)),
+                       "monte_carlo_schritte": int(kb.get("monte_carlo_schritte", 201)),
+                       "monte_carlo_anzeige": int(kb.get("monte_carlo_anzeige", 50))}
+        schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "s": int(source_id), "w": werte, "e": einstellung},
+                                                         sort_keys=True, default=str))
+        datei = self.katalog(quelle).ordner / "bahnen" / f"{schluessel}.json"
+        with self._sperre:
+            stand = self._bahnen.get(schluessel)
+            if stand is None and datei.is_file():
+                stand = self._bahnen[schluessel] = json.loads(datei.read_text(encoding="utf-8"))
+            if stand is None:
+                stand = self._bahnen[schluessel] = {"status": "rechnet", "c_teil": physik.galpy_mit_c()}
+                self._bahn_arbeiter.submit(contextvars.copy_context().run, self._rechne_bahn, schluessel, datei, werte, einstellung)
+        return {**stand, "population": self._population(werte)}
+
+    def _rechne_bahn(self, schluessel: str, datei: Path, w: dict, e: dict) -> None:
+        start = time.time()
+        try:
+            b = physik.integriere_bahn(w["ra"], w["dec"], w["distanz_pc"], w["pmra"], w["pmdec"], w["radial_velocity"],
+                                       e["zeitraum_myr"], e["schritte"], e["potential"], e["sonne_pekuliar_kms"], e["z_sonne_pc"])
+            ergebnis = {"status": "fertig", "rechenzeit_s": round(time.time() - start, 1),
+                        "punkte": [[round(float(t), 3), round(float(x), 2), round(float(y), 2), round(float(z), 2)]
+                                   for t, x, y, z in zip(b["t_myr"], b["x"], b["y"], b["z"])],
+                        **{k: json_wert(v) for k, v in b.items() if k not in ("t_myr", "x", "y", "z")}}
+        except Exception as fehler:                   # noqa: BLE001
+            log.exception("Bahnberechnung fehlgeschlagen")
+            with self._sperre:
+                self._bahnen[schluessel] = {"status": "fehler", "meldung": str(fehler)}
+            return
+        fehler_da = w.get("pmra_error") is not None and w.get("pmdec_error") is not None
+        if e.get("monte_carlo") and fehler_da:
+            ergebnis["faecher_status"] = "rechnet"           # Hauptbahn schon zeigen, Fächer folgt
+        with self._sperre:
+            self._bahnen[schluessel] = ergebnis
+        if ergebnis.get("faecher_status"):
+            try:
+                ergebnis = {**ergebnis, **self._bahn_faecher(w, e), "faecher_status": "fertig"}
+            except Exception as fehler:               # noqa: BLE001 – die Hauptbahn bleibt gültig
+                log.exception("Bahnfächer fehlgeschlagen")
+                ergebnis = {**ergebnis, "faecher_status": "fehler", "faecher_meldung": str(fehler)}
+        datei.parent.mkdir(parents=True, exist_ok=True)
+        datei.write_text(json.dumps(ergebnis), encoding="utf-8")
+        with self._sperre:
+            self._bahnen[schluessel] = ergebnis
+
+    def _bahn_faecher(self, w: dict, e: dict) -> dict:
+        """Messfehler -> mehrere mögliche Bahnen (Monte-Carlo). Spannweite (16./50./84. Perzentil, entspricht ±1σ)
+        aus ALLEN Ziehungen; für die Karte nur die ersten monte_carlo_anzeige Bahnen (Antwortgröße)."""
+        start = time.time()
+        z = physik.ziehe_messwerte({k: np.atleast_1d(np.nan if v is None else v) for k, v in w.items()},
+                                   int(e["monte_carlo"]), seed=0)
+        kennzahlen: dict[str, list[float]] = {k: [] for k in ("rperi_kpc", "rapo_kpc", "zmax_kpc", "exzentrizitaet")}
+        faecher = []
+        auftraege = [(w["ra"], w["dec"], float(z["d_pc"][0, j]), float(z["pmra"][0, j]), float(z["pmdec"][0, j]),
+                      float(z["rv"][0, j]), e["zeitraum_myr"], e["monte_carlo_schritte"], e["potential"],
+                      e["sonne_pekuliar_kms"], e["z_sonne_pc"])
+                     for j in range(int(e["monte_carlo"])) if np.isfinite(z["d_pc"][0, j])]
+        # Ohne galpys C-Teil dauert jede Bahn ~20 s -> auf mehrere Prozessorkerne verteilen (eigene Prozesse,
+        # weil Python-Threads hier nicht gleichzeitig rechnen). Mit C-Teil lohnt sich das nicht.
+        kerne = max(1, min(len(auftraege), (os.cpu_count() or 2) - 1))
+        if kerne > 1 and not physik.galpy_mit_c():
+            from concurrent.futures import ProcessPoolExecutor
+            with ProcessPoolExecutor(max_workers=kerne) as pool:
+                bahnen = list(pool.map(_integriere_bahn_auftrag, auftraege))
+        else:
+            bahnen = [_integriere_bahn_auftrag(a) for a in auftraege]
+        anzeige = int(e.get("monte_carlo_anzeige", 50))
+        for nr, b in enumerate(bahnen):
+            for k in kennzahlen:
+                kennzahlen[k].append(float(b[k]))
+            if nr < anzeige:
+                faecher.append([[round(float(x), 1), round(float(y), 1), round(float(zz), 1)] for x, y, zz in zip(b["x"], b["y"], b["z"])])
+        streuung = {k: [round(float(p), 4) for p in np.percentile(v, [16, 50, 84])] for k, v in kennzahlen.items() if v}
+        return {"streuung": streuung, "faecher": faecher, "monte_carlo": len(bahnen),
+                "faecher_zeit_s": round(time.time() - start, 1)}
+
+    # ---------------------------------------------------------------- Gruppen finden (HDBSCAN)
+    def haufen(self, quelle: str, source_id: int, radius_pc: float | None) -> dict:
+        """Sternhaufen/Bewegungsgruppen im Umkreis eines Sterns. Wie bei den Bahnen: Der erste Aufruf
+        startet die Rechnung im Hintergrund ({"status": "rechnet"}), danach kommt das gespeicherte Ergebnis."""
+        k = self.konfig["haufen"]
+        radius = float(radius_pc if radius_pc is not None else k["radius_pc"])
+        if not 0 < radius <= float(k["max_radius_pc"]):
+            raise ValueError(sprache.text(_z(f"Umkreis bis {k['max_radius_pc']:g} pc.", f"Radius up to {k['max_radius_pc']:g} pc.")))
+        quelle = self._quelle(quelle)
+        katalog = self.katalog(quelle)
+        ref = katalog.stern(source_id)
+        if ref is None:
+            raise KeyError(source_id)
+        mitte = [round(float(ref[a]), 2) for a in ("x", "y", "z")]
+        einstellung = {s: k[s] for s in ("max_sterne", "min_parallaxe_snr", "skala_ort_pc", "skala_tempo_kms", "min_groesse",
+                                         "min_dichte", "max_anteil_gruppe", "mitglied_max_abw_kms", "mitglied_radius_faktor",
+                                         "min_kontrast", "max_ausdehnung_anteil", "abgleich_faktor", "abgleich_dv_kms")}
+        # Der Sternbestand gehört zum Schlüssel: Nach neuen Kacheln wird neu gesucht
+        bestand = katalog.statistik()["sterne"]
+        schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "m": mitte, "r": radius, "e": einstellung, "n": bestand},
+                                                         sort_keys=True))
+        datei = katalog.ordner / "haufen" / f"{schluessel}.json"
+        with self._sperre:
+            stand = self._haufen.get(schluessel)
+            if stand is None and datei.is_file():
+                stand = self._haufen[schluessel] = json.loads(datei.read_text(encoding="utf-8"))
+            if stand is None:
+                stand = self._haufen[schluessel] = {"status": "rechnet"}
+                self._haufen_arbeiter.submit(contextvars.copy_context().run, self._rechne_haufen, schluessel, datei,
+                                             quelle, mitte, radius, einstellung)
+        return stand
+
+    def _rechne_haufen(self, schluessel: str, datei: Path, quelle: str, mitte: list[float], radius: float, e: dict) -> None:
+        from scanner import haufen
+
+        start = time.time()
+        try:
+            mx, my, mz = mitte
+            nah = self.katalog(quelle).umgebung(mx, my, mz, radius, ohne_bits=QUALITAET_BIT)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                snr = nah["parallax"].to_numpy(float) / nah["parallax_error"].to_numpy(float)
+            nah = nah[(snr >= float(e["min_parallaxe_snr"])) & np.isfinite(nah[["vx", "vy", "vz"]].to_numpy(float)).all(axis=1)]
+            pos = nah[["x", "y", "z"]].to_numpy(float)
+            abstand = np.linalg.norm(pos - np.array(mitte), axis=1)
+            radius_effektiv = radius
+            if len(nah) > int(e["max_sterne"]):
+                # Zu viele: die nächsten max_sterne behalten (kleinerer Umkreis, aber vollständig)
+                auswahl = np.argsort(abstand)[: int(e["max_sterne"])]
+                radius_effektiv = float(abstand[auswahl[-1]])
+                nah, pos = nah.iloc[np.sort(auswahl)].reset_index(drop=True), pos[np.sort(auswahl)]
+            ergebnis = haufen.finde_gruppen(pos, nah[["vx", "vy", "vz"]].to_numpy(float), nah["rv_bekannt"].to_numpy(bool), e)
+            bekannte = haufen.bekannte_aus_objekten(self.objekte()["objekte"])
+            # Gezeigt werden nur signifikante Gruppen (CST nach Hunt & Reffert 2021); die übrigen Kandidaten werden nur gezählt
+            gruppen = haufen.vergleiche_mit_bekannten([g for g in ergebnis["gruppen"] if g["kompakt"]], bekannte,
+                                                      e["abgleich_faktor"], e["abgleich_dv_kms"])
+            ids = nah["source_id"].to_numpy(np.int64)
+            for g in gruppen:
+                g["mitglieder"] = [str(int(i)) for i in ids[ergebnis["labels"] == g["nr"]]]
+                for s in ("entfernung_pc", "r50_pc", "streuung_kms", "erwartet", "kontrast", "cst_sigma",
+                          "bekannt_abstand_pc", "bekannt_dv_kms"):
+                    if g.get(s) is not None:          # NaN wäre kein gültiges JSON für den Browser -> None
+                        g[s] = round(float(g[s]), 3) if np.isfinite(float(g[s])) else None
+                for s in ("mitte", "v_quer", "v_raum"):
+                    if g.get(s) is not None:
+                        g[s] = [round(w, 2) for w in g[s]]
+            stand = {"status": "fertig", "rechenzeit_s": round(time.time() - start, 1), "geprueft": int(len(nah)),
+                     "radius_pc": radius, "radius_effektiv_pc": round(radius_effektiv, 2), "mitte": mitte,
+                     "zufall_gruppen": ergebnis["zufall_gruppen"], "gruppen": gruppen,
+                     "verworfen": len(ergebnis["gruppen"]) - len(gruppen),
+                     "bekannte_im_katalog": int(len(bekannte)), "einstellung": e}
+            datei.parent.mkdir(parents=True, exist_ok=True)
+            datei.write_text(json.dumps(stand), encoding="utf-8")
+        except Exception as fehler:                   # noqa: BLE001
+            log.exception("Gruppensuche fehlgeschlagen")
+            stand = {"status": "fehler", "meldung": str(fehler)}
+        with self._sperre:
+            self._haufen[schluessel] = stand
+
+    def _population(self, w: dict) -> dict | None:
+        """Dünne/dicke Scheibe/Halo nach Bensby et al. (2014) – nur mit voller 3D-Geschwindigkeit."""
+        if w.get("radial_velocity") is None or any(w.get(k) is None for k in ("vx", "vy", "vz")):
+            return None
+        u_, v_, w_ = physik.geschwindigkeit_lsr(w["vx"], w["vy"], w["vz"], self.konfig["geschwindigkeit"]["sonne_pekuliar_kms"])
+        p = physik.populations_wahrscheinlichkeit(u_, v_, w_)
+        return {"wahrscheinlichkeit": {n: round(float(v), 4) for n, v in p.items()},
+                "v_lsr_kms": [round(float(u_), 1), round(float(v_), 1), round(float(w_), 1)]}
+
+    def _masse(self, abs_g, bp_rp):
+        hr = self.konfig["hr_diagramm"]
+        return physik.masse_aus_helligkeit(abs_g, bp_rp, hr["wd_steigung"], hr["wd_achsenabschnitt"])
+
+    def _bindung(self, ref: dict, nachbarn: pd.DataFrame) -> dict | None:
+        """Gravitativ gebunden? (physik.gebunden_pruefung) – None, wenn Messwerte fehlen."""
+        noetig = ("ra", "dec", "pmra", "pmdec", "parallax", "parallax_error", "distanz_pc")
+        if any(ref.get(s) is None or pd.isna(ref.get(s)) for s in noetig):
+            return None
+        spalten = {s: nachbarn[s].to_numpy(float) for s in ("ra", "dec", "pmra", "pmdec", "parallax", "parallax_error")}
+        return physik.gebunden_pruefung(ref, spalten, float(self._masse(ref.get("abs_g"), ref.get("bp_rp"))),
+                                        self._masse(nachbarn["abs_g"].to_numpy(float), nachbarn["bp_rp"].to_numpy(float)))

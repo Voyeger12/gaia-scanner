@@ -249,3 +249,24 @@ def test_gespeicherte_pruefung_wechselt_die_sprache(k):
     assert "Unexplained" in en["urteil"]["titel"] and isinstance(en["urteil"]["gruende"][0], str)
     alt = {"checks": [{"id": "x", "titel": "Alt", "art": "info", "stufe": "ok", "text": "nur deutsch"}], "urteil": None}
     assert pruefung.lokalisiere(alt)["checks"][0]["text"] == "nur deutsch"      # ältere Einträge bleiben lesbar
+
+
+def test_pruefliste_schliesst_ihre_verbindungen(tmp_path, monkeypatch):
+    """Jede Verbindung zur Datenbank wird nach dem Vorgang geschlossen (sonst bleibt die Datei unter Windows belegt)."""
+    import sqlite3
+    from webapp.pruefliste import Pruefliste
+    offen = []
+    echt = sqlite3.connect
+
+    def merken(*a, **kw):
+        db = echt(*a, **kw)
+        offen.append(db)
+        return db
+    monkeypatch.setattr(sqlite3, "connect", merken)
+    liste = Pruefliste(tmp_path / "liste.db")
+    liste.hinzufuegen({"source_id": "1", "werte": {}})
+    liste.aendere("1", status="artefakt", notiz="x")
+    assert liste.hole("1")["status"] == "artefakt"
+    for db in offen:                                   # geschlossene Verbindung -> jede Abfrage scheitert
+        with pytest.raises(sqlite3.ProgrammingError):
+            db.execute("SELECT 1")

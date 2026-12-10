@@ -30,7 +30,7 @@ import pandas as pd
 from . import detektoren, physik
 from .physik import KMS_PRO_AE_PRO_JAHR
 
-STANDARD_STAERKEN = {
+STANDARD_STAERKEN: dict[str, list[float]] = {
     "infrarot": [0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5],
     "unsichtbare_begleiter": [1.2, 1.4, 1.6, 2.0, 3.0],
     "schnelllaeufer": [50, 100, 150, 200, 300, 400],
@@ -49,7 +49,10 @@ def geeignet(roh: pd.DataFrame, art: str, konfig: dict) -> np.ndarray:
         return (np.isfinite(roh["pmra"].to_numpy(float)) & np.isfinite(roh["distanz_pc"].to_numpy(float))
                 & (roh["distanz_pc"].to_numpy(float) > 0))
     if art == "hr_sonderlinge":
-        return np.isfinite(roh["phot_g_mean_mag"].to_numpy(float)) & np.isfinite(roh["bp_rp"].to_numpy(float))
+        # nur Sterne, die der Detektor überhaupt bewertet (saubere Stichprobe nach Babusiaux et al. 2018)
+        sauber, _ = detektoren.hr_sauber(roh, konfig["hr_diagramm"])
+        return (np.isfinite(roh["phot_g_mean_mag"].to_numpy(float)) & np.isfinite(roh["bp_rp"].to_numpy(float))
+                & sauber.to_numpy())
     # Unsichtbarer Begleiter: Ein dunkler Begleiter verändert die Helligkeit nicht -> nur in Sterne einbauen,
     # die nicht schon über der Hauptreihe stehen (dort meldet der Detektor bewusst nichts, siehe [ruwe])
     grenze = float(konfig["ruwe"].get("heller_begleiter_mag") or 0)
@@ -57,7 +60,8 @@ def geeignet(roh: pd.DataFrame, art: str, konfig: dict) -> np.ndarray:
     if grenze:
         hell = (roh["abs_g"] if "abs_g" in roh.columns
                 else physik.absolute_helligkeit(roh["phot_g_mean_mag"], 1000.0 / roh["distanz_pc"].to_numpy(float)))
-        ok &= ~(physik.hoehe_ueber_hauptreihe(roh["bp_rp"], hell) < -grenze)
+        hoehe = physik.hoehe_ueber_hauptreihe(roh["bp_rp"], hell)
+        ok &= np.isfinite(hoehe) & ~(hoehe < -grenze)        # wie der Detektor: Lage zur Hauptreihe muss bekannt sein
     return ok
 
 
@@ -104,8 +108,10 @@ def vermesse(roh: pd.DataFrame, konfig: dict, art: str, staerken=None, anzahl: i
     ids = roh["source_id"].to_numpy(np.int64)
     kandidaten = np.flatnonzero(geeignet(roh, art, konfig) & ~np.isin(ids, list(vorher)))
     rng = np.random.default_rng(seed)
-    stufen, einzeln = [], []
-    for j, staerke in enumerate(staerken or STANDARD_STAERKEN[art]):
+    stufen: list[dict] = []
+    einzeln: list[pd.DataFrame] = []
+    stufen_liste = list(staerken or STANDARD_STAERKEN[art])
+    for j, staerke in enumerate(stufen_liste):
         ziele = rng.choice(kandidaten, size=min(anzahl, len(kandidaten)), replace=False)
         nachher = _treffer(schleuse_ein(roh, art, staerke, ziele, seed + j), art, konfig, nullpunkt_mas)
         gefunden = np.isin(ids[ziele], list(nachher))
@@ -116,12 +122,119 @@ def vermesse(roh: pd.DataFrame, konfig: dict, art: str, staerken=None, anzahl: i
             "stufen": stufen, "einzeln": pd.concat(einzeln, ignore_index=True) if einzeln else pd.DataFrame()}
 
 
+# C5: feste Stärke je Detektor für die Empfindlichkeitskarte ("typischer" Fall knapp über der Schwelle)
+KARTEN_STAERKE = {"infrarot": 0.5, "unsichtbare_begleiter": 2.0, "schnelllaeufer": 250.0, "hr_sonderlinge": 2.0}
+ENTFERNUNG_BINS = [0, 25, 50, 100, 150, 200, 250]
+FARB_BINS = [-0.5, 0.8, 1.5, 2.2, 3.0, 5.0]        # ~ A/F · G/K · frühe M · späte M · sehr rot
+FARB_NAMEN = ["heiß (A/F)", "sonnenähnlich (G/K)", "frühe M-Zwerge", "späte M-Zwerge", "sehr rot"]
+
+
+def empfindlichkeitskarte(roh: pd.DataFrame, konfig: dict, art: str, staerke: float | None = None, anzahl: int = 3000,
+                          nullpunkt_mas: float = 0.0, seed: int = 0) -> dict:
+    """Wo kann ein Detektor etwas sehen? Wiederfindungsquote bei fester Stärke je Entfernung × Farbe.
+    Rückgabe: {"art", "staerke", "zeilen": Entfernungsbereiche, "spalten": Farbbereiche, "quote": [[...]], "anzahl": [[...]]}"""
+    staerke = KARTEN_STAERKE[art] if staerke is None else staerke
+    roh = roh.reset_index(drop=True)
+    e = vermesse(roh, konfig, art, [staerke], anzahl, seed, nullpunkt_mas)
+    t = e["einzeln"]
+    zeilen = t["zeile"].to_numpy()
+    tab = pd.DataFrame({"gefunden": t["gefunden"].to_numpy(),
+                        "d": pd.cut(roh["distanz_pc"].to_numpy(float)[zeilen], ENTFERNUNG_BINS),
+                        "f": pd.cut(roh["bp_rp"].to_numpy(float)[zeilen], FARB_BINS, labels=FARB_NAMEN)})
+    quote = tab.pivot_table(index="d", columns="f", values="gefunden", aggfunc="mean", observed=False)
+    n = tab.pivot_table(index="d", columns="f", values="gefunden", aggfunc="size", observed=False)
+    def liste(df):
+        return [[None if pd.isna(v) else round(float(v), 3) for v in zeile] for zeile in df.to_numpy()]
+    return {"art": art, "staerke": staerke, "zeilen": [str(i) for i in quote.index], "spalten": [str(c) for c in quote.columns],
+            "quote": liste(quote), "anzahl": liste(n), "gesamt": e["stufen"][0]["quote"] if e["stufen"] else None}
+
+
 def schwelle_50(stufen: list[dict]) -> float | None:
     """Stärke, ab der die Hälfte der Testfälle gefunden wird (linear interpoliert), None = nie erreicht."""
     for a, b in zip(stufen, stufen[1:]):
         if a["quote"] < 0.5 <= b["quote"]:
             return a["staerke"] + (0.5 - a["quote"]) / (b["quote"] - a["quote"]) * (b["staerke"] - a["staerke"])
     return stufen[0]["staerke"] if stufen and stufen[0]["quote"] >= 0.5 else None
+
+
+def _treffer_aus_flags(kat) -> tuple[set[int], dict[str, set[int]]]:
+    """Alle Nummern im Katalog und je Detektor die gemeldeten (aus der letzten Auswertung, flags.parquet)."""
+    ids = set(kat._df("SELECT dr3_source_id FROM sterne")["dr3_source_id"].astype("int64"))
+    flags = kat._df("SELECT dr3_source_id, flags FROM sterne WHERE flags > 0")
+    bits = {"infrarot_ueberschuss": 1, "unsichtbare_begleiter": 2, "schnelllaeufer": 4, "hr_sonderlinge": 8}
+    return ids, {n: set(flags.loc[(flags["flags"] & b) > 0, "dr3_source_id"].astype("int64")) for n, b in bits.items()}
+
+
+def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
+    """Bekannte Objekte (goldstandard.toml) + Gaia-Bahnlösungen gegen die aktuellen Detektor-Treffer."""
+    from . import archiv, goldstandard
+
+    objekte = goldstandard.lade_liste(pfad)
+    namen = json.loads(cache.read_text(encoding="utf-8")) if cache.is_file() else {}
+    for o in objekte:
+        if o["name"] not in namen:
+            try:
+                info = archiv.frage_sesame(o["name"], konfig["simbad"]) or {}
+                namen[o["name"]] = info.get("dr3_source_id")
+            except Exception as fehler:                     # noqa: BLE001 – ein Name darf ausfallen
+                print(f"   SIMBAD: {o['name']}: {fehler}")
+                namen[o["name"]] = None
+        o["dr3"] = namen[o["name"]]
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(namen, indent=2, ensure_ascii=False), encoding="utf-8")
+    ids, treffer = _treffer_aus_flags(kat)
+    tabelle = goldstandard.bewerte(objekte, ids, treffer)
+    # Gegenprobe RUWE: Gaias astrometrische Bahnlösungen in der Sonnenumgebung
+    nss = archiv.lade_nss_bahnen(konfig["abfrage"], 1000.0 / 250.0)
+    roh = kat.daten_fuer_detektoren()
+    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)))
+    h = physik.hoehe_ueber_hauptreihe(d["bp_rp0"], d["abs_g0"], d["ist_weisser_zwerg"])
+    hoehe = dict(zip(d["dr3_source_id"].astype("int64"), h))
+    bahn = goldstandard.bahn_gegenprobe(pd.to_numeric(nss["source_id"]).astype("int64"), ids,
+                                        treffer["unsichtbare_begleiter"], hoehe,
+                                        float(konfig["ruwe"].get("heller_begleiter_mag") or 0))
+    return {"objekte": tabelle.to_dict(orient="records"), "zusammenfassung": goldstandard.zusammenfassung(tabelle),
+            "bahnloesungen": bahn}
+
+
+def gruppensuche_pruefen(konfig: dict, kat, haufen_tabelle: pd.DataFrame, max_distanz_pc: float = 250.0) -> dict:
+    """B4: Für jeden bekannten Haufen (Hunt & Reffert 2023) bis max_distanz_pc die Gruppensuche um seine Mitte
+    laufen lassen – wird er wiedergefunden? Aufgeschlüsselt nach Entfernung und Mitgliederzahl."""
+    from . import haufen
+
+    h = konfig["haufen"]
+    bekannte = haufen.bekannte_aus_objekten(haufen_tabelle.to_dict(orient="records"))
+    ziele = haufen_tabelle[haufen_tabelle["distanz_pc"] <= max_distanz_pc]
+    zeilen = []
+    for o in ziele.itertuples():
+        r50 = (o.extra or {}).get("r50pc") if isinstance(o.extra, dict) else None
+        radius = float(min(max(20.0, 6 * (r50 or 3.0)), h["max_radius_pc"]))
+        nah = kat.umgebung(o.x, o.y, o.z, radius, ohne_bits=16)
+        nah = nah[(nah["parallax"] / nah["parallax_error"]) >= h["min_parallaxe_snr"]].reset_index(drop=True)
+        if len(nah) > h["max_sterne"]:
+            abst = np.linalg.norm(nah[["x", "y", "z"]].to_numpy(float) - np.array([o.x, o.y, o.z]), axis=1)
+            nah = nah.iloc[np.sort(np.argsort(abst)[: int(h["max_sterne"])])].reset_index(drop=True)
+        e = haufen.finde_gruppen(nah[["x", "y", "z"]].to_numpy(float), nah[["vx", "vy", "vz"]].to_numpy(float),
+                                 nah["rv_bekannt"].to_numpy(bool), h, kontrolle=False)
+        # Gefunden, wenn eine signifikante Gruppe zu DIESEM Haufen passt. Direkt gegen ihn abgleichen, nicht über
+        # „nächster aller bekannten“: Überlappen Katalogeinträge (häufig bei großen HSC/CWNU-Gruppen), bekäme sonst
+        # ein Nachbareintrag die Gruppe, und der richtig gefundene Haufen zählte als verfehlt.
+        ziel = bekannte[bekannte["name"] == o.name]
+        gruppen = haufen.vergleiche_mit_bekannten([g for g in e["gruppen"] if g["kompakt"]], ziel,
+                                                  h["abgleich_faktor"], h["abgleich_dv_kms"])
+        n_hr = (o.extra or {}).get("N") if isinstance(o.extra, dict) else None
+        zeilen.append({"name": o.name, "distanz_pc": float(o.distanz_pc), "n_katalog": n_hr, "sterne_im_umkreis": int(len(nah)),
+                       "gefunden": any(g["bekannt"] == o.name for g in gruppen)})
+    df = pd.DataFrame(zeilen)
+    if df.empty:
+        return {"haufen": 0}
+    nach_entfernung = df.groupby(pd.cut(df["distanz_pc"], [0, 50, 100, 150, 200, 250]), observed=True)["gefunden"].agg(["size", "mean"])
+    nach_groesse = df.groupby(pd.cut(pd.to_numeric(df["n_katalog"], errors="coerce"), [0, 20, 50, 100, 300, 1e6]),
+                              observed=True)["gefunden"].agg(["size", "mean"])
+    return {"haufen": int(len(df)), "gefunden": int(df["gefunden"].sum()),
+            "nach_entfernung_pc": {str(k): {"anzahl": int(v["size"]), "quote": float(v["mean"])} for k, v in nach_entfernung.iterrows()},
+            "nach_mitgliederzahl": {str(k): {"anzahl": int(v["size"]), "quote": float(v["mean"])} for k, v in nach_groesse.iterrows()},
+            "einzeln": df.to_dict(orient="records")}
 
 
 def main() -> None:
@@ -135,14 +248,37 @@ def main() -> None:
     p.add_argument("--anzahl", type=int, default=500, help="Testfälle je Stärke")
     p.add_argument("--arten", nargs="*", default=list(STANDARD_STAERKEN))
     p.add_argument("--ziel", default="daten/validierung.json")
+    p.add_argument("--goldstandard", action="store_true", help="bekannte Objekte + Gaia-Bahnlösungen prüfen (Internet)")
+    p.add_argument("--gruppen", action="store_true", help="Gruppensuche um alle bekannten Haufen bis 250 pc prüfen")
+    p.add_argument("--karte", action="store_true", help="zusätzlich die Empfindlichkeitskarte (Entfernung × Farbe)")
     a = p.parse_args()
     k = lade_konfiguration(a.konfig)
     kat = Katalog(a.katalog or k["galaxis"]["katalog_ordner"], k["galaxis"]["schichten"])
+    if a.goldstandard or a.gruppen:
+        from .herkunft import herkunft
+        bericht: dict = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)})}
+        if a.goldstandard:
+            bericht["goldstandard"] = goldstandard_pruefen(k, kat, "goldstandard.toml",
+                                                           Path(k["galaxis"]["katalog_ordner"]) / "goldstandard_namen.json")
+            print(json.dumps({"zusammenfassung": bericht["goldstandard"]["zusammenfassung"],
+                              "bahnloesungen": bericht["goldstandard"]["bahnloesungen"]}, indent=2, ensure_ascii=False))
+            for z in bericht["goldstandard"]["objekte"]:
+                print(f"   {z['name']:<18} {z['detektor']:<22} {z['art']:<9} {z['status']}")
+        if a.gruppen:
+            tab = pd.read_parquet(Path(k["galaxis"]["katalog_ordner"]) / "objekte" / "sternhaufen.parquet")
+            tab["extra"] = tab["extra"].map(json.loads)
+            bericht["gruppensuche"] = gruppensuche_pruefen(k, kat, tab)
+            print(json.dumps({s: v for s, v in bericht["gruppensuche"].items() if s != "einzeln"}, indent=2, ensure_ascii=False))
+        Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.ziel).write_text(json.dumps(bericht, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        return
     roh = kat.daten_fuer_detektoren()
     roh = roh[~detektoren.ist_unzuverlaessig(roh, k["qualitaet"]["min_vertrauen"])]
     roh = roh.sort_values("zufall").head(a.sterne) if len(roh) > a.sterne else roh    # feste, gleichmäßige Stichprobe
     nullpunkt = float(k["abfrage"].get("parallaxe_nullpunkt_mas", 0.0))
-    bericht = {"sterne": int(len(roh)), "anzahl_je_stufe": a.anzahl, "arten": {}}
+    from .herkunft import herkunft
+    bericht = {"sterne": int(len(roh)), "anzahl_je_stufe": a.anzahl, "arten": {},
+               "herkunft": herkunft(k, {"katalog": str(kat.ordner), "stichprobe": int(len(roh))})}
     for art in a.arten:
         e = vermesse(roh, k, art, anzahl=a.anzahl, nullpunkt_mas=nullpunkt)
         bericht["arten"][art] = {"grundrate": e["grundrate"], "stufen": e["stufen"], "schwelle_50": schwelle_50(e["stufen"])}
@@ -155,6 +291,12 @@ def main() -> None:
         print(f"\n{art}: Grundrate {100 * e['grundrate']:.2f} %, 50 %-Schwelle {schwelle_50(e['stufen'])}")
         for s in e["stufen"]:
             print(f"   Stärke {s['staerke']:>6}: {s['gefunden']:4d}/{s['eingeschleust']} = {100 * s['quote']:5.1f} %")
+        if a.karte:
+            karte = empfindlichkeitskarte(roh, k, art, anzahl=max(a.anzahl * 6, 1000), nullpunkt_mas=nullpunkt)
+            bericht["arten"][art]["karte"] = karte
+            print(f"   Karte bei Stärke {karte['staerke']} (Zeilen: Entfernung pc, Spalten: {', '.join(karte['spalten'])}):")
+            for z, q in zip(karte["zeilen"], karte["quote"]):
+                print(f"     {z:>12}: " + "  ".join("  –  " if v is None else f"{100 * v:4.0f}%" for v in q))
     Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
     Path(a.ziel).write_text(json.dumps(bericht, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nGespeichert: {a.ziel}")

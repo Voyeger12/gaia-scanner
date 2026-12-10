@@ -125,7 +125,7 @@
     <div class="zelle"><b>Exposure &amp; tone mapping</b><span>Screen grid, luminous area per cell from a sample, 97 % quantile → brightness per star; Khronos PBR Neutral preserves colour in dense regions. Detector rings as a separate pass on the same GPU buffers.</span></div>
     <div class="zelle"><b>Camera anchors</b><span>For videos: the camera co-rotates with the orbit around the centre, the anchor stays still in the frame; your own camera moves are kept as an offset.</span></div>
     <div class="zelle"><b>Internationalisation</b><span>Typed dictionaries (<code>Record&lt;Key, string&gt;</code> – TypeScript reports missing strings), language per request on the server via a <code>ContextVar</code>, vetting results stored bilingually and localised on display.</span></div>
-    <div class="zelle"><b>Quality</b><span>159 pytest + 29 Vitest tests (physics invariants, Python ↔ TypeScript orbits, language bundle, simulated archive, identical demo behaviour), CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
+    <div class="zelle"><b>Quality</b><span>233 pytest + 41 Vitest tests (physics invariants, Python ↔ TypeScript orbits, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
   </div>
   <p class="hinweis" style="margin-top:12px">In depth with an architecture diagram: <a href="https://github.com/Voyeger12/gaia-scanner/blob/main/README.en.md#technical-deep-dive">technical deep dive in the README</a>.</p>
 

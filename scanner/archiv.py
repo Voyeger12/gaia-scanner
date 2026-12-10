@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -38,11 +39,8 @@ ERWARTETE_SPALTEN = [
 # Zusatzspalten, die nur bei einer DR4-Abfrage (mit DR3-Brücke) entstehen.
 #   dr3_source_id : Nummer desselben Sterns in Gaia DR3
 #   dr3_abstand   : Winkelabstand DR4 <-> DR3-Position (zum Aussortieren von Mehrfachtreffern)
-BRUECKEN_SPALTEN = ["dr3_source_id", "dr3_abstand"]
 
-
-# 2MASS-Spalten (Nahinfrarot); ph_qual heißt bei uns tmass_ph_qual (WISE hat auch eine ph_qual)
-TMASS_SPALTEN = ["j_m", "h_m", "ks_m", "tmass_ph_qual"]
+# 2MASS-Spalten (Nahinfrarot): j_m, h_m, ks_m; ph_qual heißt bei uns tmass_ph_qual (WISE hat auch eine ph_qual)
 
 
 def tmass_verbindung(konfig_abfrage: dict, dr3_schluessel: str) -> tuple[list[str], str]:
@@ -100,12 +98,18 @@ FEHLER_SPALTEN = ["g.pmra_error", "g.pmdec_error", "g.radial_velocity_error",
                   "g.pmra_pmdec_corr", "g.parallax_pmra_corr", "g.parallax_pmdec_corr",
                   # Güte der BP/RP-Farbe (Riello et al. 2021): bei lichtschwachen roten Sternen oft durch
                   # Nachbarlicht verfälscht -> Stern rutscht scheinbar unter die Hauptreihe (HR-Detektor)
-                  "g.phot_bp_rp_excess_factor"]
-
-
-def baue_fehler_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
-    """Nur die Messfehler EINER schon geladenen Kachel (zum Nachtragen)."""
-    return _nachtrag_abfrage(FEHLER_SPALTEN, schicht, konfig_abfrage, von_id, bis_id)
+                  "g.phot_bp_rp_excess_factor",
+                  # Parallaxen-Nullpunkt JE STERN (Lindegren et al. 2021, Paket gaiadr3-zeropoint)
+                  "g.astrometric_params_solved", "g.nu_eff_used_in_astrometry", "g.pseudocolour", "g.ecl_lat",
+                  # Bildanalyse: Hinweise auf zwei dicht beieinander stehende Quellen (RUWE richtig deuten)
+                  "g.ipd_gof_harmonic_amplitude", "g.ipd_frac_multi_peak", "g.ipd_frac_odd_win",
+                  # Saubere HR-Stichprobe nach Gaia Collaboration, Babusiaux et al. (2018): Signal/Rauschen der
+                  # Helligkeiten (lichtschwache rote Sterne: BP-Fluss zu hoch -> scheinbar unter der Hauptreihe)
+                  # und Zahl der Sichtbarkeitsperioden
+                  "g.phot_g_mean_flux_over_error", "g.phot_bp_mean_flux_over_error", "g.phot_rp_mean_flux_over_error",
+                  "g.visibility_periods_used"]
+# Zuletzt hinzugekommene Fehlerspalte: Kacheln ohne sie bekommen den ganzen Messfehler-Nachtrag
+NEUESTE_FEHLER_SPALTE = "phot_bp_mean_flux_over_error"
 
 
 def baue_adql_abfrage(konfig_abfrage: dict) -> str:
@@ -211,27 +215,12 @@ def normalisiere(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def lade_daten(konfig_abfrage: dict, neu_laden: bool = False) -> pd.DataFrame:
-    """Lädt die Daten aus dem Cache oder – falls nötig – aus dem Gaia-Archiv."""
-    cache = Path(konfig_abfrage["cache_datei"])
-
-    if cache.is_file() and not neu_laden:
-        log.info("Lade Daten aus dem Zwischenspeicher: %s", cache)
-        return normalisiere(pd.read_csv(cache, dtype=CSV_TEXTSPALTEN))
-
-    df = _frage_archiv_ab(konfig_abfrage)
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(cache, index=False)
-    log.info("%d Sterne im Zwischenspeicher gesichert: %s", len(df), cache)
-    return df
-
-
 # ---------------------------------------------------------------- Anmeldung
 # Ohne Anmeldung teilen sich ALLE anonymen Nutzer eine Warteschlange (50 Aufträge).
 # Mit einem (kostenlosen) ESA-Cosmos-Konto gibt es eine eigene. Die Zugangsdaten
 # stehen in einer Textdatei (Zeile 1: Benutzername, Zeile 2: Passwort), die NUR
 # lokal liegt – erstellt mit "python main.py --anmelden".
-_anmeldung = {"datei": None, "angemeldet": False, "fehler": None, "benutzer": None}
+_anmeldung: dict[str, Any] = {"datei": None, "angemeldet": False, "fehler": None, "benutzer": None}
 _anmelde_sperre = threading.Lock()
 
 
@@ -275,11 +264,19 @@ def gaia():
                                                f"Archive currently unreachable ({type(fehler).__name__}) – login will be retried.")
                     log.warning(_anmeldung["hinweis"]["de"])
                 else:
-                    _anmeldung["fehler"] = _z(f"Anmeldung abgelehnt ({type(fehler).__name__}) – "
+                    _anmeldung["fehler"] = abgelehnt = _z(f"Anmeldung abgelehnt ({type(fehler).__name__}) – "
                                               "Benutzername/Passwort prüfen (Knopf „Anmelden“ in der App).",
                                               f"Login rejected ({type(fehler).__name__}) – check username/password (“Log in” button in the app).")
-                    log.warning(_anmeldung["fehler"]["de"])
+                    log.warning(abgelehnt["de"])
     return Gaia
+
+
+def lade_text(url: str, timeout_s: float = 60) -> str:
+    """Eine kleine Textdatei laden (Extinktionskurve, Filterkurven). Fehler werden weitergereicht."""
+    import requests
+    antwort = requests.get(url, timeout=(30, timeout_s), headers={"User-Agent": "gaia-scanner"})
+    antwort.raise_for_status()
+    return antwort.text
 
 
 def setze_netz_zeitlimit(sekunden: float | None) -> None:
@@ -306,7 +303,7 @@ def ist_netzwerkfehler(fehler: Exception) -> bool:
     return any(s in text for s in ("RemoteDisconnected", "Timeout", "timed out", "Connection", "429", "503", "502"))
 
 
-def ist_sitzung_abgelaufen(fehler: Exception) -> bool:
+def ist_sitzung_abgelaufen(fehler: BaseException) -> bool:
     """HTTP 401 mit "Credentials expiration": Das Archiv kennt unsere (alte) Sitzung nicht mehr.
 
     Passiert z. B., wenn die Anmeldung bei Überlastung abbricht, aber noch ein altes
@@ -324,6 +321,8 @@ def _sitzung_verwerfen(Gaia) -> None:
         pass
     # astroquery hält das Cookie in den Verbindungen von TAP- und Daten-Server -> sicher entfernen
     for tap in (Gaia, getattr(Gaia, "_GaiaClass__gaiadata", None)):
+        if tap is None:
+            continue
         try:
             tap._TapPlus__getconnhandler().unset_cookie()
             tap._TapPlus__isLoggedIn = False
@@ -524,7 +523,7 @@ def cache_schluessel(text: str) -> str:
 
 def lade_daten_gecacht(konfig_abfrage: dict, cache_ordner: str | Path,
                        neu_laden: bool = False) -> tuple[pd.DataFrame, dict]:
-    """Wie lade_daten, aber mit einer Cache-Datei PRO ABFRAGE.
+    """Daten aus dem Zwischenspeicher oder – falls nötig – aus dem Gaia-Archiv; eine Cache-Datei PRO ABFRAGE.
 
     Gibt (Daten, Metadaten) zurück. Die Metadaten machen ein Ergebnis
     reproduzierbar: exakte ADQL-Abfrage, Tabelle, Zeitpunkt der Abfrage.
@@ -691,6 +690,86 @@ def lade_doppelstern_bahn(dr3_id: int, konfig_abfrage: dict) -> list[dict]:
     return [{k: _python_wert(v) for k, v in zeile.items()} for _, zeile in df.iterrows()]
 
 
+ASTROMETRISCHE_BAHNTYPEN = ["Orbital", "OrbitalAlternative", "OrbitalAlternativeValidated",
+                            "OrbitalTargetedSearch", "OrbitalTargetedSearchValidated", "AstroSpectroSB1"]
+
+
+def baue_nss_bahnen_abfrage(konfig_abfrage: dict, min_parallaxe_mas: float) -> str:
+    """Alle Sterne mit einer ASTROMETRISCHEN Gaia-Bahnlösung (Wackeln nachgewiesen) in der Sonnenumgebung –
+    Gegenprobe für den RUWE-Detektor (validierung.py)."""
+    typen = ", ".join(f"'{t}'" for t in ASTROMETRISCHE_BAHNTYPEN)
+    return (f"SELECT source_id, nss_solution_type, period, parallax\nFROM {konfig_abfrage['nss_tabelle']}\n"
+            f"WHERE nss_solution_type IN ({typen}) AND parallax > {float(min_parallaxe_mas):.4f}")
+
+
+def lade_nss_bahnen(konfig_abfrage: dict, min_parallaxe_mas: float) -> pd.DataFrame:
+    return lade_kachel(baue_nss_bahnen_abfrage(konfig_abfrage, min_parallaxe_mas), zeitlimit_s=1800)
+
+
+# ---------------------------------------------------------------- 3D-Staubkarte (Edenhofer et al. 2024)
+def _fits_bereich(url: str, von: int, bis: int, timeout_s: float = 120) -> bytes:
+    """Nur einen Teil einer großen Datei laden (HTTP-Range) – die Karte hat 3,3 GB, wir brauchen ~750 MB davon."""
+    import requests
+    antwort = requests.get(url, headers={"Range": f"bytes={von}-{bis}"}, timeout=(30, timeout_s))
+    antwort.raise_for_status()
+    return antwort.content
+
+
+def _fits_wert(kopf: bytes, schluessel: str) -> str:
+    """Wert einer FITS-Kopfzeile (80 Zeichen je Zeile: Schlüssel in 1–8, '= ' in 9–10, Wert bis zum Kommentar '/')."""
+    for i in range(0, len(kopf), 80):
+        zeile = kopf[i:i + 80].decode("ascii", "replace")
+        if zeile[:8].strip() == schluessel and zeile[8:10] == "= ":
+            return zeile[10:].split("/")[0].strip().strip("'").strip()
+    raise KeyError(schluessel)
+
+
+def _fits_kopf_ende(daten: bytes, start: int) -> int:
+    """Position, an der die Daten nach einem FITS-Kopf (ab 'start') beginnen (Blöcke zu 2880 Byte)."""
+    j = start
+    while daten[j:j + 80].strip() != b"END":
+        j += 80
+        if j >= len(daten):
+            raise ValueError("FITS-Kopf ohne END")
+    return start + ((j - start) // 2880 + 1) * 2880
+
+
+def lade_staubkarte_teile(url: str, max_pc: float):
+    """Edenhofer et al. (2024): Staubdichte je HEALPix-Pixel (nside 256, NEST) und Entfernungsschicht.
+
+    Liefert zuerst ein Wörterbuch (radien, grenzen, innen = über die innersten 68,8 pc aufsummiert,
+    nside, anzahl_schichten), danach je Schicht bis max_pc ein Array der Dichte (E pro pc).
+    Gelesen wird nur, was gebraucht wird: das Dateiende (15 MB) und die vorderen Schichten.
+    """
+    import numpy as np
+    import requests
+
+    kopf = requests.head(url, allow_redirects=True, timeout=60)
+    groesse = int(kopf.headers["Content-Length"])
+    anfang = _fits_bereich(url, 0, 28799)
+    # 1. Kopf: leeres Hauptbild; 2. Kopf: Dichte (NAXIS1 = Pixel, NAXIS2 = Schichten)
+    zweiter = _fits_kopf_ende(anfang, 0)
+    daten_start = _fits_kopf_ende(anfang, zweiter)
+    karten = anfang[zweiter:daten_start]
+    pixel = int(_fits_wert(karten, "NAXIS1"))
+    nside = int(_fits_wert(karten, "NSIDE"))
+    ende = _fits_bereich(url, groesse - 15_000_000, groesse - 1)
+    werte = {}
+    for name in ("RADIAL PIXEL CENTERS", "RADIAL PIXEL BOUNDARIES", "MEAN OF INTEGRATED INNER"):
+        i = ende.rfind(b"XTENSION=", 0, ende.find(name.encode()))
+        d0 = _fits_kopf_ende(ende, i)
+        anzahl = pixel if name.startswith("MEAN") else int(_fits_wert(ende[i:d0], "NAXIS2"))
+        werte[name] = np.frombuffer(ende[d0:d0 + anzahl * 4], ">f4").astype(np.float32)
+    radien = werte["RADIAL PIXEL CENTERS"]
+    n = int(np.sum(radien <= max_pc)) + 1                       # eine Schicht über max_pc hinaus (zum Interpolieren)
+    yield {"radien": radien[:n], "grenzen": werte["RADIAL PIXEL BOUNDARIES"][:n + 1],
+           "innen": werte["MEAN OF INTEGRATED INNER"], "nside": nside, "anzahl_schichten": n}
+    schicht = pixel * 4
+    for k in range(n):
+        roh = _fits_bereich(url, daten_start + k * schicht, daten_start + (k + 1) * schicht - 1, timeout_s=600)
+        yield np.frombuffer(roh, ">f4").astype(np.float32)
+
+
 def frage_sesame(name: str, konfig_simbad: dict) -> dict | None:
     """Fragt SIMBAD (über den CDS-Dienst Sesame) nach einem Objekt.
 
@@ -787,7 +866,10 @@ def baue_kachel_abfrage(schicht: dict, konfig_abfrage: dict, konfig_galaxis: dic
 # Messfehler der Infrarot-Helligkeiten: Ohne sie zählt ein Stern an der Nachweisgrenze (Signal/Rauschen 3)
 # genauso wie ein sauber gemessener – an echten Daten stieg die Trefferquote des Infrarot-Detektors darum
 # mit schwächerem W3 von 0,8 % auf 3,9 % (siehe detektoren.finde_infrarot_ueberschuss).
-WISE_FEHLER_SPALTEN = ["w.w1mpro_error", "w.w3mpro_error", "w.w4mpro_error"]
+WISE_FEHLER_SPALTEN = ["w.w1mpro_error", "w.w3mpro_error", "w.w4mpro_error",
+                       # Verschmelzung im WISE-Bildpunkt (6–12″): weitere Gaia-Sterne an derselben WISE-Quelle,
+                       # Abstand der Zuordnung, ausgedehnte Quelle (Galaxie)
+                       "x.number_of_mates AS wise_mates", "x.angular_distance AS wise_abstand", "w.ext_flag"]
 TMASS_FEHLER_SPALTEN = ["t.ks_msigcom"]
 
 
@@ -872,6 +954,7 @@ def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0,
     arbeiter = threading.Thread(target=arbeite, name="archiv-kachel", daemon=True)
     start = time.monotonic()
     arbeiter.start()
+    grund: Exception | None = None
     while arbeiter.is_alive():
         arbeiter.join(min(1.0, pruef_intervall_s))
         if not arbeiter.is_alive():

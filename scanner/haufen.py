@@ -12,8 +12,12 @@ Die Suche läuft in zwei Stufen:
    über den Himmel ausgedehnte Haufen wie die Hyaden: Dieselbe Bewegung sieht dort je nach Blickrichtung
    verschieden aus (bis zu 7 km/s Unterschied), Stufe 1 allein verschmiert sie.
 
-Ehrlichkeit – zwei Kontrollen:
-- Kontrast je Gruppe: Wie viel mehr Sterne mit gleicher Bewegung stehen dort, als bei der Sterndichte
+Ehrlichkeit – drei Kontrollen:
+- Signifikanz je Gruppe (Standard): der Cluster-Signifikanztest (CST) von Hunt & Reffert (2021, A&A 646,
+  A104, Abschn. 4.2), mit dem auch ihr Katalog arbeitet. Sind die Abstände zum 9. Nachbarn innerhalb der
+  Gruppe signifikant kleiner als bei 100–500 Feldsternen daneben (einseitiger Mann-Whitney-U-Test)?
+  Ergebnis in σ; ab 3σ zählt die Gruppe.
+- Kontrast je Gruppe (Zusatzangabe): Wie viel mehr Sterne mit gleicher Bewegung stehen dort, als bei der Sterndichte
   zufällig zu erwarten wären? (Erwartung aus den Sternen AUSSERHALB der Gruppe.)
 - Kontrollprobe: Die ganze Suche läuft ein zweites Mal mit vertauschten Bewegungen (Ort und Bewegung
   passen dann nicht mehr zusammen). Was dort als Gruppe durchgeht, ist die Zahl der Zufallstreffer,
@@ -129,11 +133,17 @@ def kontrast(pos: np.ndarray, abw: np.ndarray, mitglieder: np.ndarray, radius_pc
     """(erwartet, Kontrast): Wie viele Sterne mit dieser Bewegung wären im Gebiet der Gruppe bei
     zufälliger Mischung zu erwarten – und wie viel mal mehr sind es wirklich?
 
-    Anteil "passende Bewegung" aus den Sternen AUSSERHALB des Gebiets (+1-Glättung, damit nie durch 0
-    geteilt wird), mal Zahl aller Sterne im Gebiet."""
+    Anteil "passende Bewegung" aus einer SCHALE direkt um das Gebiet (Radius bis 2·Radius; +1-Glättung, damit
+    nie durch 0 geteilt wird), mal Zahl aller Sterne im Gebiet. Früher: alle Sterne außerhalb des Gebiets –
+    bei großen, lockeren Gruppen, die fast das ganze Suchgebiet füllen, blieben dafür kaum Sterne übrig, und der
+    Kontrast wurde unsinnig (gemessen an bekannten Haufen: 0,0 für Alessi 84). Die Schale ist außerdem
+    der faire Vergleich: dieselbe Gegend, dieselbe Sterndichte, dieselbe Messgüte."""
     mitte = np.median(pos[mitglieder], axis=0)
-    drinnen = np.linalg.norm(pos - mitte, axis=1) <= radius_pc
-    draussen = ~drinnen
+    abstand = np.linalg.norm(pos - mitte, axis=1)
+    drinnen = abstand <= radius_pc
+    draussen = (abstand > radius_pc) & (abstand <= 2.0 * radius_pc)
+    if draussen.sum() < 50:                          # Schale ragt aus dem Suchgebiet: alles außerhalb nehmen
+        draussen = ~drinnen
     anteil = (np.sum((abw <= max_abw_kms) & draussen) + 1.0) / (draussen.sum() + 1.0)
     erwartet = float(anteil * drinnen.sum())
     return erwartet, float(mitglieder.sum() / max(erwartet, 1e-9))
@@ -159,22 +169,68 @@ def beschreibe(pos, vel, mit_rv, mitglieder: np.ndarray, abw: np.ndarray, radius
     }
 
 
-def ist_kompakt(gruppe: dict, r_gebiet_pc: float, min_kontrast: float, max_ausdehnung_anteil: float) -> bool:
+def signifikanz_cst(werte: np.ndarray, mitglieder: np.ndarray, nachbarn_alle: np.ndarray, k: int = 9,
+                    min_feld: int = 100, max_feld: int = 500) -> float:
+    """Cluster-Signifikanztest (CST) nach Hunt & Reffert (2021, A&A 646, A104, Abschn. 4.2), in σ.
+
+    werte: Merkmale aller Sterne im Suchraum (derselbe Raum wie bei HDBSCAN); mitglieder: Maske der Gruppe;
+    nachbarn_alle: je Stern die Nummern seiner k nächsten Nachbarn unter ALLEN Sternen (ohne ihn selbst).
+    - Gruppe: Abstand jedes Mitglieds zu seinem k-ten Nachbarn UNTER DEN MITGLIEDERN (Dichte in der Gruppe).
+    - Feld: Sterne, unter deren k nächsten Nachbarn kein Mitglied ist, die der Gruppe am nächsten (100–500);
+      ihr Abstand zum k-ten Nachbarn unter den Nicht-Mitgliedern.
+    - Einseitiger Mann-Whitney-U-Test (Gegenhypothese: Gruppe dichter), p in σ umgerechnet (einseitige
+      Normalverteilung), nie unter 0. k = 9 wie dort (vermeidet, dass Doppelsterne die Dichte vortäuschen).
+    Zu wenige Feldsterne (< 30): NaN – der Test ist dann nicht durchführbar.
+    """
+    from scipy.spatial import cKDTree
+    from scipy.stats import mannwhitneyu, norm
+
+    m = np.asarray(mitglieder, bool)
+    if m.sum() <= k:
+        return float("nan")
+    innen, _ = cKDTree(werte[m]).query(werte[m], k=k + 1)
+    nnd_gruppe = innen[:, k]
+    feld_ok = ~m & ~m[nachbarn_alle].any(axis=1)
+    kandidaten = np.flatnonzero(feld_ok)
+    if len(kandidaten) < 30:
+        return float("nan")
+    mitte = np.median(werte[m], axis=0)
+    kandidaten = kandidaten[np.argsort(np.linalg.norm(werte[kandidaten] - mitte, axis=1), kind="stable")]
+    feld = kandidaten[:max_feld] if len(kandidaten) >= min_feld else kandidaten
+    aussen, _ = cKDTree(werte[~m]).query(werte[feld], k=k + 1)      # Feldstern selbst ist Nicht-Mitglied: Abstand 0
+    nnd_feld = aussen[:, k]
+    p = mannwhitneyu(nnd_gruppe, nnd_feld, alternative="less").pvalue
+    return float(max(0.0, min(norm.isf(max(p, 1e-300)), 40.0)))
+
+
+def ist_kompakt(gruppe: dict, r_gebiet_pc: float, min_kontrast: float, max_ausdehnung_anteil: float,
+                min_sigma: float | None = None) -> bool:
     """Zählt eine Gruppe als Haufen/Bewegungsgruppe?
 
     - Kontrast: deutlich mehr Sterne mit gleicher Bewegung als bei der Dichte dort zu erwarten.
     - räumlich gebündelt: Eine Gruppe, die so weit verteilt ist wie das ganze Suchgebiet, ist nur eine
       Häufung in der Bewegung – die entsteht auch, wenn Ort und Bewegung nichts miteinander zu tun haben.
     r_gebiet_pc: typischer Abstand im Suchgebiet (Median der Abstände aller Sterne von ihrer Mitte).
+    min_sigma: Mit Wert entscheidet statt des Kontrasts der Signifikanztest (CST, Hunt & Reffert 2021).
     """
-    return bool(gruppe["kontrast"] >= min_kontrast and gruppe["r50_pc"] <= max_ausdehnung_anteil * r_gebiet_pc)
+    if min_sigma is not None:
+        signifikant = bool(np.isfinite(gruppe.get("cst_sigma", np.nan)) and gruppe["cst_sigma"] >= min_sigma)
+    else:
+        signifikant = gruppe["kontrast"] >= min_kontrast
+    return bool(signifikant and gruppe["r50_pc"] <= max_ausdehnung_anteil * r_gebiet_pc)
 
 
 # ---------------------------------------------------------------- Ganze Suche
 def _suche(pos, vel, mit_rv, e: dict, r_gebiet: float) -> tuple[np.ndarray, list[dict]]:
     quer = quer_geschwindigkeit(pos, vel)
-    kandidaten = gruppiere(merkmale(pos, quer, e["skala_ort_pc"], e["skala_tempo_kms"]),
-                           e["min_groesse"], e["min_dichte"], e["max_anteil_gruppe"])
+    werte = merkmale(pos, quer, e["skala_ort_pc"], e["skala_tempo_kms"])
+    kandidaten = gruppiere(werte, e["min_groesse"], e["min_dichte"], e["max_anteil_gruppe"])
+    mit_cst = e.get("signifikanz", "kontrast") == "cst"
+    k_cst = int(e.get("cst_k", 9))
+    nachbarn_alle = None
+    if mit_cst and len(pos) > k_cst + 1:
+        from scipy.spatial import cKDTree
+        nachbarn_alle = cKDTree(werte).query(werte, k=k_cst + 1)[1][:, 1:]
     verfeinert = []
     for nr in np.unique(kandidaten[kandidaten >= 0]):
         v = verfeinere(pos, vel, mit_rv, kandidaten == nr, e["mitglied_max_abw_kms"], e["mitglied_radius_faktor"], e["min_groesse"])
@@ -183,7 +239,7 @@ def _suche(pos, vel, mit_rv, e: dict, r_gebiet: float) -> tuple[np.ndarray, list
     # Mehrere Kandidaten können zur selben Gruppe führen (z. B. Kern und Rand eines Haufens): größte zuerst,
     # eine weitere zählt nur, wenn sie zu weniger als der Hälfte aus schon vergebenen Sternen besteht.
     # Jeder Stern gehört höchstens zu EINER Gruppe (der ersten, die ihn aufnimmt).
-    labels, gruppen = np.full(len(pos), -1), []
+    labels, gruppen = np.full(len(pos), -1), list[dict]()
     for v in sorted(verfeinert, key=lambda v: -v["mitglieder"].sum()):
         m = v["mitglieder"]
         eigene = m & (labels < 0)
@@ -191,14 +247,19 @@ def _suche(pos, vel, mit_rv, e: dict, r_gebiet: float) -> tuple[np.ndarray, list
             continue
         g = beschreibe(pos, vel, mit_rv, eigene, v["abweichung"], v["radius_pc"], e["mitglied_max_abw_kms"])
         g["nr"] = len(gruppen)
-        g["kompakt"] = ist_kompakt(g, r_gebiet, e["min_kontrast"], e["max_ausdehnung_anteil"])
+        if nachbarn_alle is not None:
+            g["cst_sigma"] = signifikanz_cst(werte, eigene, nachbarn_alle, k_cst,
+                                             int(e.get("cst_min_feld", 100)), int(e.get("cst_max_feld", 500)))
+        g["kompakt"] = ist_kompakt(g, r_gebiet, e["min_kontrast"], e["max_ausdehnung_anteil"],
+                                   float(e["cst_min_sigma"]) if mit_cst else None)
         labels[eigene] = g["nr"]
         gruppen.append(g)
     return labels, gruppen
 
 
 STANDARD = {"skala_ort_pc": 5.0, "skala_tempo_kms": 1.0, "min_groesse": 12, "min_dichte": 8, "max_anteil_gruppe": 0.25,
-            "mitglied_max_abw_kms": 2.0, "mitglied_radius_faktor": 2.5, "min_kontrast": 5.0, "max_ausdehnung_anteil": 0.5}
+            "mitglied_max_abw_kms": 2.0, "mitglied_radius_faktor": 2.5, "min_kontrast": 5.0, "max_ausdehnung_anteil": 0.5,
+            "signifikanz": "cst", "cst_k": 9, "cst_min_sigma": 3.0, "cst_min_feld": 100, "cst_max_feld": 500}
 
 
 def finde_gruppen(pos, vel, mit_rv=None, einstellung: dict | None = None, kontrolle: bool = True, zufall_seed: int = 0) -> dict:
@@ -277,7 +338,8 @@ def bekannte_aus_objekten(objekte: list[dict], typ: str = "sternhaufen") -> pd.D
         v = np.full(3, np.nan)
         werte = [e.get(k) for k in ("RA_ICRS", "DE_ICRS", "pmRA", "pmDE")]
         if all(isinstance(w, (int, float)) for w in werte) and o.get("distanz_pc"):
-            v = quer_geschwindigkeit_bekannt(*[np.array([w]) for w in werte], np.array([o["distanz_pc"]]))[0]
+            ra, dec, pmra, pmdec = (np.array([w]) for w in werte)
+            v = quer_geschwindigkeit_bekannt(ra, dec, pmra, pmdec, np.array([o["distanz_pc"]]))[0]
         r50 = e.get("r50pc")
         zeilen.append({"name": o["name"], "x": o["x"], "y": o["y"], "z": o["z"],
                        "r50_pc": float(r50) if isinstance(r50, (int, float)) else np.nan, "v_quer": v})

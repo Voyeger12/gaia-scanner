@@ -30,6 +30,12 @@ class KonfigurationsFehler(Exception):
     """Wird geworfen, wenn die config.toml unvollständig oder ungültig ist."""
 
 
+def lade_toml(pfad: str | Path) -> dict:
+    """Beliebige TOML-Datei lesen (ohne die Prüfungen der Hauptkonfiguration), z. B. goldstandard.toml."""
+    with Path(pfad).open("rb") as datei:
+        return tomllib.load(datei)
+
+
 def lade_konfiguration(pfad: str | Path) -> dict:
     """Liest die TOML-Datei und gibt ein Dictionary zurück.
 
@@ -50,7 +56,7 @@ def lade_konfiguration(pfad: str | Path) -> dict:
         )
 
     basis = pfad.parent
-    konfig["abfrage"]["cache_datei"] = str(basis / konfig["abfrage"]["cache_datei"])
+    konfig["abfrage"]["cache_ordner"] = str(basis / konfig["abfrage"].get("cache_ordner", "daten/cache"))
     konfig["ausgabe"]["ordner"] = str(basis / konfig["ausgabe"]["ordner"])
     if konfig["abfrage"].get("zugangsdaten_datei"):
         konfig["abfrage"]["zugangsdaten_datei"] = str(basis / konfig["abfrage"]["zugangsdaten_datei"])
@@ -70,6 +76,8 @@ def lade_konfiguration(pfad: str | Path) -> dict:
                     f"Schicht {s['name']}: entfernung muss 'parallaxe' oder 'bailer_jones' sein.")
     if "pruefung" in konfig:
         konfig["pruefung"]["datenbank"] = str(basis / konfig["pruefung"]["datenbank"])
+    if konfig["hr_diagramm"].get("staubkarte"):
+        konfig["hr_diagramm"]["staubkarte"] = str(basis / konfig["hr_diagramm"]["staubkarte"])
     konfig["_datei"] = str(pfad)   # merken, woher die Einstellungen stammen
 
     _pruefe_werte(konfig)

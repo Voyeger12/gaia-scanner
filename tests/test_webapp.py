@@ -146,3 +146,20 @@ def test_alle_zweisprachigen_tabellen_vollstaendig():
     for tabelle in tabellen:
         for schluessel, texte in tabelle.items():
             assert set(texte) == {"de", "en"} and all(v.strip() for v in texte.values()), schluessel
+
+
+def test_antworten_ohne_nan():
+    """Ein NaN irgendwo in einem Ergebnis darf die Antwort nicht scheitern lassen (JSON kennt kein NaN)."""
+    import json
+    import numpy as np
+    from webapp.dienst import ohne_nan
+    from webapp.server import SichereJSONAntwort
+    roh = {"a": float("nan"), "b": [1.0, np.inf, np.float32(2.5)], "c": {"d": np.nan, "e": np.int64(3)}, "f": np.array([np.nan, 1.0])}
+    sauber = ohne_nan(roh)
+    assert sauber == {"a": None, "b": [1.0, None, 2.5], "c": {"d": None, "e": 3}, "f": [None, 1.0]}
+    assert json.loads(SichereJSONAntwort(roh).body) == sauber
+
+
+def test_unbekannte_quelle_gibt_422_statt_500(client):
+    for pfad in ("/api/galaxis/stern/1/live?quelle=xyz", "/api/galaxis/stern/1?quelle=xyz", "/api/galaxis/bahn/1?quelle=xyz"):
+        assert client.get(pfad).status_code == 422, pfad

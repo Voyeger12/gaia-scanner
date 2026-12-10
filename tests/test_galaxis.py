@@ -189,12 +189,6 @@ def test_enger_filter_liefert_alle_treffer(katalog):
     assert len(df) == gesamt and grenze is None
 
 
-def test_sterne_mit_ids(katalog):
-    df, _, _ = katalog.abfrage({}, 5)
-    ids = [int(i) for i in df["source_id"]]
-    assert katalog.sterne_mit_ids(ids + [42]) == set(ids)
-
-
 # ---------------------------------------------------------------- Binärformat
 def test_binaer_hin_und_zurueck():
     ids = np.array([5853498713190525696, 1, 6412595290592307840], dtype=np.int64)
@@ -851,7 +845,10 @@ def test_alte_kacheln_werden_beim_start_umgerechnet(tmp_path):
     assert ["a_g", "e_bp_rp"] in spalten_dr3 and ["a_g", "e_bp_rp"] not in spalten_dr4      # Staub (GSP-Phot) nur für DR3
     assert all(any("pmra_error" in s for s in liste) for liste in (spalten_dr3, spalten_dr4))   # Messfehler für beide
     messfehler = next(s for s in spalten_dr3 if "pmra_error" in s)
-    assert messfehler[0] == "phot_bp_rp_excess_factor" and "w3mpro_error" in messfehler and len(set(messfehler)) == len(messfehler)
+    assert messfehler[0] == archiv.NEUESTE_FEHLER_SPALTE and len(set(messfehler)) == len(messfehler)
+    assert {"w3mpro_error", "phot_bp_rp_excess_factor", "wise_mates", "nu_eff_used_in_astrometry"} <= set(messfehler)
+    from scanner.katalog import KATALOG_SPALTEN
+    assert set(messfehler) <= set(KATALOG_SPALTEN)                     # jede nachgetragene Spalte ist bekannt
 
 
 def test_staub_wird_herausgerechnet(konfig):
@@ -1014,3 +1011,18 @@ def test_gebundener_partner_auch_jenseits_der_tempo_grenze(tmp_path):
     r = g.mitbeweger("dr3", sid_a, 5.0, 0.5)
     partner = [t for t in r["treffer"] if t["source_id"] == str(sid_b)]
     assert partner and partner[0]["gebunden"] and partner[0]["dv_kms"] > 0.5 and r["gebunden"] == 1
+
+
+def test_katalog_in_ordner_mit_hochkomma(tmp_path, konfig):
+    """Pfade stehen im SQL-Text – ein Hochkomma im Ordnernamen darf die Abfragen nicht zerbrechen."""
+    from scanner.katalog import sql_pfad
+    assert sql_pfad("C:/a'b/*.parquet") == "'C:/a''b/*.parquet'"
+    k = Katalog(tmp_path / "O'Brien" / "katalog", konfig["galaxis"]["schichten"])
+    roh = archiv.normalisiere(erzeuge_demo_daten(15, seed=4))
+    k.speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(konfig, "nah"), float(konfig["galaxis"]["r0_pc"])))
+    assert k.statistik()["sterne"] > 0
+
+
+def test_export_aus_leerem_katalog(tmp_path, konfig):
+    k = Katalog(tmp_path / "leer", konfig["galaxis"]["schichten"])
+    assert k.anzahl({}) == 0 and k.export_csv({}, 10).startswith("source_id,")

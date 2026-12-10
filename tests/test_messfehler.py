@@ -115,12 +115,14 @@ def test_mitbeweger_und_bahn_im_dienst_mit_messfehlern(tmp_path):
     assert f["monte_carlo"] == 3 and len(f["faecher"]) == 3 and len(f["faecher"][0]) == 11
     lo, mitte, hi = f["streuung"]["rperi_kpc"]
     assert lo <= mitte <= hi
+    # Statistik aus allen Ziehungen, in der Karte nur so viele wie eingestellt
+    f2 = g._bahn_faecher(w, {"monte_carlo": 4, "monte_carlo_anzeige": 2, "zeitraum_myr": 5.0, "monte_carlo_schritte": 11,
+                             "potential": "McMillan17", "sonne_pekuliar_kms": [11.1, 12.24, 7.25], "z_sonne_pc": 20.8})
+    assert f2["monte_carlo"] == 4 and len(f2["faecher"]) == 2
 
 
-def test_bahnfaecher_stimmt_mit_der_einzelbahn_ueberein():
-    einzel = physik.integriere_bahn(100.0, 30.0, 50.0, 50.0, -30.0, 10.0, 20.0, 21, "McMillan17", [11.1, 12.24, 7.25], 20.8)
-    viele = physik.integriere_bahnen(100.0, 30.0, [50.0, 50.0], [50.0, 50.0], [-30.0, -30.0], [10.0, 10.0], 20.0, 21,
-                                     "McMillan17", [11.1, 12.24, 7.25], 20.8)
-    assert viele["x"].shape == (2, 21)
-    assert viele["x"][0] == pytest.approx(einzel["x"], abs=0.01) and viele["z"][1] == pytest.approx(einzel["z"], abs=0.01)
-    assert viele["rperi_kpc"][0] == pytest.approx(einzel["rperi_kpc"], rel=1e-6)
+def test_galpy_rechnet_mit_c_teil():
+    """E13: galpys schneller C-Integrator muss laden (Windows: braucht das Paket mkl, siehe requirements.txt).
+    Fällt er weg, rechnet galpy ~30-mal langsamer – das soll ein Test bemerken, nicht erst ein Nutzer."""
+    assert physik.galpy_mit_c()
+

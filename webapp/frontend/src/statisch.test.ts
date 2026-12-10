@@ -38,3 +38,19 @@ describe("Online-Demo: Stern-Details im Browser", () => {
     expect(l.ESASky).toContain("65.950900%20-4.233900");
   });
 });
+
+describe("Online-Demo: Laden", () => {
+  it("merkt sich keinen Fehlschlag – der nächste Zugriff lädt neu", async () => {
+    const { vi } = await import("vitest");
+    const { statischeAntwort } = await import("./statisch");
+    let aufrufe = 0;
+    vi.stubGlobal("fetch", async () => {
+      aufrufe += 1;
+      return aufrufe === 1 ? new Response("", { status: 503 }) : new Response(JSON.stringify({ objekte: [] }), { status: 200 });
+    });
+    await expect(statischeAntwort("/api/galaxis/objekte")).rejects.toThrow("503");
+    await expect(statischeAntwort("/api/galaxis/objekte")).resolves.toEqual({ objekte: [] });
+    expect(aufrufe).toBe(2);
+    vi.unstubAllGlobals();
+  });
+});

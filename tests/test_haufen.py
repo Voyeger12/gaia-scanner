@@ -146,3 +146,20 @@ def test_vergleich_mit_bekannten_haufen():
 def test_vergleich_ohne_bekannte():
     gruppe = {"nr": 0, "anzahl": 20, "mitte": [1.0, 2.0, 3.0], "r50_pc": 1.0, "v_quer": [0.0, 0.0, 0.0]}
     assert haufen.vergleiche_mit_bekannten([gruppe], pd.DataFrame(), 2.0, 2.5)[0]["bekannt"] is None
+
+
+def test_signifikanztest_nach_hunt_und_reffert():
+    from scipy.spatial import cKDTree
+    rng = np.random.default_rng(3)
+    feld = rng.uniform(-50, 50, (3000, 6))                          # gleichmäßiges Feld im Merkmalsraum
+    haufen_ = rng.normal(0, 1.5, (60, 6))                           # dichte Gruppe in der Mitte
+    werte = np.vstack([haufen_, feld])
+    nachbarn = cKDTree(werte).query(werte, k=10)[1][:, 1:]
+    echt = np.zeros(len(werte), bool); echt[:60] = True
+    assert haufen.signifikanz_cst(werte, echt, nachbarn) > 10          # weit über der 3σ-Schwelle
+    # Eine "Gruppe" aus beliebigen Feldsternen ist nicht dichter als ihr Feld -> ~0σ
+    zufall = np.zeros(len(werte), bool); zufall[rng.choice(np.arange(60, len(werte)), 60, replace=False)] = True
+    assert haufen.signifikanz_cst(werte, zufall, nachbarn) < 3
+    # Zu kleine Gruppe (nicht mehr als k Mitglieder): Test nicht durchführbar
+    klein = np.zeros(len(werte), bool); klein[:9] = True
+    assert np.isnan(haufen.signifikanz_cst(werte, klein, nachbarn))

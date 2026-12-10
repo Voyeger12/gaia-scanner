@@ -108,16 +108,28 @@ ZITIERHINWEIS = (
 
 # ---------------------------------------------------------------- Hilfsfunktionen
 def _json_wert(v):
-    """numpy/pandas-Werte -> JSON-taugliche Python-Werte (NaN -> None)."""
-    if v is None or (isinstance(v, float) and np.isnan(v)) or v is pd.NA:
+    """numpy/pandas-Werte -> JSON-taugliche Python-Werte (NaN und ±∞ -> None: beides gibt es in JSON nicht)."""
+    if v is None or v is pd.NA:
         return None
     if isinstance(v, (np.integer,)):
         return int(v)
-    if isinstance(v, (np.floating,)):
-        return None if np.isnan(v) else float(v)
+    if isinstance(v, (float, np.floating)):
+        return float(v) if np.isfinite(v) else None
     if isinstance(v, (np.bool_,)):
         return bool(v)
     return v
+
+
+def ohne_nan(obj):
+    """Ganze Antwort (verschachtelte dicts/Listen) JSON-tauglich machen. Ein einziges NaN irgendwo ließe sonst
+    die Antwort scheitern (FastAPI: Fehler 500) bzw. der Browser könnte sie nicht lesen (JSON.parse)."""
+    if isinstance(obj, dict):
+        return {k: ohne_nan(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [ohne_nan(v) for v in obj]
+    if isinstance(obj, np.ndarray):
+        return [ohne_nan(v) for v in obj.tolist()]
+    return _json_wert(obj)
 
 
 def live_daten(konfig: dict, source_id: int, dr3: str | None) -> dict:

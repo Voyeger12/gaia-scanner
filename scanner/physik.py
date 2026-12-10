@@ -8,6 +8,11 @@ Einheiten in Gaia:
 
 from __future__ import annotations
 
+import functools
+import os
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -45,10 +50,6 @@ def tangentialgeschwindigkeit(pmra, pmdec, parallaxe_mas):
     with np.errstate(divide="ignore", invalid="ignore"):
         return np.where(p > 0, KMS_PRO_AE_PRO_JAHR * pm_gesamt / p, np.nan)
 
-
-# 1 km/s in Parsec pro Jahr (für die Zeitreise-Animation):
-# 1 pc = 3.0857e13 km, 1 Jahr = 3.15576e7 s  ->  1 km/s = 1.0227e-6 pc/Jahr
-PC_PRO_JAHR_PRO_KMS = 1.0227e-6
 
 # Drehmatrix von äquatorialen (ICRS) in galaktische Koordinaten.
 # Quelle: Gaia-Dokumentation (Hipparcos-Definition), Abschnitt 4.1.7.
@@ -160,6 +161,155 @@ def z_werte_in_farbklassen(
         sigma = max(sigma, min_sigma)
         z.loc[idx] = (werte_klasse - median) / sigma
     return z
+
+
+# ---------------------------------------------------------------- 3D-Staubkarte (Edenhofer et al. 2024)
+# Die Karte gibt die Staubdichte je Himmelspixel (HEALPix) und Entfernungsschicht an. Für einen Stern zählt
+# der Staub ZWISCHEN uns und ihm: aufsummiert entlang der Sichtlinie bis zu seiner Entfernung. Einheit "E" nach
+# Zhang, Green & Rix (2023), etwa E(B−V); in Gaia-Größen mit Casagrande & VandenBerg (2018): A_G ≈ 2,740·E,
+# E(BP−RP) ≈ (3,374 − 2,035)·E = 1,339·E (siehe config.toml [hr_diagramm], an unseren Sternen geprüft).
+
+def verkleinere_nest(karte: np.ndarray, stufen: int) -> np.ndarray:
+    """HEALPix in NEST-Reihenfolge um 'stufen' Auflösungsstufen vergröbern (je Stufe 4 Pixel -> 1, Mittelwert).
+    In NEST liegen die 4 Unterpixel eines Pixels direkt hintereinander – darum genügt reshape."""
+    return np.asarray(karte, np.float32).reshape(-1, 4 ** int(stufen)).mean(axis=1) if stufen else np.asarray(karte, np.float32)
+
+
+def baue_staubkarte(teile, nside_ziel: int) -> dict:
+    """Aus archiv.lade_staubkarte_teile: aufsummierte Extinktion E bis zu jeder Schichtgrenze.
+    Rückgabe: grenzen (pc, n+1), kumuliert (n+1, Pixel) – Zeile 0 = Staub innerhalb der innersten Grenze."""
+    teile = iter(teile)
+    kopf = next(teile)
+    stufen = int(round(np.log2(kopf["nside"] / nside_ziel)))
+    grenzen = np.asarray(kopf["grenzen"], float)
+    kumuliert = [verkleinere_nest(kopf["innen"], stufen)]
+    for k, dichte in enumerate(teile):
+        kumuliert.append(kumuliert[-1] + verkleinere_nest(dichte, stufen) * np.float32(grenzen[k + 1] - grenzen[k]))
+    return {"grenzen": grenzen[: len(kumuliert)], "kumuliert": np.stack(kumuliert).astype(np.float32), "nside": int(nside_ziel)}
+
+
+def staub_entlang(karte: dict, l_grad, b_grad, distanz_pc) -> np.ndarray:
+    """Extinktion E zwischen Sonne und Stern (galaktische l, b in Grad, Entfernung in pc).
+    Innerhalb der innersten Grenze gleichmäßig verteilt angenommen; jenseits des Kartenrands NaN."""
+    import astropy.units as u
+    from astropy_healpix import HEALPix
+
+    l, b, d = (np.asarray(x, float) for x in (l_grad, b_grad, distanz_pc))
+    ergebnis = np.full(l.shape, np.nan)
+    ok = np.isfinite(l) & np.isfinite(b) & np.isfinite(d) & (d > 0)
+    if not ok.any():
+        return ergebnis
+    pix = HEALPix(nside=int(karte["nside"]), order="nested").lonlat_to_healpix(l[ok] * u.deg, b[ok] * u.deg)
+    grenzen, kum = np.asarray(karte["grenzen"], float), karte["kumuliert"]
+    dd = d[ok]
+    i = np.clip(np.searchsorted(grenzen, dd) - 1, 0, len(grenzen) - 2)
+    t = np.clip((dd - grenzen[i]) / (grenzen[i + 1] - grenzen[i]), 0.0, 1.0)
+    innen = dd < grenzen[0]
+    # nur die beiden Nachbar-Grenzen je Stern lesen (nicht alle ~500 Schichten für jeden Stern)
+    unten, oben = kum[i, pix].astype(float), kum[i + 1, pix].astype(float)
+    wert = unten * (1 - t) + oben * t
+    wert = np.where(innen, kum[0, pix].astype(float) * dd / grenzen[0], wert)
+    ergebnis[ok] = np.where(dd > grenzen[-1], np.nan, wert)
+    return ergebnis
+
+
+# ---------------------------------------------------------------- Parallaxen-Nullpunkt je Stern
+def nullpunkt_je_stern(g_mag, nu_eff, pseudocolour, ecl_lat, params_solved, pauschal_mas: float) -> np.ndarray:
+    """Parallaxen-Nullpunkt (mas) je Stern nach Lindegren et al. (2021, A&A 649, A4) – offizielles Paket
+    gaiadr3-zeropoint. Hängt von Helligkeit, Farbe (nu_eff bzw. pseudocolour) und ekliptischer Breite ab.
+    Außerhalb des Gültigkeitsbereichs (6 < G < 21, Farben in den Grenzen der Kalibrierung) oder ohne Werte:
+    der Pauschalwert. Korrigiert wird wie überall: Parallaxe_korrigiert = Parallaxe − Nullpunkt."""
+    from zero_point import zpt
+    g = np.asarray(g_mag, float)
+    ergebnis = np.full(len(g), float(pauschal_mas))
+    p = np.asarray(params_solved, float)
+    ok = np.isfinite(g) & np.isfinite(np.asarray(ecl_lat, float)) & np.isin(p, [31, 95])
+    if ok.any():
+        zpt.load_tables()
+        werte = zpt.get_zpt(g[ok], np.asarray(nu_eff, float)[ok], np.asarray(pseudocolour, float)[ok],
+                            np.asarray(ecl_lat, float)[ok], p[ok].astype(int), _warnings=False)
+        ergebnis[ok] = np.where(np.isfinite(werte), werte, float(pauschal_mas))
+    return ergebnis
+
+
+# ---------------------------------------------------------------- Zufall und Sicherheit von Treffern
+def normal_verteilung(x) -> np.ndarray:
+    """Φ(x): Anteil einer Standard-Normalverteilung unter x."""
+    from scipy.special import ndtr
+    return ndtr(np.asarray(x, float))
+
+
+def wahrscheinlichkeit_ueber_schwelle(z, schwelle: float) -> np.ndarray:
+    """Wie wahrscheinlich liegt der WAHRE Wert über der Schwelle, wenn der gemessene z-Wert (in Einheiten
+    seiner Unsicherheit) z ist? Φ(z − Schwelle): genau an der Schwelle 50 %, eine Einheit darüber 84 %."""
+    return normal_verteilung(np.asarray(z, float) - float(schwelle))
+
+
+def gespiegelte_fehlalarme(z_spalten: np.ndarray, schwelle: float) -> int:
+    """Empirische Nullverteilung: Wie viele Sterne lägen durch Zufall über +Schwelle?
+
+    Geschätzt über die GESPIEGELTE Seite: Sterne, die in mindestens einer Spalte UNTER −Schwelle liegen.
+    Gilt, wenn Abweichungen nach unten physikalisch nicht vorkommen (ein Stern strahlt im Infrarot nicht
+    weniger als seine Oberfläche) – dann ist alles dort Messrauschen oder Fehlzuordnung, und dasselbe
+    Rauschen erzeugt gleich viele Ausschläge nach oben. Echte Ränder der Verteilung zählen so mit, auch
+    wenn sie nicht normalverteilt sind.
+    """
+    z = np.atleast_2d(np.asarray(z_spalten, float))
+    return int(np.sum(np.nanmin(np.where(np.isfinite(z), z, np.inf), axis=1) < -float(schwelle)))
+
+
+def empirische_fdr(stat, spiegel, schwelle: float, bin_breite: float = 0.5) -> dict:
+    """Fehlentdeckungsrate je Treffer mit EMPIRISCHER Nullverteilung (Efron 2004, JASA 99, 96; Efron 2010,
+    „Large-Scale Inference“) und q-Werte im Sinne von Benjamini & Hochberg (1995).
+
+    stat: Prüfgröße je Stern (Treffer: stat > schwelle); spiegel: dieselbe Größe gespiegelt (z. B. −z), deren
+    Verteilung bei reinem Rauschen gleich wäre – eine Abweichung NACH UNTEN hat physikalisch keine Ursache
+    (Infrarot-Defizit, RUWE unter dem Median). Die gespiegelte Seite ist so die gemessene Nullverteilung f0;
+    die theoretische Normalverteilung wird nicht gebraucht (Efron: „empirical null“).
+    - lfdr (lokal): f0(s) / f(s) in Stufen der Breite bin_breite, mit zunehmender Stärke nie steigend,
+      höchstens 1 – die Wahrscheinlichkeit, dass DIESER Treffer Rauschen ist.
+    - q-Wert: kleinste Fehlentdeckungsrate N_spiegel(≥ t) / N(≥ t) über alle Schwellen t ≤ s, die den Treffer
+      noch einschließen (Benjamini-Hochberg-Logik mit empirischer Null).
+    Rückgabe: {"treffer": Maske, "lfdr", "q" (nur für Treffer, sonst NaN), "erwartet" (Summe lfdr der Treffer),
+    "gespiegelt" (Zahl gespiegelter Sterne über der Schwelle)}.
+    """
+    s = np.asarray(stat, float)
+    m = np.asarray(spiegel, float)
+    treffer = np.isfinite(s) & (s > schwelle)
+    lfdr, q = np.full(len(s), np.nan), np.full(len(s), np.nan)
+    obs_sortiert = np.sort(s[np.isfinite(s)])
+    sp_sortiert = np.sort(m[np.isfinite(m)])
+    gespiegelt = int(len(sp_sortiert) - np.searchsorted(sp_sortiert, schwelle, side="right"))
+    if not treffer.any():
+        return {"treffer": treffer, "lfdr": lfdr, "q": q, "erwartet": 0.0, "gespiegelt": gespiegelt}
+    werte = s[treffer]
+    # q-Werte: Fdr(t) an jeder Trefferstelle, dann kleinster Wert über alle Schwellen unterhalb
+    n_obs = len(obs_sortiert) - np.searchsorted(obs_sortiert, werte, side="left")
+    n_sp = len(sp_sortiert) - np.searchsorted(sp_sortiert, werte, side="left")
+    fdr = np.minimum(n_sp / np.maximum(n_obs, 1), 1.0)
+    reihenfolge = np.argsort(werte, kind="stable")
+    q_sortiert = np.minimum.accumulate(fdr[reihenfolge])
+    q_treffer = np.empty_like(fdr); q_treffer[reihenfolge] = q_sortiert
+    # lokale fdr in Stufen ab der Schwelle (+0,5 in Zähler und Nenner: leere Stufen bleiben endlich)
+    stufe = np.floor((werte - schwelle) / bin_breite).astype(int)
+    stufen = np.arange(stufe.max() + 1)
+    oben_obs = schwelle + stufen * bin_breite
+    def zaehle(sortiert):
+        return (np.searchsorted(sortiert, oben_obs + bin_breite, side="left")
+                - np.searchsorted(sortiert, oben_obs, side="right"))
+    f = zaehle(obs_sortiert).astype(float)
+    f0 = zaehle(sp_sortiert).astype(float)
+    lfdr_stufe = np.minimum(np.minimum.accumulate((f0 + 0.5) / (f + 0.5)), 1.0)
+    lfdr[treffer] = lfdr_stufe[stufe]
+    q[treffer] = q_treffer
+    return {"treffer": treffer, "lfdr": lfdr, "q": q, "erwartet": float(np.nansum(lfdr[treffer])),
+            "gespiegelt": gespiegelt}
+
+
+def poisson_unter(lam, k: int) -> np.ndarray:
+    """P(N < k) für eine Poisson-Verteilung mit Erwartung lam (k klein)."""
+    from scipy.stats import poisson
+    return poisson.cdf(int(k) - 1, np.maximum(np.asarray(lam, float), 0.0))
 
 
 def hoehe_ueber_hauptreihe(farbe, hell, ausschliessen=None, fenster: int = 801, min_sterne: int = 50) -> np.ndarray:
@@ -399,7 +549,7 @@ def epizykel_parameter(x, y, z, vx, vy, vz, sgra, v_sonne_kms, v_kreis_kms: floa
 def epizykel_position(p: dict, t_myr: float, sgra) -> tuple:
     """Position (sonnenzentrierte Kartenkoordinaten, pc) zur Zeit t (Millionen Jahre)."""
     kt = p["kappa"] * t_myr
-    gamma = p.get("gamma", np.sqrt(2.0))
+    gamma = p["gamma"] if p.get("gamma") is not None else np.sqrt(2.0)
     xr = p["a"] * np.cos(kt) + p["b"] * np.sin(kt)                  # radiale Abweichung
     yr = -gamma * (p["a"] * np.sin(kt) - p["b"] * np.cos(kt))      # tangentiale Abweichung
     R = p["rg"] + xr
@@ -506,8 +656,31 @@ def zufalls_mitbeweger(pos, vel, rv_bekannt, v_ref, ref_rv_bekannt: bool, max_dv
 # McMillan17 bringt eigene Grundwerte mit (R0 = 8,21 kpc, v0 = 233,1 km/s); galpy verlangt, dass die
 # Bahn dieselben benutzt. Die Kartenkoordinaten (sonnenzentriert) hängen davon praktisch nicht ab.
 
+@functools.cache
+def _galpy_c_vorbereiten() -> bool:
+    """Windows: galpys mitgelieferte GSL-Bibliothek leitet ihre 108 Rechenfunktionen (cblas_*) an Intels
+    mkl_rt.3.dll weiter, die das galpy-Paket NICHT mitbringt -> Windows-Fehler 126, galpy fällt auf den
+    langsamen Python-Integrator zurück. Das Paket „mkl“ (requirements.txt) liefert die Datei nach
+    <venv>/Library/bin; galpy lädt aber mit einer alten Suchregel, die diesen Ordner nicht kennt. Deshalb hier
+    EINMAL vorab laden – danach findet Windows sie beim Laden von galpy. Muss vor dem ersten galpy-Import laufen.
+    Rückgabe: True, wenn vorgeladen wurde."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    datei = Path(sys.prefix) / "Library" / "bin" / "mkl_rt.3.dll"
+    if not datei.is_file():
+        return False
+    try:
+        os.add_dll_directory(str(datei.parent))
+        ctypes.CDLL(str(datei))
+        return True
+    except OSError:
+        return False
+
+
 def galpy_mit_c() -> bool:
-    """Ist galpys schneller C-Teil verfügbar? (Auf manchen Windows-Rechnern nicht -> langsamer.)"""
+    """Ist galpys schneller C-Teil verfügbar? (Ohne ihn rechnet galpy mit odeint – ~30-mal langsamer.)"""
+    _galpy_c_vorbereiten()
     try:
         from galpy.util._load_extension_libs import load_libgalpy
         return bool(load_libgalpy()[1])
@@ -525,6 +698,7 @@ def integriere_bahn(ra_grad: float, dec_grad: float, distanz_pc: float, pmra: fl
     Exzentrizität und Umlaufzeit. Fehlt die Radialgeschwindigkeit, wird 0 angenommen (Hinweis!).
     """
     import astropy.units as u
+    _galpy_c_vorbereiten()
     from galpy.orbit import Orbit
     from galpy.potential import mwpotentials
     from galpy.util.conversion import get_physical
@@ -565,50 +739,6 @@ def integriere_bahn(ra_grad: float, dec_grad: float, distanz_pc: float, pmra: fl
         "ohne_radialgeschwindigkeit": radialgeschw is None or not np.isfinite(radialgeschw),
         "methode": methode, "potential": potential, "ro_kpc": einheiten["ro"], "vo_kms": einheiten["vo"],
     }
-
-
-def integriere_bahnen(ra_grad: float, dec_grad: float, distanz_pc, pmra, pmdec, radialgeschw, zeitraum_myr: float,
-                      schritte: int, potential: str, sonne_pekuliar_kms, z_sonne_pc: float) -> dict:
-    """Viele Bahnen EINES Sterns auf einmal (Monte-Carlo: gezogene Messwerte, siehe ziehe_messwerte).
-
-    distanz_pc, pmra, pmdec, radialgeschw: Arrays gleicher Länge (eine Ziehung je Eintrag).
-    Rückgabe je Ziehung: rperi_kpc, rapo_kpc, zmax_kpc, exzentrizitaet, und die Spuren x, y, z
-    (Form (Ziehungen, Zeitpunkte), Kartenkoordinaten in pc) zu den Zeiten t_myr.
-    """
-    import astropy.units as u
-    from galpy.orbit import Orbit
-    from galpy.potential import mwpotentials
-    from galpy.util.conversion import get_physical
-
-    pot = getattr(mwpotentials, potential)
-    einheiten = get_physical(pot)
-    U, V, W = (float(v) for v in sonne_pekuliar_kms)
-    d = np.asarray(distanz_pc, float) / 1000.0
-    rv = np.nan_to_num(np.asarray(radialgeschw, float), nan=0.0)
-    start = np.column_stack([np.full(len(d), float(ra_grad)), np.full(len(d), float(dec_grad)), d,
-                             np.asarray(pmra, float), np.asarray(pmdec, float), rv])
-    methode = "dop853_c" if galpy_mit_c() else "odeint"
-    n = max(3, int(schritte) // 2 + 1)
-    teile = []
-    for richtung in (-1.0, 1.0):
-        o = Orbit(start, radec=True, zo=z_sonne_pc / 1000.0, solarmotion=[-U, V, W], **einheiten)
-        zeiten = np.linspace(0.0, richtung * zeitraum_myr, n)
-        o.integrate(zeiten * u.Myr, pot, method=methode)
-        teile.append((zeiten, o))
-    (t_r, o_r), (t_v, o_v) = teile
-    spuren = []
-    for f in ("helioX", "helioY", "helioZ"):
-        r = 1000.0 * np.atleast_2d(getattr(o_r, f)(t_r * u.Myr))
-        v = 1000.0 * np.atleast_2d(getattr(o_v, f)(t_v * u.Myr))
-        spuren.append(np.concatenate([r[:, ::-1], v[:, 1:]], axis=1))
-    rperi = np.minimum(o_r.rperi(), o_v.rperi())
-    rapo = np.maximum(o_r.rap(), o_v.rap())
-    zmax = np.maximum(o_r.zmax(), o_v.zmax())
-    with np.errstate(invalid="ignore", divide="ignore"):
-        e = (rapo - rperi) / (rapo + rperi)
-    return {"t_myr": np.concatenate([t_r[::-1], t_v[1:]]), "x": spuren[0], "y": spuren[1], "z": spuren[2],
-            "rperi_kpc": np.asarray(rperi, float), "rapo_kpc": np.asarray(rapo, float),
-            "zmax_kpc": np.asarray(zmax, float), "exzentrizitaet": np.asarray(e, float)}
 
 
 # ---------------------------------------------------------------- Messfehler: Monte-Carlo

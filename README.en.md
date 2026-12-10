@@ -421,7 +421,7 @@ Problems that came up while running on real data – with cause and fix:
    git clone https://github.com/Voyeger12/gaia-scanner.git
    cd gaia-scanner
    ```
-2. **Start:** Windows → double-click **`start.bat`** · macOS/Linux → `./start.sh`
+2. **Start:** Windows → double-click **`start.bat`** · macOS/Linux → `bash start.sh`
 3. **Done.** The first start sets everything up (1–3 minutes), then **http://127.0.0.1:8000** opens.
 
 <details>
@@ -497,8 +497,8 @@ python -m pytest -v                 # 233 tests, no internet
 python -m mypy                      # type checking
 python -m scanner.staubkarte        # build the 3D dust map once (~165 MB)
 python -m scanner.validierung --karte   # measure the detectors (--goldstandard, --gruppen)
-cd webapp/frontend                  # UI (Node.js 18+)
-npm install
+cd webapp/frontend                  # UI (Node.js 22, at least 22.12, as in CI)
+npm ci
 npm test                            # 41 Vitest tests
 npm run build:demo                  # build the online demo (data first: python -m webapp.statisch)
 npm run dev                         # dev server (plus: python -m webapp)

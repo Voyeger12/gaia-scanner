@@ -421,7 +421,7 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
    git clone https://github.com/Voyeger12/gaia-scanner.git
    cd gaia-scanner
    ```
-2. **Starten:** Windows → Doppelklick auf **`start.bat`** · macOS/Linux → `./start.sh`
+2. **Starten:** Windows → Doppelklick auf **`start.bat`** · macOS/Linux → `bash start.sh`
 3. **Fertig.** Beim ersten Start wird alles eingerichtet (1–3 Minuten), danach öffnet sich **http://127.0.0.1:8000**.
 
 <details>
@@ -497,8 +497,8 @@ python -m mypy                      # Typprüfung
 python -m scanner.staubkarte        # 3D-Staubkarte einmalig erzeugen (~165 MB)
 python -m scanner.validierung --karte   # Detektoren vermessen (--goldstandard, --gruppen)
 
-cd webapp/frontend                  # Oberfläche (Node.js 18+)
-npm install
+cd webapp/frontend                  # Oberfläche (Node.js 22 ab 22.12, wie in CI)
+npm ci
 npm test                            # 41 Vitest-Tests
 npm run build:demo                  # Online-Demo bauen (Daten vorher: python -m webapp.statisch)
 npm run dev                         # Entwicklungsserver (zusätzlich: python -m webapp)

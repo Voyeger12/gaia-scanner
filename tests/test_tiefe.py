@@ -156,3 +156,9 @@ def test_hipparcos_gaia_anomalie():
     g = pma.gegenprobe(pd.DataFrame({"source_id": [1, 2, 3, 4], "pma_snr": [5.0, 8.0, 9.0, 1.0]}),
                        im_katalog={1, 2, 3, 4}, ruwe_treffer={1}, ueber_hauptreihe={3})
     assert g == {"bedeutsam_im_katalog": 3, "ueber_hauptreihe": 1, "geprueft": 2, "auch_ruwe": 1, "quote": 0.5}
+
+
+def test_anzahl_staubschichten_am_kartenrand():
+    radien = np.array([70.0, 100.0, 150.0, 200.0])
+    assert archiv.anzahl_staubschichten(radien, 120.0) == 3          # bis 100 pc plus eine darüber
+    assert archiv.anzahl_staubschichten(radien, 1250.0) == 4          # ganze Karte: nicht mehr als vorhanden

@@ -76,8 +76,9 @@ def lade_konfiguration(pfad: str | Path) -> dict:
                     f"Schicht {s['name']}: entfernung muss 'parallaxe' oder 'bailer_jones' sein.")
     if "pruefung" in konfig:
         konfig["pruefung"]["datenbank"] = str(basis / konfig["pruefung"]["datenbank"])
-    if konfig["hr_diagramm"].get("staubkarte"):
-        konfig["hr_diagramm"]["staubkarte"] = str(basis / konfig["hr_diagramm"]["staubkarte"])
+    for schluessel in ("staubkarte", "staubkarte_unsicherheit"):
+        if konfig["hr_diagramm"].get(schluessel):
+            konfig["hr_diagramm"][schluessel] = str(basis / konfig["hr_diagramm"][schluessel])
     konfig["_datei"] = str(pfad)   # merken, woher die Einstellungen stammen
 
     _pruefe_werte(konfig)

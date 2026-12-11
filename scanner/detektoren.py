@@ -79,6 +79,17 @@ def staub_e_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> np.ndarray:
     return staub_entlang(karte, df["l"], df["b"], df["distanz_pc"])
 
 
+def staub_sigma_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> np.ndarray:
+    """Unsicherheit der Staubmenge E (obere Grenze, siehe staubkarte.erstelle_unsicherheit); 0 ohne Unsicherheits-Karte
+    – dann bleibt es beim bisherigen Verhalten (Staub als genau bekannt behandelt)."""
+    from . import staubkarte
+    pfad = konfig_hr.get("staubkarte_unsicherheit")
+    karte = staubkarte.lade(str(pfad)) if pfad and konfig_hr.get("staub_quelle", "gspphot") == "karte" else None
+    if karte is None or not {"l", "b", "distanz_pc"} <= set(df.columns):
+        return np.zeros(len(df))
+    return np.nan_to_num(staub_entlang(karte, df["l"], df["b"], df["distanz_pc"]))
+
+
 def staub_bereinigt(df: pd.DataFrame, aktiv: bool, konfig_hr: dict | None = None) -> tuple[pd.Series, pd.Series]:
     """(BP−RP, M_G) ohne Staub: Farbe − E(BP−RP), Helligkeit − A_G. Ohne Wert: unverändert.
     Quelle: 3D-Staubkarte (wenn eingestellt und vorhanden), sonst Gaias GSP-Phot-Werte je Stern."""
@@ -112,6 +123,7 @@ def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0) -
     df["bp_rp0"], df["abs_g0"] = staub_bereinigt(df, bool(konfig_hr.get("staub_korrektur", False)), konfig_hr)
     # Staubmenge E der 3D-Karte je Stern (für die Infrarot-Farben); ohne Karte: NaN
     df["staub_e"] = staub_e_aus_karte(df, konfig_hr) if konfig_hr.get("staub_korrektur") else np.nan
+    df["staub_e_sigma"] = staub_sigma_aus_karte(df, konfig_hr) if konfig_hr.get("staub_korrektur") else 0.0
     df["ist_weisser_zwerg"] = (
         df["abs_g0"] > konfig_hr["wd_steigung"] * df["bp_rp0"] + konfig_hr["wd_achsenabschnitt"]
     ).fillna(False).astype(bool)
@@ -194,6 +206,7 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # der Karte (A_V ≈ 2,8 · E, Edenhofer et al. 2024). Rötung E(Ks−W3) = A_Ks − A_W3. Für W4 gibt es dort keinen
     # Wert -> unkorrigiert (bei unseren Entfernungen ohnehin < 0,01 mag).
     roetung = infrarot_roetung(ergebnis.get("staub_e"), konfig, len(ergebnis))
+    roetung_sigma = infrarot_roetung(ergebnis.get("staub_e_sigma"), konfig, len(ergebnis))   # gleiche Faktoren, für σ_E
     for nah_ir in ("w1", "ks"):
         start = ergebnis["w1mpro"] if nah_ir == "w1" else ks
         for band in ("w3", "w4"):
@@ -215,7 +228,8 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
             if gleitend:
                 ergebnis.loc[maske, f"z_{nah_ir}_{band}"] = z_werte_gleitend(
                     ergebnis.loc[maske, gaia_farbe], ergebnis.loc[maske, f"{nah_ir}_{band}"],
-                    farb_fehler(ergebnis.loc[maske], nah_ir, band), int(konfig.get("fenster_sterne", 401)),
+                    np.hypot(farb_fehler(ergebnis.loc[maske], nah_ir, band),
+                             roetung_sigma[f"{nah_ir}_{band}"][maske.to_numpy()]), int(konfig.get("fenster_sterne", 401)),
                     int(konfig["min_sterne_pro_bin"]))
             else:
                 ergebnis.loc[maske, f"z_{nah_ir}_{band}"] = z_werte_in_farbklassen(
@@ -553,7 +567,16 @@ def verdunkelung(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
             snr_bp = pd.to_numeric(df["phot_bp_mean_flux_over_error"], errors="coerce").to_numpy(float)
             snr_rp = pd.to_numeric(df["phot_rp_mean_flux_over_error"], errors="coerce").to_numpy(float)
             sigma_c = np.nan_to_num(1.0857 * np.sqrt(1.0 / snr_bp ** 2 + 1.0 / snr_rp ** 2), nan=0.0)
-        sigma = np.sqrt(sigma_m ** 2 + (np.nan_to_num(steigung) * sigma_c) ** 2)
+        # Staub: verschiebt den Stern entlang der Rötungsrichtung (A_G nach unten, E(BP−RP) nach rechts). Relativ zur
+        # Hauptreihe zählt A_G − Steigung · E(BP−RP), mal Unsicherheit von E (extinktion.py, obere Grenze der Karte)
+        sigma_e = pd.to_numeric(df["staub_e_sigma"], errors="coerce").to_numpy(float) if "staub_e_sigma" in df.columns \
+            else np.zeros(n)
+        sigma_staub = np.zeros(n)
+        if np.nan_to_num(sigma_e).any():
+            from .extinktion import koeffizienten
+            a_je_e, e_je_e = koeffizienten(farbe)
+            sigma_staub = np.abs(a_je_e - np.nan_to_num(steigung) * e_je_e) * np.nan_to_num(sigma_e)
+        sigma = np.sqrt(sigma_m ** 2 + (np.nan_to_num(steigung) * sigma_c) ** 2 + sigma_staub ** 2)
         unter = hell - grenze
         z = unter / sigma
     wz = df["ist_weisser_zwerg"].to_numpy(bool) if "ist_weisser_zwerg" in df.columns else np.zeros(n, bool)

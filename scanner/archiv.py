@@ -734,39 +734,54 @@ def _fits_kopf_ende(daten: bytes, start: int) -> int:
     return start + ((j - start) // 2880 + 1) * 2880
 
 
-def lade_staubkarte_teile(url: str, max_pc: float):
-    """Edenhofer et al. (2024): Staubdichte je HEALPix-Pixel (nside 256, NEST) und Entfernungsschicht.
-
-    Liefert zuerst ein Wörterbuch (radien, grenzen, innen = über die innersten 68,8 pc aufsummiert,
-    nside, anzahl_schichten), danach je Schicht bis max_pc ein Array der Dichte (E pro pc).
-    Gelesen wird nur, was gebraucht wird: das Dateiende (15 MB) und die vorderen Schichten.
-    """
+def _fits_teile(url: str) -> dict[str, dict]:
+    """Inhaltsverzeichnis einer FITS-Datei über HTTP-Range: je Teil (EXTNAME) Beginn der Daten und Achsenlängen.
+    Gelesen werden nur die Köpfe (je ein paar KB), nicht die Daten."""
     import numpy as np
     import requests
+    groesse = int(requests.head(url, allow_redirects=True, timeout=60).headers["Content-Length"])
+    teile, pos = {}, 0
+    while pos < groesse:
+        kopf = _fits_bereich(url, pos, min(pos + 28799, groesse - 1))
+        ende = _fits_kopf_ende(kopf, 0)
+        k = kopf[:ende]
+        try:
+            name = _fits_wert(k, "EXTNAME")
+        except KeyError:
+            name = ""
+        naxis = int(_fits_wert(k, "NAXIS"))
+        achsen = [int(_fits_wert(k, f"NAXIS{i}")) for i in range(1, naxis + 1)]
+        bytes_daten = abs(int(_fits_wert(k, "BITPIX"))) // 8 * int(np.prod(achsen)) if naxis else 0
+        teile[name] = {"daten": pos + ende, "achsen": achsen, "kopf": k}
+        pos += ende + (bytes_daten + 2879) // 2880 * 2880
+    return teile
 
-    kopf = requests.head(url, allow_redirects=True, timeout=60)
-    groesse = int(kopf.headers["Content-Length"])
-    anfang = _fits_bereich(url, 0, 28799)
-    # 1. Kopf: leeres Hauptbild; 2. Kopf: Dichte (NAXIS1 = Pixel, NAXIS2 = Schichten)
-    zweiter = _fits_kopf_ende(anfang, 0)
-    daten_start = _fits_kopf_ende(anfang, zweiter)
-    karten = anfang[zweiter:daten_start]
-    pixel = int(_fits_wert(karten, "NAXIS1"))
-    nside = int(_fits_wert(karten, "NSIDE"))
-    ende = _fits_bereich(url, groesse - 15_000_000, groesse - 1)
-    werte = {}
-    for name in ("RADIAL PIXEL CENTERS", "RADIAL PIXEL BOUNDARIES", "MEAN OF INTEGRATED INNER"):
-        i = ende.rfind(b"XTENSION=", 0, ende.find(name.encode()))
-        d0 = _fits_kopf_ende(ende, i)
-        anzahl = pixel if name.startswith("MEAN") else int(_fits_wert(ende[i:d0], "NAXIS2"))
-        werte[name] = np.frombuffer(ende[d0:d0 + anzahl * 4], ">f4").astype(np.float32)
-    radien = werte["RADIAL PIXEL CENTERS"]
+
+def _fits_vektor(url: str, teil: dict, anzahl: int):
+    import numpy as np
+    return np.frombuffer(_fits_bereich(url, teil["daten"], teil["daten"] + anzahl * 4 - 1), ">f4").astype(np.float32)
+
+
+def lade_staubkarte_teile(url: str, max_pc: float, teil: str = "MEAN"):
+    """Edenhofer et al. (2024): Staubdichte je HEALPix-Pixel (nside 256, NEST) und Entfernungsschicht.
+
+    teil: "MEAN" (Mittelwert) oder "STD." (Unsicherheit je Zelle). Liefert zuerst ein Wörterbuch (radien, grenzen,
+    innen = über die innersten 68,8 pc aufsummiert bzw. dessen Unsicherheit, nside, anzahl_schichten), danach je
+    Schicht bis max_pc ein Array (E pro pc). Gelesen wird nur, was gebraucht wird (HTTP-Range)."""
+    import numpy as np
+    teile = _fits_teile(url)
+    dichte = teile[teil]
+    pixel = dichte["achsen"][0]
+    nside = int(_fits_wert(dichte["kopf"], "NSIDE"))
+    radien = _fits_vektor(url, teile["RADIAL PIXEL CENTERS"], teile["RADIAL PIXEL CENTERS"]["achsen"][-1])
+    grenzen = _fits_vektor(url, teile["RADIAL PIXEL BOUNDARIES"], teile["RADIAL PIXEL BOUNDARIES"]["achsen"][-1])
+    innen_name = next(n for n in teile if n.startswith("MEAN OF INTEGRATED" if teil == "MEAN" else "STD. OF INTEGRATED"))
+    innen = _fits_vektor(url, teile[innen_name], pixel)
     n = int(np.sum(radien <= max_pc)) + 1                       # eine Schicht über max_pc hinaus (zum Interpolieren)
-    yield {"radien": radien[:n], "grenzen": werte["RADIAL PIXEL BOUNDARIES"][:n + 1],
-           "innen": werte["MEAN OF INTEGRATED INNER"], "nside": nside, "anzahl_schichten": n}
+    yield {"radien": radien[:n], "grenzen": grenzen[:n + 1], "innen": innen, "nside": nside, "anzahl_schichten": n}
     schicht = pixel * 4
     for k in range(n):
-        roh = _fits_bereich(url, daten_start + k * schicht, daten_start + (k + 1) * schicht - 1, timeout_s=600)
+        roh = _fits_bereich(url, dichte["daten"] + k * schicht, dichte["daten"] + (k + 1) * schicht - 1, timeout_s=600)
         yield np.frombuffer(roh, ">f4").astype(np.float32)
 
 

@@ -186,3 +186,16 @@ def test_kuenstlicher_haufen_hat_das_richtige_profil():
     erwartet = a / np.sqrt(0.475 ** (-2 / 3) - 1)             # Median der gezogenen Massenanteile (0 … 0,95) = 0,475
     assert np.median(r) == pytest.approx(erwartet, rel=0.05)
     assert np.abs(vel @ np.array([1.0, 0.0, 0.0])).max() < 0.2 * np.linalg.norm(vel, axis=1).max()   # nur Querbewegung
+
+
+def test_staub_unsicherheit_macht_verdunkelung_vorsichtiger():
+    from scanner import isochronen
+    hell = isochronen.tiefste_hauptreihe([1.5], -1.4)[0] + 1.0          # 1 mag unter der tiefsten erlaubten Hauptreihe
+    basis = pd.DataFrame({"bp_rp0": [1.5], "abs_g0": [hell], "parallax": [20.0], "parallax_error": [0.02],
+                          "vx": [0.0], "vy": [0.0], "vz": [0.0], "x": [50.0], "y": [0.0], "z": [0.0],
+                          "radial_velocity": [np.nan], "ist_weisser_zwerg": [False]})
+    k = {**KONFIG["hr_diagramm"], "sonne_pekuliar_kms": KONFIG["geschwindigkeit"]["sonne_pekuliar_kms"]}
+    ohne = detektoren.verdunkelung(basis.assign(staub_e_sigma=0.0), k)["verdunkelt_sigma"].iloc[0]
+    mit = detektoren.verdunkelung(basis.assign(staub_e_sigma=0.3), k)["verdunkelt_sigma"].iloc[0]
+    assert ohne > 5 and mit < ohne / 2                                  # unsicherer Staub -> weniger signifikant
+    assert detektoren.verdunkelung(basis, k)["verdunkelt_sigma"].iloc[0] == pytest.approx(ohne)   # Spalte fehlt = 0

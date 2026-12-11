@@ -91,8 +91,9 @@ def _spektrum(teff: int) -> tuple[np.ndarray, np.ndarray]:
     """BT-Settl-CIFIST-Spektrum (Allard et al. 2012) vom SVO-Theorieserver (Standard-SSA-Abfrage), log g = 5, [M/H] = 0.
     Rückgabe: Wellenlänge (Å, aufsteigend, > 0) und Fluss (erg/s/cm²/Å). Zeilen mit Wellenlänge 0 werden verworfen."""
     import requests
-    antwort = requests.get(SSAP, params={"model": "bt-settl-cifist", "REQUEST": "queryData", "teff_min": teff,
-                                         "teff_max": teff, "logg_min": 5, "logg_max": 5}, timeout=120)
+    abfrage: dict[str, str | int] = {"model": "bt-settl-cifist", "REQUEST": "queryData", "teff_min": teff,
+                                     "teff_max": teff, "logg_min": 5, "logg_max": 5}
+    antwort = requests.get(SSAP, params=abfrage, timeout=120)
     antwort.raise_for_status()
     fid = re.findall(r"fid=(\d+)", antwort.text)
     if not fid:
@@ -135,11 +136,11 @@ def main() -> None:
                       if z.strip() and not z.startswith("#")])
         filter_[band] = (d[:, 0], d[:, 1])
     farben = []
-    for teff in MODELL_TEFF:
-        lam, fluss = _spektrum(teff)
+    for t_modell in MODELL_TEFF:
+        lam, fluss = _spektrum(t_modell)
         m = synthetische_farben(lam, fluss, filter_)
-        farben.append((teff, m["ks"] - m["w3"], m["ks"] - m["w4"]))
-        print(f"{teff} K: Ks-W3 (instr.) {farben[-1][1]:.3f}, Ks-W4 {farben[-1][2]:.3f}, Spektrum bis {lam.max() / 1e4:.1f} um")
+        farben.append((t_modell, m["ks"] - m["w3"], m["ks"] - m["w4"]))
+        print(f"{t_modell} K: Ks-W3 (instr.) {farben[-1][1]:.3f}, Ks-W4 {farben[-1][2]:.3f}, Spektrum bis {lam.max() / 1e4:.1f} um")
     teff, w3, w4 = (np.array(s) for s in zip(*farben))
     # Anschluss an K5V (4440 K) der Farbtabelle: Modellwert bei 4440 K (interpoliert) = Tabellenwert
     k5_w3, k5_w4 = float(photosphaere([1.43], "w3", modelle={})[0]), float(photosphaere([1.43], "w4", modelle={})[0])

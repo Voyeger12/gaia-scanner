@@ -268,6 +268,8 @@ staub_korrektur    = true
 # Ohne erzeugte Karte wird automatisch GSP-Phot genommen.
 staub_quelle       = "karte"
 staubkarte         = "daten/staubkarte.npz"
+# Unsicherheit der Karte (python -m scanner.staubkarte --nur-unsicherheit, ~1,6 GB); fehlt sie, gilt Staub als genau
+staubkarte_unsicherheit = "daten/staubkarte_unsicherheit.npz"
 # Umrechnung der Karteneinheit E (Zhang, Green & Rix 2023, ≈ E(B−V)) nach Casagrande & VandenBerg (2018)
 # Umrechnung der Karten-Einheit E in Gaia-Bänder: "kurve" = farbabhängig aus der Extinktionskurve der Karte
 # (Zhang, Green & Rix 2023) über die Gaia-Filterkurven integriert (scanner/extinktion.py; bei BP−RP = 1:

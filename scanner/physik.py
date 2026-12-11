@@ -281,7 +281,8 @@ def empirische_fdr(stat, spiegel, schwelle: float, bin_breite: float = 0.5) -> d
     sp_sortiert = np.sort(m[np.isfinite(m)])
     gespiegelt = int(len(sp_sortiert) - np.searchsorted(sp_sortiert, schwelle, side="right"))
     if not treffer.any():
-        return {"treffer": treffer, "lfdr": lfdr, "q": q, "erwartet": 0.0, "gespiegelt": gespiegelt}
+        return {"treffer": treffer, "lfdr": lfdr, "q": q, "p": np.full(len(s), np.nan), "erwartet": 0.0,
+                "gespiegelt": gespiegelt}
     werte = s[treffer]
     # q-Werte: Fdr(t) an jeder Trefferstelle, dann kleinster Wert über alle Schwellen unterhalb
     n_obs = len(obs_sortiert) - np.searchsorted(obs_sortiert, werte, side="left")
@@ -302,8 +303,72 @@ def empirische_fdr(stat, spiegel, schwelle: float, bin_breite: float = 0.5) -> d
     lfdr_stufe = np.minimum(np.minimum.accumulate((f0 + 0.5) / (f + 0.5)), 1.0)
     lfdr[treffer] = lfdr_stufe[stufe]
     q[treffer] = q_treffer
-    return {"treffer": treffer, "lfdr": lfdr, "q": q, "erwartet": float(np.nansum(lfdr[treffer])),
+    # Empirischer p-Wert je Treffer: Anteil der gespiegelten (Rausch-)Werte, die mindestens so stark sind
+    p = np.full(len(s), np.nan)
+    p[treffer] = (n_sp + 1.0) / (len(sp_sortiert) + 1.0)
+    return {"treffer": treffer, "lfdr": lfdr, "q": q, "p": p, "erwartet": float(np.nansum(lfdr[treffer])),
             "gespiegelt": gespiegelt}
+
+
+@functools.lru_cache(maxsize=1)
+def _scheiben_tempi(n: int = 400_000, seed: int = 7) -> tuple[np.ndarray, np.ndarray]:
+    """Gezogene Geschwindigkeiten (gegen den LSR) von Scheibensternen nach Bensby et al. (2014): dünne + dicke
+    Scheibe + Hercules-Strom (Halo ausgenommen – er ist ja die Alternative). Rückgabe: sortiertes 3D-Tempo und
+    sortierte QUER-Komponente bei zufälliger Blickrichtung (für Sterne ohne Radialgeschwindigkeit)."""
+    rng = np.random.default_rng(seed)
+    namen = [n_ for n_ in POPULATIONEN if n_ != "halo"]
+    anteile = np.array([POPULATIONEN[n_][0] for n_ in namen])
+    wahl = rng.choice(len(namen), n, p=anteile / anteile.sum())
+    v = np.empty((n, 3))
+    for i, name in enumerate(namen):
+        _, su, sv, sw, vasym = POPULATIONEN[name]
+        m = wahl == i
+        v[m] = rng.normal([0.0, vasym, 0.0], [su, sv, sw], (int(m.sum()), 3))
+    richtung = rng.normal(size=(n, 3)); richtung /= np.linalg.norm(richtung, axis=1, keepdims=True)
+    quer = np.linalg.norm(v - np.sum(v * richtung, axis=1, keepdims=True) * richtung, axis=1)
+    return np.sort(np.linalg.norm(v, axis=1)), np.sort(quer)
+
+
+def p_scheibenstern(tempo_lsr, voll_3d) -> np.ndarray:
+    """p-Wert: Wie wahrscheinlich ist ein Scheibenstern mindestens so schnell? (3D-Tempo mit Radialgeschwindigkeit,
+    sonst nur die Querbewegung – dann gegen die Querbewegung bei zufälliger Blickrichtung.) +1 im Zähler und
+    Nenner: nie genau 0 (die Ziehung ist endlich)."""
+    t3, tq = _scheiben_tempi()
+    v = np.asarray(tempo_lsr, float)
+    voll = np.asarray(voll_3d, bool)
+    p = np.full(v.shape, np.nan)
+    for maske, tabelle in ((voll, t3), (~voll, tq)):
+        n_ueber = len(tabelle) - np.searchsorted(tabelle, v[maske], side="left")
+        p[maske] = (n_ueber + 1.0) / (len(tabelle) + 1.0)
+    return p
+
+
+def bh_q_werte(p, anzahl_tests: int) -> np.ndarray:
+    """q-Werte nach Benjamini & Hochberg (1995) für die übergebenen p-Werte, wenn insgesamt anzahl_tests Tests
+    gemacht wurden (die übrigen, nicht gemeldeten haben größere p). Vorsichtig: Hat ein nicht gemeldeter Test
+    doch ein kleineres p (anderer Detektor), wird q höchstens zu groß, nie zu klein."""
+    p = np.asarray(p, float)
+    q = np.full(p.shape, np.nan)
+    ok = np.isfinite(p)
+    if not ok.any():
+        return q
+    reihen = np.argsort(p[ok], kind="stable")
+    sortiert = p[ok][reihen]
+    rang = np.arange(1, len(sortiert) + 1)
+    roh = sortiert * max(int(anzahl_tests), len(sortiert)) / rang
+    q_sortiert = np.minimum(np.minimum.accumulate(roh[::-1])[::-1], 1.0)
+    q_ok = np.empty_like(q_sortiert); q_ok[reihen] = q_sortiert
+    q[ok] = q_ok
+    return q
+
+
+def fisher_kombiniert(p_werte) -> float:
+    """Gemeinsamer p-Wert mehrerer UNABHÄNGIGER Tests nach Fisher (1925): X = −2 Σ ln p ~ χ² mit 2k Freiheitsgraden."""
+    from scipy.stats import chi2
+    p = np.clip(np.asarray([x for x in p_werte if np.isfinite(x)], float), 1e-300, 1.0)
+    if len(p) == 0:
+        return float("nan")
+    return float(chi2.sf(-2.0 * np.sum(np.log(p)), 2 * len(p)))
 
 
 def poisson_unter(lam, k: int) -> np.ndarray:

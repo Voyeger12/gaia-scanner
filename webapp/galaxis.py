@@ -48,7 +48,9 @@ DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w
                   "v_lsr_kms", "v_lsr_3d", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
                   "p_infrarot", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
                   "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt",
-                  "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall"]
+                  "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall",
+                  "p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr",
+                  "q_gesamt", "p_kombiniert", "anzahl_detektoren"]
 
 
 class GalaxisDienst(DownloadMixin, WerkzeugMixin):
@@ -385,6 +387,10 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             zusatz = [c for c in DETEKTOR_WERTE if c in tabelle.columns and c not in werte.columns]
             if zusatz:
                 werte = werte.merge(tabelle[["source_id", *zusatz]], on="source_id", how="left")
+        # Über alle Detektoren zusammen: Benjamini-Hochberg über alle Tests, Fisher für Mehrfach-Treffer
+        gesamt, gesamt_info = detektoren.gesamt_bewertung(ergebnisse)
+        if len(gesamt):
+            werte = werte.merge(gesamt, on="source_id", how="left")
         ergebnis = flags.merge(werte, on="source_id", how="left")
         for spalte in ("richtung", "kategorie", "ir_basis", "hr_grund"):
             if spalte in ergebnis:
@@ -407,6 +413,8 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             "treffer": {n: int(len(ergebnisse.get(n, []))) for n in DETEKTOR_BITS},
             # Detektoren, die mit einem Fehler abgebrochen sind (deren „0 Treffer“ heißt dann NICHT „nichts gefunden“)
             "fehlgeschlagen": {n: t.attrs["fehler"] for n, t in ergebnisse.items() if t.attrs.get("fehler")},
+            # Gemeinsame Kontrolle (Benjamini-Hochberg über alle Detektoren): Treffer mit q < 5 % je Detektor
+            "gesamt": gesamt_info,
             # Wie viele Treffer sind schon durch Zufall/Messfehler zu erwarten? (je Detektor eigene Methode)
             "fehlalarme": {n: t.attrs.get("fehlalarme") for n, t in ergebnisse.items() if t.attrs.get("fehlalarme")},
             # Nachvollziehbarkeit: Code-Stand, Einstellungen, Datenstand (scanner/herkunft.py)

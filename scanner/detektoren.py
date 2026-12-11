@@ -12,13 +12,14 @@ NICHT "unerklärlich". Für fast alle Treffer gibt es natürliche Erklärungen.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from .physik import (absolute_helligkeit, bewegung_aus_ziehungen, distanz_pc, empirische_fdr, farbguete_c_stern,
                      geschwindigkeit_lsr, gespiegelte_fehlalarme, hoehe_ueber_hauptreihe, nachbarn_im_diagramm, normal_verteilung,
-                     poisson_unter, populations_wahrscheinlichkeit_quer, raumgeschwindigkeit_galaktisch,
+                     p_scheibenstern, poisson_unter, populations_wahrscheinlichkeit_quer, raumgeschwindigkeit_galaktisch,
                      robuste_schwelle_je_klasse, staub_entlang, tangentialgeschwindigkeit, tempo_gegen_lsr,
                      wahrscheinlichkeit_ueber_schwelle, z_werte_gleitend, z_werte_in_farbklassen, ziehe_messwerte)
 
@@ -264,9 +265,10 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     zeile = pd.Series(np.arange(len(ergebnis)), index=ergebnis.index)
     kandidaten["fdr_infrarot"] = fdr["lfdr"][zeile.loc[kandidaten.index].to_numpy()]
     kandidaten["q_infrarot"] = fdr["q"][zeile.loc[kandidaten.index].to_numpy()]
+    kandidaten["p_wert_infrarot"] = fdr["p"][zeile.loc[kandidaten.index].to_numpy()]
     spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4",
                "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4", "ir_basis",
-               "staerke_sigma", "p_infrarot", "fdr_infrarot", "q_infrarot", "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt",
+               "staerke_sigma", "p_infrarot", "fdr_infrarot", "q_infrarot", "p_wert_infrarot", "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt",
                "wise_verschmolzen", "auf_hauptreihe", "ruwe", "l", "b"]
     if konfig.get("verschmolzene_ausschliessen", False):
         kandidaten = kandidaten[~kandidaten["wise_verschmolzen"]]
@@ -327,6 +329,7 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     kandidaten = df[auswahl].copy()
     kandidaten["fdr_ruwe"] = fdr["lfdr"][auswahl]
     kandidaten["q_ruwe"] = fdr["q"][auswahl]
+    kandidaten["p_wert_ruwe"] = fdr["p"][auswahl]
     kandidaten["ruwe_schwelle"] = schwelle[auswahl]
     kandidaten["hoehe_ueber_hauptreihe"] = hoehe[auswahl]
     kandidaten["wackel_mas"] = wackel_amplitude_mas(kandidaten["ruwe"], kandidaten["phot_g_mean_mag"],
@@ -335,7 +338,7 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # also IMMER größer als δa (Gl. 4/5) – δa ist eine Untergrenze für den Abstand der beiden Körper.
     kandidaten["wackel_ae"] = kandidaten["wackel_mas"] * kandidaten["distanz_pc"] / 1000.0
     spalten = ["source_id", "distanz_pc", "ruwe", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
-               "fdr_ruwe", "q_ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
+               "fdr_ruwe", "q_ruwe", "p_wert_ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
     tabelle = kandidaten[spalten].sort_values("ruwe", ascending=False)
     tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(tabelle["fdr_ruwe"]), 1)),
                                    "gespiegelt": fdr["gespiegelt"],
@@ -396,8 +399,10 @@ def finde_schnelllaeufer(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # Sicherheit je Treffer: Anteil der Monte-Carlo-Ziehungen (Parallaxe, Eigenbewegung, RV mit Fehlern und
     # Korrelationen), in denen der Stern über der Schwelle bleibt
     kandidaten["p_schnell"] = schnell_wahrscheinlichkeit(kandidaten, konfig)
+    # p-Wert: so schnell wäre ein Scheibenstern (Bensby et al. 2014) nur mit dieser Wahrscheinlichkeit
+    kandidaten["p_wert_schnell"] = p_scheibenstern(kandidaten["v_lsr_kms"], kandidaten["v_lsr_3d"].astype(bool))
     spalten = ["source_id", "distanz_pc", "v_tan_kms", "v_lsr_kms", "v_lsr_3d", "radial_velocity", "kategorie",
-               "p_schnell", "phot_g_mean_mag", "bp_rp", "l", "b"]
+               "p_schnell", "p_wert_schnell", "phot_g_mean_mag", "bp_rp", "l", "b"]
     tabelle = kandidaten[spalten].sort_values("v_lsr_kms", ascending=False)
     p = tabelle["p_schnell"].to_numpy(float)
     # Erwartete Fehlalarme durch Messfehler: Summe der Wahrscheinlichkeiten, NICHT über der Schwelle zu sein
@@ -631,13 +636,21 @@ def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
         if nur_dunkel.any():                     # Sicherheit wie beim Infrarot: Φ(z − Schwelle)
             kandidaten.loc[nur_dunkel, "p_hr"] = wahrscheinlichkeit_ueber_schwelle(
                 kandidaten.loc[nur_dunkel, "verdunkelt_sigma"], schwelle_v)
-        spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "hr_z", "nachbarn_im_diagramm", "richtung", "p_hr",
-                   "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall", "ruwe", "l", "b"]
-        tabelle = kandidaten[spalten].sort_values("nachbarn_im_diagramm")
         # Erwartete Fehlalarme bei GLATTER Dichte: Erwartung je Stern aus einer 3-mal so großen Ellipse (9-fache
         # Fläche, eigene Lage nicht mitgezählt), dann Poisson: Wie wahrscheinlich hat er trotzdem < grenze Nachbarn?
         gross = nachbarn_im_diagramm(farbe, hell, 3 * fr, 3 * hr)
         lam = np.where(gross >= 0, gross / 9.0, np.nan)
+        # p-Wert je Treffer: selten -> Poisson mit derselben Erwartung; verdunkelt -> Normalverteilung Φ(−z);
+        # beide Kriterien -> das kleinere mal 2 (Bonferroni, weil zwei Kriterien geprüft wurden)
+        lam_s = pd.Series(lam, index=ergebnis.index)
+        p_selten = np.where(kandidaten["hr_grund"] != "verdunkelt",
+                            poisson_unter(lam_s.loc[kandidaten.index].to_numpy(), int(np.ceil(grenze))), np.nan)
+        p_dunkel = np.where(kandidaten["hr_grund"] != "selten",
+                            normal_verteilung(-kandidaten["verdunkelt_sigma"].to_numpy(float)), np.nan)
+        kandidaten["p_wert_hr"] = np.minimum(2.0 * np.fmin(p_selten, p_dunkel), 1.0)
+        spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "hr_z", "nachbarn_im_diagramm", "richtung", "p_hr",
+                   "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall", "p_wert_hr", "ruwe", "l", "b"]
+        tabelle = kandidaten[spalten].sort_values("nachbarn_im_diagramm")
         tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(poisson_unter(lam, int(np.ceil(grenze)))), 1)),
                                        "bewertet": int((nachbarn >= 0).sum()), "methode": "poisson",
                                        "farbe_verfaelscht": int(verfaelscht.sum()), "nicht_sauber": nicht_sauber,
@@ -662,6 +675,41 @@ DETEKTOREN = {
     "schnelllaeufer": (finde_schnelllaeufer, "geschwindigkeit"),
     "hr_sonderlinge": (finde_hr_sonderlinge, "hr_diagramm"),
 }
+
+
+P_SPALTE = {"infrarot_ueberschuss": "p_wert_infrarot", "unsichtbare_begleiter": "p_wert_ruwe",
+            "schnelllaeufer": "p_wert_schnell", "hr_sonderlinge": "p_wert_hr"}
+
+
+def gesamt_bewertung(ergebnisse: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict]:
+    """Über ALLE Detektoren zusammen (Punkt „look-elsewhere“: je mehr man prüft, desto mehr findet man zufällig).
+
+    - q_gesamt: Benjamini-Hochberg über alle Tests aller Detektoren (Zahl der Tests = Summe der bewerteten Sterne
+      je Detektor); je Stern der kleinste q-Wert seiner Treffer.
+    - p_kombiniert: für Sterne mit mehreren Treffern Fishers Methode über deren p-Werte. Setzt UNABHÄNGIGE Tests
+      voraus – Infrarot und HR teilen sich z. B. die Entfernung; der Wert ist darum eher zu klein (zu optimistisch).
+    Rückgabe: (Tabelle source_id, q_gesamt, p_kombiniert, anzahl_detektoren; Zusammenfassung je Detektor)."""
+    from .physik import bh_q_werte, fisher_kombiniert
+    teile, tests = [], 0
+    for name, t in ergebnisse.items():
+        spalte = P_SPALTE.get(name)
+        tests += int((t.attrs.get("fehlalarme") or {}).get("bewertet", len(t)))
+        if t.empty or spalte not in t.columns:
+            continue
+        teile.append(pd.DataFrame({"source_id": t["source_id"].astype("int64"), "detektor": name,
+                                   "p": pd.to_numeric(t[spalte], errors="coerce").to_numpy(float)}))
+    if not teile:
+        return pd.DataFrame(columns=["source_id", "q_gesamt", "p_kombiniert", "anzahl_detektoren"]), {}
+    alle = pd.concat(teile, ignore_index=True)
+    alle["q"] = bh_q_werte(alle["p"].to_numpy(), tests)
+    je_stern = alle.groupby("source_id").agg(q_gesamt=("q", "min"), anzahl_detektoren=("detektor", "nunique"))
+    kombiniert = alle.groupby("source_id")["p"].apply(lambda s: fisher_kombiniert(s.to_numpy()) if s.notna().sum() >= 2 else np.nan)
+    je_stern["p_kombiniert"] = kombiniert
+    zusammen: dict[str, Any] = {n: {"treffer": int((alle["detektor"] == n).sum()),
+                    "q_unter_5_prozent": int(((alle["detektor"] == n) & (alle["q"] < 0.05)).sum())}
+                for n in alle["detektor"].unique()}
+    zusammen["_tests"] = tests
+    return je_stern.reset_index(), zusammen
 
 
 def einstellungen_fuer(name: str, konfig: dict) -> dict:

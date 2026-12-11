@@ -73,7 +73,16 @@ function trefferDetails(tr: Treffer): string {
   const pma = tr.werte.pma_snr;
   if (tr.detektor === "unsichtbare_begleiter" && typeof pma === "number")
     teile.push(t(pma > 3 ? "treffer.pmaJa" : "treffer.pmaNein", { snr: zahl(pma, 1) }));
+  // Über ALLE Detektoren zusammen (look-elsewhere): Benjamini-Hochberg; bei Mehrfach-Treffern Fisher
+  const qg = tr.werte.q_gesamt, pk = tr.werte.p_kombiniert;
+  if (typeof qg === "number") teile.push(t("treffer.qGesamt", { q: prozentText(qg) }));
+  if (typeof pk === "number") teile.push(t("treffer.pKombiniert", { p: pk < 1e-4 ? pk.toExponential(1) : zahl(pk, 4) }));
   return teile.filter(Boolean).join(" · ");
+}
+
+/** Kleine Wahrscheinlichkeiten lesbar: unter 0,1 % mit Exponent. */
+function prozentText(x: number): string {
+  return x < 0.001 ? `${(100 * x).toExponential(1)} %` : `${zahl(100 * x, 1)} %`;
 }
 
 function trefferDetailsOhneSicherheit(tr: Treffer): string {

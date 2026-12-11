@@ -200,6 +200,8 @@ export const de = {
   "treffer.fehlalarm": "Fehlalarm-Wahrscheinlichkeit {p} % (lokale fdr nach Efron 2004; q = {q} %)",
   "treffer.pmaJa": "Hipparcos–Gaia bestätigt: Bewegungsanomalie mit S/N {snr} (Kervella et al. 2022)",
   "treffer.pmaNein": "Hipparcos–Gaia: keine bedeutsame Bewegungsanomalie (S/N {snr}; sieht v. a. weitere Bahnen)",
+  "treffer.qGesamt": "über alle vier Detektoren geprüft: q = {q} (Benjamini-Hochberg)",
+  "treffer.pKombiniert": "mehrere Detektoren zusammen: p = {p} (Fisher, setzt unabhängige Tests voraus)",
   "treffer.wackeln": "Wackeln ≈ {mas} mas ≈ {ae} AE – der Begleiter kreist mindestens so weit entfernt (Belokurov et al. 2020, Abschätzung)",
   "treffer.ruweHoehe": "{h} mag zur Hauptreihe – der Begleiter leuchtet nicht sichtbar mit (gewöhnliche Doppelsterne mit hellem Partner stehen bis 0,75 mag darüber und werden nicht gemeldet)",
   "treffer.hrVerdunkelt": "{m} mag tiefer als jede Hauptreihe, die Alter und Metallgehalt erlauben ([M/H] ≥ {mh}, PARSEC-Modelle) – {s} σ",

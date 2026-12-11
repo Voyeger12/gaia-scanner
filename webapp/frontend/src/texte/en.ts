@@ -202,6 +202,8 @@ export const en: Record<Schluessel, string> = {
   "treffer.fehlalarm": "False-alarm probability {p} % (local fdr after Efron 2004; q = {q} %)",
   "treffer.pmaJa": "Hipparcos–Gaia confirms: proper-motion anomaly with S/N {snr} (Kervella et al. 2022)",
   "treffer.pmaNein": "Hipparcos–Gaia: no significant proper-motion anomaly (S/N {snr}; mainly sensitive to wider orbits)",
+  "treffer.qGesamt": "tested across all four detectors: q = {q} (Benjamini–Hochberg)",
+  "treffer.pKombiniert": "several detectors combined: p = {p} (Fisher, assumes independent tests)",
   "treffer.wackeln": "Wobble ≈ {mas} mas ≈ {ae} AU – the companion orbits at least this far out (Belokurov et al. 2020, estimate)",
   "treffer.ruweHoehe": "{h} mag from the main sequence – the companion does not visibly contribute light (ordinary binaries with a bright partner sit up to 0.75 mag above it and are not reported)",
   "treffer.hrVerdunkelt": "{m} mag below every main sequence allowed by age and metallicity ([M/H] ≥ {mh}, PARSEC models) – {s} σ",

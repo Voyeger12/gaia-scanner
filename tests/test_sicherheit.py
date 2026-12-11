@@ -118,3 +118,30 @@ def test_detektoren_liefern_keine_gleichnamigen_zusatzspalten():
             assert spalte not in gesehen, f"{spalte} kommt von {gesehen.get(spalte)} und {name}"
             gesehen[spalte] = name
     assert gesehen.get("fdr_ruwe") == "unsichtbare_begleiter" and gesehen.get("fdr_infrarot") == "infrarot_ueberschuss"
+
+
+def test_benjamini_hochberg_fisher_und_scheibenstern():
+    # Lehrbuchbeispiel BH: p = 0,01 / 0,04 / 0,03 / 0,005 bei 4 Tests -> q = 0,02 / 0,04 / 0,04 / 0,02
+    q = physik.bh_q_werte([0.01, 0.04, 0.03, 0.005], 4)
+    assert q.tolist() == pytest.approx([0.02, 0.04, 0.04, 0.02])
+    # Mehr Tests insgesamt (nicht gemeldete mit größerem p) -> größere q
+    assert physik.bh_q_werte([0.01], 1000)[0] == pytest.approx(1.0)
+    # Fisher: zwei Tests mit p = 0,05 -> X = 11,98 bei 4 Freiheitsgraden -> p ≈ 0,0175
+    assert physik.fisher_kombiniert([0.05, 0.05]) == pytest.approx(0.0175, abs=5e-4)
+    assert np.isnan(physik.fisher_kombiniert([np.nan]))
+    # Scheibenstern: 50 km/s ganz normal, 400 km/s praktisch nie (Halo)
+    p = physik.p_scheibenstern([50.0, 400.0, 400.0], [True, True, False])
+    assert p[0] > 0.3 and p[1] < 1e-4 and p[2] < 1e-4
+
+
+def test_gesamt_bewertung_ueber_alle_detektoren():
+    ir = pd.DataFrame({"source_id": [1, 2], "p_wert_infrarot": [1e-6, 0.01]})
+    ir.attrs["fehlalarme"] = {"bewertet": 1000}
+    hr = pd.DataFrame({"source_id": [2], "p_wert_hr": [0.02]})
+    hr.attrs["fehlalarme"] = {"bewertet": 1000}
+    tabelle, info = detektoren.gesamt_bewertung({"infrarot_ueberschuss": ir, "hr_sonderlinge": hr})
+    zeile = tabelle.set_index("source_id")
+    assert info["_tests"] == 2000 and zeile.loc[1, "anzahl_detektoren"] == 1 and zeile.loc[2, "anzahl_detektoren"] == 2
+    assert zeile.loc[1, "q_gesamt"] == pytest.approx(1e-6 * 2000)             # bester p, Rang 1
+    assert np.isnan(zeile.loc[1, "p_kombiniert"]) and zeile.loc[2, "p_kombiniert"] < 0.01
+    assert info["infrarot_ueberschuss"] == {"treffer": 2, "q_unter_5_prozent": 1}

@@ -176,3 +176,13 @@ def test_verdunkelung_gegen_isochronen_und_population():
     assert z[1] > 5                                                     # Scheibenstern 3 mag zu tief: auffällig
     assert z[2] < 5                                                     # Halo-Stern 2 mag tief: Unterzwerg erklärt es
     assert z[3] < 5                                                     # zu ungenaue Parallaxe: nicht signifikant
+
+
+def test_kuenstlicher_haufen_hat_das_richtige_profil():
+    rng = np.random.default_rng(0)
+    pos, vel = validierung.kuenstlicher_haufen([100.0, 0.0, 0.0], 2000, rng, r50_pc=3.0, fehler_rel=0.0, fehler_kms=0.0)
+    r = np.linalg.norm(pos - [100.0, 0.0, 0.0], axis=1)
+    a = 3.0 / 1.305                                           # Plummer-Radius aus r50
+    erwartet = a / np.sqrt(0.475 ** (-2 / 3) - 1)             # Median der gezogenen Massenanteile (0 … 0,95) = 0,475
+    assert np.median(r) == pytest.approx(erwartet, rel=0.05)
+    assert np.abs(vel @ np.array([1.0, 0.0, 0.0])).max() < 0.2 * np.linalg.norm(vel, axis=1).max()   # nur Querbewegung

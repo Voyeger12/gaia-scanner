@@ -163,3 +163,46 @@ def test_signifikanztest_nach_hunt_und_reffert():
     # Zu kleine Gruppe (nicht mehr als k Mitglieder): Test nicht durchführbar
     klein = np.zeros(len(werte), bool); klein[:9] = True
     assert np.isnan(haufen.signifikanz_cst(werte, klein, nachbarn))
+
+
+def test_suchraum_wie_hunt_und_reffert():
+    """5D-Astrometrie (Ort am Himmel, Eigenbewegung, Parallaxe; RobustScaler) – findet denselben künstlichen Haufen,
+    und reiner Zufall ergibt auch dort keine Gruppe."""
+    pos_f, vel_f = feld()
+    pos_h, vel_h = haufen_sterne()
+    e = suche(np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h]), einstellung={"merkmalsraum": "hunt_reffert"})
+    kompakt = [g for g in e["gruppen"] if g["kompakt"]]
+    assert len(kompakt) == 1 and (e["labels"][len(pos_f):] == kompakt[0]["nr"]).sum() >= 55
+    for seed in (3, 4):
+        pos, vel = feld(seed=seed)
+        z = suche(pos, vel, einstellung={"merkmalsraum": "hunt_reffert"})
+        assert not any(g["kompakt"] for g in z["gruppen"]) and z["zufall_gruppen"] == 0
+    # Merkmale selbst: 5 Spalten, jede mit Median 0 und Interquartilsabstand 1
+    m = haufen.merkmale_astrometrie(pos_f, vel_f)
+    q25, q50, q75 = np.percentile(m, [25, 50, 75], axis=0)
+    assert m.shape == (len(pos_f), 5) and np.allclose(q50, 0, atol=1e-9) and np.allclose(q75 - q25, 1, atol=1e-9)
+
+
+def test_mitglied_wahrscheinlichkeit_nach_sanders():
+    """Haufensterne: hohe Wahrscheinlichkeit; Feldsterne mit zufällig ähnlicher Position: niedrige."""
+    pos_f, vel_f = feld()
+    pos_h, vel_h = haufen_sterne()
+    pos, vel = np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h])
+    mitglieder = np.zeros(len(pos), bool); mitglieder[len(pos_f):] = True
+    v = haufen.raumbewegung(pos_h, vel_h)["v"]
+    p = haufen.mitglied_wahrscheinlichkeit(pos, vel, mitglieder, v, radius_pc=10.0)
+    assert np.median(p[len(pos_f):]) > 0.95
+    nah_feld = (np.linalg.norm(pos_f - [40.0, 15.0, 5.0], axis=1) <= 10.0)
+    assert nah_feld.sum() > 10 and np.median(p[:len(pos_f)][nah_feld]) < 0.05
+    e = suche(pos, vel)
+    g = [x for x in e["gruppen"] if x["kompakt"]][0]
+    assert len(g["p_mitglied"]) == g["anzahl"] and g["sichere_mitglieder"] >= 50
+
+
+def test_radius_mit_hoechster_signifikanz():
+    pos_f, vel_f = feld()
+    pos_h, vel_h = haufen_sterne()
+    e = suche(np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h]), einstellung={"radius_faktoren": [1.5, 2.5, 4.0]})
+    kompakt = [g for g in e["gruppen"] if g["kompakt"]]
+    assert len(kompakt) == 1 and (e["labels"][len(pos_f):] == kompakt[0]["nr"]).sum() >= 55
+    assert kompakt[0]["anzahl"] <= 75                       # der größte Radius schwemmt nicht das Feld ein

@@ -237,6 +237,80 @@ def gruppensuche_pruefen(konfig: dict, kat, haufen_tabelle: pd.DataFrame, max_di
             "einzeln": df.to_dict(orient="records")}
 
 
+def kuenstlicher_haufen(mitte, n: int, rng, r50_pc: float = 3.0, streuung_kms: float = 0.5,
+                        fehler_rel: float = 0.01, fehler_kms: float = 0.3) -> tuple[np.ndarray, np.ndarray]:
+    """Künstlicher offener Haufen: Plummer-Profil (Plummer 1911; Halbmassenradius r50), gemeinsame Bewegung einer
+    typischen Scheiben-Bahn (Bensby et al. 2014, dünne Scheibe), innere Streuung, plus Messfehler: Entfernung
+    ±fehler_rel, Querbewegung ±fehler_kms. Ohne Radialgeschwindigkeit wie die meisten echten Sterne.
+    Rückgabe: (pos, vel) in Kartenkoordinaten (pc, km/s relativ zur Sonne; nur Querbewegung)."""
+    from . import haufen
+    # Plummer: Radius aus gleichverteilter Masse m: r = a / sqrt(m^(-2/3) − 1); r50 ≈ 1,305 a
+    a = r50_pc / 1.305
+    m = rng.uniform(0.0, 0.95, n)                    # äußerste 5 % weglassen (sonst einzelne Sterne sehr weit draußen)
+    r = a / np.sqrt(m ** (-2.0 / 3.0) - 1.0)
+    richtung = rng.normal(size=(n, 3)); richtung /= np.linalg.norm(richtung, axis=1, keepdims=True)
+    pos = np.asarray(mitte, float) + r[:, None] * richtung
+    pos *= (1.0 + rng.normal(0.0, fehler_rel, n))[:, None]                           # Entfernungsfehler
+    v_gruppe = rng.normal([-10.0, -20.0, -7.0], [35.0, 20.0, 16.0])                  # wie Scheibensterne relativ zur Sonne
+    vel = v_gruppe + rng.normal(0.0, streuung_kms, (n, 3)) + rng.normal(0.0, fehler_kms, (n, 3))
+    return pos, haufen.quer_geschwindigkeit(pos, vel)
+
+
+def haufen_einschleusen(konfig: dict, kat, felder: int = 12, groessen=(20, 40, 80, 160),
+                        entfernungen=(50.0, 100.0, 150.0, 200.0), radius_pc: float = 30.0, seed: int = 0,
+                        merkmalsraeume=("ort_bewegung", "hunt_reffert")) -> dict:
+    """Injection-Recovery für die Gruppensuche: In echte Sternfelder (Umkreis radius_pc um zufällige Orte in der
+    gewünschten Entfernung) wird je ein künstlicher Haufen gesetzt; wiedergefunden, wenn eine signifikante Gruppe
+    mindestens die Hälfte seiner Sterne enthält und selbst zu mindestens der Hälfte aus ihnen besteht.
+    Dazu je Feld die Gegenprobe OHNE Haufen (Fehlalarme). Je Suchraum und (Größe, Entfernung): Anteil gefunden."""
+    from . import haufen
+    h = konfig["haufen"]
+    rng = np.random.default_rng(seed)
+    zeilen, fehlalarme = [], {m: 0 for m in merkmalsraeume}
+    for d in entfernungen:
+        for f in range(felder):
+            richtung = rng.normal(size=3); richtung /= np.linalg.norm(richtung)
+            mitte = richtung * d
+            nah = kat.umgebung(*[float(x) for x in mitte], radius_pc, ohne_bits=16)
+            nah = nah[(nah["parallax"] / nah["parallax_error"]) >= h["min_parallaxe_snr"]].reset_index(drop=True)
+            if len(nah) < 50:
+                continue
+            pos_f = nah[["x", "y", "z"]].to_numpy(float)
+            vel_f = haufen.quer_geschwindigkeit(pos_f, nah[["vx", "vy", "vz"]].to_numpy(float))
+            for raum in merkmalsraeume:
+                e = {**h, "merkmalsraum": raum}
+                leer = haufen.finde_gruppen(pos_f, vel_f, np.zeros(len(pos_f), bool), e, kontrolle=False)
+                fehlalarme[raum] += sum(g["kompakt"] for g in leer["gruppen"])
+            for n in groessen:
+                pos_h, vel_h = kuenstlicher_haufen(mitte, n, rng)
+                pos, vel = np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h])
+                ist_haufen = np.r_[np.zeros(len(pos_f), bool), np.ones(n, bool)]
+                for raum in merkmalsraeume:
+                    e = haufen.finde_gruppen(pos, vel, np.zeros(len(pos), bool), {**h, "merkmalsraum": raum}, kontrolle=False)
+                    gefunden = False
+                    for g in e["gruppen"]:
+                        if not g["kompakt"]:
+                            continue
+                        drin = e["labels"] == g["nr"]
+                        treffer = int((drin & ist_haufen).sum())
+                        if treffer >= 0.5 * n and treffer >= 0.5 * drin.sum():
+                            gefunden = True
+                            break
+                    zeilen.append({"raum": raum, "entfernung_pc": d, "groesse": n, "gefunden": gefunden, "feld_sterne": len(pos_f)})
+    df = pd.DataFrame(zeilen)
+    if df.empty:
+        return {"felder": 0}
+    ergebnis: dict = {"felder_je_entfernung": felder, "radius_pc": radius_pc, "fehlalarme_ohne_haufen": fehlalarme,
+                      "geprueft_ohne_haufen": int(df[(df["raum"] == merkmalsraeume[0]) & (df["groesse"] == groessen[0])].shape[0]),
+                      "quote": {}}
+    for raum, teil in df.groupby("raum"):
+        tab = teil.groupby(["groesse", "entfernung_pc"])["gefunden"].mean().unstack()
+        ergebnis["quote"][raum] = {"zeilen_groesse": [int(x) for x in tab.index],
+                                   "spalten_entfernung_pc": [float(x) for x in tab.columns],
+                                   "werte": [[None if pd.isna(v) else round(float(v), 3) for v in z] for z in tab.to_numpy()]}
+    return ergebnis
+
+
 def main() -> None:
     from .katalog import Katalog
     from .konfiguration import lade_konfiguration
@@ -251,9 +325,18 @@ def main() -> None:
     p.add_argument("--goldstandard", action="store_true", help="bekannte Objekte + Gaia-Bahnlösungen prüfen (Internet)")
     p.add_argument("--gruppen", action="store_true", help="Gruppensuche um alle bekannten Haufen bis 250 pc prüfen")
     p.add_argument("--karte", action="store_true", help="zusätzlich die Empfindlichkeitskarte (Entfernung × Farbe)")
+    p.add_argument("--haufen-einschleusen", action="store_true",
+                   help="künstliche Haufen in echte Felder setzen und die Gruppensuche vermessen (beide Suchräume)")
     a = p.parse_args()
     k = lade_konfiguration(a.konfig)
     kat = Katalog(a.katalog or k["galaxis"]["katalog_ordner"], k["galaxis"]["schichten"])
+    if a.haufen_einschleusen:
+        from .herkunft import herkunft
+        bericht_h = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)}), "haufen_einschleusen": haufen_einschleusen(k, kat)}
+        print(json.dumps(bericht_h["haufen_einschleusen"], indent=2, ensure_ascii=False))
+        Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.ziel).write_text(json.dumps(bericht_h, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        return
     if a.goldstandard or a.gruppen:
         from .herkunft import herkunft
         bericht: dict = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)})}

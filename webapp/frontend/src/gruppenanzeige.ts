@@ -49,7 +49,8 @@ export function gruppenAbschnitt(el: HTMLElement, feld: SternFeld, q: GruppenQue
 /** Kurzbeschreibung einer Gruppe (auch für Tests). */
 export function gruppenZeile(g: NonNullable<Haufensuche["gruppen"]>[number]): string {
   const sig = typeof g.cst_sigma === "number" ? zahl(g.cst_sigma, 1) : "–";
-  return t("gr.zeile", { n: ganz(g.anzahl), d: zahl(g.entfernung_pc, 0), r: zahl(g.r50_pc, 1), s: zahl(g.streuung_kms, 2), sig, k: zahl(g.kontrast, 1) });
+  const sicher = typeof g.sichere_mitglieder === "number" ? ganz(g.sichere_mitglieder) : "–";
+  return t("gr.zeile", { n: ganz(g.anzahl), sicher, d: zahl(g.entfernung_pc, 0), r: zahl(g.r50_pc, 1), s: zahl(g.streuung_kms, 2), sig, k: zahl(g.kontrast, 1) });
 }
 
 function zeigeGruppen(el: HTMLElement, feld: SternFeld, r: Haufensuche, k: WerkzeugKontext): void {

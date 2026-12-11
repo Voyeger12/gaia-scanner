@@ -224,6 +224,8 @@ export interface Haufensuche {
     v_raum: number[] | null; v_quer: number[]; mit_rv: number; erwartet: number; kontrast: number;
     /** Signifikanz nach dem Cluster-Signifikanztest von Hunt & Reffert (2021) in σ (null: nicht berechnet) */
     cst_sigma?: number | null;
+    /** Mitglieder mit Wahrscheinlichkeit ≥ 50 % (Sanders 1971) und die Wahrscheinlichkeit je Mitglied */
+    sichere_mitglieder?: number; p_mitglied?: number[];
     bekannt: string | null; bekannt_abstand_pc?: number; bekannt_dv_kms?: number | null; mitglieder: string[];
   }[];
 }

@@ -109,6 +109,13 @@ max_ausdehnung_anteil = 0.5    # Gruppe so weit verteilt wie das Suchgebiet = nu
 # Abstand zum 9. Nachbarn in der Gruppe gegen 100–500 Feldsterne daneben, einseitiger Mann-Whitney-U-Test.
 # Dort: ≥ 3σ für den Katalog, ≥ 5σ für neue Kandidaten. "kontrast" = alte, eigene Regel (min_kontrast).
 signifikanz        = "cst"
+# Umkreis der Mitglieder: diese Vielfachen von r50 werden probiert, genommen wird der mit der höchsten Signifikanz
+# (wie Hunt & Reffert 2023). Leer = nur mitglied_radius_faktor.
+radius_faktoren    = [1.5, 2.0, 2.5, 3.0]
+# Suchraum: "ort_bewegung" = Ort + Querbewegung (6D, physikalisch); "hunt_reffert" = 5D-Astrometrie wie im
+# Vergleichskatalog (Ort am Himmel, Eigenbewegung, Parallaxe; RobustScaler). Welcher besser ist, misst
+# python -m scanner.validierung --haufen-einschleusen.
+merkmalsraum       = "ort_bewegung"
 cst_k              = 9
 cst_min_sigma      = 3.0
 cst_min_feld       = 100

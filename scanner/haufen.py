@@ -51,6 +51,37 @@ def merkmale(pos: np.ndarray, quer: np.ndarray, skala_ort_pc: float, skala_tempo
     return np.hstack([np.asarray(pos, float) / float(skala_ort_pc), np.asarray(quer, float) / float(skala_tempo_kms)])
 
 
+KMS_PRO_MAS_KPC = 4.74047          # 1 mas/Jahr bei 1 kpc = 4,74 km/s
+
+
+def merkmale_astrometrie(pos: np.ndarray, vel: np.ndarray) -> np.ndarray:
+    """5D-Suchraum wie bei Hunt & Reffert (2021, Abschn. 2.3; 2023): Ort am Himmel, Eigenbewegung (2) und Parallaxe,
+    jede Größe mit RobustScaler skaliert (Median 0, Interquartilsabstand 1).
+
+    Aus Kartenkoordinaten (pos, pc) und Bewegung (vel, km/s) zurückgerechnet: Parallaxe = 1000/d, Eigenbewegung =
+    Querbewegung / (4,74 · d[kpc]). Der Ort am Himmel wird azimutal-abstandstreu um die Feldmitte projiziert (statt
+    gnomonisch wie dort): Unsere Suchfelder um einen nahen Stern sind am Himmel oft sehr groß, und dabei bleiben
+    die Winkelabstände zur Mitte richtig. Eigenbewegung in derselben Projektionsebene (e1, e2 an der Feldmitte)."""
+    from sklearn.preprocessing import RobustScaler
+
+    pos = np.asarray(pos, float)
+    d = np.maximum(np.linalg.norm(pos, axis=1), 1e-9)
+    r = pos / d[:, None]
+    mitte = np.median(r, axis=0)
+    mitte /= max(np.linalg.norm(mitte), 1e-12)
+    hilfs = np.array([1.0, 0.0, 0.0]) if abs(mitte[2]) > 0.99 else np.array([0.0, 0.0, 1.0])
+    e1 = np.cross(hilfs, mitte); e1 /= np.linalg.norm(e1)
+    e2 = np.cross(mitte, e1)
+    winkel = np.arccos(np.clip(r @ mitte, -1.0, 1.0))                     # Abstand zur Feldmitte (rad)
+    x1, x2 = r @ e1, r @ e2
+    norm = np.maximum(np.hypot(x1, x2), 1e-12)
+    ort = np.column_stack([winkel * x1 / norm, winkel * x2 / norm])        # azimutal abstandstreu
+    quer = quer_geschwindigkeit(pos, vel)
+    pm = np.column_stack([quer @ e1, quer @ e2]) / (KMS_PRO_MAS_KPC * d[:, None] / 1000.0)
+    werte = np.column_stack([ort, pm, 1000.0 / d])
+    return RobustScaler().fit_transform(werte)
+
+
 def gruppiere(werte: np.ndarray, min_groesse: int, min_dichte: int, max_anteil: float = 1.0) -> np.ndarray:
     """HDBSCAN -> Gruppennummer je Stern (-1 = Hintergrund).
 
@@ -169,6 +200,43 @@ def beschreibe(pos, vel, mit_rv, mitglieder: np.ndarray, abw: np.ndarray, radius
     }
 
 
+def mitglied_wahrscheinlichkeit(pos, vel, mitglieder: np.ndarray, v_gruppe, radius_pc: float) -> np.ndarray:
+    """Wahrscheinlichkeit je Stern, zur Gruppe zu gehören – Methode von Sanders (1971, A&A 14, 226): Im Umkreis
+    gibt es zwei Bevölkerungen, die Gruppe (enge Verteilung der Bewegung) und das Feld (breite Verteilung).
+    p = n_G·f_G / (n_G·f_G + n_F·f_F) mit Gauß-Verteilungen der Bewegung relativ zur Gruppe.
+
+    Verglichen wird für JEDEN Stern nur die Bewegung quer zur Sichtlinie (2D, in seiner eigenen Himmelsebene) – die
+    meisten Sterne haben keine Radialgeschwindigkeit, und so wird jeder gleich behandelt. Gruppe: Mittel 0,
+    Streuung aus den Mitgliedern (robust, 1,4826 · MAD); Feld: Mittel und Kovarianz der übrigen Sterne im Umkreis.
+    Außerhalb des Umkreises: 0. Zu wenige Feldsterne (< 10): Mitglieder 1, übrige 0."""
+    pos, vel = np.asarray(pos, float), np.asarray(vel, float)
+    m = np.asarray(mitglieder, bool)
+    mitte = np.median(pos[m], axis=0)
+    im_umkreis = np.linalg.norm(pos - mitte, axis=1) <= float(radius_pc)
+    p = np.zeros(len(pos))
+    r = _richtungen(pos)
+    hilfs = np.where(np.abs(r[:, 2:3]) > 0.99, np.array([[1.0, 0.0, 0.0]]), np.array([[0.0, 0.0, 1.0]]))
+    e1 = np.cross(hilfs, r); e1 /= np.linalg.norm(e1, axis=1, keepdims=True)
+    e2 = np.cross(r, e1)
+    dv = np.nan_to_num(vel) - np.asarray(v_gruppe, float)[None, :]
+    d = np.column_stack([np.sum(dv * e1, axis=1), np.sum(dv * e2, axis=1)])        # (n, 2) quer zur Sichtlinie
+    feld = im_umkreis & ~m
+    if feld.sum() < 10 or m.sum() < 3:
+        p[m] = 1.0
+        return p
+    s_g = max(float(1.4826 * np.median(np.abs(d[m]))), 0.05)                       # km/s je Achse
+    f_g = np.exp(-0.5 * np.sum(d ** 2, axis=1) / s_g ** 2) / (2 * np.pi * s_g ** 2)
+    mu_f = d[feld].mean(axis=0)
+    cov_f = np.cov(d[feld].T) + np.eye(2) * 1e-6
+    rest = d - mu_f
+    f_f = np.exp(-0.5 * np.einsum("ni,ij,nj->n", rest, np.linalg.inv(cov_f), rest)) / (2 * np.pi * np.sqrt(np.linalg.det(cov_f)))
+    n_g, n_f = float(m.sum()), float(feld.sum())
+    with np.errstate(invalid="ignore", divide="ignore"):
+        post = n_g * f_g / (n_g * f_g + n_f * f_f)
+    p[im_umkreis] = np.nan_to_num(post[im_umkreis])
+    return p
+
+
 def signifikanz_cst(werte: np.ndarray, mitglieder: np.ndarray, nachbarn_alle: np.ndarray, k: int = 9,
                     min_feld: int = 100, max_feld: int = 500) -> float:
     """Cluster-Signifikanztest (CST) nach Hunt & Reffert (2021, A&A 646, A104, Abschn. 4.2), in σ.
@@ -222,8 +290,11 @@ def ist_kompakt(gruppe: dict, r_gebiet_pc: float, min_kontrast: float, max_ausde
 
 # ---------------------------------------------------------------- Ganze Suche
 def _suche(pos, vel, mit_rv, e: dict, r_gebiet: float) -> tuple[np.ndarray, list[dict]]:
-    quer = quer_geschwindigkeit(pos, vel)
-    werte = merkmale(pos, quer, e["skala_ort_pc"], e["skala_tempo_kms"])
+    # Suchraum: "hunt_reffert" = 5D-Astrometrie wie im Vergleichskatalog; "ort_bewegung" = 6D aus Ort + Querbewegung
+    if e.get("merkmalsraum", "ort_bewegung") == "hunt_reffert":
+        werte = merkmale_astrometrie(pos, vel)
+    else:
+        werte = merkmale(pos, quer_geschwindigkeit(pos, vel), e["skala_ort_pc"], e["skala_tempo_kms"])
     kandidaten = gruppiere(werte, e["min_groesse"], e["min_dichte"], e["max_anteil_gruppe"])
     mit_cst = e.get("signifikanz", "kontrast") == "cst"
     k_cst = int(e.get("cst_k", 9))
@@ -231,11 +302,23 @@ def _suche(pos, vel, mit_rv, e: dict, r_gebiet: float) -> tuple[np.ndarray, list
     if mit_cst and len(pos) > k_cst + 1:
         from scipy.spatial import cKDTree
         nachbarn_alle = cKDTree(werte).query(werte, k=k_cst + 1)[1][:, 1:]
+    # Radius je Kandidat: mehrere Faktoren probieren und den mit der höchsten Signifikanz nehmen (wie Hunt & Reffert
+    # 2023, Abschn. 3.3). Ohne CST oder mit nur einem Faktor: der eingestellte Faktor wie bisher.
+    faktoren = [float(f) for f in e.get("radius_faktoren") or [e["mitglied_radius_faktor"]]]
     verfeinert = []
     for nr in np.unique(kandidaten[kandidaten >= 0]):
-        v = verfeinere(pos, vel, mit_rv, kandidaten == nr, e["mitglied_max_abw_kms"], e["mitglied_radius_faktor"], e["min_groesse"])
-        if v is not None:
-            verfeinert.append(v)
+        beste, beste_sig = None, -np.inf
+        for faktor in faktoren:
+            v = verfeinere(pos, vel, mit_rv, kandidaten == nr, e["mitglied_max_abw_kms"], faktor, e["min_groesse"])
+            if v is None:
+                continue
+            sig = (signifikanz_cst(werte, v["mitglieder"], nachbarn_alle, k_cst, int(e.get("cst_min_feld", 100)),
+                                   int(e.get("cst_max_feld", 500)))
+                   if nachbarn_alle is not None and len(faktoren) > 1 else 0.0)
+            if beste is None or np.nan_to_num(sig, nan=-1.0) > beste_sig:
+                beste, beste_sig = v, float(np.nan_to_num(sig, nan=-1.0))
+        if beste is not None:
+            verfeinert.append(beste)
     # Mehrere Kandidaten können zur selben Gruppe führen (z. B. Kern und Rand eines Haufens): größte zuerst,
     # eine weitere zählt nur, wenn sie zu weniger als der Hälfte aus schon vergebenen Sternen besteht.
     # Jeder Stern gehört höchstens zu EINER Gruppe (der ersten, die ihn aufnimmt).
@@ -247,6 +330,11 @@ def _suche(pos, vel, mit_rv, e: dict, r_gebiet: float) -> tuple[np.ndarray, list
             continue
         g = beschreibe(pos, vel, mit_rv, eigene, v["abweichung"], v["radius_pc"], e["mitglied_max_abw_kms"])
         g["nr"] = len(gruppen)
+        # Wahrscheinlichkeit je Mitglied (Sanders 1971), in derselben Reihenfolge wie die Mitglieder
+        bewegung = raumbewegung(pos[eigene], vel[eigene], mit_rv[eigene])["v"]
+        p_alle = mitglied_wahrscheinlichkeit(pos, vel, eigene, bewegung, v["radius_pc"])
+        g["p_mitglied"] = [round(float(x), 3) for x in p_alle[eigene]]
+        g["sichere_mitglieder"] = int(np.sum(p_alle[eigene] >= 0.5))
         if nachbarn_alle is not None:
             g["cst_sigma"] = signifikanz_cst(werte, eigene, nachbarn_alle, k_cst,
                                              int(e.get("cst_min_feld", 100)), int(e.get("cst_max_feld", 500)))

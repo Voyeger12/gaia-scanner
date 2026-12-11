@@ -74,9 +74,12 @@ def test_photosphaere_nach_pecaut_mamajek():
     from scanner import sternfarben
     # G2V (BP−RP 0,823): Ks−W1 0,061 + W1−W3 −0,040 = 0,021 (Tabelle Version 2022.04.16)
     assert sternfarben.photosphaere([0.823])[0] == pytest.approx(0.021)
-    # M-Zwerg: Tabelle hat dort kein W1−W3 -> keine Gegenprobe statt geraten
-    assert np.isnan(sternfarben.photosphaere([2.5])[0])
-    ueber, ok = sternfarben.ueber_photosphaere([0.6, 0.06, 0.6], [0.823, 0.823, 2.5], [0.05, 0.05, 0.05])
+    # M-Zwerg: Tabelle hat dort kein W1−W3 -> Modellfarben (BT-Settl), stetig an K5V angeschlossen, röter = größer
+    m = sternfarben.photosphaere([1.43, 1.44, 2.5, 3.5])
+    assert m[1] == pytest.approx(m[0], abs=0.01) and 0.3 < m[2] < m[3] < 0.7
+    assert np.isnan(sternfarben.photosphaere([4.5])[0])                       # jenseits der Modelle: keine Gegenprobe
+    assert np.isnan(sternfarben.photosphaere([2.5], modelle={})[0])           # ohne Modelltabelle wie früher
+    ueber, ok = sternfarben.ueber_photosphaere([0.6, 0.06, 0.6], [0.823, 0.823, 4.5], [0.05, 0.05, 0.05])
     assert list(ok) == [True, False, False] and ueber[0] == pytest.approx(0.579)
 
 

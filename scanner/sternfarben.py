@@ -7,11 +7,19 @@ Hauptreihensterns dieser Farbe hat – gemessen an gut untersuchten Sternen, una
 Quelle: E. Mamajek, „A Modern Mean Dwarf Stellar Color and Effective Temperature Sequence“, Version 2022.04.16
 (Pecaut & Mamajek 2013, ApJS 208, 9), https://www.pas.rochester.edu/~emamajek/EEM_dwarf_UBVIJHK_colors_Teff.txt
 Spalten Bp-Rp, Ks-W1, W1-W3, W1-W4 (Zeilen B9V–K5V). Ks−W3 = (Ks−W1) + (W1−W3).
-Grenze: Die Tabelle hat W1−W3/W1−W4 nur bis K5V (BP−RP = 1,43) – für M-Zwerge gibt es dort keine Werte, die
-Gegenprobe entfällt für sie (NaN) statt zu raten.
+Die Tabelle hat W1−W3/W1−W4 nur bis K5V (BP−RP = 1,43). Für M-Zwerge (bis BP−RP ≈ 4,2) kommen die Farben aus
+synthetischer Photometrie von BT-Settl-Modellspektren (Allard et al. 2012; Spektren und Filterkurven vom SVO) –
+nur die ÄNDERUNG mit der Temperatur stammt aus dem Modell, der Nullpunkt ist am K5V-Wert der Tabelle
+angeschlossen, und die BP−RP-Farbe je Temperatur kommt aus der gemessenen Tabelle. Erzeugen (einmalig):
+python -m scanner.sternfarben. Noch rötere Sterne (späte M, Braune Zwerge): keine Gegenprobe (NaN).
 """
 
 from __future__ import annotations
+
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -33,13 +41,35 @@ _TABELLE = np.array([
 ])
 
 
-def photosphaere(bp_rp0, band: str = "w3") -> np.ndarray:
-    """Erwartete Ks−W3 (band="w3") bzw. Ks−W4 (band="w4") der Sternoberfläche; NaN außerhalb B9V–K5V."""
+# Pecaut & Mamajek (Version 2022.04.16): Teff -> BP−RP für K5V … M6V (für die Modellfarben roter Zwerge)
+_TEFF_BP_RP = np.array([(4440, 1.43), (4300, 1.53), (4100, 1.70), (3990, 1.73), (3930, 1.79), (3850, 1.84),
+                        (3770, 1.97), (3660, 2.09), (3620, 2.13), (3560, 2.23), (3470, 2.39), (3430, 2.50),
+                        (3270, 2.78), (3210, 2.94), (3110, 3.16), (3060, 3.35), (2930, 3.71), (2810, 4.16)])
+MODELL_TABELLE = Path(__file__).with_name("sternfarben_btsettl.json")
+MODELL_TEFF = (4500, 4400, 4000, 3800, 3600, 3400, 3200, 3000, 2800)  # K, log g = 5, [M/H] = 0 (4500: nur Anschluss)
+
+
+@lru_cache(maxsize=1)
+def lade_modellfarben(pfad: str = str(MODELL_TABELLE)) -> dict | None:
+    datei = Path(pfad)
+    return json.loads(datei.read_text(encoding="utf-8")) if datei.is_file() else None
+
+
+def photosphaere(bp_rp0, band: str = "w3", modelle: dict | None = None) -> np.ndarray:
+    """Erwartete Ks−W3 (band="w3") bzw. Ks−W4 (band="w4") der Sternoberfläche.
+
+    B9V–K5V: gemessene Farbtabelle (Pecaut & Mamajek). Röter (M-Zwerge, bis BP−RP ≈ 4): synthetische Farben
+    aus BT-Settl-Modellspektren (siehe main), am K5V-Wert der Tabelle angeschlossen. Sonst NaN."""
     f = np.asarray(bp_rp0, float)
     x, ks_w1 = _TABELLE[:, 0], _TABELLE[:, 1]
     w1_wx = _TABELLE[:, 2] if band == "w3" else _TABELLE[:, 3]
-    werte = np.interp(f, x, ks_w1 + w1_wx)
-    return np.where(np.isfinite(f) & (f >= x[0]) & (f <= x[-1]), werte, np.nan)
+    werte = np.where(np.isfinite(f) & (f >= x[0]) & (f <= x[-1]), np.interp(f, x, ks_w1 + w1_wx), np.nan)
+    m = modelle if modelle is not None else lade_modellfarben()
+    if m:
+        mx, my = np.asarray(m["bp_rp"]), np.asarray(m[f"ks_{band}"])
+        rot = np.isfinite(f) & (f > x[-1]) & (f <= mx.max())
+        werte = np.where(rot, np.interp(f, mx, my), werte)
+    return werte
 
 
 def ueber_photosphaere(ks_wx, bp_rp0, fehler, band: str = "w3", n_sigma: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
@@ -49,3 +79,84 @@ def ueber_photosphaere(ks_wx, bp_rp0, fehler, band: str = "w3", n_sigma: float =
     f = np.asarray(fehler, float)
     bestaetigt = np.isfinite(ueber) & np.isfinite(f) & (f > 0) & (ueber > n_sigma * f)
     return ueber, bestaetigt
+
+
+# ---------------------------------------------------------------- Modellfarben erzeugen (einmalig, Internet)
+SSAP = "https://svo2.cab.inta-csic.es/theory/newov2/ssap.php"
+FILTER_URL = "https://svo2.cab.inta-csic.es/theory/fps/getdata.php?format=ascii&id={id}"
+FILTER = {"ks": "2MASS/2MASS.Ks", "w3": "WISE/WISE.W3", "w4": "WISE/WISE.W4"}
+
+
+def _spektrum(teff: int) -> tuple[np.ndarray, np.ndarray]:
+    """BT-Settl-CIFIST-Spektrum (Allard et al. 2012) vom SVO-Theorieserver (Standard-SSA-Abfrage), log g = 5, [M/H] = 0.
+    Rückgabe: Wellenlänge (Å, aufsteigend, > 0) und Fluss (erg/s/cm²/Å). Zeilen mit Wellenlänge 0 werden verworfen."""
+    import requests
+    antwort = requests.get(SSAP, params={"model": "bt-settl-cifist", "REQUEST": "queryData", "teff_min": teff,
+                                         "teff_max": teff, "logg_min": 5, "logg_max": 5}, timeout=120)
+    antwort.raise_for_status()
+    fid = re.findall(r"fid=(\d+)", antwort.text)
+    if not fid:
+        raise RuntimeError(f"Kein BT-Settl-Spektrum für {teff} K gefunden")
+    werte: list[tuple[float, float]] = []
+    rest = ""
+    muster = re.compile(r"<TD>([^<]+)</TD><TD>([^<]+)</TD>")
+    with requests.get(SSAP, params={"model": "bt-settl-cifist", "fid": fid[0]}, timeout=600, stream=True) as r:
+        r.raise_for_status()
+        for stueck in r.iter_content(1 << 20, decode_unicode=False):
+            text = rest + stueck.decode("utf-8", errors="ignore")
+            ende = text.rfind("</TR>")
+            if ende < 0:
+                rest = text
+                continue
+            werte += [(float(a), float(b)) for a, b in muster.findall(text[:ende])]
+            rest = text[ende:]
+    lam, fluss = np.array(werte).T
+    gut = lam > 0
+    reihen = np.argsort(lam[gut])
+    return lam[gut][reihen], fluss[gut][reihen]
+
+
+def synthetische_farben(lam, fluss, filter_: dict) -> dict[str, float]:
+    """Mittlerer Photonenfluss je Band (λ-gewichtet) -> instrumentelle Magnituden (Nullpunkt beliebig, er fällt
+    beim Anschluss an die Farbtabelle heraus)."""
+    integral = getattr(np, "trapezoid", None) or getattr(np, "trapz")
+    mag = {}
+    for band, (fl, tr) in filter_.items():
+        f = np.interp(fl, lam, fluss)
+        mag[band] = -2.5 * np.log10(integral(f * tr * fl, fl) / integral(tr * fl, fl))
+    return mag
+
+
+def main() -> None:
+    from . import archiv
+    filter_ = {}
+    for band, kennung in FILTER.items():
+        d = np.array([[float(z.split()[0]), float(z.split()[1])] for z in archiv.lade_text(FILTER_URL.format(id=kennung)).splitlines()
+                      if z.strip() and not z.startswith("#")])
+        filter_[band] = (d[:, 0], d[:, 1])
+    farben = []
+    for teff in MODELL_TEFF:
+        lam, fluss = _spektrum(teff)
+        m = synthetische_farben(lam, fluss, filter_)
+        farben.append((teff, m["ks"] - m["w3"], m["ks"] - m["w4"]))
+        print(f"{teff} K: Ks-W3 (instr.) {farben[-1][1]:.3f}, Ks-W4 {farben[-1][2]:.3f}, Spektrum bis {lam.max() / 1e4:.1f} um")
+    teff, w3, w4 = (np.array(s) for s in zip(*farben))
+    # Anschluss an K5V (4440 K) der Farbtabelle: Modellwert bei 4440 K (interpoliert) = Tabellenwert
+    k5_w3, k5_w4 = float(photosphaere([1.43], "w3", modelle={})[0]), float(photosphaere([1.43], "w4", modelle={})[0])
+    reihen = np.argsort(teff)
+    w3_k5, w4_k5 = np.interp(4440, teff[reihen], w3[reihen]), np.interp(4440, teff[reihen], w4[reihen])
+    behalten = teff <= 4440                     # die Tabelle beginnt bei K5V (4440 K); 4500 K diente nur dem Anschluss
+    teff, w3, w4 = teff[behalten], w3[behalten], w4[behalten]
+    bp_rp = np.interp(teff, _TEFF_BP_RP[::-1, 0], _TEFF_BP_RP[::-1, 1])
+    reihen = np.argsort(bp_rp)
+    MODELL_TABELLE.write_text(json.dumps({
+        "quelle": "BT-Settl-CIFIST (Allard et al. 2012) via SVO, log g = 5, [M/H] = 0; Filter SVO FPS; "
+                  "BP−RP je Teff aus Pecaut & Mamajek (2022.04.16); Nullpunkt an K5V der Tabelle angeschlossen",
+        "teff": teff[reihen].tolist(), "bp_rp": bp_rp[reihen].round(3).tolist(),
+        "ks_w3": (w3[reihen] - w3_k5 + k5_w3).round(4).tolist(), "ks_w4": (w4[reihen] - w4_k5 + k5_w4).round(4).tolist()},
+        indent=1), encoding="utf-8")
+    print(f"Gespeichert: {MODELL_TABELLE.name}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1026,3 +1026,30 @@ def test_katalog_in_ordner_mit_hochkomma(tmp_path, konfig):
 def test_export_aus_leerem_katalog(tmp_path, konfig):
     k = Katalog(tmp_path / "leer", konfig["galaxis"]["schichten"])
     assert k.anzahl({}) == 0 and k.export_csv({}, 10).startswith("source_id,")
+
+
+def test_download_geht_nach_neustart_von_selbst_weiter(tmp_path, monkeypatch):
+    """Die App startet den Server bei Änderungen neu – ein laufender Download muss danach weiterlaufen,
+    ein bewusst angehaltener nicht."""
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]
+    gestartet = []
+    monkeypatch.setattr(GalaxisDienst, "_lade_kacheln", lambda self, r="dr3": gestartet.append(r))
+    g = GalaxisDienst(k)
+    assert gestartet == [] and not g.soll_laufen("dr3")                # nichts gewollt -> nichts startet
+    g.starte_download("dr3")
+    warte(lambda: gestartet == ["dr3"])
+    g2 = GalaxisDienst(k)                                              # "Neustart"
+    warte(lambda: gestartet == ["dr3", "dr3"])
+    assert g2.soll_laufen("dr3")
+    g2.downloads["dr3"].status = "laeuft"
+    g2.stoppe_download("dr3")                                          # bewusst angehalten
+    GalaxisDienst(k)
+    time.sleep(0.3)
+    assert gestartet == ["dr3", "dr3"]                                 # kein weiterer Start
+    k["galaxis"]["download_fortsetzen"] = False                        # abschaltbar
+    g2._merke_wunsch("dr3", True)
+    GalaxisDienst(k)
+    time.sleep(0.3)
+    assert gestartet == ["dr3", "dr3"]

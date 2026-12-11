@@ -78,6 +78,9 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         # Kacheln aus älteren Versionen auf den Stand bringen – im selben Arbeiter wie die Downloads,
         # damit nie zwei Stellen gleichzeitig dieselbe Datei schreiben
         self._arbeiter.submit(self._pflege_kataloge)
+        # Lief vor einem Neustart ein Download, geht er von selbst weiter (nach der Pflege, im selben Arbeiter)
+        if self.g.get("download_fortsetzen", True):
+            self.setze_downloads_fort()
         # Bahnberechnung (galpy) eigener Arbeiter: dauert ohne C-Teil ~10 s und soll weder den
         # Download blockieren noch von ihm blockiert werden
         self._bahn_arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bahnen")

@@ -7,6 +7,7 @@ Als Mixin in GalaxisDienst eingebunden (webapp/galaxis.py) – die Methoden grei
 from __future__ import annotations
 
 import contextvars
+import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -57,6 +58,35 @@ class DownloadMixin:
     _werte_sicher_aus: Callable[..., None]
 
     # ---------------------------------------------------------------- Download (echt)
+    def _wunsch_datei(self, release: str):
+        return self.kataloge[release].ordner / "download_soll_laufen.json"
+
+    def _merke_wunsch(self, release: str, laufen: bool) -> None:
+        """Merkt sich über einen Neustart hinweg, ob der Download laufen SOLL (der Nutzer hat ihn gestartet und
+        weder angehalten noch ist er fertig). Anlass: Die App startet den Server bei Änderungen neu – danach
+        stand der Download stundenlang still, bis jemand „Fortsetzen“ klickte."""
+        datei = self._wunsch_datei(release)
+        try:
+            datei.parent.mkdir(parents=True, exist_ok=True)
+            datei.write_text(json.dumps({"soll_laufen": bool(laufen), "seit": time.time()}), encoding="utf-8")
+        except OSError as fehler:                 # nur eine Bequemlichkeit – darf nie den Download stören
+            log.warning("Download-Wunsch nicht gespeichert: %s", fehler)
+
+    def soll_laufen(self, release: str) -> bool:
+        """War der Download vor dem Neustart gewollt? (Datei fehlt oder ist kaputt: nein)"""
+        try:
+            return bool(json.loads(self._wunsch_datei(release).read_text(encoding="utf-8")).get("soll_laufen"))
+        except (OSError, ValueError):
+            return False
+
+    def setze_downloads_fort(self) -> list[str]:
+        """Beim Start: alle Downloads wieder aufnehmen, die vor dem Neustart liefen. Rückgabe: welche."""
+        fortgesetzt = [r for r in self.downloads if self.soll_laufen(r)]
+        for r in fortgesetzt:
+            log.info("Download %s lief vor dem Neustart – wird automatisch fortgesetzt.", r)
+            self.starte_download(r)
+        return fortgesetzt
+
     def starte_download(self, release: str = "dr3") -> None:
         release = self._quelle(release)
         if release not in self.downloads:
@@ -70,6 +100,7 @@ class DownloadMixin:
         d.meldung = (_z("Wartet, bis der andere Download fertig ist …", "Waiting for the other download to finish …")
                      if d.status == "wartet" else _z("Starte …", "Starting …"))
         d.kacheln_diese_sitzung = 0
+        self._merke_wunsch(release, True)
         # Sprache der Anfrage mitgeben (z. B. für Archiv-Fehlermeldungen im Hintergrund-Thread)
         self._arbeiter.submit(contextvars.copy_context().run, self._lade_kacheln, release)
 
@@ -78,6 +109,7 @@ class DownloadMixin:
         if d.status not in ("laeuft", "wartet"):
             return
         d.stopp = True
+        self._merke_wunsch(self._quelle(release), False)       # bewusst angehalten -> nach Neustart NICHT fortsetzen
         # Sofortige Rückmeldung; der Download-Thread bricht den Archiv-Auftrag innerhalb
         # weniger Sekunden ab (archiv.lade_kachel fragt regelmäßig nach)
         d.meldung = _z("Wird angehalten – breche den laufenden Archiv-Auftrag ab …", "Stopping – aborting the running archive job …")
@@ -98,6 +130,10 @@ class DownloadMixin:
             d.meldung = _z("Werte die geladenen Sterne aus …", "Evaluating the loaded stars …")
             self._werte_sicher_aus(release, vollstaendig=False)
         d.status, d.meldung = status, meldung
+        # Fertig oder 3 Fehler in Folge: nach einem Neustart nicht von selbst weitermachen. Pausiert (Archiv
+        # überlastet) und angehalten bleiben wie gemerkt (angehalten wurde schon in stoppe_download gemerkt).
+        if status in ("fertig", "fehler"):
+            self._merke_wunsch(release, False)
 
     def _nachtraege(self, release: str) -> list[tuple[dict, list[str], Callable[..., str]]]:
         """Was in älteren Kacheln fehlen kann: (Beschreibung, Spalten, Abfrage-Baustein)."""

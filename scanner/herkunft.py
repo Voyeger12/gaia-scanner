@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -40,7 +41,36 @@ def fingerabdruck(konfig: dict, abschnitte=ERGEBNIS_ABSCHNITTE) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def _pfad_muster(basis: Path) -> re.Pattern:
+    """Pfad als Suchmuster: mit / oder \\ getrennt, Groß-/Kleinschreibung egal (Windows)."""
+    teile = [re.escape(t) for t in basis.as_posix().strip("/").split("/") if t]
+    anfang = "/" if basis.as_posix().startswith("/") else ""
+    return re.compile(re.escape(anfang) + r"[\\/]+".join(teile), re.IGNORECASE)
+
+
+def ohne_persoenliches(wert, projekt: Path = PROJEKT, heim: Path | None = None):
+    """Persönliche Pfadteile entfernen, bevor ein Ergebnis gespeichert oder veröffentlicht wird.
+
+    Pfade im Projekt werden relativ ("daten/katalog"), alles andere im Benutzerordner beginnt mit "~" –
+    so steht nie der Windows-/Linux-Benutzername in einem Bericht, Export oder der Online-Demo.
+    Wirkt auf Texte in beliebig verschachtelten dicts/Listen; alles andere bleibt unverändert."""
+    if isinstance(wert, dict):
+        return {k: ohne_persoenliches(v, projekt, heim) for k, v in wert.items()}
+    if isinstance(wert, (list, tuple)):
+        return [ohne_persoenliches(v, projekt, heim) for v in wert]
+    if not isinstance(wert, str):
+        return wert
+    text = wert
+    for basis, ersatz in ((projekt, "."), (heim or Path.home(), "~")):
+        text = _pfad_muster(basis).sub(ersatz, text)
+    if text == wert:
+        return wert
+    text = text.replace("\\", "/")
+    return text[2:] if text.startswith("./") else text
+
+
 def herkunft(konfig: dict, daten: dict | None = None) -> dict:
-    """Alles zusammen für ein Ergebnis. daten: z. B. Kachelzahlen, Sternzahl, Staubquelle."""
+    """Alles zusammen für ein Ergebnis. daten: z. B. Kachelzahlen, Sternzahl, Staubquelle (Pfade ohne
+    persönliche Teile, siehe ohne_persoenliches)."""
     return {"erstellt_am": datetime.now(timezone.utc).isoformat(timespec="seconds"), "code": code_stand(),
-            "einstellungen": fingerabdruck(konfig), "daten": daten or {}}
+            "einstellungen": fingerabdruck(konfig), "daten": ohne_persoenliches(daten or {})}

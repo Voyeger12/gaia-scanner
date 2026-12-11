@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 from scanner import sprache
+from scanner.herkunft import ohne_persoenliches
 from scanner.katalog import werte_je_id
 from scanner.konfiguration import lade_konfiguration
 
@@ -99,6 +100,20 @@ def kodiere_sterne(df: pd.DataFrame, quelle: str, stand: dict, regeln: dict | No
     return binaer.kodiere(meta, spalten)
 
 
+def pruefe_ohne_persoenliches(ordner: Path, heim: Path | None = None) -> None:
+    """Letzte Kontrolle vor der Veröffentlichung: Keine Datei der Online-Demo darf den Benutzerordner oder den
+    Benutzernamen enthalten (z. B. aus einem absoluten Pfad in einem Bericht). Sonst Abbruch mit Hinweis."""
+    heim = heim or Path.home()
+    verboten = {heim.name.lower(), heim.as_posix().lower(), str(heim).lower(), str(heim).lower().replace("\\", "\\\\")}
+    verboten = {v for v in verboten if len(v) >= 3}
+    for datei in ordner.rglob("*"):
+        if datei.is_file():
+            inhalt = datei.read_bytes().decode("utf-8", errors="ignore").lower()
+            treffer = [v for v in verboten if v in inhalt]
+            if treffer:
+                raise RuntimeError(f"{datei.name} enthält persönliche Angaben (Benutzerordner/-name) – Export abgebrochen.")
+
+
 def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
     """Alle Dateien der Online-Demo schreiben. Rückgabe: Kurzbericht."""
     konfig = json.loads(json.dumps(konfig))
@@ -117,14 +132,17 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
             status["statisch"] = stand
             status["downloads"] = {r: {**d, "status": "statisch", "meldung": ""} for r, d in status["downloads"].items()}
             status["archiv"] = {"datei_vorhanden": False, "angemeldet": False, "benutzer": None, "fehler": None, "hinweis": None}
-            (ziel / f"status_{sp}.json").write_text(json.dumps(ohne_nan(status), ensure_ascii=False, default=json_wert, allow_nan=False), encoding="utf-8")
+            (ziel / f"status_{sp}.json").write_text(json.dumps(ohne_persoenliches(ohne_nan(status)), ensure_ascii=False,
+                                                               default=json_wert, allow_nan=False), encoding="utf-8")
             (ziel / f"konfig_{sp}.json").write_text(json.dumps(konfig_fuer_oberflaeche(konfig), ensure_ascii=False),
                                                     encoding="utf-8")
         finally:
             sprache.zuruecksetzen(marke)
     (ziel / "objekte.json").write_text(json.dumps(ohne_nan(dienst.objekte()), ensure_ascii=False, allow_nan=False), encoding="utf-8")
     # Güte der Detektoren (falls gemessen) – in der Demo im Reiter Ebenen sichtbar
-    (ziel / "validierung.json").write_text(json.dumps(ohne_nan(dienst.validierung()), ensure_ascii=False, default=str, allow_nan=False), encoding="utf-8")
+    # Ältere Berichte können noch absolute Pfade enthalten -> vor der Veröffentlichung bereinigen
+    (ziel / "validierung.json").write_text(json.dumps(ohne_persoenliches(ohne_nan(dienst.validierung())), ensure_ascii=False,
+                                                      default=str, allow_nan=False), encoding="utf-8")
     df = waehle_sterne(dienst, quelle, anzahl)
     ids = set(df["source_id"].astype(str))
     planeten = [p for p in dienst.planeten_im_katalog(quelle) if p["stern_id"] in ids]
@@ -133,6 +151,7 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
     daten = kodiere_sterne(df, quelle, stand, {"wd_steigung": hr["wd_steigung"], "wd_achsenabschnitt": hr["wd_achsenabschnitt"],
                                                "min_vertrauen": konfig["qualitaet"]["min_vertrauen"]})
     (ziel / "sterne.bin").write_bytes(daten)
+    pruefe_ohne_persoenliches(ziel)
     return {"sterne": int(len(df)), "mit_treffer": int((df["flags"].fillna(0).astype(int) & 15).astype(bool).sum()),
             "planeten": len(planeten), "megabyte": round(len(daten) / 1e6, 1), "stand": stand,
             "bits": DETEKTOR_BITS}

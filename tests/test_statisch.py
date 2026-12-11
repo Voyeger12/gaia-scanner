@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 PROJEKT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJEKT))
@@ -55,3 +56,22 @@ def test_export_der_online_demo(tmp_path, monkeypatch):
     j = int(np.flatnonzero(spalten["id"] == ids[0])[0])
     assert spalten["flags"][j] == 1 and spalten["hr_z"][j] == np.float32(0.5)
     assert kopf["codes"]["rv_quelle"][0] == ""                         # 0 = keine Radialgeschwindigkeit
+
+
+def test_keine_persoenlichen_pfade_in_herkunft_und_demo(tmp_path):
+    """Benutzername/-ordner dürfen weder in Berichten noch in der veröffentlichten Online-Demo stehen
+    (passiert war: absoluter Katalogpfad in validierung.json der Demo)."""
+    from pathlib import Path
+    from scanner.herkunft import PROJEKT, herkunft, ohne_persoenliches
+    from webapp.statisch import pruefe_ohne_persoenliches
+    heim = Path("C:/Users/Erika")
+    daten = {"katalog": str(PROJEKT / "daten" / "katalog"), "anderswo": "c:\\users\\erika\\Desktop\\x.fits", "n": 3}
+    sauber = ohne_persoenliches(daten, heim=heim)
+    assert sauber == {"katalog": "daten/katalog", "anderswo": "~/Desktop/x.fits", "n": 3}
+    assert herkunft({}, {"katalog": str(PROJEKT / "daten")})["daten"]["katalog"] == "daten"
+    # Endkontrolle des Exports: findet Benutzerordner und -namen, auch kleingeschrieben oder in JSON-Schreibweise
+    (tmp_path / "ok.json").write_text('{"katalog": "daten/katalog"}', encoding="utf-8")
+    pruefe_ohne_persoenliches(tmp_path, heim=heim)
+    (tmp_path / "schlecht.json").write_text('{"k": "C:\\\\Users\\\\erika\\\\x"}', encoding="utf-8")
+    with pytest.raises(RuntimeError, match="schlecht.json"):
+        pruefe_ohne_persoenliches(tmp_path, heim=heim)

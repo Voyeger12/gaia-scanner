@@ -144,3 +144,15 @@ def test_infrarot_roetung_nach_wang_und_chen():
     assert r["ks_w3"].tolist() == pytest.approx([0.0, 0.1064]) and abs(r["w1_w3"][1]) < 0.01
     assert r["ks_w4"].tolist() == [0.0, 0.0]
     assert not detektoren.infrarot_roetung([1.0], {**KONFIG["infrarot"], "staub_korrektur": False}, 1)["ks_w3"].any()
+
+
+def test_hipparcos_gaia_anomalie():
+    from scanner import pma
+    roh = pd.DataFrame({"GaiaEDR3": ["4472832130942575872", "123", "x", " 42 "], "snrPMaH2EG3a": ["12.5", "1.0", "5", ""],
+                        "dVt": ["310", "20", "1", "5"], "e_dVt": ["10", "15", "1", "2"]})
+    df = pma.vereinheitliche(roh)
+    assert df["source_id"].tolist() == [4472832130942575872, 123]           # exakt, ohne Kommazahl-Rundung
+    assert df["pma_snr"].tolist() == [12.5, 1.0]
+    g = pma.gegenprobe(pd.DataFrame({"source_id": [1, 2, 3, 4], "pma_snr": [5.0, 8.0, 9.0, 1.0]}),
+                       im_katalog={1, 2, 3, 4}, ruwe_treffer={1}, ueber_hauptreihe={3})
+    assert g == {"bedeutsam_im_katalog": 3, "ueber_hauptreihe": 1, "geprueft": 2, "auch_ruwe": 1, "quote": 0.5}

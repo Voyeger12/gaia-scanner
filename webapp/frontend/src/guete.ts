@@ -36,7 +36,10 @@ export function gueteHtml(v: Validierung | null, titel: (detektor: string) => st
     teile.push(`<div class="guete-detektor"><b>${t("guete.gold")}</b><div class="kleingedruckt">${z.join("<br>")}</div>`
       + (g.bahnloesungen?.geprueft ? `<div class="kleingedruckt">${t("guete.bahnen", {
         gefunden: ganz(g.bahnloesungen.gefunden), geprueft: ganz(g.bahnloesungen.geprueft), q: prozent(g.bahnloesungen.quote),
-        ueber: ganz(g.bahnloesungen.ueber_hauptreihe) })}</div>` : "") + `</div>`);
+        ueber: ganz(g.bahnloesungen.ueber_hauptreihe) })}</div>` : "")
+      + (g.hipparcos_gaia?.geprueft ? `<div class="kleingedruckt">${t("guete.pma", {
+        auch: ganz(g.hipparcos_gaia.auch_ruwe), geprueft: ganz(g.hipparcos_gaia.geprueft), q: prozent(g.hipparcos_gaia.quote) })}</div>` : "")
+      + `</div>`);
   }
   const s = v.gruppensuche;
   if (s && s.haufen) {

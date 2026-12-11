@@ -242,6 +242,7 @@ export interface Validierung {
   goldstandard?: {
     zusammenfassung: Record<string, { gefunden: number; geprueft: number; fehlalarme: number; gegenproben: number }>;
     bahnloesungen?: { geprueft: number; gefunden: number; quote: number | null; ueber_hauptreihe: number };
+    hipparcos_gaia?: { bedeutsam_im_katalog: number; ueber_hauptreihe: number; geprueft: number; auch_ruwe: number; quote: number | null } | null;
   };
   gruppensuche?: { haufen: number; gefunden?: number; nach_entfernung_pc?: Record<string, { anzahl: number; quote: number }> };
 }

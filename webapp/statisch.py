@@ -118,6 +118,7 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
     """Alle Dateien der Online-Demo schreiben. Rückgabe: Kurzbericht."""
     konfig = json.loads(json.dumps(konfig))
     konfig.setdefault("spektren", {})["aktiv"] = False      # kein Nachladen beim Export
+    konfig.setdefault("pma", {})["aktiv"] = False
     dienst = GalaxisDienst(konfig)
     ziel.mkdir(parents=True, exist_ok=True)
     katalog = dienst.katalog(quelle)

@@ -193,8 +193,16 @@ def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
     bahn = goldstandard.bahn_gegenprobe(pd.to_numeric(nss["source_id"]).astype("int64"), ids,
                                         treffer["unsichtbare_begleiter"], hoehe,
                                         float(konfig["ruwe"].get("heller_begleiter_mag") or 0))
+    # Zweite, unabhängige Gegenprobe: Hipparcos–Gaia-Eigenbewegungsanomalie (Kervella et al. 2022), falls geladen
+    pma_ergebnis = None
+    pma_datei = Path(konfig["galaxis"]["katalog_ordner"]).parent / "spektren" / "pma_kervella2022.parquet"
+    if pma_datei.is_file():
+        from . import pma
+        grenze = float(konfig["ruwe"].get("heller_begleiter_mag") or 0)
+        ueber = {i for i, wert in hoehe.items() if np.isfinite(wert) and wert < -grenze}
+        pma_ergebnis = pma.gegenprobe(pd.read_parquet(pma_datei), ids, treffer["unsichtbare_begleiter"], ueber)
     return {"objekte": tabelle.to_dict(orient="records"), "zusammenfassung": goldstandard.zusammenfassung(tabelle),
-            "bahnloesungen": bahn}
+            "bahnloesungen": bahn, "hipparcos_gaia": pma_ergebnis}
 
 
 def gruppensuche_pruefen(konfig: dict, kat, haufen_tabelle: pd.DataFrame, max_distanz_pc: float = 250.0) -> dict:

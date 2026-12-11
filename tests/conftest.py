@@ -16,3 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 def ohne_lokale_staubkarte(monkeypatch):
     from scanner import staubkarte
     monkeypatch.setattr(staubkarte, "lade", lambda pfad: None)
+
+
+@pytest.fixture(autouse=True)
+def ohne_pma_download(monkeypatch):
+    """Tests laden nie die Hipparcos–Gaia-Tabelle aus dem Internet (VizieR)."""
+    from webapp.galaxis import GalaxisDienst
+    monkeypatch.setattr(GalaxisDienst, "_lade_pma", lambda self, ordner: None)

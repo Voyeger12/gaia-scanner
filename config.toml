@@ -123,6 +123,11 @@ cst_max_feld       = 500
 abgleich_faktor    = 2.0       # bekannter Haufen passt, wenn die Mitten < 2 · r50 + 2 pc auseinander liegen ...
 abgleich_dv_kms    = 2.5       # ... und sich die Querbewegungen um weniger als 2,5 km/s unterscheiden
 
+[pma]
+# Hipparcos–Gaia-Eigenbewegungsanomalie (Kervella et al. 2022, VizieR J/A+A/657/A7): zweiter, unabhängiger Hinweis
+# auf Begleiter für helle Sterne; wird einmal geladen und dann lokal gehalten (scanner/pma.py)
+aktiv = true
+
 [spektren]
 # Radialgeschwindigkeiten aus Spektroskopie-Durchmusterungen (scanner/spektren.py) – ergänzen Gaia, wo Gaia
 # keinen Wert hat (oder einen ungenaueren). Zuordnung exakt über die Gaia-Nummer. Einmal geladen (~25 s),

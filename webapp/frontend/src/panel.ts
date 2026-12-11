@@ -69,6 +69,10 @@ function trefferDetails(tr: Treffer): string {
     teile.push(t("treffer.fehlalarm", { p: ganz(100 * fdr), q: ganz(100 * (typeof q === "number" ? q : fdr)) }));
   if (tr.detektor === "unsichtbare_begleiter" && typeof tr.werte.wackel_ae === "number")
     teile.push(t("treffer.wackeln", { mas: zahl(tr.werte.wackel_mas, 2), ae: zahl(tr.werte.wackel_ae, 2) }));
+  // Zweiter, unabhängiger Nachweis (helle Sterne): Hipparcos–Gaia-Eigenbewegungsanomalie, Kervella et al. 2022
+  const pma = tr.werte.pma_snr;
+  if (tr.detektor === "unsichtbare_begleiter" && typeof pma === "number")
+    teile.push(t(pma > 3 ? "treffer.pmaJa" : "treffer.pmaNein", { snr: zahl(pma, 1) }));
   return teile.filter(Boolean).join(" · ");
 }
 

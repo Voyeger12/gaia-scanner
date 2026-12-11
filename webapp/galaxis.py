@@ -93,6 +93,11 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         self.spektren_status: dict = {"status": "wartet"}
         self._spektren_roh: list[pd.DataFrame] = []
         threading.Thread(target=self._lade_spektren, name="spektren", daemon=True).start()
+        # Hipparcos–Gaia-Eigenbewegungsanomalie (zweiter Begleiter-Nachweis), ebenfalls einmal im Hintergrund
+        self._pma: pd.DataFrame | None = None
+        if konfig.get("pma", {}).get("aktiv", True):
+            threading.Thread(target=self._lade_pma, args=(Path(self.g["katalog_ordner"]).parent / "spektren",),
+                             name="pma", daemon=True).start()
 
     def nullpunkt(self, quelle: str) -> float:
         """Parallaxen-Nullpunkt (mas) des Releases; Demo wie DR3 (die Demo-Parallaxen enthalten ihn)."""
@@ -281,6 +286,28 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         for quelle in ("dr3", "dr4"):
             if self.kataloge[quelle].hat_daten():
                 self._werte_sicher_aus(quelle, vollstaendig=self.ist_vollstaendig(quelle))
+
+    def _lade_pma(self, ordner: Path) -> None:
+        """Hipparcos–Gaia-Eigenbewegungsanomalie (Kervella et al. 2022, scanner/pma.py): einmal laden (VizieR,
+        Zwischenspeicher wie bei den Spektren), danach nur lokal. Fällt VizieR aus, fehlt nur diese Gegenprobe."""
+        from scanner import pma
+        datei = ordner / "pma_kervella2022.parquet"
+        try:
+            ordner.mkdir(parents=True, exist_ok=True)
+            if not datei.is_file() or time.time() - datei.stat().st_mtime > float(self.konfig.get("spektren", {}).get("neu_laden_tage", 90)) * 86400:
+                pma.vereinheitliche(archiv.lade_vizier_spalten(pma.QUELLE, pma.SPALTEN, self.g["vizier_spiegel"])).to_parquet(datei, index=False)
+            self._pma = pd.read_parquet(datei).set_index("source_id")
+        except Exception as f:                        # noqa: BLE001 – nur eine Zusatz-Gegenprobe
+            log.warning("Hipparcos–Gaia-Anomalie (Kervella 2022) nicht ladbar: %s", f)
+
+    def pma_fuer(self, dr3_id) -> dict:
+        """Eigenbewegungsanomalie eines Sterns (leer, wenn nicht im Katalog von Kervella et al. – dort nur helle Sterne)."""
+        tabelle = getattr(self, "_pma", None)
+        if tabelle is None or dr3_id is None or int(dr3_id) not in tabelle.index:
+            return {}
+        z = tabelle.loc[int(dr3_id)]
+        return {"pma_snr": json_wert(z["pma_snr"]), "pma_dvt_ms": json_wert(z["pma_dvt_ms"]),
+                "pma_dvt_fehler_ms": json_wert(z["pma_dvt_fehler_ms"])}
 
     def _aktualisiere_rv(self, quelle: str) -> None:
         """Spektroskopie-Werte den Sternen dieses Katalogs zuordnen (rv_spektro.parquet). Nur lokal, Sekunden.
@@ -511,6 +538,8 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             and werte["abs_g"] > self.konfig["hr_diagramm"]["wd_steigung"] * werte["bp_rp"]
             + self.konfig["hr_diagramm"]["wd_achsenabschnitt"])
         zusatz = self._detektor_werte(quelle, source_id)
+        if self._quelle(quelle) != "demo":
+            werte.update(self.pma_fuer(werte["dr3_source_id"]))
         werte["hr_z"] = zusatz.get("hr_z")
         v = werte.get("fidelity")
         werte["unzuverlaessig"] = bool(v is not None and v < float(self.konfig["qualitaet"]["min_vertrauen"]))

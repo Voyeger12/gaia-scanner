@@ -179,6 +179,12 @@ monte_carlo_schritte = 201     # Punkte je Fächer-Bahn (nur für die Anzeige)
 min_vertrauen = 0.5
 
 [infrarot]
+# Staub auch in den Infrarot-Farben abziehen (Wang & Chen 2019, Tab. 3: A_λ/A_V). A_V aus der 3D-Staubkarte.
+staub_korrektur    = true
+av_je_e            = 2.8      # A_V je Karten-Einheit E (Edenhofer et al. 2024, Abschn. 7)
+a_ks_je_av         = 0.078
+a_w1_je_av         = 0.039
+a_w3_je_av         = 0.040    # W4: kein Wert veröffentlicht -> unkorrigiert
 # Suche nach Infrarot-Überschuss (Abwärme, wie bei einer Dyson-Sphäre erwartet).
 # Ein Stern wird markiert, wenn seine Farbe W1-W3 bzw. W1-W4 um mehr als
 # 'sigma_schwelle' robuste Standardabweichungen über dem Normalwert

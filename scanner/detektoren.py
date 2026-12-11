@@ -69,6 +69,16 @@ def staub_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> tuple[pd.Series, pd.Se
             pd.Series(e * float(konfig_hr.get("karte_e_bp_rp_je_e", 1.339)), index=df.index))
 
 
+def staub_e_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> np.ndarray:
+    """Staubmenge E (Einheit der Karte) zwischen Sonne und Stern; NaN ohne Karte oder außerhalb."""
+    from . import staubkarte
+    pfad = konfig_hr.get("staubkarte")
+    karte = staubkarte.lade(str(pfad)) if pfad and konfig_hr.get("staub_quelle", "gspphot") == "karte" else None
+    if karte is None or not {"l", "b", "distanz_pc"} <= set(df.columns):
+        return np.full(len(df), np.nan)
+    return staub_entlang(karte, df["l"], df["b"], df["distanz_pc"])
+
+
 def staub_bereinigt(df: pd.DataFrame, aktiv: bool, konfig_hr: dict | None = None) -> tuple[pd.Series, pd.Series]:
     """(BP−RP, M_G) ohne Staub: Farbe − E(BP−RP), Helligkeit − A_G. Ohne Wert: unverändert.
     Quelle: 3D-Staubkarte (wenn eingestellt und vorhanden), sonst Gaias GSP-Phot-Werte je Stern."""
@@ -100,6 +110,8 @@ def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0) -
     df["vx"], df["vy"], df["vz"] = raumgeschwindigkeit_galaktisch(df["ra"], df["dec"], df["pmra"], df["pmdec"],
                                                                   df["radial_velocity"], p)
     df["bp_rp0"], df["abs_g0"] = staub_bereinigt(df, bool(konfig_hr.get("staub_korrektur", False)), konfig_hr)
+    # Staubmenge E der 3D-Karte je Stern (für die Infrarot-Farben); ohne Karte: NaN
+    df["staub_e"] = staub_e_aus_karte(df, konfig_hr) if konfig_hr.get("staub_korrektur") else np.nan
     df["ist_weisser_zwerg"] = (
         df["abs_g0"] > konfig_hr["wd_steigung"] * df["bp_rp0"] + konfig_hr["wd_achsenabschnitt"]
     ).fillna(False).astype(bool)
@@ -150,6 +162,16 @@ def farb_fehler(df: pd.DataFrame, nah_ir: str, band: str) -> pd.Series:
     return np.sqrt(fehler(nah_ir) ** 2 + fehler(band) ** 2)
 
 
+def infrarot_roetung(staub_e, konfig: dict, n: int) -> dict[str, np.ndarray]:
+    """Rötung der vier Infrarot-Farben (mag) aus der Staubmenge E der Karte: E(X−Y) = A_X − A_Y.
+    A_λ/A_V nach Wang & Chen (2019, Tab. 3); W4 ohne veröffentlichten Wert -> 0. Ohne E (keine Karte): 0."""
+    e = np.zeros(n) if staub_e is None else np.nan_to_num(pd.to_numeric(pd.Series(staub_e), errors="coerce").to_numpy(float))
+    av = e * float(konfig.get("av_je_e", 2.8)) if konfig.get("staub_korrektur", True) else np.zeros(n)
+    a = {"ks": float(konfig.get("a_ks_je_av", 0.078)), "w1": float(konfig.get("a_w1_je_av", 0.039)),
+         "w3": float(konfig.get("a_w3_je_av", 0.040))}
+    return {f"{x}_{y}": (av * (a[x] - a[y]) if y in a else np.zeros(n)) for x in ("w1", "ks") for y in ("w3", "w4")}
+
+
 def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     """Sterne, die im mittleren Infrarot heller leuchten als erwartet.
 
@@ -168,10 +190,14 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
              if konfig.get("basis", "w1") == "ks" else pd.Series(False, index=df.index))
     ergebnis = df.copy()
     ks = pd.to_numeric(ergebnis["ks_m"], errors="coerce") if "ks_m" in ergebnis.columns else pd.Series(np.nan, index=ergebnis.index)
+    # Staub im Infrarot (Wang & Chen 2019, ApJ 877, 116, Tab. 3): A_λ/A_V für Ks 0,078, W1 0,039, W3 0,040; A_V aus
+    # der Karte (A_V ≈ 2,8 · E, Edenhofer et al. 2024). Rötung E(Ks−W3) = A_Ks − A_W3. Für W4 gibt es dort keinen
+    # Wert -> unkorrigiert (bei unseren Entfernungen ohnehin < 0,01 mag).
+    roetung = infrarot_roetung(ergebnis.get("staub_e"), konfig, len(ergebnis))
     for nah_ir in ("w1", "ks"):
         start = ergebnis["w1mpro"] if nah_ir == "w1" else ks
         for band in ("w3", "w4"):
-            ergebnis[f"{nah_ir}_{band}"] = start - ergebnis[f"{band}mpro"]
+            ergebnis[f"{nah_ir}_{band}"] = start - ergebnis[f"{band}mpro"] - roetung[f"{nah_ir}_{band}"]
             ergebnis[f"z_{nah_ir}_{band}"] = np.nan
 
     # Vergleichsgruppe nach der Farbe OHNE Staub (Staub rötet BP−RP, W1−W3 kaum).

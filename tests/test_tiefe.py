@@ -162,3 +162,21 @@ def test_anzahl_staubschichten_am_kartenrand():
     radien = np.array([70.0, 100.0, 150.0, 200.0])
     assert archiv.anzahl_staubschichten(radien, 120.0) == 3          # bis 100 pc plus eine darüber
     assert archiv.anzahl_staubschichten(radien, 1250.0) == 4          # ganze Karte: nicht mehr als vorhanden
+
+
+def test_gaia_auswahlfunktion():
+    from scanner import auswahlfunktion as a
+    # S-Kurve: hell = vollständig, weit jenseits von M10 = fehlt, dazwischen fallend
+    f = a.vollstaendigkeit_aus_m10([21.0, 21.0, 21.0, 19.5], [15.0, 20.8, 23.0, 21.0])
+    assert f[0] == pytest.approx(1.0, abs=1e-6) and 0.1 < f[1] < 1.0 and f[2] < 0.01 and f[3] < f[1]
+    assert np.isnan(a.vollstaendigkeit_aus_m10([np.nan], [15.0])[0])
+    # Mehrstufen-Karte: Stufe 0, Zelle 0 (UNIQ = 4) mit M10 = 20; eine feinere Zelle (Stufe 1, Zelle 0 -> UNIQ 16)
+    karte = {"uniq": np.array([4, 16]), "m10": np.array([20.0, 21.0], np.float32)}
+    import astropy.units as u
+    from astropy_healpix import HEALPix
+    lon, lat = HEALPix(nside=2, order="nested").healpix_to_lonlat([0])            # Mitte von Stufe-1-Zelle 0
+    m = a.m10_am_ort(karte, [lon.to_value(u.deg)[0]], [lat.to_value(u.deg)[0]])
+    assert m[0] == pytest.approx(21.0)                                            # feinste passende Zelle gewinnt
+    # Gewichteter Anteil: kaum erfasste Sterne zählen stärker (stellvertretend für übersehene)
+    assert a.gewichteter_anteil([True, False], [0.5, 1.0]) == pytest.approx(2 / 3)
+    assert a.vollstaendigkeit(None, [0.0], [0.0], [15.0]).tolist() == [1.0]          # ohne Karte: keine Korrektur

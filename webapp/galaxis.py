@@ -18,6 +18,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -415,6 +416,8 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             "fehlgeschlagen": {n: t.attrs["fehler"] for n, t in ergebnisse.items() if t.attrs.get("fehler")},
             # Gemeinsame Kontrolle (Benjamini-Hochberg über alle Detektoren): Treffer mit q < 5 % je Detektor
             "gesamt": gesamt_info,
+            # Anteil der Treffer an den ausgewerteten Sternen – roh und für Gaias Lücken korrigiert (Cantat-Gaudin 2023)
+            "anteile": self._anteile(daten, ergebnisse),
             # Wie viele Treffer sind schon durch Zufall/Messfehler zu erwarten? (je Detektor eigene Methode)
             "fehlalarme": {n: t.attrs.get("fehlalarme") for n, t in ergebnisse.items() if t.attrs.get("fehlalarme")},
             # Nachvollziehbarkeit: Code-Stand, Einstellungen, Datenstand (scanner/herkunft.py)
@@ -431,6 +434,26 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                                 if "a_g" in daten and self.konfig["hr_diagramm"].get("staub_korrektur") else 0,
         })
         return int((flags["flags"] > 0).sum())      # Detektor-Treffer
+
+    def _anteile(self, daten: pd.DataFrame, ergebnisse: dict) -> dict:
+        """Je Detektor: Anteil der Treffer an allen ausgewerteten Sternen, roh und gewichtet mit 1/Vollständigkeit
+        (Gaia-Auswahlfunktion, scanner/auswahlfunktion.py). Ohne Karte nur roh."""
+        from scanner import auswahlfunktion
+        if daten.empty or "ra" not in daten.columns:
+            return {}
+        karte = auswahlfunktion.lade(str(self.g.get("auswahlfunktion", ""))) if self.g.get("auswahlfunktion") else None
+        vollst = auswahlfunktion.vollstaendigkeit(karte, daten["ra"], daten["dec"], daten["phot_g_mean_mag"]) if karte else None
+        ids = daten["source_id"].astype("int64").to_numpy()
+        ergebnis: dict[str, Any] = {}
+        for name, t in ergebnisse.items():
+            treffer = np.isin(ids, t["source_id"].astype("int64").to_numpy()) if len(t) else np.zeros(len(ids), bool)
+            eintrag = {"roh": round(float(treffer.mean()), 6)}
+            if vollst is not None:
+                eintrag["gaia_korrigiert"] = round(auswahlfunktion.gewichteter_anteil(treffer, vollst), 6)
+            ergebnis[name] = eintrag
+        if vollst is not None:
+            ergebnis["_mittlere_vollstaendigkeit"] = round(float(np.nanmean(vollst)), 4)
+        return ergebnis
 
     # ---------------------------------------------------------------- Sterne
     def sterne_binaer(self, quelle: str, filter_: dict) -> bytes:

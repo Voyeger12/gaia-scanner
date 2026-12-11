@@ -67,6 +67,8 @@ def lade_konfiguration(pfad: str | Path) -> dict:
             name: str(basis / datei) for name, datei in konfig["webapp"]["releases"].items()}
     if "galaxis" in konfig:
         konfig["galaxis"]["katalog_ordner"] = str(basis / konfig["galaxis"]["katalog_ordner"])
+        if konfig["galaxis"].get("auswahlfunktion"):
+            konfig["galaxis"]["auswahlfunktion"] = str(basis / konfig["galaxis"]["auswahlfunktion"])
         namen = [s["name"] for s in konfig["galaxis"]["schichten"]]
         if len(set(namen)) != len(namen):
             raise KonfigurationsFehler("Die Namen der Galaxis-Schichten müssen eindeutig sein.")

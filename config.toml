@@ -352,6 +352,9 @@ katalog_ordner     = "daten/katalog"
 # Lief ein Download, als der Server beendet wurde (z. B. Neustart nach einer Änderung), geht er beim nächsten
 # Start von selbst weiter. Angehaltene, fertige oder an Fehlern gescheiterte Downloads nicht.
 download_fortsetzen = true
+# Gaias Auswahlfunktion (Cantat-Gaudin et al. 2023): Wie vollständig ist DR3 je Ort und Helligkeit? Für Anteile
+# „x % der Sterne“ (python -m scanner.auswahlfunktion lädt die Karte einmal, 36 MB). Fehlt sie: keine Korrektur.
+auswahlfunktion    = "daten/auswahlfunktion_m10.npz"
 # Der Himmel wird in Kacheln geladen (HEALPix-Stufe 2 = 192 Kacheln je Schicht).
 # Vorteil: kleine Abfragen, Abbruch jederzeit möglich, Fortsetzen ohne Neuladen.
 kachel_stufe       = 2

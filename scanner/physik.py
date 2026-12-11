@@ -874,6 +874,39 @@ def populations_wahrscheinlichkeit(u_lsr, v_lsr, w_lsr) -> dict[str, np.ndarray]
         return {n: d / summe for n, d in dichte.items()}
 
 
+def populations_wahrscheinlichkeit_quer(v_lsr, richtung, rv_bekannt) -> dict[str, np.ndarray]:
+    """Wie populations_wahrscheinlichkeit, aber auch für Sterne OHNE Radialgeschwindigkeit.
+
+    v_lsr: (n, 3) Geschwindigkeit gegen den LSR (bei fehlender RV mit Radialanteil 0 gerechnet);
+    richtung: (n, 3) Einheitsvektor zum Stern; rv_bekannt: (n,) bool.
+    Ohne RV ist nur die Bewegung QUER zur Sichtlinie gemessen. Statt den fehlenden Anteil zu raten, wird jede
+    Population auf dieselbe Himmelsebene projiziert: Mittelwert Eᵀμ und Streuung EᵀΣE mit E = zwei Einheitsvektoren
+    senkrecht zur Sichtlinie – und dort mit der gemessenen Querbewegung verglichen (2D-Gauß). Mit RV: volles 3D."""
+    v = np.asarray(v_lsr, float)
+    r = np.asarray(richtung, float)
+    rv = np.asarray(rv_bekannt, bool)
+    voll = populations_wahrscheinlichkeit(v[:, 0], v[:, 1], v[:, 2])
+    # Basis senkrecht zur Sichtlinie: e1 = z × r (normiert; am Pol x × r), e2 = r × e1
+    hilfs = np.where(np.abs(r[:, 2:3]) > 0.99, np.array([[1.0, 0.0, 0.0]]), np.array([[0.0, 0.0, 1.0]]))
+    e1 = np.cross(hilfs, r)
+    e1 /= np.linalg.norm(e1, axis=1, keepdims=True)
+    e2 = np.cross(r, e1)
+    E = np.stack([e1, e2], axis=2)                                   # (n, 3, 2)
+    y = np.einsum("nij,ni->nj", E, v)                                # gemessene Querbewegung (n, 2)
+    dichte = {}
+    for name, (anteil, su, sv, sw, vasym) in POPULATIONEN.items():
+        mu = np.einsum("nij,i->nj", E, np.array([0.0, vasym, 0.0]))
+        sigma = np.einsum("nia,ij,njb->nab", E, np.diag([su ** 2, sv ** 2, sw ** 2]), E)   # (n, 2, 2)
+        d = y - mu
+        inv = np.linalg.inv(sigma)
+        q = np.einsum("na,nab,nb->n", d, inv, d)
+        dichte[name] = anteil * np.exp(-0.5 * q) / (2 * np.pi * np.sqrt(np.linalg.det(sigma)))
+    summe = sum(dichte.values())
+    with np.errstate(invalid="ignore", divide="ignore"):
+        quer = {n: dk / summe for n, dk in dichte.items()}
+    return {n: np.where(rv, voll[n], quer[n]) for n in POPULATIONEN}
+
+
 # ---------------------------------------------------------------- Gravitativ gebunden? (weite Doppelsterne)
 G_PC_KMS2_PRO_MSONNE = 4.30091e-3          # Gravitationskonstante in pc · (km/s)² / Sonnenmasse
 

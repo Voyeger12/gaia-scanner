@@ -153,3 +153,26 @@ def test_ruwe_ohne_farbe_wird_nicht_als_unsichtbar_gemeldet():
     df.loc[11, ["bp_rp", "abs_g"]] = np.nan                       # ohne Farbe: Lage zur Hauptreihe unbekannt
     treffer = detektoren.finde_unsichtbare_begleiter(df, {**KONFIG["ruwe"], "je_helligkeit": False})
     assert list(treffer["source_id"]) == [10]
+
+
+def test_verdunkelung_gegen_isochronen_und_population():
+    from scanner import isochronen
+    farbe = np.array([1.5, 1.5, 1.5, 1.5])
+    sonne = isochronen.tiefste_hauptreihe(farbe, 0.0)          # tiefste Hauptreihe bei Sonnen-Metallgehalt
+    hell = sonne + np.array([0.0, 3.0, 2.0, 3.0])
+    # Bewegung (relativ zur Sonne, Stern in x-Richtung): Scheibe ~ Sonne; Halo: 230 km/s Nachlauf (quer zur Sicht)
+    vy = np.array([0.0, 0.0, -230.0, 0.0])
+    df = pd.DataFrame({"bp_rp0": farbe, "abs_g0": hell, "parallax": 20.0, "parallax_error": [0.02, 0.02, 0.02, 6.0],
+                       "vx": 0.0, "vy": vy, "vz": 0.0, "x": 50.0, "y": 0.0, "z": 0.0, "radial_velocity": np.nan,
+                       "ist_weisser_zwerg": False})
+    vd = detektoren.verdunkelung(df, {**KONFIG["hr_diagramm"], "sonne_pekuliar_kms": KONFIG["geschwindigkeit"]["sonne_pekuliar_kms"]})
+    z = vd["verdunkelt_sigma"].to_numpy()
+    # Vorsichtig: schon 1 % Wahrscheinlichkeit für die dicke Scheibe (9 % der Sterne hier) reicht für deren Grenze
+    assert vd["min_metall"].tolist()[:3] == [-1.4, -1.4, -2.0]          # Halo-Bewegung -> metallärmste Grenze
+    strenger = detektoren.verdunkelung(df, {**KONFIG["hr_diagramm"], "population_schwelle": 0.5,
+                                            "sonne_pekuliar_kms": KONFIG["geschwindigkeit"]["sonne_pekuliar_kms"]})
+    assert strenger["min_metall"].tolist()[:2] == [-0.8, -0.8]
+    assert z[0] < 0                                                     # auf der Hauptreihe: nicht darunter
+    assert z[1] > 5                                                     # Scheibenstern 3 mag zu tief: auffällig
+    assert z[2] < 5                                                     # Halo-Stern 2 mag tief: Unterzwerg erklärt es
+    assert z[3] < 5                                                     # zu ungenaue Parallaxe: nicht signifikant

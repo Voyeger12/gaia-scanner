@@ -17,12 +17,10 @@ import numpy as np
 import pandas as pd
 
 from .physik import (absolute_helligkeit, bewegung_aus_ziehungen, distanz_pc, empirische_fdr, farbguete_c_stern,
-                     gespiegelte_fehlalarme,
-                     hoehe_ueber_hauptreihe, nachbarn_im_diagramm, poisson_unter, raumgeschwindigkeit_galaktisch,
-                     staub_entlang,
-                     wahrscheinlichkeit_ueber_schwelle, ziehe_messwerte,
-                     robuste_schwelle_je_klasse, tangentialgeschwindigkeit, tempo_gegen_lsr,
-                     z_werte_gleitend, z_werte_in_farbklassen)
+                     geschwindigkeit_lsr, gespiegelte_fehlalarme, hoehe_ueber_hauptreihe, nachbarn_im_diagramm, normal_verteilung,
+                     poisson_unter, populations_wahrscheinlichkeit_quer, raumgeschwindigkeit_galaktisch,
+                     robuste_schwelle_je_klasse, staub_entlang, tangentialgeschwindigkeit, tempo_gegen_lsr,
+                     wahrscheinlichkeit_ueber_schwelle, z_werte_gleitend, z_werte_in_farbklassen, ziehe_messwerte)
 
 log = logging.getLogger(__name__)
 
@@ -480,6 +478,64 @@ def hr_sauber(df: pd.DataFrame, konfig: dict) -> tuple[pd.Series, list[str]]:
     return ok, uebersprungen
 
 
+def verdunkelung(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
+    """Steht ein Stern tiefer als JEDE Hauptreihe, die für ihn in Frage kommt? (Verdunkelungs-Test)
+
+    1. Population aus der Bewegung (Bensby et al. 2014; ohne Radialgeschwindigkeit über die Querbewegung, siehe
+       physik.populations_wahrscheinlichkeit_quer) -> kleinster plausibler Metallgehalt (Einstellungen
+       min_metall_*): Ist Halo bzw. dicke Scheibe mit mehr als population_schwelle möglich, gilt deren Grenze.
+    2. Tiefste mögliche Hauptreihe bei dieser Farbe (PARSEC-Isochronen, 0,3–10 Mrd. Jahre; isochronen.py).
+    3. Abstand darunter in Messfehlern: Parallaxe (2,17 · σϖ/ϖ) und Farbe (aus dem Signal/Rauschen von BP und RP,
+       mal Steigung der Hauptreihe).
+    Rückgabe je Stern: unter_hauptreihe_mag (> 0 = tiefer), verdunkelt_sigma, min_metall. NaN, wo nicht prüfbar
+    (Farbe außerhalb der Modelle – z. B. Braune Zwerge –, Weiße Zwerge, fehlende Parallaxenfehler)."""
+    from . import isochronen
+    n = len(df)
+    leer = pd.DataFrame({"unter_hauptreihe_mag": np.full(n, np.nan), "verdunkelt_sigma": np.full(n, np.nan),
+                         "min_metall": np.full(n, np.nan)}, index=df.index)
+    if n == 0 or isochronen.lade() is None or not {"parallax", "parallax_error", "vx", "x"} <= set(df.columns):
+        return leer
+    farbe = (df["bp_rp0"] if "bp_rp0" in df.columns else df["bp_rp"]).to_numpy(float)
+    hell = (df["abs_g0"] if "abs_g0" in df.columns else df["abs_g"]).to_numpy(float)
+    # 1. Population -> kleinster plausibler Metallgehalt
+    sonne = konfig.get("sonne_pekuliar_kms", (11.1, 12.24, 7.25))
+    u, v, w = geschwindigkeit_lsr(df["vx"], df["vy"], df["vz"], sonne)
+    pos = df[["x", "y", "z"]].to_numpy(float)
+    richtung = pos / np.maximum(np.linalg.norm(pos, axis=1, keepdims=True), 1e-9)
+    rv = pd.to_numeric(df["radial_velocity"], errors="coerce").notna().to_numpy() if "radial_velocity" in df.columns \
+        else np.zeros(n, bool)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        p = populations_wahrscheinlichkeit_quer(np.column_stack([u, v, w]), richtung, rv)
+    schwelle = float(konfig.get("population_schwelle", 0.01))
+    min_mh = np.where(np.nan_to_num(p["halo"]) > schwelle, float(konfig.get("min_metall_halo", -2.0)),
+                      np.where(np.nan_to_num(p["dicke_scheibe"]) > schwelle, float(konfig.get("min_metall_dicke_scheibe", -1.4)),
+                               float(konfig.get("min_metall_duenne_scheibe", -0.8))))
+    # 2. Tiefste Hauptreihe je Stern (je Metall-Grenze einmal rechnen)
+    grenze = np.full(n, np.nan)
+    steigung = np.full(n, np.nan)
+    for mh in np.unique(min_mh):
+        m = min_mh == mh
+        grenze[m] = isochronen.tiefste_hauptreihe(farbe[m], float(mh))
+        steigung[m] = (isochronen.tiefste_hauptreihe(farbe[m] + 0.02, float(mh))
+                       - isochronen.tiefste_hauptreihe(farbe[m] - 0.02, float(mh))) / 0.04
+    # 3. Messfehler
+    plx = korrigierte_parallaxe(df).to_numpy(float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        sigma_m = 2.1715 * pd.to_numeric(df["parallax_error"], errors="coerce").to_numpy(float) / plx
+        sigma_c = np.zeros(n)
+        if {"phot_bp_mean_flux_over_error", "phot_rp_mean_flux_over_error"} <= set(df.columns):
+            snr_bp = pd.to_numeric(df["phot_bp_mean_flux_over_error"], errors="coerce").to_numpy(float)
+            snr_rp = pd.to_numeric(df["phot_rp_mean_flux_over_error"], errors="coerce").to_numpy(float)
+            sigma_c = np.nan_to_num(1.0857 * np.sqrt(1.0 / snr_bp ** 2 + 1.0 / snr_rp ** 2), nan=0.0)
+        sigma = np.sqrt(sigma_m ** 2 + (np.nan_to_num(steigung) * sigma_c) ** 2)
+        unter = hell - grenze
+        z = unter / sigma
+    wz = df["ist_weisser_zwerg"].to_numpy(bool) if "ist_weisser_zwerg" in df.columns else np.zeros(n, bool)
+    unter = np.where(wz, np.nan, unter)
+    return pd.DataFrame({"unter_hauptreihe_mag": unter, "verdunkelt_sigma": np.where(wz, np.nan, z),
+                         "min_metall": min_mh}, index=df.index)
+
+
 def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     """Sterne, die für ihre Farbe viel zu hell oder viel zu lichtschwach sind.
 
@@ -507,14 +563,27 @@ def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
         ergebnis = df.assign(nachbarn_im_diagramm=nachbarn)
         grenze = max(float(konfig["min_nachbarn"]),                                     # relativ zur Stichprobe,
                      float(konfig["max_anteil_nachbarn"]) * int((nachbarn >= 0).sum()))  # aber nie strenger als das
-        kandidaten = ergebnis[(nachbarn >= 0) & (nachbarn < grenze)].copy()
+        # Zweites, physikalisches Kriterium: tiefer als jede Hauptreihe, die Metallgehalt und Alter erlauben
+        vd = verdunkelung(df, konfig) if konfig.get("verdunkelung", True) else \
+            pd.DataFrame({s: np.nan for s in ("unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall")}, index=df.index)
+        ergebnis = ergebnis.join(vd)
+        schwelle_v = float(konfig.get("verdunkelung_sigma", 5.0))
+        selten = ((nachbarn >= 0) & (nachbarn < grenze))
+        dunkel = ((ergebnis["unter_hauptreihe_mag"] > 0) & (ergebnis["verdunkelt_sigma"] > schwelle_v)).to_numpy()
+        ergebnis["hr_grund"] = np.where(selten & dunkel, "beides", np.where(dunkel, "verdunkelt", "selten"))
+        kandidaten = ergebnis[selten | dunkel].copy()
         # Richtung: über oder unter dem Normalwert seiner Farbe (hr_z; Weiße Zwerge haben keinen -> "Weißer Zwerg")
         kandidaten["richtung"] = np.where(kandidaten["ist_weisser_zwerg"], "Weißer-Zwerg-Bereich",
-                                          np.where(kandidaten["hr_z"] > 0, "zu lichtschwach", "zu hell"))
+                                          np.where(kandidaten["hr_grund"] != "selten", "unter jeder Hauptreihe",
+                                                   np.where(kandidaten["hr_z"] > 0, "zu lichtschwach", "zu hell")))
         fr, hr = float(konfig["dichte_farbe_mag"]), float(konfig["dichte_hell_mag"])
         kandidaten["p_hr"] = hr_wahrscheinlichkeit(kandidaten, farbe, hell, fr, hr, grenze)
+        nur_dunkel = (kandidaten["hr_grund"] == "verdunkelt").to_numpy()
+        if nur_dunkel.any():                     # Sicherheit wie beim Infrarot: Φ(z − Schwelle)
+            kandidaten.loc[nur_dunkel, "p_hr"] = wahrscheinlichkeit_ueber_schwelle(
+                kandidaten.loc[nur_dunkel, "verdunkelt_sigma"], schwelle_v)
         spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "hr_z", "nachbarn_im_diagramm", "richtung", "p_hr",
-                   "ruwe", "l", "b"]
+                   "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall", "ruwe", "l", "b"]
         tabelle = kandidaten[spalten].sort_values("nachbarn_im_diagramm")
         # Erwartete Fehlalarme bei GLATTER Dichte: Erwartung je Stern aus einer 3-mal so großen Ellipse (9-fache
         # Fläche, eigene Lage nicht mitgezählt), dann Poisson: Wie wahrscheinlich hat er trotzdem < grenze Nachbarn?
@@ -523,7 +592,11 @@ def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
         tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(poisson_unter(lam, int(np.ceil(grenze)))), 1)),
                                        "bewertet": int((nachbarn >= 0).sum()), "methode": "poisson",
                                        "farbe_verfaelscht": int(verfaelscht.sum()), "nicht_sauber": nicht_sauber,
-                                       "sauber_uebersprungen": uebersprungen}
+                                       "sauber_uebersprungen": uebersprungen,
+                                       # Verdunkelt: bei reinem Gauß-Rauschen erwartet (Systematik nicht enthalten)
+                                       "verdunkelt_bewertet": int(np.isfinite(ergebnis["verdunkelt_sigma"]).sum()),
+                                       "verdunkelt_erwartet": float(round(np.isfinite(ergebnis["verdunkelt_sigma"]).sum()
+                                                                          * normal_verteilung(-schwelle_v), 3))}
         return tabelle
     schwelle = konfig["sigma_schwelle"]
     kandidaten = df[df["hr_z"].abs() > schwelle].copy()
@@ -542,12 +615,22 @@ DETEKTOREN = {
 }
 
 
+def einstellungen_fuer(name: str, konfig: dict) -> dict:
+    """Konfig-Abschnitt eines Detektors, ergänzt um gemeinsame Werte, die er braucht (HR: Sonnenbewegung für die
+    Einordnung in Populationen beim Verdunkelungs-Test)."""
+    abschnitt = DETEKTOREN[name][1]
+    e = dict(konfig[abschnitt])
+    if name == "hr_sonderlinge" and "geschwindigkeit" in konfig:
+        e.setdefault("sonne_pekuliar_kms", konfig["geschwindigkeit"]["sonne_pekuliar_kms"])
+    return e
+
+
 def fuehre_alle_aus(df: pd.DataFrame, konfig: dict) -> dict[str, pd.DataFrame]:
     """Startet alle Detektoren; ein Fehler in einem stoppt nicht die anderen."""
     ergebnisse: dict[str, pd.DataFrame] = {}
-    for name, (funktion, abschnitt) in DETEKTOREN.items():
+    for name, (funktion, _abschnitt) in DETEKTOREN.items():
         try:
-            ergebnisse[name] = funktion(df, konfig[abschnitt])
+            ergebnisse[name] = funktion(df, einstellungen_fuer(name, konfig))
             log.info("Detektor %-22s: %d Treffer", name, len(ergebnisse[name]))
         except Exception as fehler:
             log.exception("Detektor %s ist fehlgeschlagen – wird übersprungen.", name)

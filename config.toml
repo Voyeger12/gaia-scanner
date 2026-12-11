@@ -269,6 +269,15 @@ farbguete_sigma    = 3.0
 # Saubere Stichprobe nach Gaia Collaboration, Babusiaux et al. (2018): nur Sterne, die verlässlich im Diagramm
 # stehen, sind Kandidaten UND Vergleich. Anlass (04.12.2026): selbst nach der Farbgüte lagen bei G = 19–20 die
 # Hälfte der roten Sterne scheinbar > 1,5 mag unter der Hauptreihe (BP-Fluss lichtschwacher Sterne zu hoch).
+# Verdunkelungs-Test (zweites HR-Kriterium): tiefer als JEDE Hauptreihe, die Metallgehalt und Alter erlauben
+# (PARSEC-Isochronen, scanner/isochronen.py). Kleinster plausibler Metallgehalt je Population, nach der Bewegung
+# eingeordnet (Bensby et al. 2014) – großzügig gewählt: lieber ein echter Unterzwerg zu wenig als ein Fehlalarm.
+verdunkelung              = true
+verdunkelung_sigma        = 5.0    # so viele Messfehler (Parallaxe + Farbe) unter der tiefsten Hauptreihe
+population_schwelle       = 0.01   # ab dieser Wahrscheinlichkeit gilt die metallärmere Population
+min_metall_duenne_scheibe = -0.8   # [M/H]
+min_metall_dicke_scheibe  = -1.4
+min_metall_halo           = -2.0   # = Rand der Modelle; noch metallärmere Halo-Sterne sind sehr selten
 saubere_stichprobe        = true
 sauber_min_parallaxe_snr  = 10.0   # Parallaxe / Fehler
 sauber_min_g_snr          = 50.0   # phot_g_mean_flux_over_error

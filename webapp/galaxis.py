@@ -47,7 +47,8 @@ DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w
                   "ir_basis", "auf_hauptreihe", "hr_z", "nachbarn_im_diagramm", "richtung", "kategorie",
                   "v_lsr_kms", "v_lsr_3d", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
                   "p_infrarot", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
-                  "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt"]
+                  "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt",
+                  "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall"]
 
 
 class GalaxisDienst(DownloadMixin, WerkzeugMixin):
@@ -358,7 +359,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             if zusatz:
                 werte = werte.merge(tabelle[["source_id", *zusatz]], on="source_id", how="left")
         ergebnis = flags.merge(werte, on="source_id", how="left")
-        for spalte in ("richtung", "kategorie", "ir_basis"):
+        for spalte in ("richtung", "kategorie", "ir_basis", "hr_grund"):
             if spalte in ergebnis:
                 ergebnis[spalte] = ergebnis[spalte].astype("string")
         for spalte in ("auf_hauptreihe", "v_lsr_3d", "wise_verschmolzen", "photosphaere_bestaetigt"):

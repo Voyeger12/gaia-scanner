@@ -8,6 +8,7 @@ import { t, type Schluessel } from "./i18n";
 /** Feste Werte vom Server (Detektor-Ergebnisse) in der gewählten Sprache; Unbekanntes bleibt wie es ist. */
 const WERT_TEXTE: Record<string, Schluessel> = {
   "zu lichtschwach": "wert.zuLichtschwach", "zu hell": "wert.zuHell", "Weißer-Zwerg-Bereich": "wert.wzBereich",
+  "unter jeder Hauptreihe": "wert.unterHauptreihe",
   "extrem schnell": "wert.extremSchnell", "Halo-Stern": "wert.haloStern",
 };
 /** Kurznamen der Spektroskopie-Durchmusterungen (config.toml [[spektren.kataloge]]) */
@@ -92,9 +93,15 @@ function trefferDetailsOhneSicherheit(tr: Treffer): string {
     return teile.join(" · ");
   }
   if (tr.detektor === "hr_sonderlinge") {
-    return w.nachbarn_im_diagramm !== null && w.nachbarn_im_diagramm !== undefined
-      ? t("treffer.hrDichte", { richtung: esc(wertText(w.richtung)), n: ganz(w.nachbarn_im_diagramm) })
-      : t("treffer.hrSigma", { richtung: esc(wertText(w.richtung)) });
+    const teile: string[] = [];
+    // Verdunkelungs-Test: tiefer als jede Hauptreihe, die Metallgehalt (nach der Bewegung) und Alter erlauben
+    if ((w.hr_grund === "verdunkelt" || w.hr_grund === "beides") && typeof w.unter_hauptreihe_mag === "number")
+      teile.push(t("treffer.hrVerdunkelt", { m: zahl(w.unter_hauptreihe_mag, 2), s: zahl(w.verdunkelt_sigma, 1), mh: zahl(w.min_metall, 1) }));
+    if (w.hr_grund !== "verdunkelt")
+      teile.push(w.nachbarn_im_diagramm !== null && w.nachbarn_im_diagramm !== undefined
+        ? t("treffer.hrDichte", { richtung: esc(wertText(w.richtung)), n: ganz(w.nachbarn_im_diagramm) })
+        : t("treffer.hrSigma", { richtung: esc(wertText(w.richtung)) }));
+    return teile.join(" · ");
   }
   return "";
 }

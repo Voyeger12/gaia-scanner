@@ -92,8 +92,8 @@ def schleuse_ein(roh: pd.DataFrame, art: str, staerke: float, ziele: np.ndarray,
 
 def _treffer(roh: pd.DataFrame, art: str, konfig: dict, nullpunkt_mas: float) -> set[int]:
     daten = detektoren.bereite_vor(roh, konfig["hr_diagramm"], nullpunkt_mas)
-    funktion, abschnitt = detektoren.DETEKTOREN[DETEKTOR_NAME[art]]
-    return set(funktion(daten, konfig[abschnitt])["source_id"].astype("int64"))
+    funktion, _ = detektoren.DETEKTOREN[DETEKTOR_NAME[art]]
+    return set(funktion(daten, detektoren.einstellungen_fuer(DETEKTOR_NAME[art], konfig))["source_id"].astype("int64"))
 
 
 def vermesse(roh: pd.DataFrame, konfig: dict, art: str, staerken=None, anzahl: int = 500, seed: int = 0,

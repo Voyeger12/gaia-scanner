@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="/assets/index-CbKZASg9.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-CABeuB6b.css">
+  <script type="module" crossorigin src="/assets/index-Ds0jBsfs.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-C-ofRKxi.css">
 </head>
 <body>
 <!--
@@ -55,18 +55,18 @@
     </nav>
 
     <section data-inhalt="g-daten" class="reiter-inhalt aktiv">
-      <h3 class="abschnitt-titel"><i>01</i><span data-i18n="daten.quelle">Quelle</span></h3>
-      <div id="g-quelle" class="segment">
+      <h3 class="abschnitt-titel ohne-statisch"><i>01</i><span data-i18n="daten.quelle">Quelle</span></h3>
+      <div id="g-quelle" class="segment ohne-statisch">
         <button data-quelle="dr3" class="aktiv">DR3<small data-i18n="daten.dr3Info">2022 · 1,8 Mrd.</small></button>
         <button data-quelle="dr4" class="nur-lokal">DR4<small data-i18n="daten.dr4Info">2026 · neu</small></button>
         <button data-quelle="demo" class="nur-lokal">Demo<small data-i18n="daten.demoInfo">künstlich</small></button>
       </div>
-      <h3 class="abschnitt-titel"><i>02</i><span data-i18n="daten.katalog">Katalog</span></h3>
+      <h3 class="abschnitt-titel ohne-statisch"><i>02</i><span data-i18n="daten.katalog">Katalog</span></h3>
       <div id="g-katalog" class="katalog-karte"></div>
       <div id="g-aktionen" class="knopf-reihe nur-lokal"></div>
       <p id="g-meldung" class="kleingedruckt"></p>
-      <details class="erweitert">
-        <summary data-i18n="daten.stufeFrage">Was ist Stufe S?</summary>
+      <details class="erweitert nur-lokal">
+        <summary data-i18n="daten.stufeFrage">Was sind die drei Schichten?</summary>
         <p class="kleingedruckt" data-i18n-html="daten.stufeText">Drei Schichten, jede in 192 Himmelskacheln geladen:
           <b>Sonnenumgebung</b> (alle genau gemessenen Sterne bis 250 pc, mit Infrarot – hier laufen die Detektoren),
           <b>helle Sterne</b> (G&nbsp;&lt;&nbsp;9 am ganzen Himmel) und eine <b>Zufalls-Stichprobe</b> der ganzen Galaxis.
@@ -110,7 +110,8 @@
         <div id="objekt-ebenen" class="ebenen"><p class="kleingedruckt" data-i18n="ebenen.ladeKataloge">lade Kataloge …</p></div>
         <label class="schalter"><input id="s-modell" type="checkbox" /><span></span><span data-i18n="ebenen.schema">Schema der Milchstraße (Modell)</span></label>
       </div>
-      <h3 class="abschnitt-titel"><i>A</i><span data-i18n="ebenen.detektoren">Detektoren</span></h3>
+      <h3 class="abschnitt-titel"><i>A</i><span data-i18n="ebenen.detektoren">Detektoren</span><button type="button" class="info-knopf" aria-expanded="false" data-info-ziel="ebenen-zahlen" title="Erklärung" data-i18n-title="allgemein.erklaerung">i</button></h3>
+      <p id="ebenen-zahlen" class="kleingedruckt" data-i18n="ebenen.zahlenInfo" hidden></p>
       <div id="ebenen-liste" class="ebenen"></div>
       <label class="schalter"><input id="nur-markierte" type="checkbox" /><span></span><span data-i18n="ebenen.nurMarkierte">Nur markierte Sterne zeigen</span></label>
 

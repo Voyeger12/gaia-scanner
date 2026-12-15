@@ -16,8 +16,7 @@ const prozent = (v: number | null | undefined) => (v === null || v === undefined
 /** HTML des Abschnitts; leer, wenn noch keine Messung vorliegt. titel: Detektorname -> angezeigter Titel. */
 export function gueteHtml(v: Validierung | null, titel: (detektor: string) => string): string {
   if (!v || (!v.empfindlichkeit && !v.goldstandard && !v.gruppensuche)) return "";
-  const teile: string[] = [`<h3 class="abschnitt-titel"><span>${t("guete.titel")}</span></h3>`,
-    `<p class="kleingedruckt">${t("guete.einleitung")}</p>`];
+  const teile: string[] = [`<p class="kleingedruckt">${t("guete.einleitung")}</p>`];      // Titel: aufklappbare Zeile in main.ts
   const e = v.empfindlichkeit;
   if (e) {
     teile.push(`<p class="kleingedruckt">${t("guete.stichprobe", { n: ganz(e.sterne), k: ganz(e.anzahl_je_stufe) })}</p>`);

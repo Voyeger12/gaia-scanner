@@ -10,9 +10,11 @@ import {
 import { PLANETEN_FARBE } from "./farben";
 import { dauerText, esc, ganz } from "./format";
 import { gebietsschema, t } from "./i18n";
+import { infoKnopf } from "./info";
 import type { Bahnmodell, SternKarte } from "./karte";
 import type { Ansicht, AnsichtOptionen } from "./main";
 import { OBJEKT_TITEL } from "./panel";
+import { STATISCH } from "./statisch";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 const $$ = <T extends HTMLElement = HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
@@ -50,18 +52,21 @@ const VORLAGEN: { name: string; filter: GalaxisFilter }[] = [
   { name: t("vorlage.auffaellige"), filter: { flags_maske: 1 | 4 | 8 } },
 ];
 
-/** Je Detektor: Treffer und wie viele davon durch Zufall/Messfehler zu erwarten sind (Server: detektoren.py). */
-export function fehlalarmZeilen(a: Auswertung, detektoren: Record<string, DetektorInfo>): string {
-  // Ein abgebrochener Detektor meldet 0 Treffer – das darf nicht wie „nichts gefunden“ aussehen
+/** Abgebrochene Detektoren – bleibt immer sichtbar: 0 Treffer dürfen nicht wie „nichts gefunden“ aussehen. */
+export function detektorWarnung(a: Auswertung, detektoren: Record<string, DetektorInfo>): string {
   const kaputt = Object.entries(a.fehlgeschlagen ?? {});
-  const warnung = kaputt.length
+  return kaputt.length
     ? `<div class="hinweis">${t("galaxis.detektorFehler", { namen: kaputt.map(([n]) => esc(detektoren[n]?.titel ?? n)).join(", ") })}</div>`
     : "";
+}
+
+/** Je Detektor: Treffer und wie viele davon durch Zufall/Messfehler zu erwarten sind (Server: detektoren.py). */
+export function fehlalarmZeilen(a: Auswertung, detektoren: Record<string, DetektorInfo>): string {
   const eintraege = Object.entries(a.fehlalarme ?? {}).filter(([, f]) => f && f.erwartet !== null && f.erwartet !== undefined);
-  if (!eintraege.length) return warnung;
-  return warnung + `<div class="kleingedruckt"><b>${t("galaxis.zufallErwartet")}</b> ` + eintraege.map(([n, f]) =>
+  if (!eintraege.length) return "";
+  return `<p class="kleingedruckt"><b>${t("galaxis.zufallErwartet")}</b><br>` + eintraege.map(([n, f]) =>
     t("galaxis.zufallZeile", { titel: esc(detektoren[n]?.titel ?? n), erwartet: ganz(f.erwartet ?? 0), treffer: ganz(a.treffer[n] ?? 0) }))
-    .join(" · ") + `</div>`;
+    .join("<br>") + `</p>`;
 }
 
 function leeresFeld(): SternFeld {
@@ -254,27 +259,35 @@ export class GalaxisModus {
     if (!kat) return;                 // z. B. während eines Server-Neustarts mit altem Stand
     const echt = this.quelle !== "demo";
     const d = echt ? st.downloads[this.quelle as "dr3" | "dr4"] : st.downloads.dr3;
+    // Je Schicht nur Name + Fortschritt; Größe und Art der Entfernung beim Überfahren. Leere Schichten klein,
+    // in der Online-Demo gar nicht (dort gibt es nichts nachzuladen).
     const zeilen = st.schichten.map((s) => {
       const info = kat.schichten[s.name] ?? { kacheln: 0, bytes: 0 };
+      const leer = !info.sterne;
+      if (STATISCH) return "";
       const anteil = echt ? info.kacheln / d.kacheln_pro_schicht : info.kacheln ? 1 : 0;
-      return `<div class="schicht-zeile"><div class="kopf-z"><b>${esc(s.titel)}</b>
-          <span class="mono">${echt ? t("galaxis.kacheln", { n: info.kacheln, gesamt: d.kacheln_pro_schicht }) : ""}</span></div>
-        <div class="mono">${t("galaxis.schichtZeile", { n: ganz(info.sterne ?? 0), mb: mb(info.bytes), quelle: s.entfernung === "parallaxe" ? t("panel.parallaxe") : "Bailer-Jones" })}</div>
-        <div class="balken-hg"><div style="width:${Math.round(anteil * 100)}%"></div></div></div>`;
+      const kurz = s.titel.replace(/\s*\([^)]*\)/g, "");           // Klammer-Zusätze nur beim Überfahren
+      const einzelheiten = `${s.titel} · ${t("galaxis.schichtZeile", { n: ganz(info.sterne ?? 0), mb: mb(info.bytes), quelle: s.entfernung === "parallaxe" ? t("panel.parallaxe") : "Bailer-Jones" })}`;
+      return `<div class="schicht-zeile ${leer ? "leer" : ""}" title="${esc(einzelheiten)}"><div class="kopf-z"><b>${esc(kurz)}</b>
+          <span class="mono">${leer ? "" : `${ganz(info.sterne ?? 0)} · `}${echt ? t("galaxis.kachelnKurz", { n: info.kacheln, gesamt: d.kacheln_pro_schicht }) : ""}</span></div>
+        ${leer ? "" : `<div class="balken-hg"><div style="width:${Math.round(anteil * 100)}%"></div></div>`}</div>`;
     }).join("");
     const a = kat.auswertung;
-    const auswertung = !kat.sterne ? "" : a
-      ? `<div class="kleingedruckt"><b>${t("galaxis.detektoren")}</b> ${t("galaxis.ausgewertet", { n: ganz(a.sterne) })} · `
-        + `${t("galaxis.markierungen", { n: ganz(Object.values(a.treffer).reduce((s, n) => s + n, 0)) })} · `
-        + (a.unzuverlaessig !== undefined ? t("galaxis.unzuverlaessig", { n: ganz(a.unzuverlaessig) }) + (a.ohne_vertrauenswert ? t("galaxis.ungeprueft", { n: ganz(a.ohne_vertrauenswert) }) : "") + " · " : "")
-        + `${esc(a.ausgewertet_am.replace("T", " ").replace("+00:00", " UTC"))}`
-        + (a.vollstaendig === false ? ` · ${t("galaxis.zwischenstand")}` : "")
-        + `</div>` + fehlalarmZeilen(a, st.detektoren)
-      : `<div class="kleingedruckt"><b>${t("galaxis.detektoren")}</b> ${t("galaxis.nichtAusgewertet")}</div>`;
-    $("#g-katalog").innerHTML = zeilen + auswertung + `<div class="kleingedruckt">${this.quelle === "demo"
-        ? t("galaxis.insgesamtDemo", { n: ganz(kat.sterne) })
-        : t("galaxis.insgesamt", { n: ganz(kat.sterne), quelle: this.quelle.toUpperCase(), tabelle: esc(d.tabelle) })}</div>`
-      + (this.quelle === "dr4" ? `<p class="hinweis">${t("galaxis.dr4Hinweis")}</p>` : "");
+    let auswertung = "";
+    if (kat.sterne && a) {
+      const treffer = Object.values(a.treffer).reduce((s, n) => s + n, 0);
+      auswertung = `<div class="auswertung-kurz"><span>${STATISCH ? t("statisch.grundlage", { n: ganz(a.sterne), m: ganz(treffer) }) : t("galaxis.markierungenKurz", { n: ganz(treffer) })}</span>`
+        + (a.vollstaendig === false ? `<span class="marke-zwischen" title="${esc(t("galaxis.zwischenstandInfo"))}">${t("galaxis.zwischenstand")}</span>` : "")
+        + `</div>` + detektorWarnung(a, st.detektoren)
+        + `<details class="erweitert"><summary>${t("galaxis.details")}</summary><p class="kleingedruckt">`
+        + `${t("galaxis.ausgewertet", { n: ganz(a.sterne) })}<br>`
+        + (a.unzuverlaessig !== undefined ? t("galaxis.unzuverlaessig", { n: ganz(a.unzuverlaessig) }) + (a.ohne_vertrauenswert ? t("galaxis.ungeprueft", { n: ganz(a.ohne_vertrauenswert) }) : "") + "<br>" : "")
+        + (a.vollstaendig === false ? `${t("galaxis.zwischenstandInfo")}<br>` : "")
+        + `${esc(a.ausgewertet_am.replace("T", " ").replace("+00:00", " UTC"))}</p>` + fehlalarmZeilen(a, st.detektoren) + `</details>`;
+    } else if (kat.sterne) {
+      auswertung = `<div class="kleingedruckt">${t("galaxis.nichtAusgewertet")}</div>`;
+    }
+    $("#g-katalog").innerHTML = zeilen + auswertung + (this.quelle === "dr4" ? `<p class="hinweis">${t("galaxis.dr4Hinweis")}</p>` : "");
 
     let knoepfe = "", text = "";
     if (echt) {
@@ -288,15 +301,13 @@ export class GalaxisModus {
       if (kat.sterne) knoepfe += `<button id="g-neu" class="knopf geist" title="${t("galaxis.ansichtTitel")}">${t("galaxis.ansicht")}</button>`
         + `<button id="g-auswerten" class="knopf geist" title="${t("galaxis.auswertenTitel")}">${t("galaxis.auswerten")}</button>`;
       const rest = d.restzeit_s ? ` · ${t("galaxis.restzeit", { dauer: dauerText(d.restzeit_s) })}` : "";
-      text = (d.meldung ? esc(d.meldung).replace(/\n/g, "<br>") : t("galaxis.ladeHinweis")) + rest;
+      // Nur was gerade wichtig ist: laufender Schritt, Pause, Fehler. (Wie das Laden funktioniert, steht in der Hilfe;
+      // ob man angemeldet ist, zeigt schon der Knopf oben rechts.)
+      text = STATISCH ? "" : (d.meldung ? esc(d.meldung).replace(/\n/g, "<br>") : "") + rest;
       if (d.status === "pausiert") text = `<span style="color:var(--gelb)">${t("galaxis.pausiert")}</span> ${text}`;
-      // Anmeldung beim Archiv: eigene Warteschlange statt der gemeinsamen anonymen
       const a = st.archiv;
-      const anmeldung = a.fehler ? `<span style="color:var(--rot)">✕ ${esc(a.fehler)}</span>`
-        : a.angemeldet ? t("galaxis.angemeldet", { benutzer: esc(a.benutzer) })
-        : a.datei_vorhanden ? t("galaxis.zugangDa")
-        : t("galaxis.anonym");
-      text += `<br><br><b>${t("panel.gaiaArchiv")}:</b> ${anmeldung}`;
+      if (!STATISCH && a.fehler) text += `<br><span style="color:var(--rot)">✕ ${esc(a.fehler)}</span>`;
+      else if (!STATISCH && !a.angemeldet && !a.datei_vorhanden && !fertig) text += `${text ? "<br>" : ""}${t("galaxis.anonym")}`;
     } else {
       knoepfe = st.demo_status === "laeuft"
         ? `<button class="knopf haupt" disabled>${t("galaxis.erzeugeDemo")}</button>`
@@ -359,7 +370,7 @@ export class GalaxisModus {
     $("#objekt-ebenen").innerHTML = Object.entries(typen).map(([typ, titel]) => `
       <div class="ebene ${this.objektTypen.has(typ) ? "" : "aus"}" data-objekttyp="${typ}">
         <span class="farbpunkt" style="color:${OBJEKT_FARBEN[typ] ?? "#fff"}"></span><span>${esc(OBJEKT_TITEL[typ] ?? titel)}</span>
-        <span class="anzahl">${ganz(anzahl(typ))}</span>
+        <span class="anzahl">${ganz(anzahl(typ))}</span>${infoKnopf()}
         <label class="schalter"><input type="checkbox" ${this.objektTypen.has(typ) ? "checked" : ""}/><span></span></label>
         <div class="ebene-info">${esc(titel)}${fehler[typ] ? ` · <span style="color:var(--rot)">${t("galaxis.nichtErreichbar")}</span>` : ""}${typ === "maser" ? ` · ${t("galaxis.farbeArm")}` : ""}</div>
       </div>`).join("");

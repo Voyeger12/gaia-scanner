@@ -24,6 +24,7 @@ import { bahnAbschnitt } from "./bahnanzeige";
 import { STATISCH, sterneLaden } from "./statisch";
 import { gruppenAbschnitt } from "./gruppenanzeige";
 import { HrDiagramm } from "./hr";
+import { infoKnopf } from "./info";
 import { SternKarte, type KameraAnker } from "./karte";
 import { OBJEKT_TITEL, zeigeObjekt, zeigePlanet, zeigeStern } from "./panel";
 import { PruefUI } from "./pruefung";
@@ -89,12 +90,13 @@ karte.setzeMarkerFarben([...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRF
 const hr = new HrDiagramm($<HTMLCanvasElement>("#hr"));
 
 // ------------------------------------------------------------------ Meldungen
-function meldung(text: string, fehler = false): void {
+function meldung(text: string, fehler = false, dauerMs = fehler ? 7000 : 4000): void {
   const div = document.createElement("div");
   div.className = `toast${fehler ? " fehler" : ""}`;
   div.textContent = text;
   $("#toasts").appendChild(div);
-  setTimeout(() => div.remove(), fehler ? 7000 : 4000);
+  div.addEventListener("click", () => div.remove());       // wegklickbar
+  setTimeout(() => div.remove(), dauerMs);
 }
 
 // Schieberegler: gefüllten Anteil einfärben (CSS-Variable --p)
@@ -297,6 +299,17 @@ function aktualisiereMarker(): void {
   karte.setzeMarker(marker, sicht);
 }
 
+// ------------------------------------------------------------------ Erklärungen auf Wunsch (ⓘ)
+document.addEventListener("click", (ev) => {
+  const knopf = (ev.target as HTMLElement).closest<HTMLElement>(".info-knopf");
+  if (!knopf) return;
+  ev.preventDefault();
+  ev.stopPropagation();                    // vor dem Klick auf die Zeile abfangen – sonst schaltet ⓘ die Ebene um
+  const ziel = knopf.dataset.infoZiel ? document.getElementById(knopf.dataset.infoZiel) : null;
+  const auf = ziel ? (ziel.hidden = !ziel.hidden, !ziel.hidden) : knopf.closest(".ebene")!.classList.toggle("info-auf");
+  knopf.setAttribute("aria-expanded", String(auf));
+}, true);
+
 // ------------------------------------------------------------------ Ebenen-Reiter
 function baueEbenen(): void {
   const k = zustand.konfig, d = zustand.ansicht?.feld;
@@ -308,19 +321,21 @@ function baueEbenen(): void {
     { id: "planeten", titel: t("ebenen.planeten"), farbe: PLANETEN_FARBE, anzahl: zustand.planetenJeStern.size, info: t("ebenen.planetenInfo") },
   ];
   $("#ebenen-liste").innerHTML = eintraege.map((e) => `
-    <div class="ebene ${zustand.ebenen.has(e.id) ? "" : "aus"}" data-ebene="${e.id}" title="${esc(e.info)}">
+    <div class="ebene ${zustand.ebenen.has(e.id) ? "" : "aus"}" data-ebene="${e.id}">
       <span class="farbpunkt" style="color:${e.farbe}"></span><span>${esc(e.titel)}</span>
-      <span class="anzahl">${ganz(e.anzahl)}</span>
+      <span class="anzahl">${ganz(e.anzahl)}</span>${infoKnopf()}
       <label class="schalter"><input type="checkbox" ${zustand.ebenen.has(e.id) ? "checked" : ""}/><span></span></label>
       <div class="ebene-info">${t("ebenen.natuerlichMeist")} ${esc(e.info)}</div>
     </div>`).join("")
-    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:${MEHRFACH_FARBE}"></span><span>${t("ebenen.mehrfach")}</span><span class="anzahl">${ganz(mehrfach)}</span><span></span>
+    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:${MEHRFACH_FARBE}"></span><span>${t("ebenen.mehrfach")}</span><span class="anzahl">${ganz(mehrfach)}</span>${infoKnopf()}<span></span>
        <div class="ebene-info">${t("ebenen.mehrfachInfo")}</div></div>`
-    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:#8f8780"></span><span>${t("ebenen.unzuverlaessig")}</span><span class="anzahl">${ganz(anzahl(QUALITAET_BIT))}</span><span></span>
+    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:#8f8780"></span><span>${t("ebenen.unzuverlaessig")}</span><span class="anzahl">${ganz(anzahl(QUALITAET_BIT))}</span>${infoKnopf()}<span></span>
        <div class="ebene-info">${t("ebenen.unzuverlaessigInfo")}</div></div>`
-    + `<p class="kleingedruckt">${t("ebenen.zahlenInfo")}</p><div id="ebenen-guete"></div>`;
+    + `<div id="ebenen-guete"></div>`;
   galaxisApi.validierung()
-    .then((v) => { const el = document.querySelector("#ebenen-guete"); if (el) el.innerHTML = gueteHtml(v, (n) => k.detektoren[n]?.titel ?? n); })
+    .then((v) => { const el = document.querySelector("#ebenen-guete"); const html = gueteHtml(v, (n) => k.detektoren[n]?.titel ?? n);
+      // Messergebnisse eingeklappt: wichtig, aber nichts für den ersten Blick
+      if (el && html) el.innerHTML = `<details class="erweitert"><summary>${t("guete.titel")}</summary>${html}</details>`; })
     .catch(() => { /* ohne Messung kein Abschnitt */ });
   $$("[data-ebene]").forEach((el) => el.addEventListener("click", (ev) => {
     ev.preventDefault();
@@ -637,10 +652,13 @@ function setzeZeitModus(modus: "nah" | "kosmisch"): void {
 
 let zeitHinweisNah = "";
 function zeigeZeitHinweis(): void {
-  $("#zeit-hinweis").textContent = zeitModus === "kosmisch"
-    ? t("zeit.hinweisKosmisch")
-    : zeitHinweisNah;
+  // Kurz in der Leiste, vollständig beim Überfahren bzw. nach Antippen (als Meldung)
+  const kosmisch = zeitModus === "kosmisch";
+  const el = $("#zeit-hinweis");
+  el.textContent = kosmisch ? t("zeit.hinweisKosmischKurz") : zeitHinweisNah;
+  el.title = kosmisch ? t("zeit.hinweisKosmisch") : zeitHinweisNah;
 }
+$("#zeit-hinweis").addEventListener("click", () => { if (zeitModus === "kosmisch") meldung(t("zeit.hinweisKosmisch"), false, 14000); });
 $$("[data-zeitmodus]").forEach((b) => b.addEventListener("click", () => setzeZeitModus(b.dataset.zeitmodus as "nah" | "kosmisch")));
 setzeZeitModus("nah");
 function spielen(an: boolean): void {
@@ -766,18 +784,35 @@ setInterval(() => {
 }, 250);
 
 // ------------------------------------------------------------------ Online-Demo (ohne Server)
-/** Alles ausblenden, was den Python-Server braucht (Klasse "nur-lokal"), und ein Hinweisband zeigen. */
+/** Alles ausblenden, was den Python-Server braucht (Klasse "nur-lokal"); kurzer, schließbarer Hinweis in der Karte
+ *  und eine dauerhafte Infokarte im Reiter „Daten“. */
+const DEMO_HINWEIS_ZU = "gaia-scanner:demo-hinweis-zu";
 function richteStatischEin(): void {
   document.body.classList.add("statisch");
+  const quelle = "https://github.com/Voyeger12/gaia-scanner#readme";
   sterneLaden().then(({ kopf }) => {
-    const stand = kopf.stand as { erstellt_am: string; kacheln: Record<string, number>; kacheln_je_schicht: number };
-    const band = document.createElement("div");
-    band.className = "statisch-band";
-    band.innerHTML = `${esc(t("statisch.banner", {
-      n: ganz(kopf.anzahl), datum: new Date(stand.erstellt_am).toLocaleDateString(sprache === "en" ? "en-GB" : "de-DE"),
-      k: ganz(stand.kacheln.nah ?? 0), g: ganz(stand.kacheln_je_schicht) }))}
-      <a href="https://github.com/Voyeger12/gaia-scanner#readme" target="_blank" rel="noopener">${esc(t("statisch.lokal"))} ↗</a>`;
-    document.body.appendChild(band);
+    const stand = kopf.stand as { erstellt_am: string };
+    const werte = { n: ganz(kopf.anzahl), datum: new Date(stand.erstellt_am).toLocaleDateString(sprache === "en" ? "en-GB" : "de-DE") };
+    const karte = document.createElement("div");
+    karte.className = "demo-karte";
+    karte.innerHTML = `<b>${esc(t("statisch.titel"))}</b> · ${esc(t("statisch.karte", werte))}
+      <a href="${quelle}" target="_blank" rel="noopener">${esc(t("statisch.lokal"))} ↗</a>`;
+    $('[data-inhalt="g-daten"]').prepend(karte);
+    let zu = false;
+    try { zu = localStorage.getItem(DEMO_HINWEIS_ZU) === "1"; } catch { /* privater Modus: Hinweis einfach zeigen */ }
+    if (zu) return;
+    const hinweis = document.createElement("div");
+    hinweis.className = "statisch-hinweis";
+    hinweis.setAttribute("role", "status");
+    hinweis.innerHTML = `<span><b>${esc(t("statisch.titel"))}</b> · ${esc(t("statisch.hinweis", werte))}</span>
+      <button type="button" aria-label="${esc(t("statisch.schliessen"))}" title="${esc(t("statisch.schliessen"))}">×</button>`;
+    const weg = (): void => { hinweis.classList.add("weg"); setTimeout(() => hinweis.remove(), 450); };
+    hinweis.querySelector("button")!.addEventListener("click", () => {
+      try { localStorage.setItem(DEMO_HINWEIS_ZU, "1"); } catch { /* dann erscheint er beim nächsten Besuch wieder */ }
+      weg();
+    });
+    $("#buehne").appendChild(hinweis);
+    setTimeout(weg, 9000);
   }).catch((e) => meldung((e as Error).message, true));
 }
 

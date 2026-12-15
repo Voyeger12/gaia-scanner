@@ -21,6 +21,7 @@ sys.path.insert(0, str(PROJEKT))
 
 from scanner import archiv, detektoren, kacheln, objekte  # noqa: E402
 from scanner.demo_daten import erzeuge_demo_daten  # noqa: E402
+from scanner.physik import entfernung_posterior
 from scanner.katalog import Katalog, bereite_kachel_auf, werte_je_id, zufallswert  # noqa: E402
 from scanner.konfiguration import lade_konfiguration  # noqa: E402
 from webapp import binaer  # noqa: E402
@@ -132,7 +133,8 @@ def test_kachel_aufbereitung(konfig):
     r0 = konfig["galaxis"]["r0_pc"]
     nah = bereite_kachel_auf(bj_kachel(), schicht(konfig, "nah"), r0)
     assert (nah["distanz_quelle"] == "parallaxe").all()
-    assert np.allclose(nah["distanz_pc"], 1000 / nah["parallax"])
+    assert np.allclose(nah["distanz_pc"], entfernung_posterior(nah["parallax"], nah["parallax_error"], (0.5,))[:, 0])
+    assert np.allclose(nah["distanz_pc"], 1000 / nah["parallax"], rtol=0.06)      # genau gemessen: nahe am Kehrwert
     assert np.allclose(np.sqrt(nah.x**2 + nah.y**2 + nah.z**2), nah["distanz_pc"], rtol=1e-4)
     fern = bereite_kachel_auf(bj_kachel(), schicht(konfig, "fern"), r0)
     assert (fern["distanz_quelle"] == "bailer_jones").all()
@@ -818,7 +820,7 @@ def test_nullpunkt_wird_vor_der_entfernung_abgezogen(konfig):
     ohne = bereite_kachel_auf(roh, schicht(konfig, "nah"), 8178.0)
     mit = bereite_kachel_auf(roh, schicht(konfig, "nah"), 8178.0, nullpunkt_mas=-0.017)
     assert np.allclose(mit["parallax"], roh["parallax"])                     # Rohwert bleibt erhalten
-    assert np.allclose(mit["distanz_pc"], 1000.0 / (roh["parallax"] + 0.017))
+    assert np.allclose(mit["distanz_pc"], entfernung_posterior(roh["parallax"] + 0.017, roh["parallax_error"], (0.5,))[:, 0])
     assert (mit["distanz_pc"] < ohne["distanz_pc"]).all()                    # korrigiert: etwas näher
     assert (mit["parallaxe_nullpunkt"] == -0.017).all()
     # Bailer-Jones-Schichten sind schon korrigiert -> dort nichts abziehen
@@ -838,7 +840,7 @@ def test_alte_kacheln_werden_beim_start_umgerechnet(tmp_path):
     g._arbeiter.submit(lambda: None).result(timeout=60)    # Auswertung danach abwarten
     neu = pd.read_parquet(kat.kachel_datei("nah", 3))
     assert "a_g" not in neu.columns                        # Staubwerte bleiben "fehlend" -> werden nachgetragen
-    assert np.allclose(neu["distanz_pc"], 1000.0 / (alt["parallax"] + 0.017))
+    assert np.allclose(neu["distanz_pc"], entfernung_posterior(alt["parallax"] + 0.017, alt["parallax_error"], (0.5,))[:, 0])
     assert kat.auswertung()["parallaxe_nullpunkt_mas"] == pytest.approx(-0.017)
     spalten_dr3 = [n[1] for n in g._nachtraege("dr3")]
     spalten_dr4 = [n[1] for n in g._nachtraege("dr4")]

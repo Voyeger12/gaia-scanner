@@ -31,6 +31,81 @@ def distanz_pc(parallaxe_mas):
         return np.where(parallaxe_mas > 0, 1000.0 / parallaxe_mas, np.nan)
 
 
+# Skalenlänge des Entfernungs-Vorwissens: Sterndichte fällt exponentiell mit der Entfernung
+# (Astraatmadja & Bailer-Jones 2016: L = 1,35 kpc). Für nahe Sterne ist der genaue Wert fast egal.
+ENTFERNUNG_SKALENLAENGE_PC = 1350.0
+
+
+def _entfernungs_verteilung(plx: np.ndarray, fehler: np.ndarray, skala_pc: float,
+                            punkte: int = 400) -> tuple[np.ndarray, np.ndarray]:
+    """Gitter ln(r) und aufsummierte A-posteriori-Verteilung je Stern (beide Form: Sterne × punkte)."""
+    grenze = 30.0 * skala_pc
+    nah = np.minimum(1000.0 / np.maximum(plx + 8 * fehler, fehler), 0.01 * skala_pc * np.where(plx > 0, np.inf, 1.0))
+    fern = np.where(plx - 8 * fehler > 1000.0 / grenze, 1000.0 / np.maximum(plx - 8 * fehler, 1e-12), grenze)
+    fern = np.maximum(fern, nah * 1.0001)
+    ln_r = np.log(nah)[:, None] + (np.log(fern) - np.log(nah))[:, None] * np.linspace(0.0, 1.0, punkte)
+    r = np.exp(ln_r)
+    # Messung (Gauß in der Parallaxe) × Vorwissen r² e^(−r/L) × r (weil das Gitter in ln r läuft)
+    ln_p = -0.5 * ((plx[:, None] - 1000.0 / r) / fehler[:, None]) ** 2 + 3.0 * ln_r - r / skala_pc
+    p = np.exp(ln_p - ln_p.max(axis=1, keepdims=True))
+    summe = np.concatenate([np.zeros((len(plx), 1)), np.cumsum((p[:, 1:] + p[:, :-1]) / 2.0, axis=1)], axis=1)
+    return ln_r, summe / summe[:, -1:]
+
+
+def entfernung_posterior(parallaxe_mas, fehler_mas, anteile=(0.5, 0.16, 0.84),
+                         skala_pc: float = ENTFERNUNG_SKALENLAENGE_PC) -> np.ndarray:
+    """Entfernung (pc) aus Parallaxe UND Vorwissen statt 1000/Parallaxe (Bailer-Jones 2015; 2021).
+
+    1000/Parallaxe ist ab etwa 10 % Fehler verzerrt: Eine Kugelschale weiter außen enthält mehr Sterne als eine
+    weiter innen, also ist ein gemessener Stern eher etwas weiter weg als es die Messung allein sagt.
+    Vorwissen: P(r) ∝ r² · exp(−r/L). Bei genauer Messung kommt praktisch 1000/Parallaxe heraus, deshalb gilt
+    EIN Verfahren für alle Sterne (keine Schwelle). Die Parallaxe muss schon vom Nullpunkt befreit sein.
+
+    anteile: gewünschte Anteile der Verteilung, Standard Median und 16 %/84 % (wie Bailer-Jones et al. 2021).
+    Rückgabe: Form (Sterne, Anteile). Ohne Fehlerangabe: 1000/Parallaxe (NaN, wenn die nicht positiv ist).
+    """
+    plx = np.atleast_1d(np.asarray(parallaxe_mas, float)).reshape(-1)
+    fehler = np.broadcast_to(np.asarray(fehler_mas, float).reshape(-1), plx.shape)
+    anteile = np.asarray(anteile, float)
+    aus = np.repeat(distanz_pc(plx)[:, None], len(anteile), axis=1)
+    # sehr kleine Fehler: Gitter unnötig; jenseits der Gittergrenze (40 kpc) bleibt es bei 1000/Parallaxe
+    nutzbar = np.flatnonzero(np.isfinite(plx) & np.isfinite(fehler) & (fehler > 0)
+                             & ~(plx - 8 * np.nan_to_num(fehler) > 1e5))
+    for start in range(0, len(nutzbar), 20_000):              # in Portionen, sonst reicht der Speicher nicht
+        i = nutzbar[start:start + 20_000]
+        ln_r, summe = _entfernungs_verteilung(plx[i], fehler[i], skala_pc)
+        zeile = np.arange(len(i))
+        for k, anteil in enumerate(anteile):
+            j = np.clip((summe < anteil).sum(axis=1), 1, summe.shape[1] - 1)
+            s0, s1 = summe[zeile, j - 1], summe[zeile, j]
+            f = np.clip((anteil - s0) / np.maximum(s1 - s0, 1e-300), 0.0, 1.0)
+            aus[i, k] = np.exp(ln_r[zeile, j - 1] + f * (ln_r[zeile, j] - ln_r[zeile, j - 1]))
+    return aus
+
+
+def wirksame_parallaxe(parallaxe_mas, fehler_mas) -> np.ndarray:
+    """1000 / (Median der Entfernung): damit rechnen Helligkeit und Tempo mit derselben Entfernung wie die Karte."""
+    return 1000.0 / entfernung_posterior(parallaxe_mas, fehler_mas, (0.5,))[:, 0]
+
+
+def ziehe_entfernungen(parallaxe_mas, fehler_mas, z: np.ndarray,
+                       skala_pc: float = ENTFERNUNG_SKALENLAENGE_PC) -> np.ndarray:
+    """Mögliche wahre Entfernungen je Stern. z: Standardnormal-Zahlen (Sterne, n); großes z = große Parallaxe,
+    also kleine Entfernung. Ohne Fehlerangabe immer 1000/Parallaxe."""
+    from scipy.special import ndtr
+    plx = np.asarray(parallaxe_mas, float).reshape(-1)
+    fehler = np.asarray(fehler_mas, float).reshape(-1)
+    z = np.asarray(z, float)
+    aus = np.repeat(distanz_pc(plx)[:, None], z.shape[1], axis=1)
+    nutzbar = np.flatnonzero(np.isfinite(plx) & np.isfinite(fehler) & (fehler > 0))
+    for start in range(0, len(nutzbar), 20_000):
+        i = nutzbar[start:start + 20_000]
+        ln_r, summe = _entfernungs_verteilung(plx[i], fehler[i], skala_pc)
+        for zeile, stern in enumerate(i):
+            aus[stern] = np.exp(np.interp(ndtr(-z[stern]), summe[zeile], ln_r[zeile]))
+    return aus
+
+
 def absolute_helligkeit(scheinbare_mag, parallaxe_mas):
     """Absolute Helligkeit M = m + 5*log10(Parallaxe[mas] / 100).
 
@@ -819,8 +894,9 @@ def ziehe_messwerte(w: dict, n: int, seed: int = 0) -> dict:
     w: Arrays je Stern – parallax, parallax_error, parallaxe_nullpunkt, pmra, pmdec, pmra_error, pmdec_error,
        pmra_pmdec_corr, parallax_pmra_corr, parallax_pmdec_corr, radial_velocity, rv_fehler,
        distanz_pc, distanz_lo, distanz_hi, distanz_quelle. Fehlende Fehler (NaN) -> keine Streuung.
-    Entfernung: bei "parallaxe" aus der gezogenen Parallaxe (1000/ϖ, ϖ ≤ 0 -> NaN), bei Bailer-Jones aus
-    einer Normalverteilung mit halber Spanne (hi − lo)/2 (dann ohne Korrelation zur Eigenbewegung).
+    Entfernung: bei "parallaxe" aus der A-posteriori-Verteilung (entfernung_posterior). Die Eigenbewegung wird
+    dazu passend gezogen: Bei bekannter wahrer Parallaxe hängt sie nur noch über die Messfehler-Korrelation
+    an ihr, das Vorwissen über die Entfernung ändert daran nichts. Bei Bailer-Jones aus einer Normalverteilung mit halber Spanne (hi − lo)/2 (dann ohne Korrelation zur Eigenbewegung).
     Rückgabe: d_pc, pmra, pmdec, rv – Form (Sterne, n); rv NaN, wo keine Radialgeschwindigkeit bekannt ist;
     fehler_bekannt (je Stern: Eigenbewegungsfehler vorhanden).
     """
@@ -843,13 +919,19 @@ def ziehe_messwerte(w: dict, n: int, seed: int = 0) -> dict:
         l_mat = np.sqrt(np.clip(kov * np.eye(3), 0, None))
     rng = np.random.default_rng(seed)
     z = rng.standard_normal((m, n, 3))
-    zug = np.stack([plx, spalte("pmra"), spalte("pmdec")], axis=1)[:, None, :] + np.einsum("mij,mnj->mni", l_mat, z)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        d_plx = np.where(zug[:, :, 0] > 0, 1000.0 / zug[:, :, 0], np.nan)
     quelle = np.asarray(w.get("distanz_quelle", np.full(m, "parallaxe")), dtype=object).reshape(-1)
+    z_bj = z[:, :, 0].copy()
+    d_plx = np.full((m, n), np.nan)
+    aus_plx = np.flatnonzero(quelle == "parallaxe")
+    if len(aus_plx):
+        d_plx[aus_plx] = ziehe_entfernungen(plx[aus_plx], s[aus_plx, 0], z[aus_plx, :, 0])
+        # Abweichung der gezogenen von der gemessenen Parallaxe in Fehlerbreiten -> steuert die Eigenbewegung mit
+        mit_fehler = aus_plx[s[aus_plx, 0] > 0]
+        z[mit_fehler, :, 0] = (1000.0 / d_plx[mit_fehler] - plx[mit_fehler, None]) / s[mit_fehler, 0][:, None]
+    zug = np.stack([plx, spalte("pmra"), spalte("pmdec")], axis=1)[:, None, :] + np.einsum("mij,mnj->mni", l_mat, z)
     d0 = spalte("distanz_pc")
     halb = np.nan_to_num((spalte("distanz_hi") - spalte("distanz_lo")) / 2.0)
-    d_bj = np.maximum(d0[:, None] + halb[:, None] * z[:, :, 0], 1.0)
+    d_bj = np.maximum(d0[:, None] + halb[:, None] * z_bj, 1.0)
     d = np.where((quelle == "parallaxe")[:, None], d_plx, d_bj)
     rv0, rv_s = spalte("radial_velocity"), np.nan_to_num(spalte("rv_fehler"))
     rv = rv0[:, None] + rv_s[:, None] * rng.standard_normal((m, n))

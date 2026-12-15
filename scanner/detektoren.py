@@ -17,11 +17,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .physik import (absolute_helligkeit, bewegung_aus_ziehungen, distanz_pc, empirische_fdr, farbguete_c_stern,
+from .physik import (absolute_helligkeit, bewegung_aus_ziehungen, distanz_pc, empirische_fdr, entfernung_posterior, farbguete_c_stern,
                      geschwindigkeit_lsr, gespiegelte_fehlalarme, hoehe_ueber_hauptreihe, nachbarn_im_diagramm, normal_verteilung,
                      p_scheibenstern, poisson_unter, populations_wahrscheinlichkeit_quer, raumgeschwindigkeit_galaktisch,
                      robuste_schwelle_je_klasse, staub_entlang, tangentialgeschwindigkeit, tempo_gegen_lsr,
-                     wahrscheinlichkeit_ueber_schwelle, z_werte_gleitend, z_werte_in_farbklassen, ziehe_messwerte)
+                     wahrscheinlichkeit_ueber_schwelle, wirksame_parallaxe, z_werte_gleitend, z_werte_in_farbklassen, ziehe_entfernungen,
+                     ziehe_messwerte)
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +116,8 @@ def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0) -
     """
     df = df.copy()
     p = korrigierte_parallaxe(df, nullpunkt_mas)
+    if "parallax_error" in df.columns:      # dieselbe Entfernung wie im Katalog: Parallaxe + Vorwissen
+        p = pd.Series(wirksame_parallaxe(p, pd.to_numeric(df["parallax_error"], errors="coerce")), index=df.index)
     df["distanz_pc"] = distanz_pc(p)
     df["abs_g"] = absolute_helligkeit(df["phot_g_mean_mag"], p)
     df["v_tan_kms"] = tangentialgeschwindigkeit(df["pmra"], df["pmdec"], p)
@@ -459,9 +462,10 @@ def hr_wahrscheinlichkeit(kandidaten: pd.DataFrame, farbe: pd.Series, hell: pd.S
     fehler = pd.to_numeric(kandidaten["parallax_error"], errors="coerce").to_numpy(float)
     f_k = (kandidaten["bp_rp0"] if "bp_rp0" in kandidaten.columns else kandidaten["bp_rp"]).to_numpy(float)
     h_k = (kandidaten["abs_g0"] if "abs_g0" in kandidaten.columns else kandidaten["abs_g"]).to_numpy(float)
-    gezogen = plx[:, None] + fehler[:, None] * np.random.default_rng(0).standard_normal((len(plx), n))
+    gezogen = ziehe_entfernungen(plx, fehler, np.random.default_rng(0).standard_normal((len(plx), n)))
+    mitte = entfernung_posterior(plx, fehler, (0.5,))
     with np.errstate(invalid="ignore", divide="ignore"):
-        h_neu = h_k[:, None] + 5.0 * np.log10(gezogen / plx[:, None])          # M = m + 5 log10(ϖ/100)
+        h_neu = h_k[:, None] - 5.0 * np.log10(gezogen / mitte)                 # weiter weg = in Wahrheit heller
     punkte = np.column_stack([np.repeat(f_k, n) / farb_radius, h_neu.reshape(-1) / hell_radius])
     gueltig = np.isfinite(punkte).all(axis=1)
     anzahl = np.full(len(punkte), np.inf)

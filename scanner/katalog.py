@@ -20,7 +20,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from .physik import (absolute_helligkeit, galaktisch_kartesisch, galaktozentrischer_radius, nullpunkt_je_stern,
+from .physik import (absolute_helligkeit, entfernung_posterior, galaktisch_kartesisch, galaktozentrischer_radius, nullpunkt_je_stern,
                      raumgeschwindigkeit_galaktisch, tangentialgeschwindigkeit)
 
 log = logging.getLogger(__name__)
@@ -149,10 +149,8 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt
                                      if je_stern else float(nullpunkt_mas))
         p = df["parallax"].astype(float) - df["parallaxe_nullpunkt"].astype(float)
         e = df["parallax_error"].astype(float)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            df["distanz_pc"] = np.where(p > 0, 1000.0 / p, np.nan)
-            df["distanz_lo"] = np.where(p + e > 0, 1000.0 / (p + e), np.nan)
-            df["distanz_hi"] = np.where(p - e > 0, 1000.0 / (p - e), np.nan)
+        # Median und 16-%/84-%-Grenze aus Parallaxe + Vorwissen (Bailer-Jones), nicht einfach 1000/Parallaxe
+        df[["distanz_pc", "distanz_lo", "distanz_hi"]] = entfernung_posterior(p, e)
         df["distanz_quelle"] = "parallaxe"
     else:
         df["distanz_pc"] = roh["r_med_geo"].astype(float)
@@ -262,9 +260,23 @@ class Katalog:
         werte = pd.read_parquet(datei, columns=["parallaxe_nullpunkt", "nu_eff_used_in_astrometry"])
         return bool(werte["nu_eff_used_in_astrometry"].notna().any() and werte["parallaxe_nullpunkt"].nunique() <= 1)
 
+    def braucht_entfernung_neu(self, schicht: str, kachel: int) -> bool:
+        """Stammen die Entfernungen der Kachel noch aus der alten Rechnung 1000/Parallaxe? Geprüft wird an den
+        100 Sternen mit dem größten relativen Fehler, denn dort unterscheiden sich die Verfahren am deutlichsten."""
+        import pyarrow.parquet as pq
+        datei = self.kachel_datei(schicht, kachel)
+        spalten = ["parallax", "parallax_error", "parallaxe_nullpunkt", "distanz_pc"]
+        if not set(spalten) <= set(pq.read_schema(datei).names):
+            return False            # wird schon über die fehlende Nullpunkt-Spalte neu gerechnet
+        w = pd.read_parquet(datei, columns=spalten).astype(float).dropna()
+        w = w[w["parallax_error"] > 0]
+        w = w.loc[(w["parallax_error"] / w["parallax"].abs()).nlargest(100).index]
+        soll = entfernung_posterior(w["parallax"] - w["parallaxe_nullpunkt"], w["parallax_error"], (0.5,))[:, 0]
+        return bool(len(w)) and not np.allclose(w["distanz_pc"], soll, rtol=1e-4)
+
     def korrigiere_nullpunkt(self, schicht: dict, kachel: int, r0_pc: float, nullpunkt_mas: float,
                              je_stern: bool = False) -> None:
-        """Ältere Kachel (ohne Nullpunkt-Korrektur) aus ihren gespeicherten Rohwerten neu berechnen.
+        """Ältere Kachel (ohne Nullpunkt-Korrektur oder mit alter Entfernungsrechnung) aus ihren gespeicherten Rohwerten neu berechnen.
 
         Kein Download nötig: Parallaxe, Position und Eigenbewegung stehen in der Kachel. Spalten,
         die die Kachel bisher nicht hatte, werden NICHT ergänzt (sonst sähe das Nachtragen von

@@ -401,7 +401,7 @@ vizier_spiegel     = ["https://vizier.cfa.harvard.edu/viz-bin/asu-tsv",
 objekt_cache_tage  = 30
 
 # Sterne-Schichten. 'bedingung' ist ADQL (g = gaia_source).
-# 'entfernung': "parallaxe" (1000/Parallaxe) oder "bailer_jones" (statistisch geschätzt).
+# 'entfernung': "parallaxe" (Parallaxe + Vorwissen, siehe physik.entfernung_posterior) oder "bailer_jones" (statistisch geschätzt).
 [[galaxis.schichten]]
 name        = "nah"
 anteil_uebersicht = 1.0   # alle Sterne zeigen (die Belichtungsautomatik verhindert das Überstrahlen);

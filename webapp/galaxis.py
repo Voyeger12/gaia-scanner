@@ -112,7 +112,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
 
     def _pflege_kataloge(self) -> None:
         """Ältere Kacheln lokal neu berechnen (kein Download nötig): ohne Nullpunkt-Korrektur, oder mit den Werten
-        für den Nullpunkt je Stern, aber noch pauschal gerechnet."""
+        für den Nullpunkt je Stern, aber noch pauschal gerechnet, oder mit Entfernung = 1000/Parallaxe."""
         for quelle, katalog in self.kataloge.items():
             try:
                 geaendert = 0
@@ -124,11 +124,13 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                     if je_stern:
                         alt |= {nr for nr in katalog.vorhandene_kacheln(schicht["name"])
                                 if katalog.braucht_nullpunkt_je_stern(schicht["name"], nr)}
+                    alt |= {nr for nr in katalog.vorhandene_kacheln(schicht["name"])
+                            if katalog.braucht_entfernung_neu(schicht["name"], nr)}
                     for nr in sorted(alt):
                         katalog.korrigiere_nullpunkt(schicht, nr, float(self.g["r0_pc"]), self.nullpunkt(quelle), je_stern)
                         geaendert += 1
                 if geaendert:
-                    log.info("%s: %d Kacheln mit Parallaxen-Nullpunkt neu berechnet.", quelle, geaendert)
+                    log.info("%s: Entfernungen in %d Kacheln neu berechnet.", quelle, geaendert)
                     self._werte_sicher_aus(quelle, vollstaendig=self.ist_vollstaendig(quelle))
             except Exception:                         # noqa: BLE001 – darf den Start nie verhindern
                 log.exception("Pflege des Katalogs %s fehlgeschlagen", quelle)

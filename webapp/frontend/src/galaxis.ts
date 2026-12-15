@@ -60,6 +60,14 @@ export function detektorWarnung(a: Auswertung, detektoren: Record<string, Detekt
     : "";
 }
 
+/** Aussortierte Fehlmessungen. DR4 hat (noch) keinen Vertrauenswert je Stern; dort siebt schon die Abfrage – das ist nicht „ungeprüft“. */
+export function vertrauenZeile(a: Auswertung): string {
+  if (a.unzuverlaessig === undefined) return "";
+  if (a.ohne_vertrauenswert !== undefined && a.sterne > 0 && a.ohne_vertrauenswert >= a.sterne) return `${t("galaxis.ohneVertrauenswert")}<br>`;
+  return t("galaxis.unzuverlaessig", { n: ganz(a.unzuverlaessig) })
+    + (a.ohne_vertrauenswert ? t("galaxis.ungeprueft", { n: ganz(a.ohne_vertrauenswert) }) : "") + "<br>";
+}
+
 /** Je Detektor: Treffer und wie viele davon durch Zufall/Messfehler zu erwarten sind (Server: detektoren.py). */
 export function fehlalarmZeilen(a: Auswertung, detektoren: Record<string, DetektorInfo>): string {
   const eintraege = Object.entries(a.fehlalarme ?? {}).filter(([, f]) => f && f.erwartet !== null && f.erwartet !== undefined);
@@ -283,7 +291,7 @@ export class GalaxisModus {
         + `</div>` + detektorWarnung(a, st.detektoren)
         + `<details class="erweitert"><summary>${t("galaxis.details")}</summary><p class="kleingedruckt">`
         + `${t("galaxis.ausgewertet", { n: ganz(a.sterne) })}<br>`
-        + (a.unzuverlaessig !== undefined ? t("galaxis.unzuverlaessig", { n: ganz(a.unzuverlaessig) }) + (a.ohne_vertrauenswert ? t("galaxis.ungeprueft", { n: ganz(a.ohne_vertrauenswert) }) : "") + "<br>" : "")
+        + vertrauenZeile(a)
         + (a.vollstaendig === false ? `${t("galaxis.zwischenstandInfo")}<br>` : "")
         + `${esc(a.ausgewertet_am.replace("T", " ").replace("+00:00", " UTC"))}</p>` + fehlalarmZeilen(a, st.detektoren) + `</details>`;
     } else if (kat.sterne) {

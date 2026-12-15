@@ -25,6 +25,7 @@ parallaxe_nullpunkt_je_stern = true
 mit_staubwerten   = true
 
 [ruwe]
+ipd_harmonisch_quantil = 0.0              # feste Grenze
 max_ipd_harmonisch     = 0.1              # in DR3 anders definiert als in DR4 (Fabricius et al. 2021)
 einzelmessungen_faktor = 1.0
 

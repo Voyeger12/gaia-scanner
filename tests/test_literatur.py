@@ -79,6 +79,20 @@ def test_hephaistos_sterne_auf_dem_weg_einer_dr4_kachel(tmp_path, monkeypatch):
     erste = next(iter(nummern.values()))
     assert any(f"BETWEEN {erste} AND {erste}" in a and "gaiadr4.gaia_source" in a for a in abfragen)
     assert not any("parallax > 4" in a for a in abfragen)                     # E, F, G liegen jenseits von 250 pc
+    # Bricht das Archiv beim 4. Stern ab, bleiben die ersten drei gespeichert; der nächste Aufruf lädt nur den Rest
+    ablauf = {"nr": 0}
+
+    def bricht_ab(alt, bruecke):
+        ablauf["nr"] += 1
+        if ablauf["nr"] == 4:
+            raise RuntimeError("Error 500")
+        return nummern[alt]
+    monkeypatch.setattr(archiv, "finde_dr4_nummer", bricht_ab)
+    sim.kacheln = 0
+    with pytest.raises(RuntimeError, match="500"):
+        literatur.lade_hephaistos(k, nah, tmp_path / "b.parquet")
+    zweiter = literatur.lade_hephaistos(k, nah, tmp_path / "b.parquet")
+    assert sim.kacheln == 7 and zweiter["source_id"].tolist() == list(nummern.values())
     monkeypatch.setattr(archiv, "finde_dr4_nummer", lambda alt, bruecke: None)
     with pytest.raises(RuntimeError, match="nicht eindeutig"):                # fehlt einer, fällt es auf
         literatur.lade_hephaistos(k, nah, tmp_path / "neu.parquet")

@@ -280,7 +280,7 @@ def test_goldstandard_findet_sterne_ueber_die_alte_nummer(tmp_path, monkeypatch)
     roh["dr3_source_id"] = pd.array([pd.NA if i == 5 else int(v) + 10_000 for i, v in enumerate(ids)], dtype="Int64")
     roh["dr3_abstand"] = 0.1
     roh["nss_typ"] = pd.array(["Orbital" if i < 4 or i == 5 else "SB1" if i == 4 else None for i in range(400)], dtype="string")
-    roh["astrometry_origin"] = "all_source_astrometry"
+    roh["astrometry_origin"] = ["nss_two_body_orbit" if i < 6 and i != 3 else "all_source_astrometry" for i in range(400)]
     nah = next(s for s in k["galaxis"]["schichten"] if s.get("mit_wise"))
     kat.speichere_kachel("nah", 0, bereite_kachel_auf(roh, nah, 8178.0))
     kat.speichere_flags(pd.DataFrame({"source_id": ids[[0, 1, 5]], "flags": [1, 2, 2]}), {})
@@ -299,6 +299,7 @@ def test_goldstandard_findet_sterne_ueber_die_alte_nummer(tmp_path, monkeypatch)
     status = {(o["name"], o["detektor"]): o["status"] for o in e["objekte"]}
     assert status == {("da", "infrarot_ueberschuss"): "gefunden", ("da", "schnelllaeufer"): "richtig still",
                       ("fremd", "infrarot_ueberschuss"): "nicht im Katalog", ("dr4nummer", "infrarot_ueberschuss"): "nicht im Katalog"}
-    assert e["bahnloesungen"]["im_katalog"] == 5 and e["bahnloesungen"]["unabhaengig"] is False      # mit Stern 5, ohne SB1
+    b = e["bahnloesungen"]                                                    # 0, 1, 2 und 5 (ohne alte Nummer); 4 ist ein SB1 …
+    assert b["im_katalog"] == 4 and b["nicht_uebernommen"] == 1 and b["unabhaengig"] is False      # … und Bahn 3 nahm Gaia nicht
     h = e["hipparcos_gaia"]                                                   # Stern 1 (gemeldet) und 2 (nicht); 77 ist nicht geladen
     assert h["bedeutsam_im_katalog"] == 2 and h["geprueft"] + h["ueber_hauptreihe"] == 2 and h["auch_ruwe"] == 1

@@ -18,8 +18,8 @@ describe("Hintergrundgalaxie in der Infotafel", () => {
     const html = hintergrundText({ ...w, b: 3.2, wise_versatz_rang: 0.004 });
     expect(html).toContain("Milchstraßenebene");
     expect(html).toContain("liegt auffällig neben dem Stern");
-    expect(html).toContain("unter 1 %");
-    expect(hintergrundText({ ...w, wise_versatz_rang: 0.032 })).toContain("nur 3 %");
+    expect(html).toContain("(weniger als 1 % der gleich hellen Sterne");
+    expect(hintergrundText({ ...w, wise_versatz_rang: 0.032 })).toContain("(nur 3 % der gleich hellen Sterne");
   });
   it("bleibt leer, wenn nichts berechnet wurde", () => {
     expect(hintergrundText({ ueberschuss_mag: null, p_hintergrund: null, b: 10 })).toBe("");

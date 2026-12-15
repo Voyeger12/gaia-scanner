@@ -310,6 +310,11 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         for quelle in ("dr4",):                       # DR3 ist nur noch Nachschlagewerk und wird nicht mehr ausgewertet
             if self.kataloge[quelle].hat_daten():
                 self._werte_sicher_aus(quelle, vollstaendig=self.ist_vollstaendig(quelle))
+        # Sonst fehlten die Werte bis zum nächsten Neustart (der Server läuft oft tagelang)
+        if fehler and float(k.get("erneut_nach_min", 0)) > 0:
+            nochmal = threading.Timer(60 * float(k["erneut_nach_min"]), self._lade_spektren)
+            nochmal.daemon = True
+            nochmal.start()
 
     def _lade_pma(self, ordner: Path) -> None:
         """Hipparcos–Gaia-Eigenbewegungsanomalie (Kervella et al. 2022, scanner/pma.py): einmal laden (VizieR,

@@ -148,6 +148,7 @@ aktiv = true
 # nahen, lichtschwachen Sterne nur ~1 % mehr Treffer bei 660 MB Download.
 aktiv              = true
 neu_laden_tage     = 90        # so alt darf der Zwischenspeicher werden
+erneut_nach_min    = 30        # VizieR gestört: nach so vielen Minuten noch einmal versuchen (0 = erst beim nächsten Start)
 min_vergleich      = 30        # so viele gemeinsame Sterne mit Gaia braucht die Nullpunkt-Messung
 
 [[spektren.kataloge]]
@@ -255,9 +256,12 @@ heller_begleiter_mag = 0.3
 # die Messung wegen eines aufgelösten Nachbarn – kein Begleiter auf einer Bahn (Fabricius et al. 2021).
 max_ipd_mehrgipflig_prozent = 10.0     # ipd_frac_multi_peak: Anteil der Durchgänge mit zwei Gipfeln (%)
 dunkel_min_mag              = 0.3      # „dunkler Begleiter“: ein normaler Stern dieser Masse müsste so viel mitleuchten (mag)
-# ipd_gof_harmonic_amplitude: Unrundheit des Bildes (in DR4: Schwankung von ln GoF). Bei 0,3 liegen 1,5 % der ruhigen
-# Sterne (RUWE < 1,1) und 72 % der schon in DR3 Auffälligen darüber (gemessen 15.12.2026 an etwa 2 800 Sternen < 125 pc).
-max_ipd_harmonisch          = 0.3
+# ipd_gof_harmonic_amplitude: Unrundheit des Bildes (in DR4: Schwankung von ln GoF). Sie hängt stark von Helligkeit und
+# Beobachtungszahl ab; darum gilt je Klasse die Grenze, über der nur 1 % der ruhigen Sterne (RUWE < 1,1) liegen. Gemessen an
+# 283 734 ruhigen Sternen und 15 999 Sternen mit Gaia-Bahn (15.12.2026): Die feste Grenze 0,3 verdächtigte bei G = 11,5–12 34 %
+# der ruhigen Sterne und schlösse 33 % der nachgewiesenen Bahnen aus, diese Regel überall 1 % und 17 %.
+ipd_harmonisch_quantil      = 0.99
+max_ipd_harmonisch          = 0.3      # nur für Klassen mit zu wenigen ruhigen Sternen
 # Einzelmessungen je Stern im Verhältnis zur Tabelle in detektoren.py (Median 633 statt 326, gleiche Testkachel) – für
 # die Größe des Wackelns.
 einzelmessungen_faktor      = 1.94
@@ -384,6 +388,8 @@ katalog_ordner     = "daten/katalog"
 # Lief ein Download, als der Server beendet wurde (z. B. Neustart nach einer Änderung), geht er beim nächsten
 # Start von selbst weiter. Angehaltene, fertige oder an Fehlern gescheiterte Downloads nicht.
 download_fortsetzen = true
+# Ist das Archiv überlastet oder gestört, pausiert der Download und macht nach so vielen Minuten von selbst weiter (0 = nie).
+pause_weiter_nach_min = 45
 # Gaias Auswahlfunktion (Cantat-Gaudin et al. 2023): Wie vollständig ist DR3 je Ort und Helligkeit? Für Anteile
 # „x % der Sterne“ (python -m scanner.auswahlfunktion lädt die Karte einmal, 36 MB). Fehlt sie: keine Korrektur.
 auswahlfunktion    = "daten/auswahlfunktion_m10.npz"

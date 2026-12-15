@@ -84,7 +84,7 @@ export function hintergrundText(w: Record<string, unknown>): string {
     teile.push(t("treffer.hintergrund", { mag: zahl(z("ueberschuss_mag"), 2), p: prozentText(p), faelle: faelle < 10 ? zahl(faelle, 1) : ganz(faelle), treffer: ganz(treffer) }));
     if (b !== null && Math.abs(b) < 10) teile.push(t("treffer.hintergrundEbene"));
   }
-  if (rang !== null && rang < 0.05) teile.push(t("treffer.versatz", { p: rang < 0.01 ? t("treffer.unter1") : ganz(100 * rang) }));
+  if (rang !== null && rang < 0.05) teile.push(t("treffer.versatz", { p: rang < 0.01 ? t("treffer.unter1") : t("treffer.nurProzent", { p: ganz(100 * rang) }) }));
   return teile.join(" · ");
 }
 

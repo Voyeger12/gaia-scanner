@@ -460,12 +460,43 @@ def begleiter_art(df: pd.DataFrame, hoehe: np.ndarray, konfig: dict) -> np.ndarr
 
 
 def ruwe_doppelbild(df: pd.DataFrame, konfig: dict) -> np.ndarray:
-    """Gaia-Bildanalyse deutet auf zwei aufgelöste Quellen (Grenzen aus config.toml [ruwe])."""
+    """Gaia-Bildanalyse deutet auf zwei aufgelöste Quellen (Grenzen aus config.toml [ruwe]; Unrundheit siehe ipd_harmonisch_grenze)."""
     def spalte(name):
         return pd.to_numeric(df[name], errors="coerce").to_numpy(float) if name in df.columns else np.full(len(df), np.nan)
     mehrgipflig = spalte("ipd_frac_multi_peak") > float(konfig.get("max_ipd_mehrgipflig_prozent", 101))
-    unrund = spalte("ipd_gof_harmonic_amplitude") > float(konfig.get("max_ipd_harmonisch", 1e9))
+    unrund = spalte("ipd_gof_harmonic_amplitude") > ipd_harmonisch_grenze(df, konfig)
     return np.nan_to_num(mehrgipflig | unrund, nan=0).astype(bool)
+
+
+# Klassen für ipd_harmonisch_grenze: G (Fenster- und Belichtungsstufen von Gaia wechseln bei G ~ 11–13) und Beobachtungsperioden
+_IPD_G = np.array([6, 9, 10, 11, 11.5, 12, 12.5, 13, 13.5, 14, 15, 16, 17, 18, 19], float)
+_IPD_PERIODEN = np.array([25, 30, 35, 42], float)
+_IPD_MIN_STERNE = 500                          # 99-%-Grenze: mindestens 5 Sterne liegen darüber
+
+
+def ipd_harmonisch_grenze(df: pd.DataFrame, konfig: dict) -> np.ndarray:
+    """Ab welcher Unrundheit (ipd_gof_harmonic_amplitude) gilt ein Bild als auffällig? Je Stern.
+
+    In DR4 hängt der Wert stark davon ab, wie hell ein Stern ist und wie oft und aus wie vielen Richtungen Gaia ihn gesehen hat.
+    Gemessen an 283 734 ruhigen Sternen (RUWE < 1,1, nie zwei Gipfel; 15.12.2026): Über der früheren festen Grenze 0,3 lagen bei
+    G = 11,5–12 34 %, bei G > 19 1 %. Darum gilt je Klasse (G, Beobachtungsperioden) das Quantil 'ipd_harmonisch_quantil' der
+    ruhigen Sterne – überall werden gleich viele normale Sterne falsch verdächtigt. Zu kleine Klassen: nur nach G, sonst
+    'max_ipd_harmonisch'. Quantil 0 oder nicht gesetzt: feste Grenze (DR3)."""
+    fest = np.full(len(df), float(konfig.get("max_ipd_harmonisch", 1e9)))
+    quantil = float(konfig.get("ipd_harmonisch_quantil", 0.0))
+    noetig = ("ipd_gof_harmonic_amplitude", "ipd_frac_multi_peak", "ruwe", "phot_g_mean_mag", "visibility_periods_used")
+    if not 0 < quantil < 1 or not set(noetig) <= set(df.columns):
+        return fest
+    h, gipfel, ruwe, g, perioden = (pd.to_numeric(df[s], errors="coerce").to_numpy(float) for s in noetig)
+    ruhig = (ruwe < 1.1) & (gipfel == 0) & np.isfinite(h) & np.isfinite(g)
+    klasse_g = np.digitize(g, _IPD_G)
+    grenze = fest
+    for klasse in (klasse_g, klasse_g * 100 + np.digitize(perioden, _IPD_PERIODEN)):      # erst grob, dann fein überschreiben
+        gruppen = pd.Series(h[ruhig]).groupby(klasse[ruhig])
+        je_klasse = gruppen.quantile(quantil).where(gruppen.size() >= _IPD_MIN_STERNE)
+        wert = pd.Series(klasse).map(je_klasse).to_numpy(float)
+        grenze = np.where(np.isfinite(wert), wert, grenze)
+    return grenze
 
 
 # Mittlere Zahl guter Einzelmessungen (CCD, entlang der Abtastrichtung) je Stern nach Helligkeit:

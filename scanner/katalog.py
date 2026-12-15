@@ -260,11 +260,34 @@ class Katalog:
                 fehlend.append((-datei.stat().st_size, nr))
         return [nr for _, nr in sorted(fehlend)]
 
+    def kacheln_ohne_werte(self, schicht: str, spalte: str) -> list[int]:
+        """Kacheln, in denen eine Spalte zwar da, aber bei JEDEM Stern leer ist (ein Ladeschritt war ausgefallen).
+        Gelesen wird nur die Statistik im Dateikopf."""
+        import pyarrow.parquet as pq
+        leer = []
+        for nr in sorted(self.vorhandene_kacheln(schicht)):
+            kopf = pq.ParquetFile(self.kachel_datei(schicht, nr))
+            try:
+                if spalte not in kopf.schema_arrow.names or not kopf.metadata.num_rows:
+                    continue
+                i = kopf.schema_arrow.names.index(spalte)
+                werte = [kopf.metadata.row_group(g).column(i).statistics for g in range(kopf.metadata.num_row_groups)]
+                if all(s is not None and s.null_count == kopf.metadata.row_group(g).num_rows for g, s in enumerate(werte)):
+                    leer.append(nr)
+            finally:
+                kopf.close()
+        return leer
+
     def trage_nach(self, schicht: str, kachel: int, werte: pd.DataFrame, spalten: str | list[str]) -> None:
         """Spalten in eine vorhandene Kachel ergänzen (Zuordnung über die exakte source_id)."""
         df = pd.read_parquet(self.kachel_datei(schicht, kachel))
         ziel = pd.Index(df["source_id"].to_numpy(dtype=np.int64))
         for spalte in [spalten] if isinstance(spalten, str) else spalten:
+            if KATALOG_SPALTEN.get(spalte) == "Int64":                       # 19-stellige Nummern: nie über Kommazahlen
+                from .archiv import als_ganzzahl
+                nummern = pd.Series(als_ganzzahl(werte[spalte]), index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))
+                df[spalte] = nummern[~nummern.index.duplicated()].reindex(ziel).array
+                continue
             text = KATALOG_SPALTEN.get(spalte) == "string"                   # z. B. 2MASS-Güte "AAA"
             if text:
                 from .archiv import _bytes_zu_text

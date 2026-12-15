@@ -192,15 +192,21 @@ def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
     # Gegenprobe RUWE: Gaias astrometrische Bahnlösungen in der Sonnenumgebung
     roh = kat.daten_fuer_detektoren()
     if konfig["abfrage"].get("nss_dr4"):        # DR4: Die Lösungen stehen schon im Katalog (Kacheln ohne die Spalte zählen nicht)
-        nss_ids = roh.loc[roh["nss_typ"].isin(archiv.ASTROMETRISCHE_BAHNTYPEN), "source_id"]
+        bahn_da = roh["nss_typ"].isin(archiv.ASTROMETRISCHE_BAHNTYPEN)
+        # Nicht jede Bahn aus den Doppelstern-Tabellen hat Gaia auch in die Hauptliste übernommen: Die übrigen sind schwach
+        # (gemessen 15.12.2026: Signifikanz im Median 3,9 statt 25,6; RUWE unauffällig). Geprüft werden nur die übernommenen.
+        uebernommen = roh["astrometry_origin"].astype("string").str.startswith("nss_").fillna(False).astype(bool)
+        nss_ids = roh.loc[bahn_da & uebernommen, "source_id"]
+        nicht_uebernommen = int((bahn_da & ~uebernommen).sum())
     else:
-        nss_ids = archiv.lade_nss_bahnen(konfig["abfrage"], 1000.0 / 250.0)["source_id"]
+        nss_ids, nicht_uebernommen = archiv.lade_nss_bahnen(konfig["abfrage"], 1000.0 / 250.0)["source_id"], 0
     d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)))
     h = physik.hoehe_ueber_hauptreihe(d["bp_rp0"], d["abs_g0"], d["ist_weisser_zwerg"])
     hoehe = dict(zip(d["source_id"].astype("int64"), h))
     bahn = goldstandard.bahn_gegenprobe(pd.to_numeric(nss_ids).astype("int64"), ids,
                                         treffer["unsichtbare_begleiter"], hoehe,
                                         float(konfig["ruwe"].get("heller_begleiter_mag") or 0))
+    bahn["nicht_uebernommen"] = nicht_uebernommen
     # In DR4 meldet der Detektor Gaias Doppelstern-Lösungen selbst (astrometry_origin). Dann ist das keine unabhängige
     # Gegenprobe mehr, sondern prüft nur, dass unterwegs keine verloren geht.
     bahn["unabhaengig"] = "astrometry_origin" not in d.columns or not d["astrometry_origin"].notna().any()
@@ -355,6 +361,7 @@ def haufen_einschleusen(konfig: dict, kat, felder: int = 12, groessen=(20, 40, 8
 
 
 def main() -> None:
+    from . import archiv
     from .katalog import Katalog, release_ordner
     from .konfiguration import lade_konfiguration
 
@@ -374,6 +381,7 @@ def main() -> None:
                    help="Infrarot-Detektor gegen Cotten & Song (2016) und die Hephaistos-Kandidaten prüfen (Internet)")
     a = p.parse_args()
     k = lade_konfiguration(a.konfig)
+    archiv.setze_zugangsdaten(k["abfrage"].get("zugangsdaten_datei"))         # eigene Warteschlange, falls angemeldet
     release = "dr4" if k["abfrage"].get("nss_dr4") else "dr3"                 # config_dr3.toml misst die alten DR3-Kacheln
     kat = Katalog(a.katalog or release_ordner(k["galaxis"]["katalog_ordner"], release), k["galaxis"]["schichten"])
     stand = {"katalog": str(kat.ordner), "release": release, "kacheln": len(kat.vorhandene_kacheln("nah"))}

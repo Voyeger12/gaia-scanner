@@ -297,6 +297,163 @@ def test_download_pausiert_bei_429_und_setzt_fort(tmp_path, monkeypatch, release
     assert simuliert.kacheln == 6 + 7                                       # keine Kachel doppelt geladen
 
 
+def _dienst(tmp_path, monkeypatch, **g_werte):
+    """Galaxis-Dienst mit 12 Kacheln, einer Schicht und ohne echte Wartezeiten."""
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]
+    k["galaxis"].update(g_werte)
+    monkeypatch.setattr(GalaxisDienst, "WIEDERHOLUNG_PAUSEN_S", (0.0, 0.0))
+    return GalaxisDienst(k)
+
+
+def _eigene_sterne(nr, n=10):
+    df = bj_kachel(n, seed=nr)
+    df["source_id"] += nr * 10**9
+    return df
+
+
+STOERUNG = "Error 500: Could not open JPA EntityManager for transaction"
+
+
+def test_welche_archivfehler_voruebergehen():
+    ja = [STOERUNG, "HTTP 503", "Verbindung: [WinError 10054] Eine vorhandene Verbindung wurde geschlossen", "RemoteDisconnected"]
+    nein = ["Unknown column g.phot", "HTTP Error 429: Too Many Requests, 503", "ERROR: Out of memory (500 MB)", "Maximum execution time (500 s) reached",
+            "source_id BETWEEN 4071254063150392838 AND 5: Syntax error"]                      # „503“ nur mitten in einer Gaia-Nummer
+    assert all(archiv.ist_voruebergehend(x) for x in ja) and not any(archiv.ist_voruebergehend(x) for x in nein)
+
+
+@BEIDE_WEGE
+def test_kurze_stoerung_kostet_keine_kachel(tmp_path, monkeypatch, release):
+    g = _dienst(tmp_path, monkeypatch)
+    sim = SimuliertesArchiv(_eigene_sterne).einbauen(monkeypatch)
+    echt, aufrufe = sim.lade_kachel, {"n": 0}
+
+    def jede_dritte_stoert(adql, **kw):
+        aufrufe["n"] += 1
+        if aufrufe["n"] % 3 == 0:
+            raise RuntimeError(STOERUNG)
+        return echt(adql, **kw)
+    monkeypatch.setattr(archiv, "lade_kachel", jede_dritte_stoert)
+    g.starte_download(release)
+    warte(lambda: g.downloads[release].status not in ("laeuft", "wartet"))
+    assert g.downloads[release].status == "fertig" and sim.kacheln == 12            # keine Kachel doppelt, keine fehlt
+
+
+@BEIDE_WEGE
+def test_fehlgeschlagene_kachel_wird_nachgeholt_und_nie_verschwiegen(tmp_path, monkeypatch, release):
+    """Anlass: Kachel 164 schlug fehl und wurde übersprungen; am Ende hätte trotzdem „Katalog vollständig“ dagestanden."""
+    g = _dienst(tmp_path, monkeypatch)
+    versuche = {"kaputt": 0}
+
+    def kachel(nr):
+        if nr == 3:
+            versuche["kaputt"] += 1
+            raise RuntimeError("Antwort unlesbar")
+        return _eigene_sterne(nr)
+    SimuliertesArchiv(kachel).einbauen(monkeypatch)
+    g.starte_download(release)
+    warte(lambda: g.downloads[release].status not in ("laeuft", "wartet"))
+    assert g.downloads[release].status == "fertig" and g.ist_vollstaendig(release) and versuche["kaputt"] == 1
+
+    # Eine Kachel, die immer scheitert: deutlich sagen statt „vollständig“
+    (tmp_path / "zwei").mkdir()
+    g2 = _dienst(tmp_path / "zwei", monkeypatch)
+    sim = SimuliertesArchiv(_eigene_sterne).einbauen(monkeypatch)
+    echt = sim.lade_kachel
+    von = kacheln.kachel_bereich(0, 7)[0]
+
+    def sieben_geht_nie(adql, **kw):
+        if f"BETWEEN {von} AND" in adql:
+            raise RuntimeError("Antwort unlesbar")
+        return echt(adql, **kw)
+    monkeypatch.setattr(archiv, "lade_kachel", sieben_geht_nie)
+    g2.starte_download(release)
+    warte(lambda: g2.downloads[release].status not in ("laeuft", "wartet"))
+    d = g2.downloads[release]
+    assert d.status == "fehler" and "1 Kacheln" in d.meldung["de"] and len(g2.kataloge[release].vorhandene_kacheln("nah")) == 11
+    assert g2.kataloge[release].auswertung()["vollstaendig"] is False
+
+
+def test_ausgefallene_alte_nummern_werden_nachgetragen(tmp_path, monkeypatch):
+    """Anlass: Bei Kachel 4 fiel am 15.12.2026 nur der Schritt „alte Nummer“ aus. Sie galt als fertig, aber 20 013 Sterne
+    hatten keine Verbindung zu SIMBAD, Planeten und APOGEE/GALAH – und niemand hätte es gemerkt."""
+    g = _dienst(tmp_path, monkeypatch)
+    g.WIEDERHOLUNG_PAUSEN_S = ()
+    sim = SimuliertesArchiv(lambda nr: _eigene_sterne(nr).assign(source_id=lambda d: d["source_id"] + 4667368899326720000)).einbauen(monkeypatch)
+    echt, ausfall, je_bereich = sim.lade_kachel, {"an": True}, {}
+
+    def archiv_ersatz(adql, **kw):
+        bereich = adql.split("BETWEEN ")[1].split(" AND")[0] if "BETWEEN" in adql else ""
+        if "SELECT n.source_id, n.dr3_source_id" in adql:
+            if ausfall["an"] and bereich == str(kacheln.kachel_bereich(0, 4)[0]):
+                raise RuntimeError(STOERUNG)
+            ids = je_bereich[bereich]
+            return pd.DataFrame({"source_id": ids, "dr3_source_id": ids + 1, "dr3_abstand": 0.1}).iloc[:-1]      # letzter Stern ohne Partner
+        df = echt(adql, **kw)
+        if "FROM gaiadr4.gaia_source AS g\nWHERE" in adql:
+            je_bereich[bereich] = sim.sterne["source_id"]
+        return df
+    monkeypatch.setattr(archiv, "lade_kachel", archiv_ersatz)
+    original = g._trage_alte_nummern_nach
+    stand = []
+
+    def mit_protokoll(release, schicht):
+        stand.append(g.kataloge["dr4"].kacheln_ohne_werte("nah", "dr3_source_id"))
+        ausfall["an"] = len(stand) < 2                                        # beim zweiten Durchgang ist das Archiv wieder da
+        original(release, schicht)
+    monkeypatch.setattr(g, "_trage_alte_nummern_nach", mit_protokoll)
+    g.starte_download("dr4")
+    warte(lambda: g.downloads["dr4"].status not in ("laeuft", "wartet"))
+    assert g.downloads["dr4"].status == "fertig" and stand[0] == [] and stand[1] == [4]
+    k4 = pd.read_parquet(g.kataloge["dr4"].kachel_datei("nah", 4))
+    assert k4["dr3_source_id"].dtype == "Int64" and k4["dr3_source_id"].isna().sum() == 1
+    da = k4[k4["dr3_source_id"].notna()]
+    assert (da["dr3_source_id"].astype("int64") == da["source_id"] + 1).all()      # alle 19 Stellen exakt
+    assert g.kataloge["dr4"].kacheln_ohne_werte("nah", "dr3_source_id") == []
+
+
+def test_nach_einer_archivstoerung_geht_es_von_selbst_weiter(tmp_path, monkeypatch):
+    g = _dienst(tmp_path, monkeypatch, pause_weiter_nach_min=0.01)               # 0,6 s statt 45 min
+    sim = SimuliertesArchiv(_eigene_sterne).einbauen(monkeypatch)
+    echt, kaputt = sim.lade_kachel, {"an": True}
+
+    def ersatz(adql, **kw):
+        if kaputt["an"]:
+            raise RuntimeError(STOERUNG)
+        return echt(adql, **kw)
+    monkeypatch.setattr(archiv, "lade_kachel", ersatz)
+    d = g.downloads["dr4"]
+    g.starte_download("dr4")
+    warte(lambda: d.status == "pausiert")
+    assert "von selbst weiter" in d.meldung["de"] and g.soll_laufen("dr4")
+    kaputt["an"] = False
+    warte(lambda: d.status == "fertig")                                       # ohne Klick
+    # Hat jemand angehalten, bleibt es dabei
+    kaputt["an"] = True
+    g.kataloge["dr4"].kachel_datei("nah", 0).unlink()
+    g.starte_download("dr4")
+    warte(lambda: d.status == "pausiert")
+    g._merke_wunsch("dr4", False)
+    kaputt["an"] = False
+    time.sleep(1.2)
+    assert d.status == "pausiert"
+
+
+def test_echter_abfragefehler_haelt_weiter_an(tmp_path, monkeypatch):
+    g = _dienst(tmp_path, monkeypatch, pause_weiter_nach_min=0.001)
+    versuche = []
+
+    def kaputt(adql, **kw):
+        versuche.append(adql)
+        raise RuntimeError("Unknown column g.gibt_es_nicht")
+    monkeypatch.setattr(archiv, "lade_kachel", kaputt)
+    g.starte_download("dr3")
+    warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"))
+    time.sleep(0.3)
+    assert g.downloads["dr3"].status == "fehler" and len(versuche) == 3 and not g.soll_laufen("dr3")
+
+
 # ---------------------------------------------------------------- API mit Demo-Galaxis
 @pytest.fixture(scope="module")
 def api(tmp_path_factory):

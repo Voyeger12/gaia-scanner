@@ -79,6 +79,39 @@ def test_dr3_kacheln_behalten_ihre_eigenen_grenzwerte(tmp_path, monkeypatch):
     assert g.detektor_konfig("dr3")["ruwe"]["schwelle"] == g.konfig["ruwe"]["schwelle"]
 
 
+def _ruhige_sterne(n, rng, g, perioden, mitte):
+    return pd.DataFrame({"phot_g_mean_mag": g, "visibility_periods_used": perioden, "ruwe": 1.0, "ipd_frac_multi_peak": 0.0,
+                         "ipd_gof_harmonic_amplitude": mitte * np.exp(rng.normal(0, 0.6, n))})
+
+
+def test_unrundheit_wird_mit_vergleichbaren_sternen_verglichen():
+    """Anlass: Über der festen Grenze 0,3 lagen bei G = 11,5–12 34 % völlig normaler Sterne, bei G > 19 nur 1 %."""
+    rng = np.random.default_rng(3)
+    k = {**K["ruwe"], "max_ipd_mehrgipflig_prozent": 10.0}
+    hell, schwach = _ruhige_sterne(20000, rng, 11.7, 28, 0.2), _ruhige_sterne(20000, rng, 18.5, 50, 0.05)
+    df = pd.concat([hell, schwach], ignore_index=True)
+    raus = detektoren.ruwe_doppelbild(df, k)
+    for teil in (raus[:20000], raus[20000:]):                                 # 1 % ± 3 σ des Zählens (200 ± 42)
+        assert abs(teil.sum() - 200) < 3 * np.sqrt(200 * 0.99)
+    fest = detektoren.ruwe_doppelbild(df, {**k, "ipd_harmonisch_quantil": 0.0})
+    assert fest[:20000].mean() > 0.2 and fest[20000:].mean() < 0.01            # so ungleich war es vorher
+    # Derselbe Wert 0,25: für den hellen Stern normal, für den schwachen auffällig. Auffällige Sterne setzen den Maßstab nicht
+    probe = pd.DataFrame({"phot_g_mean_mag": [11.7, 18.5, 11.7], "visibility_periods_used": [28, 50, 28], "ruwe": [3.0, 3.0, 3.0],
+                          "ipd_frac_multi_peak": [0.0, 0.0, 30.0], "ipd_gof_harmonic_amplitude": [0.25, 0.25, 0.01]})
+    viele = pd.concat([df, *[probe] * 3000], ignore_index=True)
+    assert detektoren.ruwe_doppelbild(viele, k)[-3:].tolist() == [False, True, True]
+
+
+def test_unrundheit_in_kleinen_klassen():
+    rng = np.random.default_rng(4)
+    k = K["ruwe"]
+    grob = pd.concat([_ruhige_sterne(400, rng, 15.5, p, 0.05) for p in (22, 28, 33, 38, 50)], ignore_index=True)     # je Feinklasse nur 400
+    g = detektoren.ipd_harmonisch_grenze(grob, k)
+    assert np.unique(g).size == 1 and (grob["ipd_gof_harmonic_amplitude"] > g).mean() == pytest.approx(0.01, abs=0.001)
+    assert (detektoren.ipd_harmonisch_grenze(grob.head(400), k) == 0.3).all()      # zu wenige: feste Grenze
+    assert (detektoren.ipd_harmonisch_grenze(grob, DR3["ruwe"]) == 0.1).all()       # DR3 bleibt bei seiner Definition
+
+
 def test_abweichungen_gelten_nur_wo_sie_stehen(tmp_path):
     from scanner.konfiguration import KonfigurationsFehler
     assert DR3["infrarot"] == K["infrarot"] and DR3["galaxis"]["schichten"] == K["galaxis"]["schichten"]

@@ -132,6 +132,15 @@ def _verbinde(teile: list[pd.DataFrame]) -> pd.DataFrame:
     return pd.concat(voll, ignore_index=True) if voll else teile[0]
 
 
+def lade_alte_nummern(schicht: dict, konfig_abfrage: dict, von: int, bis: int, lader: Lader) -> pd.DataFrame:
+    """Je Stern der nächste DR3-Partner: source_id, dr3_source_id (Ganzzahl mit Lücken), dr3_abstand."""
+    partner = _im_bereich(lader, lambda a, b: baue_bruecke(schicht, konfig_abfrage, a, b), von, bis)
+    partner["source_id"] = archiv.als_ganzzahl(partner["source_id"]).astype("int64")
+    # "Int64" (Ganzzahl mit Lücken): Sterne ohne alte Nummer machten die 19-stellige Spalte sonst zur Kommazahl
+    partner["dr3_source_id"] = archiv.als_ganzzahl(partner["dr3_source_id"])
+    return partner.sort_values("dr3_abstand", kind="stable").drop_duplicates("source_id").reset_index(drop=True)
+
+
 def _infrarot(df: pd.DataFrame, konfig_abfrage: dict, irsa: Lader) -> pd.DataFrame:
     """WISE- und 2MASS-Werte aller Sterne, in Portionen nebeneinander abgefragt."""
     epoche, n = float(konfig_abfrage["referenzepoche"]), int(konfig_abfrage["irsa_portion"])
@@ -171,21 +180,18 @@ def lade(schicht: dict, konfig_abfrage: dict, von: int, bis: int, lader: Lader, 
 
     def bruecke() -> pd.DataFrame:
         try:
-            return _im_bereich(lader, lambda a, b: baue_bruecke(schicht, konfig_abfrage, a, b), von, bis)
+            return lade_alte_nummern(schicht, konfig_abfrage, von, bis, lader)
         except archiv.DownloadAbgebrochen:
             raise
-        except RuntimeError as fehler:            # nur Nachschlage-Nummern – dafür keine Kachel verwerfen
-            log.warning("Alte Sternnummern nicht geladen: %s", fehler)
-            return pd.DataFrame({"source_id": pd.Series(dtype="int64"), "dr3_source_id": pd.Series(dtype="int64"), "dr3_abstand": pd.Series(dtype=float)})
+        except RuntimeError as fehler:            # nur Nachschlage-Nummern – dafür keine Kachel verwerfen; der Download
+            log.warning("Alte Sternnummern nicht geladen (werden nachgetragen): %s", str(fehler)[:300])      # holt sie nach
+            return pd.DataFrame({"source_id": pd.Series(dtype="int64"), "dr3_source_id": pd.Series(dtype="Int64"), "dr3_abstand": pd.Series(dtype=float)})
     with ThreadPoolExecutor(max_workers=1) as ir_arbeiter:         # das Infrarotarchiv arbeitet neben dem Gaia-Archiv her
         ir_lauf = ir_arbeiter.submit(_infrarot, df, konfig_abfrage, irsa)
         bahnen, beschleunigung, massen, partner = _gleichzeitig([
             *(lambda a=a: _im_bereich(lader, lambda x, y: baue_nss(konfig_abfrage, x, y)[a], von, bis) for a in arten), bruecke])  # type: ignore[misc]
         ir = ir_lauf.result()
-    for t in (bahnen, beschleunigung, massen, partner):
+    for t in (bahnen, beschleunigung, massen):
         t["source_id"] = archiv.als_ganzzahl(t["source_id"]).astype("int64")
-    # "Int64" (Ganzzahl mit Lücken): Sterne ohne alte Nummer machten die 19-stellige Spalte sonst zur Kommazahl
-    partner["dr3_source_id"] = archiv.als_ganzzahl(partner["dr3_source_id"])
-    partner = partner.sort_values("dr3_abstand", kind="stable").drop_duplicates("source_id")
     return (df.merge(partner, on="source_id", how="left").merge(ir, on="source_id", how="left")
             .merge(fasse_nss(bahnen, beschleunigung, massen), on="source_id", how="left"))

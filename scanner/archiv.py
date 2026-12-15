@@ -556,6 +556,17 @@ def ist_ueberlastet(text: str) -> bool:
     return bool(re.search(r"(?<!\d)429(?!\d)", text)) or "maximum number of jobs" in text
 
 
+def ist_voruebergehend(text: str) -> bool:
+    """Störung auf Seiten des Archivs, die nach kurzer Zeit oft weg ist: interner Serverfehler (500/502/503), Datenbank
+    gerade nicht erreichbar, abgerissene Verbindung. Nicht: 429 (Warteschlange voll – Wiederholen machte es schlimmer),
+    Speicher- und Zeitgrenzen (dieselbe Abfrage scheitert wieder) und echte Abfragefehler."""
+    import re
+    if ist_ueberlastet(text) or ist_zu_gross(text) or "Maximum execution time" in text:
+        return False
+    return bool(re.search(r"(?<!\d)50[023](?!\d)", text)) or any(s in text for s in (
+        "EntityManager", "Could not open JPA", "RemoteDisconnected", "WinError 10054", "WinError 10060", "Connection reset", "Connection aborted"))
+
+
 def ist_zu_gross(text: str) -> bool:
     """Das Archiv hatte für die Abfrage nicht genug Speicher (sehr dichte Kachel) -> in Teilen abfragen."""
     return "out of memory" in text.lower() or "memory limit" in text.lower()

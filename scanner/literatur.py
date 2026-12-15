@@ -186,18 +186,27 @@ def _lade_sterne_schrittweise(nummern: list[int], konfig_abfrage: dict) -> pd.Da
     return archiv.normalisiere(df)
 
 
-def _lade_sterne_dr4(alte_nummern: list[int], konfig_abfrage: dict) -> pd.DataFrame:
+def _lade_sterne_dr4(alte_nummern: list[int], konfig_abfrage: dict, ablage: Path | None = None) -> pd.DataFrame:
     """Einzelne Sterne auf GENAU dem Weg einer DR4-Kachel (scanner/kachel_dr4.py): je Stern ein Nummernbereich der Länge 1,
-    ohne die Grenzen der Schicht. Fehlt ein Stern in DR4, bricht das ab – still weggelassen fiele es nicht auf."""
+    ohne die Grenzen der Schicht. Fehlt ein Stern in DR4, bricht das ab – still weggelassen fiele es nicht auf.
+    ablage: Ordner für fertige Sterne; bricht das Archiv zwischendurch ab, geht es beim nächsten Aufruf dort weiter."""
     from . import archiv, kachel_dr4
     ohne_grenzen = {"name": "einzeln", "bedingung": "g.parallax IS NOT NULL", "mit_wise": True}
     teile = []
     for alt in alte_nummern:
+        datei = ablage / f"stern_{alt}.parquet" if ablage else None
+        if datei and datei.is_file():
+            teile.append(pd.read_parquet(datei))
+            continue
         nummer = archiv.finde_dr4_nummer(alt, konfig_abfrage["dr3_bruecke"])
         df = kachel_dr4.lade(ohne_grenzen, konfig_abfrage, nummer, nummer, archiv.lade_kachel, archiv.frage_irsa) if nummer else pd.DataFrame()
         if len(df) != 1:
             raise RuntimeError(f"Gaia DR3 {alt}: in DR4 nicht eindeutig gefunden (Nummer {nummer}, {len(df)} Zeilen)")
-        teile.append(df.assign(dr3_source_id=pd.array([alt], dtype="Int64"), dr3_abstand=0.0))
+        df = df.assign(dr3_source_id=pd.array([alt], dtype="Int64"), dr3_abstand=0.0)
+        if datei:
+            datei.parent.mkdir(parents=True, exist_ok=True)
+            df.to_parquet(datei, index=False)
+        teile.append(df)
     return pd.concat(teile, ignore_index=True)
 
 
@@ -207,8 +216,9 @@ def lade_hephaistos(konfig: dict, schicht: dict, cache: Path) -> pd.DataFrame:
     if cache.is_file():
         roh = pd.read_parquet(cache)
     else:
-        lade = _lade_sterne_dr4 if konfig["abfrage"].get("nss_dr4") else _lade_sterne_schrittweise
-        roh = lade([int(str(k["dr3"])) for k in HEPHAISTOS], konfig["abfrage"])
+        nummern = [int(str(k["dr3"])) for k in HEPHAISTOS]
+        roh = (_lade_sterne_dr4(nummern, konfig["abfrage"], cache.with_suffix("")) if konfig["abfrage"].get("nss_dr4")
+               else _lade_sterne_schrittweise(nummern, konfig["abfrage"]))
         cache.parent.mkdir(parents=True, exist_ok=True)
         roh.to_parquet(cache, index=False)
     a = konfig["abfrage"]

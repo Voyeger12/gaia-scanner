@@ -24,10 +24,20 @@ tmass_katalog     = "gaiadr1.tmass_original_valid"
 # (Für DR4 siehe config_dr4.toml: dort steht "gaiadr4.dr3_neighbourhood".)
 dr3_bruecke       = "gaiadr4.dr3_neighbourhood"          # DR4: DR4 hat keine eigene AllWISE-Tabelle
 
-# Nullpunkt der Parallaxen: für DR4 noch nicht veröffentlicht -> 0 (keine Korrektur).   # DR4
-parallaxe_nullpunkt_mas = 0.0
-# Staubwerte (GSP-Phot) – Spaltennamen in DR4 noch nicht geprüft -> aus.                # DR4
+# Nullpunkt der Parallaxen: DR4 liefert ihn je Stern mit (tentative_parallax_bias, Lindegren et al. 2026).   # DR4
+# Dieser Wert gilt nur, wo er fehlt: Median von 2 987 nahen Sternen (gemessen 15.12.2026, Streuung 0,003 mas).
+parallaxe_nullpunkt_mas = -0.056
+# Staubwerte je Stern (ag, ebpminrp) bleiben aus: laut DR4-Validierung (Abschn. 14.2) für nahe Sterne deutlich   # DR4
+# zu hoch. Die 3D-Staubkarte liefert bessere Werte.
 mit_staubwerten   = false
+
+# Diese DR3-Spalten gibt es in gaiadr4.gaia_source nicht mehr.                                                   # DR4
+spalten_entfallen = ["phot_bp_rp_excess_factor", "astrometric_params_solved"]
+# Dafür neu. Farbgüte C*: offizielle Archiv-Funktion mit der DR4-Eichung (Riellos DR3-Formel läge 13–15 σ daneben).
+zusatz_spalten = [
+    "gaia_phot_bp_rp_excess_factor_corr(g.phot_g_mean_flux, g.phot_bp_mean_flux, g.phot_rp_mean_flux, g.bp_rp, 'DR4') AS farbguete_c_stern",
+    "g.tentative_parallax_bias", "g.astrometry_origin",
+]
 
 # Bezugszeitpunkt der Gaia-Positionen (Jahr). DR4: 2017.5.                    # DR4
 referenzepoche    = 2017.5
@@ -40,7 +50,9 @@ max_distanz_pc    = 60   # 60 statt 50, damit die Hyaden (~47 pc) vollständig d
 # DR4: Nur Sterne mit EIGENER, zuverlässiger Astrometrie. Ohne diese Bedingung lieferte
 # eine Testabfrage (02.12.2026) 137 397 "Sterne" innerhalb 10 pc (DR3: 315) – in dichten
 # Feldern übernehmen viele Quellen die Messung eines Nachbarn ('winning_source_id_astro').
-zusatz_bedingung  = "g.unreliable_astrometry = 'False' AND g.winning_source_id_astro = g.source_id"
+# ACHTUNG: Bei Sternen mit Doppelstern-Lösung (astrometry_origin = nss_…) ist unreliable_astrometry LEER. Nur "= 'False'"
+# warf sie alle hinaus – 165 in der Testkachel, 74 % davon mit hohem RUWE in DR3 (gemessen 15.12.2026).
+zusatz_bedingung  = "g.winning_source_id_astro = g.source_id AND (g.unreliable_astrometry = 'False' OR g.astrometry_origin LIKE 'nss_%')"
 
 # Doppelstern-Bahnen, die Gaia selbst bestimmt hat (Gaia DR3, "Non-Single Stars"; Spalten live
 # geprüft 03.12.2026). Abgefragt über die DR3-Nummer beim Öffnen eines Sterns. Leer = aus.
@@ -57,6 +69,15 @@ cache_ordner      = "daten/cache"
 # Erstellen mit:  python main.py --anmelden   – die Datei enthält dein Passwort,
 # also NICHT weitergeben. Fehlt sie, wird anonym abgefragt.
 zugangsdaten_datei = "zugang_gaia.txt"           # DR4
+
+# Grenzwerte, die in DR4 anders liegen als in DR3; gelten in der Web-App zusätzlich zu config.toml.              # DR4
+[release_anpassung.ruwe]
+# ipd_gof_harmonic_amplitude ist in DR4 neu definiert (Schwankung von ln GoF). Die DR3-Grenze 0,1 träfe 30 % aller
+# Sterne statt 2 %. Bei 0,3 liegen 1,5 % der ruhigen Sterne (RUWE < 1,1) und 72 % der in DR3 Auffälligen darüber
+# (gemessen 15.12.2026 an etwa 2 800 gemeinsamen Sternen näher als 125 pc).
+max_ipd_harmonisch = 0.3
+# Einzelmessungen je Stern gegenüber DR3 (Median 633 statt 326, gleiche Testkachel) – für die Größe des Wackelns.
+einzelmessungen_faktor = 1.94
 
 [sektoren]
 # Der Himmel wird in Sektoren nach galaktischer Länge (l) und Breite (b) zerlegt,

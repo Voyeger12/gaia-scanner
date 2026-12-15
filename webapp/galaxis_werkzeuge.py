@@ -18,7 +18,7 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
-from scanner import archiv, physik, sprache
+from scanner import archiv, lichtkurve, physik, sprache
 from scanner.katalog import Katalog
 
 from .dienst import QUALITAET_BIT, json_wert
@@ -136,6 +136,26 @@ class WerkzeugMixin:
         return w
 
     # ---------------------------------------------------------------- Bahn eines Sterns (galpy)
+    def lichtkurve(self, quelle: str, source_id: int) -> dict:
+        """Gaia-Lichtkurve (DR4) eines Sterns mit Suche nach Einbrüchen. Geht auch aus dem DR3-Katalog heraus:
+        dann wird zuerst die DR4-Nummer desselben Sterns gesucht."""
+        quelle = self._quelle(quelle)
+        if quelle == "demo":
+            raise ValueError(sprache.text(_z("Für künstliche Demo-Sterne gibt es keine Lichtkurve.",
+                                             "There is no light curve for synthetic demo stars.")))
+        if self.katalog(quelle).stern(source_id) is None:
+            raise KeyError(source_id)
+        k = self.konfig["lichtkurve"]
+        try:
+            dr4 = int(source_id) if quelle == "dr4" else lichtkurve.finde_dr4(source_id, k["dr3_bruecke"])
+            if dr4 is None:
+                return {"status": "kein_partner"}
+            return {**lichtkurve.bewerte(lichtkurve.lade(dr4, self.konfig["webapp"]["cache_ordner"]), k), "dr4_id": str(dr4)}
+        except Exception as fehler:                   # noqa: BLE001 – Archiv nicht erreichbar/überlastet
+            log.warning("Lichtkurve für %s nicht ladbar: %s", source_id, fehler)
+            raise ValueError(sprache.text(_z(f"Lichtkurve nicht ladbar ({type(fehler).__name__}). Das Archiv ist oft überlastet – später noch einmal versuchen.",
+                                             f"Could not load the light curve ({type(fehler).__name__}). The archive is often overloaded – try again later."))) from fehler
+
     def bahn(self, quelle: str, source_id: int) -> dict:
         """Genaue Bahn im Milchstraßen-Potential. Erster Aufruf startet die Rechnung im Hintergrund
         ({"status": "rechnet"}); danach kommt das Ergebnis aus dem Zwischenspeicher."""

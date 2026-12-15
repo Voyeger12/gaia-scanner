@@ -42,9 +42,11 @@ F4_SPALTEN = ["x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "
               "l", "b", "parallax", "parallax_over_error", "distanz_lo", "distanz_hi", "v_tan_kms", "radial_velocity",
               "phot_g_mean_mag", "w1mpro", "w2mpro", "w3mpro", "w4mpro", "j_m", "h_m", "ks_m"]
 # Detektor-Zusatzwerte (Zahlen) aus flags.parquet
-F4_DETEKTOR = [s for s in DETEKTOR_WERTE if s not in ("ir_basis", "richtung", "kategorie", "auf_hauptreihe", "v_lsr_3d")]
+KEINE_ZAHL = ("ir_basis", "richtung", "kategorie", "hr_grund", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
+              "photosphaere_bestaetigt")
+F4_DETEKTOR = [s for s in DETEKTOR_WERTE if s not in KEINE_ZAHL]
 # Text- und Ja/Nein-Werte als Kennziffer (Liste der Werte im Kopf; 0 = leer)
-KODIERT = ["distanz_quelle", "rv_quelle", "ir_basis", "richtung", "kategorie", "auf_hauptreihe", "v_lsr_3d"]
+KODIERT = ["distanz_quelle", "rv_quelle", *KEINE_ZAHL]
 
 
 def _kodiere_text(werte: pd.Series) -> tuple[np.ndarray, list]:

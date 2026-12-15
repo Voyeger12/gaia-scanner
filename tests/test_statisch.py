@@ -75,3 +75,23 @@ def test_keine_persoenlichen_pfade_in_herkunft_und_demo(tmp_path):
     (tmp_path / "schlecht.json").write_text('{"k": "C:\\\\Users\\\\erika\\\\x"}', encoding="utf-8")
     with pytest.raises(RuntimeError, match="schlecht.json"):
         pruefe_ohne_persoenliches(tmp_path, heim=heim)
+
+
+def test_text_und_ja_nein_werte_der_detektoren_gehen_nicht_verloren():
+    """Anlass: „hr_grund“ (Text) kam in der Online-Demo als leere Zahl an. Maßgeblich ist, was die Detektoren liefern."""
+    import numpy as np
+    import pandas as pd
+
+    from scanner import detektoren
+    from scanner.demo_daten import erzeuge_demo_daten
+    from scanner.konfiguration import lade_konfiguration
+    from webapp import statisch
+    k = lade_konfiguration(Path(__file__).resolve().parent.parent / "config.toml")
+    ergebnisse = detektoren.fuehre_alle_aus(detektoren.bereite_vor(erzeuge_demo_daten(45, seed=1), k["hr_diagramm"], 0.0), k)
+    geprueft = set()
+    for tabelle in ergebnisse.values():
+        for s in set(tabelle.columns) & set(statisch.DETEKTOR_WERTE):
+            ist_zahl = pd.api.types.is_numeric_dtype(tabelle[s]) and not pd.api.types.is_bool_dtype(tabelle[s])
+            assert (s in statisch.F4_DETEKTOR) == ist_zahl, s
+            geprueft.add(s)
+    assert {"hr_grund", "gaia_bahn", "ir_basis"} & geprueft and np.all([s in statisch.KODIERT for s in statisch.KEINE_ZAHL])

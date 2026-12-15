@@ -52,6 +52,9 @@ KATALOG_SPALTEN = {
     "phot_rp_mean_flux_over_error": "float64", "visibility_periods_used": "float64",
     # Verschmelzung im WISE-Bildpunkt
     "wise_mates": "float64", "wise_abstand": "float64", "ext_flag": "float64",
+    # Nur DR4: Gaias eigener Parallaxen-Nullpunkt je Stern, offiziell korrigierte Farbgüte C* und welches Modul die
+    # Astrometrie lieferte (nss_… = Gaia hat selbst eine Doppelstern-Lösung bestimmt, dann ist RUWE leer)
+    "tentative_parallax_bias": "float64", "farbguete_c_stern": "float64", "astrometry_origin": "string",
     "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
     "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",
     "vx": "float32", "vy": "float32", "vz": "float32", "abs_g": "float32",
@@ -147,6 +150,9 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt
                                                         df["pseudocolour"], df["ecl_lat"], df["astrometric_params_solved"],
                                                         float(nullpunkt_mas))
                                      if je_stern else float(nullpunkt_mas))
+        # DR4 liefert den Nullpunkt je Stern gleich mit (Lindegren et al. 2026); laut Doku ebenfalls ABZUZIEHEN
+        gaia_wert = pd.to_numeric(df["tentative_parallax_bias"], errors="coerce").astype(float)
+        df["parallaxe_nullpunkt"] = gaia_wert.fillna(df["parallaxe_nullpunkt"])
         p = df["parallax"].astype(float) - df["parallaxe_nullpunkt"].astype(float)
         e = df["parallax_error"].astype(float)
         # Median und 16-%/84-%-Grenze aus Parallaxe + Vorwissen (Bailer-Jones), nicht einfach 1000/Parallaxe

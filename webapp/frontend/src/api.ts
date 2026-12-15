@@ -201,6 +201,20 @@ export interface Mitbeweger {
 }
 
 /** Genaue Bahn (galpy) – erst "rechnet", dann "fertig" mit Punkten [t_myr, x, y, z] in Kartenkoordinaten. */
+export interface Dip {
+  jahr: number; tiefe: number; sigma: number; tiefe_farben: number | null;
+  messungen: number; urteil: "bestaetigt" | "widerlegt" | "offen";
+}
+
+/** Einzelmessungen aus Gaia DR4 (Server: scanner/lichtkurve.py) */
+export interface Lichtkurve {
+  status: "dips" | "schwankt" | "einzelne" | "ruhig" | "zu_wenig" | "kein_partner";
+  messungen?: number; verworfen?: number; dips?: Dip[]; bestaetigt?: number; widerlegt?: number; aufhellungen?: number; aufhellungen_bestaetigt?: number;
+  streuung?: number; asymmetrie?: number | null; von?: number; bis?: number; naechte?: number;
+  /** [Jahr, relativer Fluss − 1, Abweichung nach unten in σ] */
+  punkte?: [number, number, number][]; dr4_id?: string;
+}
+
 export interface Bahn {
   status: "rechnet" | "fertig" | "fehler"; meldung?: string; c_teil?: boolean; rechenzeit_s?: number;
   punkte?: number[][]; rperi_kpc?: number; rapo_kpc?: number; zmax_kpc?: number; exzentrizitaet?: number;
@@ -250,6 +264,7 @@ export interface Validierung {
 export const galaxisApi = {
   validierung: () => hole<Validierung>("/api/galaxis/validierung"),
   bahn: (q: Quelle, id: string) => hole<Bahn>(`/api/galaxis/bahn/${id}?quelle=${q}`),
+  lichtkurve: (q: Quelle, id: string) => hole<Lichtkurve>(`/api/galaxis/lichtkurve/${id}?quelle=${q}`),
   haufen: (q: Quelle, id: string, radius: number) => hole<Haufensuche>(`/api/galaxis/haufen/${id}?quelle=${q}&radius=${radius}`),
   mitbeweger: (q: Quelle, id: string, radius: number, dv: number) =>
     hole<Mitbeweger>(`/api/galaxis/mitbeweger/${id}?quelle=${q}&radius=${radius}&dv=${dv}`),

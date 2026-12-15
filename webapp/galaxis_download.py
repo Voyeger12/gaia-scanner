@@ -151,13 +151,12 @@ class DownloadMixin:
         # Messfehler in EINER Abfrage: Infrarot (WISE/2MASS, für den Infrarot-Detektor) + Gaia (Monte-Carlo,
         # Farbgüte). Erkannt an der ersten Spalte (die zuletzt hinzugekommene) – auch Kacheln, die einen Teil
         # schon haben, bekommen so den Rest (vorhandene Werte werden dabei nur noch einmal gleich geschrieben).
-        def name(s):                          # "x.number_of_mates AS wise_mates" -> "wise_mates", "g.ecl_lat" -> "ecl_lat"
-            return s.split(" AS ")[-1].split(".")[-1]
+        name = archiv.spalten_name
         neueste = archiv.NEUESTE_FEHLER_SPALTE
         spalten = [neueste] + [name(s) for s in archiv.WISE_FEHLER_SPALTEN]
         if str(konfig_abfrage.get("tmass_crossmatch", "")).strip():
             spalten += [name(s) for s in archiv.TMASS_FEHLER_SPALTEN]
-        spalten += [name(s) for s in archiv.FEHLER_SPALTEN if name(s) != neueste]
+        spalten += [name(s) for s in archiv.fehler_spalten(konfig_abfrage) if name(s) != neueste]
         liste.append((_z("Messfehler", "measurement errors"), spalten, archiv.baue_ir_fehler_abfrage))
         return liste
 

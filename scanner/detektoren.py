@@ -319,7 +319,11 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # (ipd_gof_harmonic_amplitude)? Dann "wackelt" die Messung wegen eines AUFGELÖSTEN Nachbarn – kein Begleiter auf
     # einer Bahn (Lindegren et al. 2021; Fabricius et al. 2021).
     doppelbild = ruwe_doppelbild(df, konfig)
-    auswahl = wackelt & ~sichtbar & ~doppelbild
+    # DR4: Passt eine Doppelstern-Lösung, übernimmt Gaia deren Astrometrie und lässt RUWE leer. Das ist ein stärkerer
+    # Hinweis als RUWE selbst – ohne diese Zeile fiele in der Testkachel gut ein Drittel der DR3-Wackler still weg.
+    bahn = (df["astrometry_origin"].astype("string").str.startswith("nss_").fillna(False).to_numpy(bool)
+            if "astrometry_origin" in df.columns else np.zeros(len(df), bool))
+    auswahl = ((wackelt & ~doppelbild) | bahn) & ~sichtbar
     # Fehlentdeckungsrate je Treffer (Efron 2004): Prüfgröße = Überschuss über den Median der Helligkeitsklasse
     # in Einheiten des Abstands Schwelle–Median; Nullverteilung = derselbe Abstand nach UNTEN (Einzelsterne
     # streuen symmetrisch um den Median, ein RUWE unter dem Median hat keine physikalische Ursache).
@@ -334,18 +338,21 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     kandidaten["q_ruwe"] = fdr["q"][auswahl]
     kandidaten["p_wert_ruwe"] = fdr["p"][auswahl]
     kandidaten["ruwe_schwelle"] = schwelle[auswahl]
+    kandidaten["gaia_bahn"] = bahn[auswahl]
     kandidaten["hoehe_ueber_hauptreihe"] = hoehe[auswahl]
     kandidaten["wackel_mas"] = wackel_amplitude_mas(kandidaten["ruwe"], kandidaten["phot_g_mean_mag"],
-                                                    kandidaten["parallax_error"] if "parallax_error" in kandidaten else None)
+                                                    kandidaten["parallax_error"] if "parallax_error" in kandidaten else None,
+                                                    float(konfig.get("einzelmessungen_faktor", 1.0)))
     # Gl. 3 dort: δa [AE] = δθ [mas] · D [kpc]. Bei dunklem Begleiter (l = 0) ist die Bahn a = δa · (1 + q)/q,
     # also IMMER größer als δa (Gl. 4/5) – δa ist eine Untergrenze für den Abstand der beiden Körper.
     kandidaten["wackel_ae"] = kandidaten["wackel_mas"] * kandidaten["distanz_pc"] / 1000.0
     spalten = ["source_id", "distanz_pc", "ruwe", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
-               "fdr_ruwe", "q_ruwe", "p_wert_ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
+               "gaia_bahn", "fdr_ruwe", "q_ruwe", "p_wert_ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
     tabelle = kandidaten[spalten].sort_values("ruwe", ascending=False)
     tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(tabelle["fdr_ruwe"]), 1)),
                                    "gespiegelt": fdr["gespiegelt"],
                                    "bewertet": int(np.sum(np.isfinite(df["ruwe"].to_numpy(float)))), "methode": "efron_lfdr",
+                                   "gaia_bahnen": int(np.sum(bahn & ~sichtbar)),
                                    "doppelbild_ausgeschlossen": int(np.sum(wackelt & ~sichtbar & doppelbild))}
     return tabelle
 
@@ -365,7 +372,7 @@ _N_AL_G = np.array([11.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0])
 _N_AL = np.array([378.0, 378.0, 377.0, 376.0, 374.0, 374.0, 376.0, 368.0, 334.0, 175.0])
 
 
-def wackel_amplitude_mas(ruwe, g_mag, parallax_error=None) -> np.ndarray:
+def wackel_amplitude_mas(ruwe, g_mag, parallax_error=None, einzelmessungen_faktor: float = 1.0) -> np.ndarray:
     """Größe des Wackelns des Lichtschwerpunkts (mas) nach Belokurov et al. (2020, MNRAS 496, 1922, Gl. 2):
     δθ ≈ σ_AL · √(RUWE² − 1).
 
@@ -374,7 +381,7 @@ def wackel_amplitude_mas(ruwe, g_mag, parallax_error=None) -> np.ndarray:
     seiner Helligkeit (Lindegren et al. 2021, Tab. 4). Ohne Parallaxenfehler: der Median-Parallaxenfehler aus
     derselben Tabelle. Bahnform, Blickwinkel und Abtastmuster gehen nicht ein – eine Abschätzung, keine Bahn."""
     g = np.asarray(g_mag, float)
-    n = np.interp(g, _N_AL_G, _N_AL)
+    n = np.interp(g, _N_AL_G, _N_AL) * float(einzelmessungen_faktor)      # Tabelle gilt für DR3
     if parallax_error is None:
         fehler = np.full(g.shape, np.nan)
     else:
@@ -481,10 +488,14 @@ def farbe_verfaelscht(df: pd.DataFrame, konfig: dict) -> pd.Series:
     """True, wo die BP−RP-Farbe nach Riello et al. (2021) verfälscht ist: |C*| > farbguete_sigma · σ_C*(G).
     Ohne Prüfwert (ältere Kacheln, Spalte leer) oder ohne Einstellung: nie verfälscht."""
     n_sigma = konfig.get("farbguete_sigma")
-    if not n_sigma or "phot_bp_rp_excess_factor" not in df.columns:
+    def spalte(name):
+        return pd.to_numeric(df[name], errors="coerce") if name in df.columns else pd.Series(np.nan, index=df.index)
+    if not n_sigma:
         return pd.Series(False, index=df.index)
-    c_stern, sigma = farbguete_c_stern(pd.to_numeric(df["phot_bp_rp_excess_factor"], errors="coerce"),
-                                       df["bp_rp"], df["phot_g_mean_mag"])
+    c_stern, sigma = farbguete_c_stern(spalte("phot_bp_rp_excess_factor"), df["bp_rp"], df["phot_g_mean_mag"])
+    # DR4: BP, RP und G sind neu geeicht, Riellos Formel läge dort 13–15 σ daneben. Das Archiv rechnet C* selbst aus.
+    fertig = spalte("farbguete_c_stern").to_numpy(float)
+    c_stern = np.where(np.isfinite(fertig), fertig, c_stern)
     return pd.Series(np.nan_to_num(np.abs(c_stern) > float(n_sigma) * sigma, nan=0).astype(bool), index=df.index)
 
 

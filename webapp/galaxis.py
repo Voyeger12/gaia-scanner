@@ -46,7 +46,7 @@ from .galaxis_werkzeuge import WerkzeugMixin
 # Zusatzwerte der Detektoren, die pro Stern gespeichert werden (für die Infotafel)
 DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4",
                   "ir_basis", "auf_hauptreihe", "hr_z", "nachbarn_im_diagramm", "richtung", "kategorie",
-                  "v_lsr_kms", "v_lsr_3d", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
+                  "v_lsr_kms", "v_lsr_3d", "gaia_bahn", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
                   "p_infrarot", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
                   "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt",
                   "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall",
@@ -67,8 +67,11 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         # Abfrage-Einstellungen je Release (Tabellennamen, DR3-Brücke, Qualitätsbedingung)
         releases = konfig.get("webapp", {}).get("releases", {})
         self.abfrage = {"dr3": konfig["abfrage"]}
+        self._anpassung: dict[str, dict] = {}        # Detektor-Grenzwerte, die nur für ein Release gelten
         if "dr4" in releases:
-            self.abfrage["dr4"] = lade_konfiguration(releases["dr4"])["abfrage"]
+            dr4 = lade_konfiguration(releases["dr4"])
+            self.abfrage["dr4"] = dr4["abfrage"]
+            self._anpassung["dr4"] = dr4.get("release_anpassung", {})
         n = anzahl_kacheln(int(self.g["kachel_stufe"]))
         self.downloads = {r: DownloadZustand(gesamt_kacheln=n) for r in self.abfrage}
         self.demo_status = "bereit"
@@ -107,8 +110,13 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         return float(self.abfrage[self.release_von(quelle)].get("parallaxe_nullpunkt_mas", 0.0))
 
     def nullpunkt_je_stern(self, quelle: str) -> bool:
-        """Nullpunkt je Stern (Lindegren 2021)? Nur für echte DR3-Daten – für DR4 gibt es (noch) keine Kalibrierung."""
+        """Nullpunkt je Stern nach Lindegren (2021)? Nur für echte DR3-Daten – DR4 liefert ihn selbst (tentative_parallax_bias)."""
         return self._quelle(quelle) != "demo" and bool(self.abfrage[self.release_von(quelle)].get("parallaxe_nullpunkt_je_stern", False))
+
+    def detektor_konfig(self, quelle: str) -> dict:
+        """Einstellungen mit den Grenzwerten des Releases (config_dr4.toml, [release_anpassung.…])."""
+        anpassung = self._anpassung.get(self.release_von(quelle), {})
+        return {**self.konfig, **{a: {**self.konfig.get(a, {}), **werte} for a, werte in anpassung.items()}}
 
     def _pflege_kataloge(self) -> None:
         """Ältere Kacheln lokal neu berechnen (kein Download nötig): ohne Nullpunkt-Korrektur, oder mit den Werten
@@ -375,7 +383,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             daten, ergebnisse = pd.DataFrame({"source_id": pd.Series(dtype="int64"), "hr_z": pd.Series(dtype=float)}), {}
         else:
             daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"], self.nullpunkt(quelle))
-            ergebnisse = detektoren.fuehre_alle_aus(daten, self.konfig)
+            ergebnisse = detektoren.fuehre_alle_aus(daten, self.detektor_konfig(quelle))
         flags = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "flags": 0})
         # hr_z für ALLE Sterne (nicht nur Treffer) – wird in der Infotafel angezeigt
         werte = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "hr_z": daten["hr_z"]})
@@ -398,7 +406,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         for spalte in ("richtung", "kategorie", "ir_basis", "hr_grund"):
             if spalte in ergebnis:
                 ergebnis[spalte] = ergebnis[spalte].astype("string")
-        for spalte in ("auf_hauptreihe", "v_lsr_3d", "wise_verschmolzen", "photosphaere_bestaetigt"):
+        for spalte in ("auf_hauptreihe", "v_lsr_3d", "wise_verschmolzen", "photosphaere_bestaetigt", "gaia_bahn"):
             if spalte in ergebnis:
                 ergebnis[spalte] = ergebnis[spalte].astype("boolean")
         verdaechtig = katalog.unzuverlaessige_ids(grenze)
@@ -423,7 +431,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             # Wie viele Treffer sind schon durch Zufall/Messfehler zu erwarten? (je Detektor eigene Methode)
             "fehlalarme": {n: t.attrs.get("fehlalarme") for n, t in ergebnisse.items() if t.attrs.get("fehlalarme")},
             # Nachvollziehbarkeit: Code-Stand, Einstellungen, Datenstand (scanner/herkunft.py)
-            "herkunft": herkunft.herkunft(self.konfig, {
+            "herkunft": herkunft.herkunft(self.detektor_konfig(quelle), {
                 "quelle": self._quelle(quelle),
                 "kacheln": {s["name"]: len(katalog.vorhandene_kacheln(s["name"])) for s in self.g["schichten"]},
                 "staubquelle": ("karte" if detektoren.staub_aus_karte(daten.head(1), self.konfig["hr_diagramm"]) is not None
@@ -725,7 +733,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                             "in config.toml). Für alle: Filter enger stellen.").replace(",", ".") if passend > grenze else None,
                 "parallaxe_nullpunkt_mas": self.nullpunkt(quelle),
                 "parallaxe_nullpunkt_je_stern": self.nullpunkt_je_stern(quelle),
-                "herkunft": herkunft.herkunft(self.konfig, {"auswertung": katalog.auswertung()}, katalog.ordner),
+                "herkunft": herkunft.herkunft(self.detektor_konfig(quelle), {"auswertung": katalog.auswertung()}, katalog.ordner),
                 "zitierhinweis": ZITIERHINWEIS + " Distances: Bailer-Jones et al. (2021), AJ 161, 147.",
             }, indent=2, ensure_ascii=False, default=str))
             z.writestr("sterne.csv", katalog.export_csv(filter_, grenze))

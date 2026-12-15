@@ -8,7 +8,7 @@ import "./style.css";
 import * as THREE from "three";
 import {
   api, type Kandidat, type KandidatQuelle, type Konfig, type LiveDaten, type Objekt, type Planet,
-  galaxisApi, kandidatenApi, type Bahn, type Haufensuche, type Mitbeweger, type SternDetails, type SternFeld,
+  galaxisApi, kandidatenApi, type Bahn, Lichtkurve, type Haufensuche, type Mitbeweger, type SternDetails, type SternFeld,
 } from "./api";
 import { gueteHtml } from "./guete";
 import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe, sternFarbe } from "./farben";
@@ -21,6 +21,7 @@ import { EIGENSCHAFTEN, eigenschaft, farbenFuer, groessenFuer, type Bereich } fr
 import { Lasso } from "./lasso";
 import { auswahlTafel, mitbewegerAbschnitt, type WerkzeugKontext } from "./werkzeuge";
 import { bahnAbschnitt } from "./bahnanzeige";
+import { lichtkurveAbschnitt } from "./lichtkurve";
 import { STATISCH, sterneLaden } from "./statisch";
 import { gruppenAbschnitt } from "./gruppenanzeige";
 import { HrDiagramm } from "./hr";
@@ -54,6 +55,7 @@ export interface Ansicht {
   kandidatQuelle: KandidatQuelle;   // damit die Prüfliste den Stern auf dem Server findet
   mitbeweger: { standard: { radius_pc: number; max_dv_kms: number }; suche: (id: string, radius: number, dv: number) => Promise<Mitbeweger> };
   bahn: (id: string) => Promise<Bahn>;
+  lichtkurve: (id: string) => Promise<Lichtkurve>;
   gruppen: { standard: { radius_pc: number; max_radius_pc: number }; suche: (id: string, radius: number) => Promise<Haufensuche> };
 }
 
@@ -418,6 +420,8 @@ function zeigeWerkzeuge(panel: HTMLElement, d: SternFeld, i: number, token: numb
     if (gr) gruppenAbschnitt(gr, d, {
       standard: a.gruppen.standard, suche: (r) => a.gruppen.suche(d.id[i], r), aktiv: () => token === zustand.auswahlToken,
     }, werkzeug);
+    const lk = panel.querySelector<HTMLElement>("#p-lichtkurve");
+    if (lk && !a.demo) lichtkurveAbschnitt(lk, () => a.lichtkurve(d.id[i]), () => token === zustand.auswahlToken);
     const bahnEl = panel.querySelector<HTMLElement>("#p-bahn");
     if (bahnEl) bahnAbschnitt(bahnEl, () => a.bahn(d.id[i]), {
       zeige: (punkte) => karte.zeigeBahn(punkte),

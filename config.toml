@@ -473,6 +473,23 @@ einheit      = "kpc"
 extra        = ["P0", "Type"]
 
 # ============================================================
+#  LICHTKURVEN (Gaia DR4, scanner/lichtkurve.py)
+#  Einzelmessungen eines Sterns 2014–2020: Wird er zwischendurch dunkler?
+# ============================================================
+[lichtkurve]
+dr3_bruecke           = "gaiadr4.dr3_neighbourhood"   # DR3-Nummer -> derselbe Stern in DR4
+min_ccd               = 5      # so viele der 9 CCDs müssen einen Durchgang gemessen haben
+min_messungen         = 20     # darunter ist keine Aussage möglich
+dip_sigma             = 5.0    # Einbruch: so viele Streuungen unter dem Median ...
+dip_bestaetigung_sigma = 3.0   # ... und BP + RP im selben Durchgang sind so deutlich mitgefallen
+dip_gruppe_tage       = 1.0    # Messungen innerhalb eines Tages gehören zum selben Ereignis
+# Zweites Kriterium für Sterne, die dauernd schwanken (enge Doppelsterne): Streuung über dem Vielfachen des Messfehlers
+# UND überwiegend nach unten (M > 0,25, Cody et al. 2014). Gemessen am 15.12.2026: beide Kriterien zusammen erkennen
+# 20 von 20 bekannten Bedeckungsveränderlichen und 0 von 45 laut Gaia unveränderlichen Sternen.
+schwankt_faktor       = 5.0
+schwankt_asymmetrie   = 0.25
+
+# ============================================================
 #  KANDIDATEN-PRÜFUNG
 #  Jeder Treffer wird automatisch auf natürliche Erklärungen und Artefakte geprüft.
 # ============================================================

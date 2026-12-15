@@ -112,6 +112,18 @@ FEHLER_SPALTEN = ["g.pmra_error", "g.pmdec_error", "g.radial_velocity_error",
 NEUESTE_FEHLER_SPALTE = "phot_bp_mean_flux_over_error"
 
 
+def spalten_name(ausdruck: str) -> str:
+    """Name, unter dem ein Abfrage-Ausdruck ankommt: "x.number_of_mates AS wise_mates" -> "wise_mates"."""
+    return ausdruck.split(" AS ")[-1].split(".")[-1]
+
+
+def fehler_spalten(konfig_abfrage: dict) -> list[str]:
+    """FEHLER_SPALTEN, angepasst an das Release. DR4 hat zwei dieser Spalten nicht mehr (spalten_entfallen) und
+    liefert dafür Neues (zusatz_spalten: offizielle Farbgüte, Parallaxen-Nullpunkt je Stern, Herkunft der Astrometrie)."""
+    entfallen = set(konfig_abfrage.get("spalten_entfallen", []))
+    return [s for s in FEHLER_SPALTEN if spalten_name(s) not in entfallen] + list(konfig_abfrage.get("zusatz_spalten", []))
+
+
 def baue_adql_abfrage(konfig_abfrage: dict) -> str:
     """Erzeugt die ADQL-Abfrage (SQL-Dialekt der Astronomie).
 
@@ -277,6 +289,39 @@ def lade_text(url: str, timeout_s: float = 60) -> str:
     antwort = requests.get(url, timeout=(30, timeout_s), headers={"User-Agent": "gaia-scanner"})
     antwort.raise_for_status()
     return antwort.text
+
+
+DATALINK_URL = "https://gea.esac.esa.int/data-server/data"
+
+
+def lade_lichtkurve_text(dr4_id: int, timeout_s: float = 120) -> str:
+    """Einzelmessungen EINES Sterns aus Gaia DR4 als CSV-Text (DataLink, ohne Anmeldung; live geprüft 15.12.2026,
+    ~20 s je Stern). Auswertung: scanner/lichtkurve.py."""
+    import requests
+    antwort = requests.get(DATALINK_URL, timeout=(30, timeout_s), headers={"User-Agent": "gaia-scanner"}, params={
+        "ID": f"Gaia DR4 {int(dr4_id)}", "RETRIEVAL_TYPE": "EPOCH_PHOTOMETRY", "RELEASE": "Gaia DR4",
+        "DATA_STRUCTURE": "DATAMODEL_STANDARD", "FORMAT": "csv"})
+    antwort.raise_for_status()
+    if antwort.text.lstrip().startswith("<"):           # Fehlerseite trotz HTTP 200
+        raise RuntimeError("Das Archiv hat statt der Lichtkurve eine Fehlerseite geschickt.")
+    return antwort.text
+
+
+def finde_dr4_nummer(dr3_id: int, bruecke: str, versuche: int = 4, pause_s: float = 5.0) -> int | None:
+    """DR3-Nummer -> Nummer desselben Sterns in DR4 (nächster wahrscheinlicher Partner); None = keiner."""
+    import re
+    adql = (f"SELECT source_id, angular_distance FROM {bruecke} WHERE dr3_source_id = {int(dr3_id)} "
+            "AND probable_match = 'True' ORDER BY angular_distance")
+    for versuch in range(versuche):
+        try:
+            df = mit_sitzungs_erneuerung(lambda Gaia: Gaia.launch_job(adql).get_results()).to_pandas()
+            return int(df.iloc[0, 0]) if len(df) else None
+        except Exception as fehler:                   # noqa: BLE001
+            # Seit dem DR4-Start ist die Warteschlange für kurze Abfragen oft voll (503) – nach ein paar Sekunden ist Platz
+            if versuch + 1 == versuche or not (re.search(r"(?<!\d)503(?!\d)", str(fehler)) or ist_ueberlastet(str(fehler))):
+                raise
+            time.sleep(pause_s)
+    return None
 
 
 def setze_netz_zeitlimit(sekunden: float | None) -> None:
@@ -852,7 +897,7 @@ def baue_kachel_abfrage(schicht: dict, konfig_abfrage: dict, konfig_galaxis: dic
     """ADQL für EINE Kachel einer Schicht (Zahlenbereich der source_id, siehe kacheln.py)."""
     spalten = ["g.source_id", "g.ra", "g.dec", "g.l", "g.b", "g.parallax", "g.parallax_error",
                "g.parallax_over_error", "g.pmra", "g.pmdec", "g.radial_velocity",
-               "g.phot_g_mean_mag", "g.bp_rp", "g.ruwe", *FEHLER_SPALTEN]
+               "g.phot_g_mean_mag", "g.bp_rp", "g.ruwe", *fehler_spalten(konfig_abfrage)]
     if konfig_abfrage.get("mit_staubwerten"):
         spalten += STAUB_SPALTEN
     verbindung = ""
@@ -911,7 +956,7 @@ def baue_ir_fehler_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis
     verbindung += _wise_verbindung(konfig_abfrage, dr3_schluessel)
     tmass_spalten, tmass_join = tmass_verbindung(konfig_abfrage, dr3_schluessel)
     # Gaias eigene Fehler gleich mit: EINE Abfrage je Kachel statt zwei (das Nachtragen dauert ~6 min je Kachel)
-    spalten = ["g.source_id", *WISE_FEHLER_SPALTEN] + (TMASS_FEHLER_SPALTEN if tmass_spalten else []) + FEHLER_SPALTEN
+    spalten = ["g.source_id", *WISE_FEHLER_SPALTEN] + (TMASS_FEHLER_SPALTEN if tmass_spalten else []) + fehler_spalten(konfig_abfrage)
     zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
     return (f"SELECT {', '.join(spalten)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g{verbindung}{tmass_join}\n"
             f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"

@@ -524,3 +524,10 @@ body.statisch .ohne-statisch { display: none !important; }
 .statisch-hinweis button { border: 0; background: none; color: var(--text-2); font-size: 17px; line-height: 1; padding: 4px 7px; cursor: pointer; }
 .statisch-hinweis button:hover { color: var(--text); }
 @media (max-width: 760px) { .statisch-hinweis { top: 72px; max-width: calc(100% - 24px); width: max-content; } }
+
+/* Lichtkurve in der Infotafel (lichtkurve.ts) */
+.lichtkurve { display: block; width: 100%; margin-top: 8px; border: 1px solid var(--linie, rgba(255,255,255,.12)); border-radius: 6px; }
+.lichtkurve line { stroke: currentColor; opacity: .25; stroke-dasharray: 3 3; }
+.lichtkurve circle { fill: currentColor; opacity: .65; }
+.lichtkurve circle.dip { fill: #ff7a5c; opacity: 1; }
+.lichtkurve-achse { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; opacity: .7; }

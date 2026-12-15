@@ -38,7 +38,7 @@ function trefferKennzahl(tr: Treffer): string {
     case "infrarot_ueberschuss":
       return `${zahl(w.staerke_sigma, 1)} σ`;
     case "unsichtbare_begleiter":
-      return `RUWE ${zahl(w.ruwe, 2)}`;
+      return w.gaia_bahn && typeof w.ruwe !== "number" ? t("treffer.gaiaBahnKurz") : `RUWE ${zahl(w.ruwe, 2)}`;
     case "schnelllaeufer":
       return `${ganz(w.v_lsr_kms ?? w.v_tan_kms)} km/s`;
     case "hr_sonderlinge":
@@ -101,7 +101,7 @@ function trefferDetailsOhneSicherheit(tr: Treffer): string {
     return t(w.v_lsr_3d ? "treffer.schnell3d" : "treffer.schnellQuer", { kategorie: esc(wertText(w.kategorie)) });
   }
   if (tr.detektor === "unsichtbare_begleiter" && w.ruwe_schwelle) {
-    const teile = [t("treffer.ruweSchwelle", { s: zahl(w.ruwe_schwelle, 2) })];
+    const teile = [w.gaia_bahn ? t("treffer.gaiaBahn") : t("treffer.ruweSchwelle", { s: zahl(w.ruwe_schwelle, 2) })];
     if (typeof w.hoehe_ueber_hauptreihe === "number") teile.push(t("treffer.ruweHoehe", { h: zahl(w.hoehe_ueber_hauptreihe, 2) }));
     return teile.join(" · ");
   }
@@ -178,6 +178,7 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
 
       <div class="abschnitt" id="p-gruppen"></div>
 
+      ${d.demo ? "" : `<div class="abschnitt ohne-statisch" id="p-lichtkurve"></div>`}
       <div class="abschnitt" id="p-bahn"></div>
 
       ${d.planeten.length ? `<div class="abschnitt"><h3>${t("panel.planeten")}</h3>${d.planeten.map((p, i) => `

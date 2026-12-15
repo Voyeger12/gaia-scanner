@@ -16,6 +16,7 @@ Galaxis (quelle = "dr3", "dr4" oder "demo"):
   GET  /galaxis/stern/{sid}[/live]   Details / Live-Daten
   GET  /galaxis/mitbeweger/{sid}     Sterne in der Nähe mit gleicher Bewegung
   GET  /galaxis/bahn/{sid}           genaue Bahn im Milchstraßen-Potential (galpy, im Hintergrund)
+  GET  /galaxis/lichtkurve/{sid}     Einzelmessungen aus Gaia DR4, Suche nach Helligkeits-Einbrüchen
   GET  /galaxis/haufen/{sid}         Sternhaufen/Bewegungsgruppen im Umkreis finden (HDBSCAN, im Hintergrund)
   GET  /galaxis/validierung          Güte der Detektoren (Injection-Recovery, Goldstandard, Gruppensuche)
   GET  /galaxis/suche?q=…            Suche (Nummer, Objekt, Planet, SIMBAD)
@@ -187,6 +188,10 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     @app.get("/api/galaxis/bahn/{source_id}")
     async def galaxis_bahn(source_id: int, quelle: str = "echt"):
         return await run_in_threadpool(pruefe, galaxis.bahn, quelle, source_id)
+
+    @app.get("/api/galaxis/lichtkurve/{source_id}")
+    async def galaxis_lichtkurve(source_id: int, quelle: str = "echt"):
+        return await run_in_threadpool(pruefe, galaxis.lichtkurve, quelle, source_id)
 
     @app.get("/api/galaxis/validierung")
     async def galaxis_validierung():

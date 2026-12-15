@@ -117,10 +117,27 @@ def pruefe_ohne_persoenliches(ordner: Path, heim: Path | None = None) -> None:
 
 
 def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
-    """Alle Dateien der Online-Demo schreiben. Rückgabe: Kurzbericht."""
+    """Alle Dateien der Online-Demo schreiben. Rückgabe: Kurzbericht.
+
+    Erst in einen Zwischenordner, dann prüfen, dann veröffentlichen. Anlass: Bricht die Prüfung auf persönliche Angaben
+    ab, lag die beanstandete Datei sonst schon im Veröffentlichungsordner (docs/) und wäre beim nächsten Commit dabei."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        bericht = _schreibe_export(konfig, quelle, anzahl, Path(tmp))
+        pruefe_ohne_persoenliches(Path(tmp))
+        ziel.mkdir(parents=True, exist_ok=True)
+        for datei in sorted(Path(tmp).iterdir()):
+            (ziel / datei.name).write_bytes(datei.read_bytes())
+    return bericht
+
+
+def _schreibe_export(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
     konfig = json.loads(json.dumps(konfig))
     konfig.setdefault("spektren", {})["aktiv"] = False      # kein Nachladen beim Export
     konfig.setdefault("pma", {})["aktiv"] = False
+    # Wirklich nur lesen: Der laufende Server lädt und pflegt den Katalog. Ohne diese Zeile setzte der Export einen
+    # angefangenen Download ein zweites Mal fort (zwei Programme schrieben in denselben Ordner).
+    konfig["galaxis"]["nur_lesen"] = True
     dienst = GalaxisDienst(konfig)
     ziel.mkdir(parents=True, exist_ok=True)
     katalog = dienst.katalog(quelle)
@@ -141,7 +158,10 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
                                                     encoding="utf-8")
         finally:
             sprache.zuruecksetzen(marke)
-    (ziel / "objekte.json").write_text(json.dumps(ohne_nan(dienst.objekte()), ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    objekte = dienst.objekte()
+    if objekte.get("fehler"):           # lieber keine neue Demo als eine ohne Sternhaufen oder Pulsare
+        raise RuntimeError(f"Objektkataloge nicht vollständig geladen: {', '.join(objekte['fehler'])}")
+    (ziel / "objekte.json").write_text(json.dumps(ohne_persoenliches(ohne_nan(objekte)), ensure_ascii=False, allow_nan=False), encoding="utf-8")
     # Güte der Detektoren (falls gemessen) – in der Demo im Reiter Ebenen sichtbar
     # Ältere Berichte können noch absolute Pfade enthalten -> vor der Veröffentlichung bereinigen
     (ziel / "validierung.json").write_text(json.dumps(ohne_persoenliches(ohne_nan(dienst.validierung())), ensure_ascii=False,
@@ -154,7 +174,6 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
     daten = kodiere_sterne(df, quelle, stand, {"wd_steigung": hr["wd_steigung"], "wd_achsenabschnitt": hr["wd_achsenabschnitt"],
                                                "min_vertrauen": konfig["qualitaet"]["min_vertrauen"]})
     (ziel / "sterne.bin").write_bytes(daten)
-    pruefe_ohne_persoenliches(ziel)
     return {"sterne": int(len(df)), "mit_treffer": int((df["flags"].fillna(0).astype(int) & 15).astype(bool).sum()),
             "planeten": len(planeten), "megabyte": round(len(daten) / 1e6, 1), "stand": stand,
             "bits": DETEKTOR_BITS}

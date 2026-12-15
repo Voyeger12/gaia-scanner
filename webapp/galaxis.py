@@ -84,9 +84,11 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         self._arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="galaxis")
         # Kacheln aus älteren Versionen auf den Stand bringen – im selben Arbeiter wie die Downloads,
         # damit nie zwei Stellen gleichzeitig dieselbe Datei schreiben
-        self._arbeiter.submit(self._pflege_kataloge)
+        nur_lesen = bool(self.g.get("nur_lesen", False))          # Export der Online-Demo: nichts ändern, nichts laden
+        if not nur_lesen:
+            self._arbeiter.submit(self._pflege_kataloge)
         # Lief vor einem Neustart ein Download, geht er von selbst weiter (nach der Pflege, im selben Arbeiter)
-        if self.g.get("download_fortsetzen", True):
+        if self.g.get("download_fortsetzen", True) and not nur_lesen:
             self.setze_downloads_fort()
         # Bahnberechnung (galpy) eigener Arbeiter: dauert ohne C-Teil ~10 s und soll weder den
         # Download blockieren noch von ihm blockiert werden
@@ -253,7 +255,8 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         empfindlichkeit (Injection-Recovery + Karte), goldstandard und gruppensuche. Fehlt etwas: nicht enthalten."""
         ordner = Path(self.g["katalog_ordner"]).parent
         ergebnis: dict = {}
-        for datei, schluessel in (("validierung.json", "empfindlichkeit"), ("validierung_gold.json", None)):
+        for datei, schluessel in (("validierung.json", "empfindlichkeit"), ("validierung_gold.json", None),
+                                  ("validierung_gruppen.json", None)):      # eigene Messung der Gruppensuche gilt zuletzt
             pfad = ordner / datei
             if not pfad.is_file():
                 continue

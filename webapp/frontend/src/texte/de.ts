@@ -522,7 +522,7 @@ export const de = {
   "guete.pma": "Hipparcos–Gaia-Bewegungsanomalie (Kervella et al. 2022): {auch} von {geprueft} auch von RUWE gemeldet ({q}) – Überschneidung, kein Ziel von 100 %: die Anomalie sieht weite Bahnen über 25 Jahre, RUWE enge",
   "guete.bahnen": "Gaia-Bahnlösungen (Wackeln nachgewiesen): {gefunden} von {geprueft} gemeldet ({q}); {ueber} weitere stehen über der Hauptreihe (heller Begleiter, bewusst nicht gemeldet)",
   "guete.gruppen": "Gruppensuche gegen Hunt & Reffert (2023)",
-  "guete.gruppenZeile": "{gefunden} von {n} bekannten Haufen bis 250 pc wiedergefunden. Nach Entfernung:",
+  "guete.gruppenZeile": "{gefunden} von {n} bekannten Haufen wiedergefunden (bis 250 pc, Himmelsgegend vollständig geladen). Nach Entfernung:",
 
   // Online-Demo (ohne Server, GitHub Pages)
   "statisch.nurLokal": "In der Online-Demo nicht verfügbar – dafür braucht es den Python-Server. Das Programm lokal starten (Anleitung im README), dann geht alles.",

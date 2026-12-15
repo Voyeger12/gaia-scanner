@@ -205,6 +205,20 @@ def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
             "bahnloesungen": bahn, "hipparcos_gaia": pma_ergebnis}
 
 
+def geladener_anteil(kat, kachel_stufe: int, mitte, radius_pc: float, schicht: str = "nah") -> float:
+    """Wie viel vom Himmel hinter einer Kugel (Mitte x, y, z; Radius) ist schon geladen? 0..1, aus 200 festen Richtungen.
+    Anlass: Haufen in noch nicht geladenen Gegenden zählten als „nicht gefunden“ – das misst den Download, nicht die Suche."""
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+    from astropy_healpix import HEALPix
+    rng = np.random.default_rng(0)
+    r = rng.normal(size=(200, 3)); r *= radius_pc * rng.random((200, 1)) ** (1 / 3) / np.linalg.norm(r, axis=1, keepdims=True)
+    p = np.asarray(mitte, float) + r
+    ort = SkyCoord(u=p[:, 0] * u.pc, v=p[:, 1] * u.pc, w=p[:, 2] * u.pc, frame="galactic", representation_type="cartesian").icrs
+    kacheln = HEALPix(nside=2 ** kachel_stufe, order="nested").lonlat_to_healpix(ort.spherical.lon, ort.spherical.lat)
+    return float(np.isin(np.asarray(kacheln), list(kat.vorhandene_kacheln(schicht))).mean())
+
+
 def gruppensuche_pruefen(konfig: dict, kat, haufen_tabelle: pd.DataFrame, max_distanz_pc: float = 250.0) -> dict:
     """B4: Für jeden bekannten Haufen (Hunt & Reffert 2023) bis max_distanz_pc die Gruppensuche um seine Mitte
     laufen lassen – wird er wiedergefunden? Aufgeschlüsselt nach Entfernung und Mitgliederzahl."""
@@ -232,14 +246,20 @@ def gruppensuche_pruefen(konfig: dict, kat, haufen_tabelle: pd.DataFrame, max_di
                                                   h["abgleich_faktor"], h["abgleich_dv_kms"])
         n_hr = (o.extra or {}).get("N") if isinstance(o.extra, dict) else None
         zeilen.append({"name": o.name, "distanz_pc": float(o.distanz_pc), "n_katalog": n_hr, "sterne_im_umkreis": int(len(nah)),
+                       "geladen": geladener_anteil(kat, int(konfig["galaxis"]["kachel_stufe"]), (o.x, o.y, o.z), 2 * (r50 or 3.0)),
                        "gefunden": any(g["bekannt"] == o.name for g in gruppen)})
-    df = pd.DataFrame(zeilen)
+    return fasse_gruppensuche(pd.DataFrame(zeilen))
+
+
+def fasse_gruppensuche(df: pd.DataFrame, min_geladen: float = 0.9) -> dict:
+    """Trefferquoten nur über Haufen, deren Himmelsgegend (fast) vollständig geladen ist. "alle" nennt zum Vergleich alle."""
     if df.empty:
         return {"haufen": 0}
-    nach_entfernung = df.groupby(pd.cut(df["distanz_pc"], [0, 50, 100, 150, 200, 250]), observed=True)["gefunden"].agg(["size", "mean"])
-    nach_groesse = df.groupby(pd.cut(pd.to_numeric(df["n_katalog"], errors="coerce"), [0, 20, 50, 100, 300, 1e6]),
-                              observed=True)["gefunden"].agg(["size", "mean"])
-    return {"haufen": int(len(df)), "gefunden": int(df["gefunden"].sum()),
+    d = df[df["geladen"] >= min_geladen]
+    nach_entfernung = d.groupby(pd.cut(d["distanz_pc"], [0, 50, 100, 150, 200, 250]), observed=True)["gefunden"].agg(["size", "mean"])
+    nach_groesse = d.groupby(pd.cut(pd.to_numeric(d["n_katalog"], errors="coerce"), [0, 20, 50, 100, 300, 1e6]),
+                             observed=True)["gefunden"].agg(["size", "mean"])
+    return {"haufen": int(len(d)), "gefunden": int(d["gefunden"].sum()), "alle": int(len(df)), "alle_gefunden": int(df["gefunden"].sum()),
             "nach_entfernung_pc": {str(k): {"anzahl": int(v["size"]), "quote": float(v["mean"])} for k, v in nach_entfernung.iterrows()},
             "nach_mitgliederzahl": {str(k): {"anzahl": int(v["size"]), "quote": float(v["mean"])} for k, v in nach_groesse.iterrows()},
             "einzeln": df.to_dict(orient="records")}

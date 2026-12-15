@@ -267,9 +267,9 @@ class WerkzeugMixin:
         if ref is None:
             raise KeyError(source_id)
         mitte = [round(float(ref[a]), 2) for a in ("x", "y", "z")]
-        einstellung = {s: k[s] for s in ("max_sterne", "min_parallaxe_snr", "skala_ort_pc", "skala_tempo_kms", "min_groesse",
-                                         "min_dichte", "max_anteil_gruppe", "mitglied_max_abw_kms", "mitglied_radius_faktor",
-                                         "min_kontrast", "max_ausdehnung_anteil", "abgleich_faktor", "abgleich_dv_kms")}
+        # ALLE Einstellungen weitergeben: Eine Auswahlliste hier ließ neue Einträge (radius_faktoren, cst_…) still weg –
+        # die App suchte dann anders als die Validierung.
+        einstellung = dict(k)
         # Der Sternbestand gehört zum Schlüssel: Nach neuen Kacheln wird neu gesucht
         bestand = katalog.statistik()["sterne"]
         schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "m": mitte, "r": radius, "e": einstellung, "n": bestand},

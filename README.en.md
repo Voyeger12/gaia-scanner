@@ -13,7 +13,7 @@ A full-stack platform that moves hundreds of thousands of stars in real time on 
 ![License](https://img.shields.io/badge/License-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-233%20pytest%20%2B%2041%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-294%20pytest%20%2B%2043%20Vitest-f2a93b)
 ![galpy](https://img.shields.io/badge/galpy-orbit%20integration-6a5acd)
 ![Languages](https://img.shields.io/badge/UI-Deutsch%20%7C%20English-555)
 
@@ -51,8 +51,8 @@ A full-stack platform that moves hundreds of thousands of stars in real time on 
 <td align="center" width="16%"><h3>0.34 ms</h3>GPU picking per mouse move<br><sub>CPU before: 2.89 ms</sub></td>
 <td align="center" width="16%"><h3>±1 Gyr</h3>time travel in the orbit model, computed in the vertex shader</td>
 <td align="center" width="16%"><h3>12,642 → 494</h3>HR false alarms after a method change<br><sub>same 925,734 real stars</sub></td>
-<td align="center" width="16%"><h3>137,397 → 266</h3>DR4 quality filter, determined empirically<br><sub>stars within 10 pc</sub></td>
-<td align="center" width="16%"><h3>274</h3>automated tests<br><sub>CI: Ubuntu + Windows, mypy, ruff</sub></td>
+<td align="center" width="16%"><h3>6 of 7</h3>published Dyson candidates recovered<br><sub>Project Hephaistos; mostly background galaxies</sub></td>
+<td align="center" width="16%"><h3>337</h3>automated tests<br><sub>CI: Ubuntu + Windows, mypy, ruff</sub></td>
 </tr>
 </table>
 
@@ -92,7 +92,12 @@ A full-stack platform that moves hundreds of thousands of stars in real time on 
 - **Group search without prior knowledge:** HDBSCAN in position + transverse motion, then the convergent-point method for perspective-correct members; contrast and chance controls
 - **Detectors measured (injection–recovery, `scanner/validierung.py`):** inject artificial anomalies of known strength into real stars and measure at which strength each detector triggers – plus its base rate and a **sensitivity map** by distance × stellar colour
 - **How many hits would be pure chance?** Every evaluation estimates the expected false alarms (mirrored distribution, Poisson, Monte Carlo) and gives **every hit a probability**
-- **Checked against known objects:** a gold standard from the literature (debris discs, halo stars, control stars), 4,480 Gaia binary orbits, the cluster catalogue of Hunt & Reffert (2023)
+- **Checked against known objects:** a gold standard from the literature (debris discs, halo stars, control stars), 4,841 Gaia binary orbits, the cluster catalogue of Hunt & Reffert (2023)
+- **Gaia DR4 light curves:** searches each star for dips; a dip only counts if the BP and RP colour channels confirm it – 20 of 20 known eclipsing systems recognised, no false dip among 60 quiet stars
+- **Measured against published infrared lists:** 6 of the 7 Project Hephaistos candidates (Suazo et al. 2024) and 43 % of the testable Cotten & Song (2016) stars
+- **Distances with a prior** (Bailer-Jones) instead of inverting the parallax, also in the Monte Carlo draws
+- **Obscuration test:** fainter than *every* main sequence allowed by metallicity and age (PARSEC isochrones)
+- **Joint false-alarm control** across all detectors (Benjamini–Hochberg) and Gaia's selection function for fractions
 - **Infrared with measurement errors:** running expectation per colour, intrinsic scatter and each star's own WISE/2MASS error assessed separately; colour quality after Riello et al. (2021) for the HR diagram
 - **Measurement errors via Monte Carlo:** draws using Gaia's errors *and* correlations → “94 % co-moving”, orbit fans
 - Radial velocities from **APOGEE DR17 / GALAH DR3** (exact Gaia IDs, zero point measured against Gaia)
@@ -110,12 +115,12 @@ A full-stack platform that moves hundreds of thousands of stars in real time on 
 <td width="50%" valign="top">
 
 **Quality & operations**
-- 233 pytest + 41 Vitest tests, incl. a simulated archive and Python ↔ TypeScript orbits to < 1 cm; type checking with mypy
+- 294 pytest + 43 Vitest tests, incl. a simulated archive and Python ↔ TypeScript orbits to < 1 cm; type checking with mypy
 - **Traceable:** every report and export names the code version (git), a fingerprint of the settings and the data state
 - **[Online demo](https://voyeger12.github.io/gaia-scanner/demo/?lang=en)** on GitHub Pages: the same UI without a server, 150,000 real DR3 stars
 - CI matrix Ubuntu/Windows × Python 3.10/3.12 + frontend build
 - Lossless 64-bit IDs with a regression test across the whole chain
-- **Bilingual (German/English):** 487 UI strings, the server answers in the language of the request
+- **Bilingual (German/English):** 567 UI strings, the server answers in the language of the request
 - Credentials stay local, password never logged (verified by a test)
 - One-click start, pre-built UI included (no Node.js needed)
 
@@ -156,7 +161,7 @@ flowchart LR
   GL <--> PK
 ```
 
-**Principles:** network access only in `archiv.py` · computations in `physik.py` (plus `haufen.py` for the group search, `spektren.py` for radial velocities) – never in the web layer · all thresholds and table names in `config.toml` · a failing detector or catalogue never stops the rest · Gaia IDs never pass through floating-point numbers. *(The code itself is written in German – identifiers, comments and commit messages.)*
+**Principles:** at run time, network access only in `archiv.py` (three one-off helper scripts fetch their own tables) · computations in `physik.py` (plus `haufen.py` for the group search, `spektren.py` for radial velocities) – never in the web layer · all thresholds and table names in `config.toml` · a failing detector or catalogue never stops the rest · Gaia IDs never pass through floating-point numbers. *(The code itself is written in German – identifiers, comments and commit messages.)*
 
 ---
 
@@ -178,7 +183,8 @@ flowchart LR
   | **Bailer-Jones** | `external.gaiaedr3_distance` (`INNER JOIN`) | estimated distances for distant stars |
   | **DR4** | `gaiadr4.dr3_neighbourhood` (`probable_match = 'True'`) → the same star in DR3 → everything above | DR4 has no crossmatch tables of its own yet |
 
-  The DR4 quality condition `unreliable_astrometry = 'False' AND winning_source_id_astro = source_id` was determined empirically: without it **137,397** “stars” within 10 pc, with it **266** (DR3: 315).
+  The DR4 quality condition was determined empirically: without it **137,397** “stars” within 10 pc (DR3: 315), because many sources in crowded fields inherit a neighbour's astrometry. Required are `winning_source_id_astro = source_id` and `unreliable_astrometry = 'False'` **or** a binary solution (`astrometry_origin LIKE 'nss_%'`) – for those stars the flag is empty, and a naive query loses all of them.
+- **DR3 and DR4 side by side rather than either-or.** DR4 measures parallaxes 1.5× and proper motions 3× more precisely (measured on 2,370 common stars within 125 pc). DR3 is still needed: WISE and 2MASS are matched via DR3 IDs only, and almost all comparison catalogues (clusters, Hephaistos, `fidelity_v2`) are based on it. Whatever differs between the releases lives in `config_dr4.toml`: dropped columns, the official DR4 colour quality C\*, Gaia's per-star parallax zero point (`tentative_parallax_bias`) and a separate limit for `ipd_gof_harmonic_amplitude` (the DR3 limit would hit 30 % of all stars there).
 - **HEALPix partitioning via the `source_id`.** Gaia encodes the sky position in the ID: `source_id // 2^35` is the HEALPix index at level 12. A level-2 tile (192 = 12·4²) is therefore a plain integer range
   `source_id BETWEEN k·4¹⁰·2³⁵ AND (k+1)·4¹⁰·2³⁵ − 1` – no spherical polygon queries, no overlap, interruptible and resumable at any time (gap-free coverage tested).
 - **Distributed loading order.** Tiles are loaded across the whole sky (base pixels alternating north/equator/south, sub-pixels by reversed base-4 digits): after just 12 of 192 tiles every HEALPix base pixel is represented, so the detector statistics rest on the whole sky early on.
@@ -216,7 +222,7 @@ flowchart LR
 | Detector | Criterion | Most likely natural explanation |
 |---|---|---|
 | **Infrared excess** | **Ks−W3 / Ks−W4** (2MASS, independent of the often distorted W1) > 5σ above stars of the same dust-free colour; stars without good Ks via W1−W3/W1−W4, each group with its own statistics. The expectation is a **running** median over colour (401 stars), assessed against the intrinsic scatter *plus* the star's own WISE/2MASS error. Only `ph_qual` A/B, `cc_flags` = 0, unsaturated; excluded if the WISE source has several Gaia mates, lies > 1.5″ away or is extended (inspired by *Project Hephaistos*, Suazo et al. 2024) | dust/debris disc, young star, background galaxy in the blurry WISE image |
-| **Invisible companion** | RUWE above max(1.4; median + 5σ) **per magnitude bin** (bright stars scatter more even when single); only stars not above the main sequence (otherwise the companion visibly adds light); resolved double images excluded (`ipd_frac_multi_peak` > 10 %, `ipd_gof_harmonic_amplitude` > 0.1). Plus a rough **wobble amplitude** δθ ≈ σ_AL(G) · √(RUWE² − 1) in mas and AU (after Belokurov et al. 2020); the info panel also shows Gaia's own binary orbit (`nss_two_body_orbit`, `binary_masses`) | binary, brown dwarf, giant planet |
+| **Invisible companion** | RUWE above max(1.4; median + 5σ) **per magnitude bin** (bright stars scatter more even when single); only stars not above the main sequence (otherwise the companion visibly adds light); resolved double images excluded (`ipd_frac_multi_peak` > 10 %, `ipd_gof_harmonic_amplitude` > 0.1; DR4: 0.3). **DR4:** where Gaia itself solved a binary orbit there is no RUWE any more – those stars are reported directly. Plus a rough **wobble amplitude** δθ ≈ σ_AL(G) · √(RUWE² − 1) in mas and AU (after Belokurov et al. 2020); the info panel also shows Gaia's own binary orbit (`nss_two_body_orbit`, `binary_masses`) | binary, brown dwarf, giant planet |
 | **High-velocity star** | speed **relative to the local standard of rest** > 200 km/s (> 500: extreme); with radial velocity fully 3D, otherwise transverse only (lower limit) | halo star, ejected from a binary |
 | **HR outlier** | **rarity in the colour–magnitude diagram** (dust-free): fewer than 3 in a million stars within an ellipse of ±0.08 mag colour / ±0.3 mag brightness (k-d tree, `scipy`) – the giant branch, binary sequence and white dwarfs are densely populated and don't count. Stars with a distorted BP−RP colour (colour quality C\* after Riello et al. 2021, > 3σ) count neither as candidates nor as comparison stars | subdwarf, unresolved binary, wrong parallax |
 
@@ -263,12 +269,12 @@ An artificial anomaly of known strength is built into real stars, then the detec
 
 | Detector | Base rate | 50 % recovered from | what the measurement showed |
 |---|---:|---|---|
-| Fast movers | 0.29 % | +194 km/s transverse | behaves as designed (threshold 200 km/s relative to the LSR); at +250 km/s 92–100 % at every distance and colour |
-| Invisible companions (RUWE) | 9.7 % → **4.3 %** | RUWE 1.54 | more than half of the old hits sat above the main sequence – the companion visibly adds light there; now only “invisible” ones. Sun-like stars are least sensitive (RUWE 2: 19–60 %), because bright stars scatter more even when single |
-| Infrared excess | 0.87 % → **0.52 %** | 0.70 mag | measurement errors and a running expectation cut the base rate by 40 %. Sensitive for hot and Sun-like stars (0.5 mag: 54–100 %), hardly for red M dwarfs (0–26 %) – their W3 measurement is too noisy |
-| HR outliers | 0.18 % → 0.09 % | not reached (3 mag: 5 %) | **an honest limit:** see below |
+| Fast movers | 0.29 % | +195 km/s transverse | behaves as designed (threshold 200 km/s relative to the LSR); at +250 km/s beyond 50 pc 91–100 % at every distance and colour |
+| Invisible companions (RUWE) | 9.7 % → **3.1 %** | RUWE 1.55 | brighter companions (above the main sequence) and resolved double images are excluded. Sun-like stars are least sensitive (RUWE 2 beyond 100 pc: 23–31 %), because bright stars scatter more even when single |
+| Infrared excess | 0.87 % → **0.42 %** | 0.68 mag | measurement errors, a running expectation and the exclusion of blended WISE sources halve the base rate. Sensitive for hot and Sun-like stars (0.5 mag beyond 50 pc: 57–93 %), hardly for late M dwarfs (2–9 %) – their W3 measurement is too noisy |
+| HR outliers | 0.18 % → **0.06 %** | 2.4 mag too faint (3 mag: **78 %**) | before the obscuration test it was only 5 % at 3 mag, see below |
 
-**Why the HR detector hardly finds injected “too faint” stars:** a star pushed 2–3 mag below the main sequence does not land in empty space in Gaia's diagram – the median comparison ellipse there holds 78–152 other stars (subdwarfs, stars with imprecise parallaxes and above all faint red dwarfs, which make up most of the sample). The density detector only reports stars with fewer than 2 neighbours. It finds **genuinely lonely places in the diagram, not “X mag too dim”**. A partial dimming by 2–3 mag would therefore usually go unnoticed. Loosening the threshold would flag hundreds of ordinary stars; that stays as it is and is stated here.
+**From blind spot to obscuration test:** the density comparison alone hardly found injected “too faint” stars (3 mag: 5 %): 2–3 mag below the main sequence the median star has 78–152 neighbours, but it only reports almost lonely places. The second criterion therefore asks a physical question: is the star fainter than *every* main sequence allowed by metallicity and age (PARSEC isochrones, metallicity floor depending on the star's motion)? Together with a clean sample following Gaia Collaboration, Babusiaux et al. (2018), recovery at 3 mag rose from 5 % to **78 %** – with fewer hits overall (312 instead of 633). **Remaining limit:** for late M dwarfs beyond 150 pc the detector is almost blind (2 mag: 2–8 %).
 
 **Sensitivity map** (`--karte`): the same measurement by distance × stellar colour, stored as a table in `daten/validierung.json` and shown in the app under *Layers → How good are the detectors?*.
 
@@ -276,16 +282,20 @@ An artificial anomaly of known strength is built into real stars, then the detec
 
 | Detector | Hits | expected by chance | interpretation |
 |---|---:|---:|---|
-| Invisible companions | 51,152 | 17 | almost all real signals (mostly ordinary binaries) |
-| Infrared excess | 8,581 | 471 | ~95 % not explained by noise |
-| Fast movers | 3,771 | 21 | measurement errors hardly matter |
-| HR outliers | 633 | 472 | **most of them are expected by chance** – read individual hits with care |
+| Invisible companions | 41,308 | 9 | almost all real signals (mostly ordinary binaries) |
+| Infrared excess | 5,478 | 204 | ~96 % not explainable by noise – but well by dust and background galaxies. In the Galactic plane (\|b\| < 5°) the hit rate is 6× that elsewhere: most hits there probably come from the background |
+| Fast movers | 3,797 | 56 | measurement errors hardly matter |
+| HR outliers | 312 | 134 | for “rare” places a large part is expected chance; for the obscuration test (169 stars) only 0.2 would be expected |
 
 In addition, **every hit gets a probability** of staying above the threshold if measured again (infrared: Φ(z − threshold); fast movers: 200 Monte Carlo draws; HR: parallax draws against the k-d tree). The info panel shows it as “confidence”.
 
-**Checked against known objects** (`--goldstandard`, `goldstandard.toml`): every literature object that lies in the part of the catalogue loaded so far is classified correctly – the debris discs HD 181327 and V4046 Sgr as infrared excess, the halo stars HD 84937 and HD 19445 as fast movers, the control star Tau Ceti silent. The others (AU Mic, TW Hya, Kapteyn's star …) are in tiles not yet loaded and are not counted as successes. Against **Gaia's own binary orbits** (astrometric solutions in `nss_two_body_orbit`): the RUWE detector reports 4,217 of 4,480 = **94 %** (another 4,840 sit above the main sequence and are deliberately excluded there).
+**Checked against known objects** (`--goldstandard`, `goldstandard.toml`): every literature object that lies in the part of the catalogue loaded so far is classified correctly – the debris discs HD 181327 and V4046 Sgr as infrared excess, the halo stars HD 84937 and HD 19445 as fast movers, the control star Tau Ceti silent. The others (AU Mic, TW Hya, Kapteyn's star …) are in tiles not yet loaded and are not counted as successes. Against **Gaia's own binary orbits** (astrometric solutions in `nss_two_body_orbit`): the RUWE detector reports 4,567 of 4,841 = **94 %** (another 4,479 sit above the main sequence and are deliberately excluded there).
 
-**Group search against Hunt & Reffert (2023)** (`--gruppen`): the “contrast” threshold is **measured, not guessed**. In 12 fields around known clusters the same search was also run with shuffled motions: random groups reach a contrast of at most 3.7 there (99 %: 3.5). From 4 upwards not a single random group remains; at 2 there would already be 20. Hence `min_kontrast = 4` (previously 5, same number of recoveries). Honest finding: the search finds many of the known groups as candidates, but most entries out to 250 pc are large, loose moving groups (HSC, CWNU with r50 = 10–35 pc) whose contrast lies in the range of chance (1–3). Only the clear ones can be separated from chance with this method – e.g. Chamaeleon I (contrast 25), HSC 759, HSC 749, HSC 590, Platais 3.
+**Against published infrared lists** (`--literatur`): of the seven Dyson candidates from *Project Hephaistos* (Suazo et al. 2024) our detector reports **six**; the seventh (F) sits just below the threshold at 4.2σ. That only shows the detector responds: the two strongest signals of all (D and E, 19σ each) were resolved by the James Webb telescope as **background galaxies** about 1″ from the star (z = 0.92 and 0.41; Zackrisson et al. 2026), and A, B and G have a radio source next to them (Ren et al. 2024). For our own infrared hits this is the most plausible explanation until shown otherwise. Of the debris-disc stars in Cotten & Song (2016), 470 are in the part of the catalogue loaded so far, 312 of them can be assessed (the rest are too bright for WISE or lack a clean measurement) and **133 (43 %)** are reported. That list also contains much weaker excesses than our 5σ threshold allows; 55 % of the prime and 78 % of the reserve entries lie above 3σ.
+
+**Gaia DR4 light curves** (`scanner/lichtkurve.py`, button “Load light curve”): for the first time DR4 contains the individual 2014–2020 measurements of practically every star. We search for dips above 5σ. The first version reported 14 dips but only one brightening among 30 stars that Gaia calls *non-variable* – a one-sided instrumental effect: the G channel occasionally loses light. Real obscuration must also show up in BP and RP, which use their own windows. With that condition no false alarm remains, not even among 30 previously unseen stars. Close binaries vary constantly, so a second criterion applies (scatter above 5× the measurement error and asymmetry M > 0.25, Cody et al. 2014). Together they recognise 20 of 20 known eclipsing binaries; 1 of 60 quiet stars is wrongly called “constantly variable”. **Limit:** 45–90 measurements in 5.5 years – Gaia missed the known, days-long dips of KIC 8462852 (“Tabby's Star”).
+
+**Group search against Hunt & Reffert (2023)** (`--gruppen`): the “contrast” threshold is **measured, not guessed**. In 12 fields around known clusters the same search was also run with shuffled motions: random groups reach a contrast of at most 3.7 there (99 %: 3.5). From 4 upwards not a single random group remains; at 2 there would already be 20. Hence `min_kontrast = 4` (previously 5, same number of recoveries). Honest finding: the search finds many of the known groups as candidates, but most entries out to 250 pc are large, loose moving groups (HSC, CWNU with r50 = 10–35 pc) whose contrast lies in the range of chance (1–3). Only the clear ones can be separated from chance with this method – e.g. Chamaeleon I (contrast 25), HSC 759, HSC 749, HSC 590, Platais 3. **Recovery rate:** of the 39 clusters whose part of the sky is fully loaded, 17 (44 %) are found – all 4 with more than 300 members but only 2 of 14 with 20 or fewer. Injected artificial clusters with 40 or more stars are recovered at 92–100 %; real ones are looser and harder.
 
 **Automatic false-positive vetting** (`scanner/pruefung.py`), stored separately from the human decision (SQLite):
 
@@ -325,10 +335,10 @@ In addition, **every hit gets a probability** of staying above the threshold if 
 
 <br>
 
-- **233 pytest tests:** false-alarm estimates (mirrored, Poisson) and per-hit probability, per-star zero-point, 3D dust map (partial FITS download, cumulation, downsampling), IPD and WISE exclusions, gold-standard scoring, provenance, injection–recovery (injection changes only the targets, sensitivity rises with strength), infrared comparison with errors (false-alarm rate for noisy stars as expected, steep colour trend), colour quality after Riello, RUWE only for invisible companions, split queries for oversized tiles, group search (synthetic cluster, Hyades perspective, pure chance yields no group, control sample), Monte Carlo (drawn errors and correlations, 50 % borderline case, orbit fan = single orbit), spectroscopic matching incl. 3D motion, online-demo export, language per request and complete bilingual tables, orbits (galpy against astropy, solar orbit), boundness test incl. perspective, detector methods, physics invariants, coordinates, tile boundaries, lossless IDs, binary format, detectors, vetting rules, DR4 bridge, schema evolution, simulated archive (429 pause and resume, abort in the middle of a tile, expired session), API tests with `TestClient`, identical behaviour of demo and real data (TESS, 2MASS).
-- **41 Vitest tests:** online demo (star details in the browser identical to the server), exposure with millions of stars, language bundle (same keys, placeholders and HTML tags in both languages), orbit model identical to Python (< 1 cm after 333 Myr), picking encoding, exposure, tools.
+- **294 pytest tests:** false-alarm estimates (mirrored, Poisson) and per-hit probability, per-star zero-point, 3D dust map (partial FITS download, cumulation, downsampling), IPD and WISE exclusions, gold-standard scoring, provenance, injection–recovery (injection changes only the targets, sensitivity rises with strength), infrared comparison with errors (false-alarm rate for noisy stars as expected, steep colour trend), colour quality after Riello, RUWE only for invisible companions, split queries for oversized tiles, group search (synthetic cluster, Hyades perspective, pure chance yields no group, control sample), Monte Carlo (drawn errors and correlations, 50 % borderline case, orbit fan = single orbit), spectroscopic matching incl. 3D motion, online-demo export, language per request and complete bilingual tables, orbits (galpy against astropy, solar orbit), boundness test incl. perspective, detector methods, physics invariants, coordinates, tile boundaries, lossless IDs, binary format, detectors, vetting rules, DR4 bridge, schema evolution, simulated archive (429 pause and resume, abort in the middle of a tile, expired session), API tests with `TestClient`, identical behaviour of demo and real data (TESS, 2MASS).
+- **43 Vitest tests:** online demo (star details in the browser identical to the server), exposure with millions of stars, language bundle (same keys, placeholders and HTML tags in both languages), orbit model identical to Python (< 1 cm after 333 Myr), picking encoding, exposure, tools.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12, type checking with **mypy**, plus a frontend job with type check, tests and production build.
-- **Provenance of every result** (`scanner/herkunft.py`): evaluations, validation reports and exports name the code version (git commit, “modified” for local changes), a fingerprint of the settings (SHA-256 over config.toml) and the data state – so a result can later be matched exactly.
+- **Provenance of every result** (`scanner/herkunft.py`): evaluations, validation reports and exports name the code version (git commit, “modified” for local changes), a fingerprint of the settings (SHA-256 over config.toml) the package versions and SHA-256 checksums of the data – so a result can later be matched exactly.
 - **Security:** credentials stay local (login dialog in the app, file excluded via `.gitignore`), password neither logged nor returned (tested). Filter values as SQL parameters, column names only from an allow-list, input validated with Pydantic.
 - **Bilingual UI (i18n):** the UI takes every string via `t("key")` from `texte/de.ts` or `texte/en.ts`; the English dictionary is typed as `Record<Schluessel, string>`, so TypeScript reports every missing string. Switch with the **DE/EN** button (remembered in the browser) or `?lang=en`. The server stores the language per request in a `ContextVar` – concurrent requests in different languages don't interfere, background threads inherit it. Vetting results are stored bilingually and localised only when displayed.
 - **Operations:** `start.bat`/`start.sh` create the virtual environment, check the Python version and open the browser. A demo galaxy (anomalies, demo TESS candidates, 2MASS values) behaves like real data in every feature.
@@ -379,6 +389,13 @@ Problems that came up while running on real data – with cause and fix:
 | Cluster check counted correctly found clusters as missed | with overlapping catalogue entries the neighbouring entry got the group | match directly against the target cluster (test with two overlapping entries) |
 | One NaN in a result would have failed the response with error 500 | JSON has no NaN | central safeguard for all responses and the demo export |
 | HDBSCAN found “groups” in pure noise | it also splits off large, loose regions (dispersion 4–20 km/s) | contrast against the density + control sample with shuffled motions; tests with pure noise: 0 groups |
+| DR4 download failed: “Unknown column” | two DR3 columns no longer exist in DR4 | columns per release in the configuration. The comparison exposed two *silent* follow-up errors: the DR3 colour quality would be off by 3–15σ for almost all DR4 stars, and `ipd_gof_harmonic_amplitude` means something different in DR4 |
+| DR4 was missing precisely the stars with companions | `unreliable_astrometry` is empty for binary solutions; `= 'False'` rejects empty values | condition extended: +541 stars in the first tile, companions reported there 37 → 285 |
+| Quiet stars showed “dips” | the G channel occasionally loses light; a second transit 106 min later makes the same error | only count what BP and RP confirm; re-checked on new stars |
+| A third of the catalogue lacked 2MASS magnitudes | the first 23 tiles predate the 2MASS join, and the backfill only knew their errors | backfill extended; a test checks that every column loaded today is also backfilled |
+| Praesepe was never found | a group could hold at most 25 % of all stars in the search radius; this rich cluster holds 34 % | second attempt with a looser limit that must pass significance *and* contrast: 952 members; Pleiades 569 → 1,113 |
+| “15 of 234 clusters found” | clusters in parts of the sky not loaded yet counted as missed | only clusters with ≥ 90 % of their surroundings loaded count |
+| Distances too small by 2.2 % on average (S/N 10–15) | inverting a noisy parallax is biased | posterior distribution as in Bailer-Jones; deviation now 0.5 % |
 | The Hyades were not recognised as a cluster | they are so close that the same motion looks up to 7 km/s different depending on the line of sight | second stage with the convergent-point method: 199 members, space motion as in the literature |
 | Spectroscopic values risked being assigned to the wrong stars | Gaia IDs from VizieR were parsed via `pd.to_numeric` (floating point) | exact integer conversion, caught by a test before real data were affected |
 | The orbit fan would have taken 4–5 minutes | galpy without its C part needs ~20 s per orbit; multi-orbit integration was even slower | main orbit immediately, fan delivered later in the background; without the C part 6 instead of 20 draws |
@@ -460,7 +477,7 @@ gaia-scanner/
 ├── main.py                   command-line pipeline (report as Markdown + plots)
 ├── config.toml               all settings (DR3) · config_dr4.toml (DR4)
 ├── scanner/                  domain – no HTTP, easy to test
-│   ├── archiv.py             the ONLY module with network access (Gaia, VizieR, NASA, SIMBAD)
+│   ├── archiv.py             the only module with network access at run time (Gaia, VizieR, NASA, SIMBAD)
 │   ├── physik.py             coordinates, kinematics, statistics, epicycles, galpy orbits, boundness, crossmatch
 │   ├── detektoren.py         the four detectors + false-alarm estimate + per-hit probability
 │   ├── validierung.py        injection–recovery, sensitivity map, gold standard, cluster comparison
@@ -468,6 +485,11 @@ gaia-scanner/
 │   ├── staubkarte.py         build and read the 3D dust map (Edenhofer 2024)
 │   ├── haufen.py             group search (HDBSCAN + convergent point)
 │   ├── herkunft.py           code version, settings fingerprint, data state
+│   ├── lichtkurve.py         individual DR4 measurements, search for dips
+│   ├── literatur.py          comparison with Cotten & Song (2016) and Project Hephaistos
+│   ├── isochronen.py · sternfarben.py   lowest main sequence (PARSEC), infrared stellar colours (BT-Settl)
+│   ├── extinktion.py · auswahlfunktion.py   extinction curve, Gaia completeness
+│   ├── spektren.py · pma.py  radial velocities, Hipparcos–Gaia proper-motion anomaly
 │   ├── pruefung.py           rules of the false-positive vetting
 │   ├── kacheln.py            HEALPix tiles via the source_id
 │   ├── katalog.py            Parquet catalogue + DuckDB queries
@@ -483,7 +505,7 @@ gaia-scanner/
 │   ├── binaer.py             columnar binary format
 │   ├── static/               pre-built UI (shipped)
 │   └── frontend/src/         karte.ts (GLSL) · bahn.ts · i18n.ts + texte/ (de/en) · picking.ts · belichtung.ts · panel.ts …
-├── tests/                    233 pytest tests (no internet)
+├── tests/                    294 pytest tests (no internet)
 └── docs/                     project page (GitHub Pages, de + en) + screenshots
 ```
 
@@ -493,13 +515,15 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 233 tests, no internet
+python -m pytest -v                 # 294 tests, no internet
 python -m mypy                      # type checking
 python -m scanner.staubkarte        # build the 3D dust map once (~165 MB)
-python -m scanner.validierung --karte   # measure the detectors (--goldstandard, --gruppen)
+python -m scanner.validierung --karte   # measure the detectors (--goldstandard, --gruppen, --literatur)
+python -m scanner.lichtkurve <id>        # light curve of one star (DR4; --release dr3 for DR3 IDs)
+python -m scanner.herkunft --pruefe     # data intact? (SHA-256)
 cd webapp/frontend                  # UI (Node.js 22, at least 22.12, as in CI)
 npm ci
-npm test                            # 41 Vitest tests
+npm test                            # 43 Vitest tests
 npm run build:demo                  # build the online demo (data first: python -m webapp.statisch)
 npm run dev                         # dev server (plus: python -m webapp)
 npm run build                       # type check + build into webapp/static/
@@ -533,8 +557,10 @@ Command line without the UI: `python main.py --demo` (trial run) · `python main
 - **Bound** means: consistent with the measurements. Masses are rough estimates (±15 %), very wide pairs can be chance alignments.
 - Gaia's **binary solutions** with a dark, massive companion often turn out to be spurious on follow-up – the app says so.
 - WISE is **blurry** (6–12″): infrared light from neighbours or background galaxies can be attributed to a star – that's exactly what the vetting is for.
-- The **HR detector** finds lonely places in the diagram but hardly any stars that are “only” 2–3 mag too faint (injection–recovery: 5 %); most of its hits are statistically expected.
+- The **HR detector** recovers 78 % of stars that are 3 mag too faint but only 30 % at 2 mag; it almost always misses distant red dwarfs.
 - The **dust map** reaches out to 260 pc; the conversion to Gaia bands is uncertain by about ±30 %. The wobble amplitude from RUWE is only a rough order of magnitude.
+- **DR4:** parallax and proper motion are missing from the main table for about 3 million binaries (a known issue according to ESA), so they are missing here too. There is no fidelity value like `fidelity_v2` for DR4 yet.
+- **Light curves:** “no dip found” does not mean there was none – weeks often lie between two measurements.
 - All validations refer to the **part of the sky loaded so far**.
 - A learning and hobby project, **not affiliated with ESA**.
 
@@ -551,6 +577,8 @@ Command line without the UI: `python main.py --demo` (trial run) · `python main
 - **Infrared-excess method:** inspired by *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695. **Orbit model:** Binney & Tremaine, *Galactic Dynamics*.
 - **Orbits:** galpy – Bovy 2015, ApJS 216, 29; potential McMillan 2017, MNRAS 465, 76; rotation curve Eilers et al. 2019, ApJ 871, 120; solar motion Schönrich et al. 2010, MNRAS 403, 1829 and Reid & Brunthaler 2020, ApJ 892, 39. **Populations:** Bensby et al. 2014, A&A 562, A71.
 - **Wide binaries:** El-Badry et al. 2021, MNRAS 506, 2269; tidal radius Jiang & Tremaine 2010, MNRAS 401, 977; masses after Pecaut & Mamajek 2013, ApJS 208, 9. **Gaia binary orbits:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
+- **Gaia DR4:** Gaia Collaboration 2026 (arXiv:2612.02808) and catalogue validation (arXiv:2612.02792); parallax zero point Lindegren et al. 2026 according to the DR4 documentation. **Light curves:** asymmetry M from Cody et al. 2014, AJ 147, 82.
+- **Infrared comparison:** Cotten & Song 2016, ApJS 225, 15; Ren et al. 2024 (radio sources next to the Hephaistos candidates); Zackrisson et al. 2026, arXiv:2607.09460 (JWST). **Distance prior:** Bailer-Jones 2015, PASP 127, 994. **Isochrones:** PARSEC, Bressan et al. 2012, MNRAS 427, 127. **Selection function:** Cantat-Gaudin et al. 2023, A&A 669, A55. **Proper-motion anomaly:** Kervella et al. 2022, A&A 657, A7.
 - **Parallax zero-point:** Lindegren et al. 2021, A&A 649, A4 (`gaiadr3-zeropoint` package). **Extinction (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.
 - **3D dust map:** Edenhofer et al. 2024, A&A 685, A82; conversion Casagrande & VandenBerg 2018, MNRAS 479, L102. **Colour quality C\*:** Riello et al. 2021, A&A 649, A3. **RUWE wobble:** Belokurov et al. 2020, MNRAS 496, 1922. **IPD values:** Lindegren et al. 2021, A&A 649, A2.
 

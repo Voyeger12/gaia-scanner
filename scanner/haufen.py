@@ -296,6 +296,15 @@ def _suche(pos, vel, mit_rv, e: dict, r_gebiet: float) -> tuple[np.ndarray, list
     else:
         werte = merkmale(pos, quer_geschwindigkeit(pos, vel), e["skala_ort_pc"], e["skala_tempo_kms"])
     kandidaten = gruppiere(werte, e["min_groesse"], e["min_dichte"], e["max_anteil_gruppe"])
+    masken = [(kandidaten == nr, False) for nr in np.unique(kandidaten[kandidaten >= 0])]
+    # Die Obergrenze hält Riesengruppen aus dem Vordergrund fern, verbietet aber auch echte, reiche Haufen, die einen
+    # großen Teil des Umkreises stellen (Praesepe: 952 von 2 815 Sternen – wurde nie gefunden). Darum ein zweiter
+    # Versuch mit lockerer Grenze; was dabei ZU groß für den ersten war, zählt nur, wenn es die volle Prüfung besteht.
+    # Über max_sterne_zweiter_versuch Sternen unnötig: So viele Mitglieder (> 5 000) hat kein Haufen in unserer Nähe.
+    if e["max_anteil_gruppe"] < e["max_anteil_zweiter_versuch"] and len(pos) <= e["max_sterne_zweiter_versuch"]:
+        locker = gruppiere(werte, e["min_groesse"], e["min_dichte"], e["max_anteil_zweiter_versuch"])
+        masken += [(locker == nr, True) for nr in np.unique(locker[locker >= 0])
+                   if (locker == nr).sum() > e["max_anteil_gruppe"] * len(pos)]
     mit_cst = e.get("signifikanz", "kontrast") == "cst"
     k_cst = int(e.get("cst_k", 9))
     nachbarn_alle = None
@@ -306,10 +315,10 @@ def _suche(pos, vel, mit_rv, e: dict, r_gebiet: float) -> tuple[np.ndarray, list
     # 2023, Abschn. 3.3). Ohne CST oder mit nur einem Faktor: der eingestellte Faktor wie bisher.
     faktoren = [float(f) for f in e.get("radius_faktoren") or [e["mitglied_radius_faktor"]]]
     verfeinert = []
-    for nr in np.unique(kandidaten[kandidaten >= 0]):
+    for maske, unter_vorbehalt in masken:
         beste, beste_sig = None, -np.inf
         for faktor in faktoren:
-            v = verfeinere(pos, vel, mit_rv, kandidaten == nr, e["mitglied_max_abw_kms"], faktor, e["min_groesse"])
+            v = verfeinere(pos, vel, mit_rv, maske, e["mitglied_max_abw_kms"], faktor, e["min_groesse"])
             if v is None:
                 continue
             sig = (signifikanz_cst(werte, v["mitglieder"], nachbarn_alle, k_cst, int(e.get("cst_min_feld", 100)),
@@ -317,6 +326,15 @@ def _suche(pos, vel, mit_rv, e: dict, r_gebiet: float) -> tuple[np.ndarray, list
                    if nachbarn_alle is not None and len(faktoren) > 1 else 0.0)
             if beste is None or np.nan_to_num(sig, nan=-1.0) > beste_sig:
                 beste, beste_sig = v, float(np.nan_to_num(sig, nan=-1.0))
+        if beste is not None and unter_vorbehalt:
+            g = beschreibe(pos, vel, mit_rv, beste["mitglieder"], beste["abweichung"], beste["radius_pc"], e["mitglied_max_abw_kms"])
+            # Beides verlangt: signifikant UND deutlicher Kontrast – ein Stück Vordergrund schafft höchstens eines davon
+            if nachbarn_alle is not None:
+                g["cst_sigma"] = signifikanz_cst(werte, beste["mitglieder"], nachbarn_alle, k_cst,
+                                                 int(e.get("cst_min_feld", 100)), int(e.get("cst_max_feld", 500)))
+            if g["kontrast"] < e["min_kontrast"] or not ist_kompakt(g, r_gebiet, e["min_kontrast"], e["max_ausdehnung_anteil"],
+                                                                   float(e["cst_min_sigma"]) if mit_cst else None):
+                continue
         if beste is not None:
             verfeinert.append(beste)
     # Mehrere Kandidaten können zur selben Gruppe führen (z. B. Kern und Rand eines Haufens): größte zuerst,
@@ -346,6 +364,7 @@ def _suche(pos, vel, mit_rv, e: dict, r_gebiet: float) -> tuple[np.ndarray, list
 
 
 STANDARD = {"skala_ort_pc": 5.0, "skala_tempo_kms": 1.0, "min_groesse": 12, "min_dichte": 8, "max_anteil_gruppe": 0.25,
+            "max_anteil_zweiter_versuch": 0.8, "max_sterne_zweiter_versuch": 20000,
             "mitglied_max_abw_kms": 2.0, "mitglied_radius_faktor": 2.5, "min_kontrast": 5.0, "max_ausdehnung_anteil": 0.5,
             "signifikanz": "cst", "cst_k": 9, "cst_min_sigma": 3.0, "cst_min_feld": 100, "cst_max_feld": 500}
 

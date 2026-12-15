@@ -129,6 +129,9 @@ def test_gruppensuche_pruefen_zaehlt_ueberlappende_katalogeintraege_richtig():
                            "parallax": 1000.0 / np.linalg.norm(pos, axis=1), "parallax_error": 0.01, "rv_bekannt": True})
 
     class Katalog:
+        def vorhandene_kacheln(self, schicht):
+            return set(range(192))
+
         def umgebung(self, x, y, z, r, ohne_bits=0):
             return sterne[np.linalg.norm(sterne[["x", "y", "z"]].to_numpy() - [x, y, z], axis=1) <= r].reset_index(drop=True)
 
@@ -199,3 +202,41 @@ def test_staub_unsicherheit_macht_verdunkelung_vorsichtiger():
     mit = detektoren.verdunkelung(basis.assign(staub_e_sigma=0.3), k)["verdunkelt_sigma"].iloc[0]
     assert ohne > 5 and mit < ohne / 2                                  # unsicherer Staub -> weniger signifikant
     assert detektoren.verdunkelung(basis, k)["verdunkelt_sigma"].iloc[0] == pytest.approx(ohne)   # Spalte fehlt = 0
+
+
+def test_haufen_in_nicht_geladenen_gegenden_zaehlen_nicht_als_verfehlt():
+    from scanner import validierung
+    from scanner.kacheln import kachel_von
+    ra, dec = 56.75, 24.12                                                 # Plejaden
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+    g = SkyCoord(ra * u.deg, dec * u.deg, distance=135 * u.pc).galactic.cartesian
+    mitte = [float(w.to_value(u.pc)) for w in (g.x, g.y, g.z)]
+    plejaden_stern = 65271996684817280                                      # Gaia-Nummer aus den Plejaden -> dieselbe Kachel
+
+    class Kat:
+        def __init__(self, nr): self.nr = nr
+        def vorhandene_kacheln(self, _): return self.nr
+    alle = set(range(192))
+    assert validierung.geladener_anteil(Kat(alle), 2, mitte, 5.0) == 1.0
+    assert validierung.geladener_anteil(Kat({kachel_von(plejaden_stern, 2)}), 2, mitte, 1.0) > 0.9
+    assert validierung.geladener_anteil(Kat(alle - {kachel_von(plejaden_stern, 2)}), 2, mitte, 1.0) < 0.1
+    df = pd.DataFrame({"name": ["a", "b", "c"], "distanz_pc": [90.0, 120.0, 130.0], "n_katalog": [30, 30, 400],
+                       "gefunden": [True, False, False], "geladen": [1.0, 0.95, 0.2]})
+    e = validierung.fasse_gruppensuche(df)
+    assert (e["haufen"], e["gefunden"], e["alle"], e["alle_gefunden"]) == (2, 1, 3, 1)
+
+
+def test_app_zeigt_die_neueste_gruppensuche(tmp_path):
+    """Anlass: Die App las die Gruppensuche nur aus validierung_gold.json – die neue Messung blieb unsichtbar."""
+    import json
+
+    from scanner.konfiguration import lade_konfiguration
+    from tests.test_galaxis import konfig_mit_tmp
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    ordner = Path(k["galaxis"]["katalog_ordner"]).parent
+    ordner.mkdir(parents=True, exist_ok=True)
+    (ordner / "validierung_gold.json").write_text(json.dumps({"goldstandard": {}, "gruppensuche": {"haufen": 234, "gefunden": 10}}))
+    (ordner / "validierung_gruppen.json").write_text(json.dumps({"gruppensuche": {"haufen": 39, "gefunden": 17, "einzeln": []}}))
+    assert GalaxisDienst(k).validierung()["gruppensuche"] == {"haufen": 39, "gefunden": 17}

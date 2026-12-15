@@ -206,3 +206,40 @@ def test_radius_mit_hoechster_signifikanz():
     kompakt = [g for g in e["gruppen"] if g["kompakt"]]
     assert len(kompakt) == 1 and (e["labels"][len(pos_f):] == kompakt[0]["nr"]).sum() >= 55
     assert kompakt[0]["anzahl"] <= 75                       # der größte Radius schwemmt nicht das Feld ein
+
+
+def test_reicher_haufen_im_kleinen_umkreis_wird_gefunden_vordergrund_nicht():
+    """Anlass: Die Praesepe (34 % aller Sterne im Umkreis) wurde nie gefunden, weil eine Gruppe höchstens 25 % stellen
+    durfte. Gegenprobe: ein dichter, aber zufällig bewegter Vordergrund bleibt weiterhin draußen."""
+    import numpy as np
+
+    from scanner import haufen
+    rng = np.random.default_rng(3)
+    mitte = np.array([-139.0, -68.0, 98.0])
+    feld = mitte + rng.uniform(-20, 20, (1500, 3))
+    feld_v = rng.normal([-10, -20, -7], [35, 20, 16], (1500, 3))
+    reich = mitte + rng.normal(0, 2.5, (900, 3))
+    reich_v = np.array([-43.0, -20.0, -9.0]) + rng.normal(0, 0.5, (900, 3))
+    e = haufen.finde_gruppen(np.vstack([reich, feld]), np.vstack([reich_v, feld_v]), kontrolle=False)
+    gross = [g for g in e["gruppen"] if g["kompakt"]]
+    assert len(gross) == 1 and gross[0]["anzahl"] > 700
+    klumpen_v = rng.normal([-10, -20, -7], [35, 20, 16], (900, 3))                 # gleich dicht, aber keine gemeinsame Bewegung
+    leer = haufen.finde_gruppen(np.vstack([reich, feld]), np.vstack([klumpen_v, feld_v]), kontrolle=False)
+    assert not any(g["anzahl"] > 200 for g in leer["gruppen"] if g["kompakt"])
+
+
+def test_app_gibt_alle_haufen_einstellungen_weiter(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from scanner.konfiguration import lade_konfiguration
+    from tests.test_galaxis import bj_kachel, konfig_mit_tmp, schicht
+    from scanner.katalog import bereite_kachel_auf
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    df = bereite_kachel_auf(bj_kachel(5), schicht(k, "nah"), 8178.0)
+    g.kataloge["dr3"].speichere_kachel("nah", 0, df)
+    auftraege = []
+    monkeypatch.setattr(g._haufen_arbeiter, "submit", lambda *a: auftraege.append(a))
+    g.haufen("dr3", int(pd.Series(df["source_id"]).iloc[0]), 20.0)
+    assert auftraege[0][-1] == k["haufen"] and "radius_faktoren" in auftraege[0][-1]

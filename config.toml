@@ -99,6 +99,8 @@ min_groesse        = 12        # kleinste Gruppe (Sterne)
 min_dichte         = 8         # HDBSCAN "min_samples": größer = vorsichtiger, weniger Zufallsgruppen
 max_anteil_gruppe  = 0.25      # größte Gruppe als Anteil aller Sterne – sonst nimmt HDBSCAN um nahe Haufen herum den
                                # ganzen dichten Vordergrund als EINE Riesengruppe (um die Hyaden: 44 % aller Sterne)
+max_anteil_zweiter_versuch = 0.8     # zweiter Versuch für reiche Haufen, die mehr als das stellen (Praesepe: 34 %);
+max_sterne_zweiter_versuch = 20000   # sie müssen Signifikanz UND Kontrast bestehen. Nur bis zu so vielen Sternen nötig
 mitglied_max_abw_kms   = 2.0   # Stufe 2: Mitglied, wer höchstens so stark von der gemeinsamen Bewegung abweicht ...
 mitglied_radius_faktor = 2.5   # ... und höchstens 2,5 · r50 (des Kandidaten) von der Mitte entfernt ist
 min_kontrast       = 4.0       # mindestens 4-mal so viele Sterne mit dieser Bewegung wie bei zufälliger Mischung
@@ -485,7 +487,8 @@ dip_bestaetigung_sigma = 3.0   # ... und BP + RP im selben Durchgang sind so deu
 dip_gruppe_tage       = 1.0    # Messungen innerhalb eines Tages gehören zum selben Ereignis
 # Zweites Kriterium für Sterne, die dauernd schwanken (enge Doppelsterne): Streuung über dem Vielfachen des Messfehlers
 # UND überwiegend nach unten (M > 0,25, Cody et al. 2014). Gemessen am 15.12.2026: beide Kriterien zusammen erkennen
-# 20 von 20 bekannten Bedeckungsveränderlichen und 0 von 45 laut Gaia unveränderlichen Sternen.
+# 20 von 20 bekannten Bedeckungsveränderlichen; von 60 laut Gaia unveränderlichen Sternen zeigt keiner einen
+# bestätigten Einbruch, einer gilt fälschlich als dauernd veränderlich.
 schwankt_faktor       = 5.0
 schwankt_asymmetrie   = 0.25
 

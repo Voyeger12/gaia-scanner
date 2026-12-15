@@ -91,7 +91,7 @@ def asymmetrie(g_mag) -> float:
 def _ereignisse(zeit, z, rel, rel_xp, sigma_xp, k: dict) -> list[dict]:
     """Einbrüche in G, zeitlich nahe zusammengefasst und gegen die Farbkanäle BP + RP desselben Durchgangs geprüft.
 
-    Anlass (15.12.2026, 30 laut Gaia unveränderliche Sterne): 16 Einbrüche, aber nur 1 gleich starke Aufhellung. In G
+    Anlass (15.12.2026, 30 laut Gaia unveränderliche Sterne): 14 Einbrüche, aber nur 1 gleich starke Aufhellung. In G
     fehlt ab und zu Licht (Fenster nicht genau getroffen), BP und RP messen mit eigenen, größeren Fenstern und zeigen
     nichts. Eine echte Verdunkelung betrifft alle Farben. Ein zweiter Durchgang nach 106 Minuten ist dagegen KEIN
     unabhängiger Beleg: Gaia tastet dann in fast derselben Richtung ab und macht denselben Fehler.

@@ -13,7 +13,7 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-233%20pytest%20%2B%2041%20Vitest-f2a93b)
+![Tests](https://img.shields.io/badge/Tests-294%20pytest%20%2B%2043%20Vitest-f2a93b)
 ![Sprachen](https://img.shields.io/badge/UI-Deutsch%20%7C%20English-555)
 ![galpy](https://img.shields.io/badge/galpy-Bahnintegration-6a5acd)
 
@@ -51,8 +51,8 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td align="center" width="16%"><h3>0,34 ms</h3>GPU-Picking pro Mausbewegung<br><sub>CPU vorher: 2,89 ms</sub></td>
 <td align="center" width="16%"><h3>±1 Mrd. J.</h3>Zeitreise im Bahnmodell, berechnet im Vertex-Shader</td>
 <td align="center" width="16%"><h3>12 642 → 494</h3>HR-Fehlalarme nach Methodenwechsel<br><sub>dieselben 925 734 echten Sterne</sub></td>
-<td align="center" width="16%"><h3>137 397 → 266</h3>DR4-Qualitätsfilter, empirisch bestimmt<br><sub>Sterne in 10 pc</sub></td>
-<td align="center" width="16%"><h3>274</h3>automatische Tests<br><sub>CI: Ubuntu + Windows, mypy, ruff</sub></td>
+<td align="center" width="16%"><h3>6 von 7</h3>Dyson-Kandidaten aus der Literatur wiedergefunden<br><sub>Project Hephaistos; meist Hintergrundgalaxien</sub></td>
+<td align="center" width="16%"><h3>337</h3>automatische Tests<br><sub>CI: Ubuntu + Windows, mypy, ruff</sub></td>
 </tr>
 </table>
 
@@ -92,13 +92,18 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 - **Gruppensuche ohne Vorwissen:** HDBSCAN in Ort + Querbewegung, dann Konvergenzpunkt-Methode für perspektivisch richtige Mitglieder; Kontrast- und Zufallskontrolle
 - **Detektoren vermessen (Injection-Recovery, `scanner/validierung.py`):** künstliche Auffälligkeiten bekannter Stärke in echte Sterne einbauen und messen, ab welcher Stärke jeder Detektor anschlägt – plus seine Grundrate und eine **Empfindlichkeitskarte** nach Entfernung × Sternfarbe
 - **Wie viele Treffer wären reiner Zufall?** Jede Auswertung schätzt die erwarteten Fehlalarme (gespiegelte Verteilung, Poisson, Monte-Carlo) und gibt **jedem Treffer eine Wahrscheinlichkeit**
-- **Gegen Bekanntes geprüft:** Goldstandard aus der Literatur (Trümmerscheiben, Halo-Sterne, Gegenproben), 4 480 Gaia-Doppelsternbahnen, Haufen-Katalog von Hunt & Reffert (2023)
+- **Gegen Bekanntes geprüft:** Goldstandard aus der Literatur (Trümmerscheiben, Halo-Sterne, Gegenproben), 4 841 Gaia-Doppelsternbahnen, Haufen-Katalog von Hunt & Reffert (2023)
+- **Lichtkurven aus Gaia DR4:** Suche nach Helligkeits-Einbrüchen je Stern; ein Einbruch zählt nur, wenn die Farbkanäle BP und RP ihn bestätigen – 20 von 20 bekannten Bedeckungssystemen erkannt, kein falscher Einbruch bei 60 ruhigen Sternen
+- **Gegen veröffentlichte Infrarot-Listen gemessen:** 6 der 7 Kandidaten von Project Hephaistos (Suazo et al. 2024) und 43 % der auswertbaren Sterne von Cotten & Song (2016)
+- **Entfernungen mit Vorwissen** (Bailer-Jones) statt Kehrwert der Parallaxe, auch in den Monte-Carlo-Ziehungen
+- **Verdunkelungs-Test:** tiefer als *jede* Hauptreihe, die Metallgehalt und Alter erlauben (PARSEC-Isochronen)
+- **Gemeinsame Fehlalarm-Kontrolle** über alle Detektoren (Benjamini-Hochberg) und Gaias Auswahlfunktion für Anteile
 - **Infrarot mit Messfehlern:** gleitende Erwartung je Farbe, echte Streuung und eigener WISE/2MASS-Fehler getrennt bewertet; Farbgüte nach Riello et al. (2021) für das HR-Diagramm
 - **Messfehler per Monte-Carlo:** Ziehungen mit Gaias Fehlern *und* Korrelationen → „94 % Mitbeweger“, Bahnfächer
 - Radialgeschwindigkeiten aus **APOGEE DR17 / GALAH DR3** (exakte Gaia-Nummern, Nullpunkt gegen Gaia gemessen)
 - Numerische Bahnen mit **galpy** im Potential McMillan (2017), Einordnung nach Bensby et al. (2014)
 - Gebunden-Prüfung weiter Doppelsterne (El-Badry et al. 2021) mit Perspektiven-Korrektur
-- HR-Ausreißer über **Seltenheit** im Diagramm (k-d-Baum) statt σ-Abstand – 25× weniger Fehlalarme
+- HR-Ausreißer über **Seltenheit** im Diagramm (k-d-Baum) statt σ-Abstand – 25× weniger Treffer
 - Parallaxen-Nullpunkt **je Stern** (Lindegren 2021) und Staub aus der **3D-Staubkarte** von Edenhofer et al. (2024)
 - Störquellen herausgefiltert: aufgelöste Doppelbilder (Gaia-IPD-Werte), verschmolzene WISE-Quellen
 - Positionsabgleich mit Eigenbewegungs-Rückrechnung (TESS, J2000)
@@ -110,10 +115,10 @@ Eine Full-Stack-Plattform, die Hunderttausende Sterne in Echtzeit auf der GPU be
 <td width="50%" valign="top">
 
 **Qualität & Betrieb**
-- 233 pytest- + 41 Vitest-Tests, u. a. simuliertes Archiv und Bahnen Python ↔ TypeScript auf < 1 cm; Typprüfung mit mypy
+- 294 pytest- + 43 Vitest-Tests, u. a. simuliertes Archiv und Bahnen Python ↔ TypeScript auf < 1 cm; Typprüfung mit mypy
 - **Nachvollziehbar:** jeder Bericht und Export nennt Code-Stand (git), Fingerabdruck der Einstellungen und Datenstand
 - **[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo/)** auf GitHub Pages: dieselbe Oberfläche ohne Server, 150 000 echte DR3-Sterne
-- **Zweisprachig (Deutsch/Englisch):** 487 Oberflächen-Texte, Server antwortet in der Sprache der Anfrage
+- **Zweisprachig (Deutsch/Englisch):** 567 Oberflächen-Texte, Server antwortet in der Sprache der Anfrage
 - CI-Matrix Ubuntu/Windows × Python 3.10/3.12 + Frontend-Build
 - Verlustfreie 64-Bit-IDs mit Regressionstest über die ganze Kette
 - Zugangsdaten nur lokal, Passwort nie geloggt (per Test geprüft)
@@ -156,7 +161,7 @@ flowchart LR
   GL <--> PK
 ```
 
-**Prinzipien:** Netzwerk nur in `archiv.py` · Rechnungen in `physik.py` (dazu `haufen.py` für die Gruppensuche, `spektren.py` für Radialgeschwindigkeiten) – nie im Web-Teil · alle Schwellen und Tabellennamen in `config.toml` · ein ausfallender Detektor oder Katalog stoppt nie den Rest · Gaia-IDs werden nie über Kommazahlen geführt.
+**Prinzipien:** Netzwerk im Betrieb nur in `archiv.py` (drei einmalige Hilfsprogramme laden ihre Tabellen selbst) · Rechnungen in `physik.py` (dazu `haufen.py` für die Gruppensuche, `spektren.py` für Radialgeschwindigkeiten) – nie im Web-Teil · alle Schwellen und Tabellennamen in `config.toml` · ein ausfallender Detektor oder Katalog stoppt nie den Rest · Gaia-IDs werden nie über Kommazahlen geführt.
 
 ---
 
@@ -178,7 +183,8 @@ flowchart LR
   | **Bailer-Jones** | `external.gaiaedr3_distance` (`INNER JOIN`) | geschätzte Entfernungen für ferne Sterne |
   | **DR4** | `gaiadr4.dr3_neighbourhood` (`probable_match = 'True'`) → derselbe Stern in DR3 → alle obigen | DR4 hat noch keine eigenen Crossmatch-Tabellen |
 
-  Die DR4-Qualitätsbedingung `unreliable_astrometry = 'False' AND winning_source_id_astro = source_id` wurde empirisch bestimmt: ohne sie **137 397** „Sterne“ innerhalb 10 pc, mit ihr **266** (DR3: 315).
+  Die DR4-Qualitätsbedingung wurde empirisch bestimmt: ohne sie **137 397** „Sterne“ innerhalb 10 pc (DR3: 315), weil viele Quellen in dichten Feldern die Astrometrie eines Nachbarn übernehmen. Verlangt wird `winning_source_id_astro = source_id` und `unreliable_astrometry = 'False'` **oder** eine Doppelstern-Lösung (`astrometry_origin LIKE 'nss_%'`) – bei diesen Sternen ist das Flag leer, und eine einfache Abfrage verliert sie alle.
+- **DR3 und DR4 nebeneinander statt Entweder-oder.** DR4 misst Parallaxen 1,5-mal und Eigenbewegungen 3-mal genauer (gemessen an 2 370 gemeinsamen Sternen näher als 125 pc). DR3 bleibt nötig: WISE und 2MASS sind nur über DR3-Nummern zugeordnet, und fast alle Vergleichskataloge (Haufen, Hephaistos, `fidelity_v2`) beruhen darauf. Was sich zwischen den Releases unterscheidet, steht in `config_dr4.toml`: entfallene Spalten, die offizielle Farbgüte C\* für DR4, Gaias Parallaxen-Nullpunkt je Stern (`tentative_parallax_bias`) und ein eigener Grenzwert für `ipd_gof_harmonic_amplitude` (die DR3-Grenze träfe dort 30 % aller Sterne).
 - **HEALPix-Partitionierung über die `source_id`.** Gaia kodiert die Himmelsposition in der ID: `source_id // 2^35` ist der HEALPix-Index auf Stufe 12. Eine Kachel auf Stufe 2 (192 = 12·4²) ist deshalb ein reiner Ganzzahlbereich
   `source_id BETWEEN k·4¹⁰·2³⁵ AND (k+1)·4¹⁰·2³⁵ − 1` – keine sphärischen Polygon-Abfragen, keine Überlappung, beliebig unterbrech- und fortsetzbar (Abdeckung lückenlos getestet).
 - **Verteilte Lade-Reihenfolge.** Die Kacheln werden quer über den Himmel geladen (Grundfelder im Wechsel Nord/Äquator/Süd, Teilfelder über umgedrehte Basis-4-Ziffern): Schon nach 12 von 192 Kacheln ist jedes HEALPix-Grundfeld vertreten, und die Detektor-Statistik stützt sich früh auf den ganzen Himmel.
@@ -216,7 +222,7 @@ flowchart LR
 | Detektor | Kriterium | Wahrscheinlichste natürliche Erklärung |
 |---|---|---|
 | **Infrarot-Überschuss** | **Ks−W3 / Ks−W4** (2MASS, unabhängig vom oft verfälschten W1) > 5σ über Sternen gleicher staubfreier Farbe; Sterne ohne gutes Ks über W1−W3/W1−W4, jede Gruppe mit eigener Statistik. Erwartung **gleitend** über die Farbe (laufender Median über 401 Sterne), bewertet gegen die echte Streuung *plus* den eigenen WISE/2MASS-Messfehler des Sterns. Nur `ph_qual` A/B, `cc_flags` = 0, ungesättigt; ausgeschlossen, wenn die WISE-Quelle mehrere Gaia-Partner hat, > 1,5″ entfernt liegt oder ausgedehnt ist (angelehnt an *Project Hephaistos*, Suazo et al. 2024) | Staub-/Trümmerscheibe, junger Stern, Hintergrundgalaxie im unscharfen WISE-Bild |
-| **Unsichtbarer Begleiter** | RUWE über max(1,4; Median + 5σ) **je Helligkeitsklasse** (helle Sterne streuen auch als Einzelsterne stärker); nur Sterne, die nicht über der Hauptreihe stehen (sonst leuchtet der Begleiter sichtbar mit); aufgelöste Doppelbilder ausgeschlossen (`ipd_frac_multi_peak` > 10 %, `ipd_gof_harmonic_amplitude` > 0,1). Dazu die grobe **Wackel-Amplitude** δθ ≈ σ_AL(G) · √(RUWE² − 1) in mas und AE (nach Belokurov et al. 2020) und in der Infotafel Gaias eigene Doppelstern-Bahn (`nss_two_body_orbit`, `binary_masses`) | Doppelstern, Brauner Zwerg, großer Planet |
+| **Unsichtbarer Begleiter** | RUWE über max(1,4; Median + 5σ) **je Helligkeitsklasse** (helle Sterne streuen auch als Einzelsterne stärker); nur Sterne, die nicht über der Hauptreihe stehen (sonst leuchtet der Begleiter sichtbar mit); aufgelöste Doppelbilder ausgeschlossen (`ipd_frac_multi_peak` > 10 %, `ipd_gof_harmonic_amplitude` > 0,1; DR4: 0,3). **DR4:** Hat Gaia selbst eine Doppelstern-Bahn bestimmt, gibt es keinen RUWE mehr – diese Sterne werden direkt gemeldet. Dazu die grobe **Wackel-Amplitude** δθ ≈ σ_AL(G) · √(RUWE² − 1) in mas und AE (nach Belokurov et al. 2020) und in der Infotafel Gaias eigene Doppelstern-Bahn (`nss_two_body_orbit`, `binary_masses`) | Doppelstern, Brauner Zwerg, großer Planet |
 | **Schnellläufer** | Tempo **gegen den lokalen Ruhestandard** > 200 km/s (> 500: extrem); mit Radialgeschwindigkeit voll 3D, sonst nur quer (Untergrenze) | Halo-Stern, aus Doppelsystem geschleudert |
 | **HR-Sonderling** | **Seltenheit im Farben-Helligkeits-Diagramm** (staubfrei): weniger als 3 von einer Million Sternen in einer Ellipse von ±0,08 mag Farbe / ±0,3 mag Helligkeit (k-d-Baum, `scipy`) – Riesenast, Doppelstern-Band und Weiße Zwerge sind dicht besetzt und zählen nicht. Sterne mit verfälschter BP−RP-Farbe (Farbgüte C\* nach Riello et al. 2021, > 3σ) zählen weder als Kandidat noch als Vergleich | Unterzwerg, unaufgelöster Doppelstern, fehlerhafte Parallaxe |
 
@@ -263,12 +269,12 @@ In echte Sterne wird eine künstliche Auffälligkeit bekannter Stärke eingebaut
 
 | Detektor | Grundrate | 50 % gefunden ab | was die Messung gezeigt hat |
 |---|---:|---|---|
-| Schnellläufer | 0,29 % | +194 km/s Querbewegung | verhält sich wie konstruiert (Schwelle 200 km/s gegen den LSR); bei +250 km/s 92–100 % in jeder Entfernung und Farbe |
-| Unsichtbare Begleiter (RUWE) | 9,7 % → **4,3 %** | RUWE 1,54 | über die Hälfte der alten Treffer stand über der Hauptreihe – der Begleiter leuchtet dort sichtbar mit; jetzt nur noch „unsichtbare“. Sonnenähnliche Sterne sind am unempfindlichsten (RUWE 2: 19–60 %), weil helle Sterne auch einzeln stärker streuen |
-| Infrarot-Überschuss | 0,87 % → **0,52 %** | 0,70 mag | Messfehler und gleitende Erwartung senken die Grundrate um 40 %. Empfindlich für heiße und sonnenähnliche Sterne (0,5 mag: 54–100 %), kaum für rote M-Zwerge (0–26 %) – deren W3-Messung ist zu verrauscht |
-| HR-Sonderlinge | 0,18 % → 0,09 % | nicht erreicht (3 mag: 5 %) | **ehrliche Grenze:** siehe unten |
+| Schnellläufer | 0,29 % | +195 km/s Querbewegung | verhält sich wie konstruiert (Schwelle 200 km/s gegen den LSR); bei +250 km/s ab 50 pc 91–100 % in jeder Entfernung und Farbe |
+| Unsichtbare Begleiter (RUWE) | 9,7 % → **3,1 %** | RUWE 1,55 | Hellere Begleiter (über der Hauptreihe) und aufgelöste Doppelbilder sind ausgenommen. Sonnenähnliche Sterne sind am unempfindlichsten (RUWE 2 ab 100 pc: 23–31 %), weil helle Sterne auch einzeln stärker streuen |
+| Infrarot-Überschuss | 0,87 % → **0,42 %** | 0,68 mag | Messfehler, gleitende Erwartung und der Ausschluss verschmolzener WISE-Quellen halbieren die Grundrate. Empfindlich für heiße und sonnenähnliche Sterne (0,5 mag ab 50 pc: 57–93 %), kaum für späte M-Zwerge (2–9 %) – deren W3-Messung ist zu verrauscht |
+| HR-Sonderlinge | 0,18 % → **0,06 %** | 2,4 mag zu dunkel (3 mag: **78 %**) | vor dem Verdunkelungs-Test waren es bei 3 mag nur 5 %, siehe unten |
 
-**Warum der HR-Detektor eingeschleuste „zu lichtschwache“ Sterne kaum findet:** Ein Stern, der 2–3 mag unter die Hauptreihe geschoben wird, landet in Gaias Diagramm nicht im Leeren – dort stehen im Median 78–152 andere Sterne in der Vergleichsellipse (Unterzwerge, Sterne mit ungenauer Parallaxe, vor allem lichtschwache rote Zwerge, die den Großteil der Stichprobe stellen). Der Dichte-Detektor meldet aber nur Sterne mit weniger als 2 Nachbarn. Er findet also **echt einsame Stellen im Diagramm, nicht „X mag zu dunkel“**. Eine teilweise Verdunkelung um 2–3 mag fiele ihm deshalb meist nicht auf. Die Schwelle zu lockern hieße, Hunderte gewöhnlicher Sterne zu melden; das bleibt bewusst so und steht hier.
+**Vom blinden Fleck zum Verdunkelungs-Test:** Der Dichte-Vergleich allein fand eingeschleuste „zu dunkle“ Sterne kaum (3 mag: 5 %): 2–3 mag unter der Hauptreihe stehen im Median 78–152 andere Sterne, er meldet aber nur fast einsame Stellen. Das zweite Kriterium fragt deshalb physikalisch: Steht der Stern tiefer als *jede* Hauptreihe, die Metallgehalt und Alter erlauben (PARSEC-Isochronen, Metall-Untergrenze je nach Bewegung des Sterns)? Zusammen mit einer sauberen Stichprobe nach Gaia Collaboration, Babusiaux et al. (2018) stieg die Quote bei 3 mag von 5 % auf **78 %** – bei weniger Treffern insgesamt (312 statt 633). **Verbliebene Grenze:** Für späte M-Zwerge jenseits von 150 pc bleibt der Detektor fast blind (2 mag: 2–8 %).
 
 **Empfindlichkeitskarte** (`--karte`): dieselbe Messung nach Entfernung × Sternfarbe, als Tabelle in `daten/validierung.json` und in der App unter *Ebenen → Wie gut sind die Detektoren?*.
 
@@ -276,16 +282,20 @@ In echte Sterne wird eine künstliche Auffälligkeit bekannter Stärke eingebaut
 
 | Detektor | Treffer | zufällig erwartet | Einordnung |
 |---|---:|---:|---|
-| Unsichtbare Begleiter | 51 152 | 17 | fast alles echte Signale (meist gewöhnliche Doppelsterne) |
-| Infrarot-Überschuss | 8 581 | 471 | ~95 % nicht durch Rauschen erklärbar |
-| Schnellläufer | 3 771 | 21 | Messfehler spielen kaum eine Rolle |
-| HR-Sonderlinge | 633 | 472 | **der größte Teil ist erwartbarer Zufall** – Einzeltreffer mit Vorsicht lesen |
+| Unsichtbare Begleiter | 41 308 | 9 | fast alles echte Signale (meist gewöhnliche Doppelsterne) |
+| Infrarot-Überschuss | 5 478 | 204 | ~96 % nicht durch Rauschen erklärbar – wohl aber durch Staub und Hintergrundgalaxien. In der Milchstraßen-Ebene (\|b\| < 5°) ist die Trefferquote 6-mal so hoch wie abseits davon: dort stammen die meisten Treffer vermutlich aus dem Hintergrund |
+| Schnellläufer | 3 797 | 56 | Messfehler spielen kaum eine Rolle |
+| HR-Sonderlinge | 312 | 134 | bei den „seltenen“ Stellen ist ein großer Teil erwartbarer Zufall; beim Verdunkelungs-Test (169 Sterne) wären rechnerisch 0,2 zu erwarten |
 
 Zusätzlich bekommt **jeder Treffer eine Wahrscheinlichkeit**, dass er bei erneuter Messung wieder über der Schwelle läge (Infrarot: Φ(z − Schwelle); Schnellläufer: 200 Monte-Carlo-Ziehungen; HR: Ziehungen der Parallaxe gegen den k-d-Baum). Die Infotafel zeigt sie als „Sicherheit“.
 
-**Gegen Bekanntes geprüft** (`--goldstandard`, `goldstandard.toml`): Alle Literatur-Objekte, die im bisher geladenen Teil des Katalogs liegen, werden richtig eingeordnet – die Trümmerscheiben HD 181327 und V4046 Sgr als Infrarot-Überschuss, die Halo-Sterne HD 84937 und HD 19445 als Schnellläufer, die Gegenprobe Tau Ceti still. Die übrigen (AU Mic, TW Hya, Kapteyns Stern …) liegen in noch nicht geladenen Kacheln und werden nicht als Erfolg gezählt. Gegen **Gaias eigene Doppelsternbahnen** (astrometrische Lösungen in `nss_two_body_orbit`): 4 217 von 4 480 = **94 %** meldet der RUWE-Detektor (4 840 weitere stehen über der Hauptreihe und sind dort bewusst ausgenommen).
+**Gegen Bekanntes geprüft** (`--goldstandard`, `goldstandard.toml`): Alle Literatur-Objekte, die im bisher geladenen Teil des Katalogs liegen, werden richtig eingeordnet – die Trümmerscheiben HD 181327 und V4046 Sgr als Infrarot-Überschuss, die Halo-Sterne HD 84937 und HD 19445 als Schnellläufer, die Gegenprobe Tau Ceti still. Die übrigen (AU Mic, TW Hya, Kapteyns Stern …) liegen in noch nicht geladenen Kacheln und werden nicht als Erfolg gezählt. Gegen **Gaias eigene Doppelsternbahnen** (astrometrische Lösungen in `nss_two_body_orbit`): 4 567 von 4 841 = **94 %** meldet der RUWE-Detektor (4 479 weitere stehen über der Hauptreihe und sind dort bewusst ausgenommen).
 
-**Gruppensuche gegen Hunt & Reffert (2023)** (`--gruppen`): Die Schwelle „Kontrast“ ist **gemessen statt geschätzt**. In 12 Feldern um bekannte Haufen wurde dieselbe Suche zusätzlich mit vertauschten Bewegungen ausgeführt: Zufallsgruppen erreichen dort höchstens einen Kontrast von 3,7 (99 %: 3,5). Ab 4 bleibt keine einzige Zufallsgruppe übrig, bei 2 wären es schon 20. Deshalb gilt jetzt `min_kontrast = 4` (vorher 5, gleiche Trefferzahl). Ehrlicher Befund: Die Suche findet viele der bekannten Gruppen als Kandidaten, aber die meisten Einträge bis 250 pc sind große, lockere Bewegungsgruppen (HSC, CWNU mit r50 = 10–35 pc), deren Kontrast im Bereich des Zufalls liegt (1–3). Von ihnen lassen sich mit dieser Methode nur die deutlichen sicher vom Zufall trennen – etwa Chamaeleon I (Kontrast 25), HSC 759, HSC 749, HSC 590, Platais 3.
+**Gegen veröffentlichte Infrarot-Listen** (`--literatur`): Von den sieben Dyson-Kandidaten aus *Project Hephaistos* (Suazo et al. 2024) meldet unser Detektor **sechs**; der siebte (F) liegt mit 4,2σ knapp unter der Schwelle. Das zeigt nur, dass der Detektor anschlägt: Ausgerechnet die beiden stärksten Signale (D und E, je 19σ) hat das James-Webb-Teleskop als **Hintergrundgalaxien** etwa 1″ neben dem Stern entlarvt (z = 0,92 und 0,41; Zackrisson et al. 2026), neben A, B und G liegt eine Radioquelle (Ren et al. 2024). Für unsere eigenen Infrarot-Treffer ist das die naheliegendste Erklärung, solange nichts anderes gezeigt ist. Von den Trümmerscheiben-Sternen bei Cotten & Song (2016) liegen 470 im bisher geladenen Katalog, 312 davon lassen sich bewerten (die übrigen sind für WISE zu hell oder haben keine saubere Messung), **133 (43 %)** werden gemeldet. Die Liste enthält auch viel schwächere Überschüsse, als unsere 5σ-Schwelle zulässt; über 3σ liegen 55 % der sicheren und 78 % der übrigen Einträge.
+
+**Lichtkurven aus Gaia DR4** (`scanner/lichtkurve.py`, Knopf „Lichtkurve laden“): DR4 enthält erstmals für praktisch alle Sterne die Einzelmessungen von 2014–2020. Gesucht werden Einbrüche über 5σ. Die erste Fassung meldete bei 30 laut Gaia *unveränderlichen* Sternen 14 Einbrüche, aber nur eine Aufhellung – ein einseitiger Messeffekt: Dem G-Kanal fehlt gelegentlich Licht. Echte Verdunkelungen müssen auch in BP und RP auftauchen, die mit eigenen Fenstern messen. Mit dieser Bedingung bleibt kein Fehlalarm, auch nicht bei 30 vorher ungesehenen Sternen. Enge Doppelsterne schwanken dauernd; dafür gilt ein zweites Kriterium (Streuung über dem 5-Fachen des Messfehlers und Asymmetrie M > 0,25 nach Cody et al. 2014). Zusammen werden 20 von 20 bekannten Bedeckungsveränderlichen erkannt; 1 von 60 ruhigen Sternen rutscht dabei fälschlich in „dauernd veränderlich“. **Grenze:** 45–90 Messungen in 5,5 Jahren – die bekannten, tagelangen Einbrüche von KIC 8462852 („Tabbys Stern“) hat Gaia nicht erwischt.
+
+**Gruppensuche gegen Hunt & Reffert (2023)** (`--gruppen`): Die Schwelle „Kontrast“ ist **gemessen statt geschätzt**. In 12 Feldern um bekannte Haufen wurde dieselbe Suche zusätzlich mit vertauschten Bewegungen ausgeführt: Zufallsgruppen erreichen dort höchstens einen Kontrast von 3,7 (99 %: 3,5). Ab 4 bleibt keine einzige Zufallsgruppe übrig, bei 2 wären es schon 20. Deshalb gilt jetzt `min_kontrast = 4` (vorher 5, gleiche Trefferzahl). Ehrlicher Befund: Die Suche findet viele der bekannten Gruppen als Kandidaten, aber die meisten Einträge bis 250 pc sind große, lockere Bewegungsgruppen (HSC, CWNU mit r50 = 10–35 pc), deren Kontrast im Bereich des Zufalls liegt (1–3). Von ihnen lassen sich mit dieser Methode nur die deutlichen sicher vom Zufall trennen – etwa Chamaeleon I (Kontrast 25), HSC 759, HSC 749, HSC 590, Platais 3. **Trefferquote:** Von den 39 Haufen, deren Himmelsgegend schon vollständig geladen ist, werden 17 (44 %) gefunden – alle 4 mit über 300 Mitgliedern, aber nur 2 von 14 mit höchstens 20. Eingeschleuste künstliche Haufen mit 40 und mehr Sternen findet die Suche zu 92–100 %; echte sind lockerer und schwerer.
 
 **Automatische Falsch-Positiv-Prüfung** (`scanner/pruefung.py`), getrennt von der menschlichen Entscheidung gespeichert (SQLite):
 
@@ -325,10 +335,10 @@ Zusätzlich bekommt **jeder Treffer eine Wahrscheinlichkeit**, dass er bei erneu
 
 <br>
 
-- **233 pytest-Tests:** Fehlalarm-Schätzung (gespiegelt, Poisson) und Wahrscheinlichkeit je Treffer, Nullpunkt je Stern, 3D-Staubkarte (FITS-Teil-Download, Aufsummieren, Verkleinern), IPD- und WISE-Ausschlüsse, Goldstandard-Bewertung, Herkunftsangaben, Injection-Recovery (Einschleusen verändert nur die Ziele, Empfindlichkeit steigt mit der Stärke), Infrarot-Vergleich mit Messfehlern (Fehlalarmquote bei verrauschten Sterne wie erwartet, steiler Farbverlauf), Farbgüte nach Riello, RUWE nur für unsichtbare Begleiter, Teil-Abfragen bei zu großen Kacheln, Gruppensuche (künstlicher Haufen, Hyaden-Perspektive, reiner Zufall ergibt keine Gruppe, Kontrollprobe), Monte-Carlo (gezogene Fehler und Korrelationen, 50-%-Grenzfall, Bahnfächer = Einzelbahn), Spektroskopie-Zuordnung samt 3D-Bewegung, Export der Online-Demo, Sprache je Anfrage und vollständige zweisprachige Tabellen, Bahnen (galpy gegen astropy, Sonnenbahn), Gebunden-Prüfung samt Perspektive, Detektor-Methoden, Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
-- **41 Vitest-Tests:** Online-Demo (Stern-Details im Browser wie auf dem Server), Belichtung bei Millionen Sternen, Sprachpaket (gleiche Schlüssel, Platzhalter und HTML-Tags in beiden Sprachen), Bahnmodell identisch zu Python (< 1 cm nach 333 Mio. Jahren), Picking-Kodierung, Belichtung, Werkzeuge.
+- **294 pytest-Tests:** Fehlalarm-Schätzung (gespiegelt, Poisson) und Wahrscheinlichkeit je Treffer, Nullpunkt je Stern, 3D-Staubkarte (FITS-Teil-Download, Aufsummieren, Verkleinern), IPD- und WISE-Ausschlüsse, Goldstandard-Bewertung, Herkunftsangaben, Injection-Recovery (Einschleusen verändert nur die Ziele, Empfindlichkeit steigt mit der Stärke), Infrarot-Vergleich mit Messfehlern (Fehlalarmquote bei verrauschten Sterne wie erwartet, steiler Farbverlauf), Farbgüte nach Riello, RUWE nur für unsichtbare Begleiter, Teil-Abfragen bei zu großen Kacheln, Gruppensuche (künstlicher Haufen, Hyaden-Perspektive, reiner Zufall ergibt keine Gruppe, Kontrollprobe), Monte-Carlo (gezogene Fehler und Korrelationen, 50-%-Grenzfall, Bahnfächer = Einzelbahn), Spektroskopie-Zuordnung samt 3D-Bewegung, Export der Online-Demo, Sprache je Anfrage und vollständige zweisprachige Tabellen, Bahnen (galpy gegen astropy, Sonnenbahn), Gebunden-Prüfung samt Perspektive, Detektor-Methoden, Physik-Invarianten, Koordinaten, Kachelgrenzen, verlustfreie IDs, Binärformat, Detektoren, Prüfregeln, DR4-Brücke, Schema-Evolution, simuliertes Archiv (429-Pause und Fortsetzen, Abbruch mitten in einer Kachel, abgelaufene Sitzung), API-Tests mit `TestClient`, Gleichverhalten von Demo und echten Daten (TESS, 2MASS).
+- **43 Vitest-Tests:** Online-Demo (Stern-Details im Browser wie auf dem Server), Belichtung bei Millionen Sternen, Sprachpaket (gleiche Schlüssel, Platzhalter und HTML-Tags in beiden Sprachen), Bahnmodell identisch zu Python (< 1 cm nach 333 Mio. Jahren), Picking-Kodierung, Belichtung, Werkzeuge.
 - **CI** (GitHub Actions): Ubuntu/Windows × Python 3.10/3.12, Typprüfung mit **mypy**, und ein Frontend-Job mit Typprüfung, Tests und Produktions-Build.
-- **Herkunft jedes Ergebnisses** (`scanner/herkunft.py`): Auswertungen, Validierungsberichte und Exporte nennen den Code-Stand (git-Commit, „geändert“ bei lokalen Änderungen), einen Fingerabdruck der Einstellungen (SHA-256 über config.toml) und den Datenstand – ein Ergebnis lässt sich so später genau zuordnen.
+- **Herkunft jedes Ergebnisses** (`scanner/herkunft.py`): Auswertungen, Validierungsberichte und Exporte nennen den Code-Stand (git-Commit, „geändert“ bei lokalen Änderungen), einen Fingerabdruck der Einstellungen (SHA-256 über config.toml) die Paketversionen und Prüfsummen (SHA-256) der Daten – ein Ergebnis lässt sich so später genau zuordnen.
 - **Sicherheit:** Zugangsdaten nur lokal (Anmeldedialog in der App, Datei per `.gitignore` ausgeschlossen), Passwort weder geloggt noch zurückgegeben (getestet). Filterwerte als SQL-Parameter, Spaltennamen nur aus einer Positivliste, Eingaben mit Pydantic validiert.
 - **Zweisprachigkeit (i18n):** Die Oberfläche holt jeden Text über `t("schlüssel")` aus `texte/de.ts` bzw. `texte/en.ts`; das englische Wörterbuch ist als `Record<Schluessel, string>` getypt, TypeScript meldet also jeden fehlenden Text. Umschalten per Knopf **DE/EN** (gemerkt im Browser) oder `?lang=en`. Der Server setzt die Sprache je Anfrage in eine `ContextVar` – gleichzeitige Anfragen in verschiedenen Sprachen stören sich nicht, Hintergrund-Threads erben sie. Prüfergebnisse werden zweisprachig gespeichert und erst beim Anzeigen lokalisiert.
 - **Betrieb:** `start.bat`/`start.sh` legen die virtuelle Umgebung an, prüfen die Python-Version und öffnen den Browser. Eine Demo-Galaxis (Anomalien, Demo-TESS-Kandidaten, 2MASS-Werte) verhält sich in allen Funktionen wie echte Daten.
@@ -379,6 +389,13 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
 | Haufen-Check zählte richtig gefundene Haufen als verfehlt | bei überlappenden Katalogeinträgen bekam der Nachbareintrag die Gruppe | direkt gegen den Ziel-Haufen abgleichen (Test mit zwei überlappenden Einträgen) |
 | Ein NaN in einem Ergebnis hätte die Antwort mit Fehler 500 scheitern lassen | JSON kennt kein NaN | zentrale Absicherung aller Antworten und des Demo-Exports |
 | HDBSCAN fand im reinen Zufall „Gruppen“ | trennt auch große, lockere Bereiche ab (Streuung 4–20 km/s) | Kontrast gegen die Dichte + Kontrollprobe mit vertauschten Bewegungen; in Tests mit reinem Zufall: 0 Gruppen |
+| DR4-Download brach ab: „Unknown column“ | zwei DR3-Spalten gibt es in DR4 nicht mehr | Spalten je Release in der Konfiguration. Beim Abgleich fielen zwei *stille* Folgefehler auf: Die DR3-Farbgüte läge für fast alle DR4-Sterne 3–15σ daneben, und `ipd_gof_harmonic_amplitude` bedeutet in DR4 etwas anderes |
+| In DR4 fehlten gerade die Sterne mit Begleiter | bei Doppelstern-Lösungen ist `unreliable_astrometry` leer; `= 'False'` verwirft leere Werte | Bedingung erweitert: +541 Sterne in der ersten Kachel, gemeldete Begleiter dort 37 → 285 |
+| Ruhige Sterne zeigten „Helligkeits-Einbrüche“ | dem G-Kanal fehlt gelegentlich Licht; ein zweiter Durchgang nach 106 min macht denselben Fehler | nur zählen, was BP und RP bestätigen; an neuen Sternen nachgeprüft |
+| Einem Drittel des Katalogs fehlten die 2MASS-Helligkeiten | die ersten 23 Kacheln waren älter als die 2MASS-Anbindung, der Nachtrag kannte nur deren Messfehler | Nachtrag ergänzt; ein Test prüft, dass jede heute geladene Spalte auch nachgetragen wird |
+| Die Praesepe wurde nie gefunden | eine Gruppe durfte höchstens 25 % aller Sterne im Umkreis stellen; dieser reiche Haufen stellt 34 % | zweiter Versuch mit lockerer Grenze, der Signifikanz *und* Kontrast bestehen muss: 952 Mitglieder; Plejaden 569 → 1 113 |
+| „15 von 234 Haufen gefunden“ | Haufen in noch nicht geladenen Himmelsgegenden zählten als verfehlt | nur Haufen mit ≥ 90 % geladener Umgebung zählen |
+| Entfernungen im Mittel 2,2 % zu klein (S/N 10–15) | Kehrwert der Parallaxe ist bei Messfehlern verzerrt | A-posteriori-Verteilung wie bei Bailer-Jones; Abweichung jetzt 0,5 % |
 | Hyaden wurden nicht als Haufen erkannt | sie stehen so nah, dass dieselbe Bewegung je nach Blickrichtung bis zu 7 km/s anders aussieht | zweite Stufe mit Konvergenzpunkt-Methode: 199 Mitglieder, Raumbewegung wie in der Literatur |
 | Spektroskopie-Werte drohten falschen Sternen zugeordnet zu werden | Gaia-Nummern aus VizieR wurden über `pd.to_numeric` (Kommazahl) gelesen | exakte Ganzzahl-Umwandlung, vom Test gefunden, bevor echte Daten betroffen waren |
 | Bahnfächer hätte 4–5 Minuten gedauert | galpy ohne C-Teil braucht je Bahn ~20 s; Mehrfach-Bahnen noch langsamer | Hauptbahn sofort, Fächer im Hintergrund nachgeliefert; ohne C-Teil 6 statt 20 Ziehungen |
@@ -460,7 +477,7 @@ gaia-scanner/
 ├── main.py                   Kommandozeilen-Pipeline (Bericht als Markdown + Diagramme)
 ├── config.toml               alle Einstellungen (DR3) · config_dr4.toml (DR4)
 ├── scanner/                  Domäne – ohne HTTP, gut testbar
-│   ├── archiv.py             EINZIGES Modul mit Netzwerkzugriff (Gaia, VizieR, NASA, SIMBAD)
+│   ├── archiv.py             einziges Modul mit Netzwerkzugriff im Betrieb (Gaia, VizieR, NASA, SIMBAD)
 │   ├── physik.py             Koordinaten, Kinematik, Statistik, Epizykel, galpy-Bahnen, Bindung, Crossmatch
 │   ├── detektoren.py         die vier Detektoren + Fehlalarm-Schätzung + Wahrscheinlichkeit je Treffer
 │   ├── validierung.py        Injection-Recovery, Empfindlichkeitskarte, Goldstandard, Haufen-Abgleich
@@ -468,6 +485,11 @@ gaia-scanner/
 │   ├── staubkarte.py         3D-Staubkarte (Edenhofer 2024) erzeugen und lesen
 │   ├── haufen.py             Gruppensuche (HDBSCAN + Konvergenzpunkt)
 │   ├── herkunft.py           Code-Stand, Einstellungs-Fingerabdruck, Datenstand
+│   ├── lichtkurve.py         Einzelmessungen aus DR4, Suche nach Einbrüchen
+│   ├── literatur.py          Vergleich mit Cotten & Song (2016) und Project Hephaistos
+│   ├── isochronen.py · sternfarben.py   tiefste Hauptreihe (PARSEC), Sternfarben im Infrarot (BT-Settl)
+│   ├── extinktion.py · auswahlfunktion.py   Staubkurve, Vollständigkeit von Gaia
+│   ├── spektren.py · pma.py  Radialgeschwindigkeiten, Hipparcos–Gaia-Bewegungsanomalie
 │   ├── pruefung.py           Regeln der Falsch-Positiv-Prüfung
 │   ├── kacheln.py            HEALPix-Kacheln über die source_id
 │   ├── katalog.py            Parquet-Katalog + DuckDB-Abfragen
@@ -482,7 +504,7 @@ gaia-scanner/
 │   ├── binaer.py             spaltenweises Binärformat
 │   ├── static/               gebaute Oberfläche (wird mitgeliefert)
 │   └── frontend/src/         karte.ts (GLSL) · bahn.ts · i18n.ts + texte/ (de/en) · picking.ts · belichtung.ts · panel.ts …
-├── tests/                    233 pytest-Tests (ohne Internet)
+├── tests/                    294 pytest-Tests (ohne Internet)
 └── docs/                     Projektseite (GitHub Pages) + Screenshots
 ```
 
@@ -492,14 +514,16 @@ gaia-scanner/
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -v                 # 233 Tests, ohne Internet
+python -m pytest -v                 # 294 Tests, ohne Internet
 python -m mypy                      # Typprüfung
 python -m scanner.staubkarte        # 3D-Staubkarte einmalig erzeugen (~165 MB)
-python -m scanner.validierung --karte   # Detektoren vermessen (--goldstandard, --gruppen)
+python -m scanner.validierung --karte   # Detektoren vermessen (--goldstandard, --gruppen, --literatur)
+python -m scanner.lichtkurve <Nummer>    # Lichtkurve eines Sterns (DR4; --release dr3 für DR3-Nummern)
+python -m scanner.herkunft --pruefe     # Daten unbeschädigt? (SHA-256)
 
 cd webapp/frontend                  # Oberfläche (Node.js 22 ab 22.12, wie in CI)
 npm ci
-npm test                            # 41 Vitest-Tests
+npm test                            # 43 Vitest-Tests
 npm run build:demo                  # Online-Demo bauen (Daten vorher: python -m webapp.statisch)
 npm run dev                         # Entwicklungsserver (zusätzlich: python -m webapp)
 npm run build                       # Typprüfung + Build nach webapp/static/
@@ -518,7 +542,7 @@ Kommandozeile ohne Oberfläche: `python main.py --demo` (Probelauf) · `python m
 | „Archiv gerade nicht erreichbar“ | Verbindung abgebrochen – kein falsches Passwort; beim nächsten Zugriff wird es erneut versucht. |
 | `start.bat` meldet Fehler | Python 3.10+ mit *„Add to PATH“* installieren, `.venv` löschen, neu starten. |
 | Objektkataloge fehlen | VizieR kurz nicht erreichbar – Spiegelserver werden probiert, sonst alle 10 Minuten erneut. |
-| Ältere Kacheln ohne 2MASS | Kacheln aus der Zeit vor 2MASS zeigen „–“; neu geladene Kacheln enthalten J/H/Ks. |
+| Ältere Kacheln ohne 2MASS | „Fortsetzen“ klicken: J/H/Ks werden nachgetragen, bevor neue Kacheln kommen. |
 | „Bahn berechnen“ dauert ~25 s (Windows) | galpys C-Teil fehlt: `pip install -r requirements.txt` erneut ausführen (installiert das Paket `mkl`). Der erste Aufruf nach dem Start braucht ~9 s zum Laden des Potentials, danach < 0,1 s. |
 
 </details>
@@ -533,8 +557,10 @@ Kommandozeile ohne Oberfläche: `python main.py --demo` (Probelauf) · `python m
 - **Gebunden** heißt: mit den Messwerten verträglich. Die Massen sind grob geschätzt (±15 %), sehr weite Paare können Zufallsbegegnungen sein.
 - Gaias **Doppelstern-Lösungen** mit dunklem, schwerem Begleiter erweisen sich bei Nachbeobachtung oft als fehlerhaft – die App sagt das dazu.
 - WISE ist **unscharf** (6–12″): Infrarot-Licht von Nachbarn oder Hintergrundgalaxien kann einem Stern zugeschrieben werden – genau dafür gibt es die Prüfung.
-- Der **HR-Detektor** findet einsame Stellen im Diagramm, aber kaum Sterne, die „nur“ 2–3 mag zu dunkel sind (Injection-Recovery: 5 %); von seinen Treffern ist der größte Teil statistisch erwartbar.
+- Der **HR-Detektor** findet Sterne, die 3 mag zu dunkel sind, zu 78 %, bei 2 mag nur noch zu 30 %; ferne, rote Zwerge verpasst er fast immer.
 - Die **Staubkarte** reicht bis 260 pc; die Umrechnung in Gaia-Bänder ist auf etwa ±30 % unsicher. Die Wackel-Amplitude aus RUWE ist nur eine grobe Größenordnung.
+- **DR4:** Bei rund 3 Mio. Doppelsternen fehlen Parallaxe und Eigenbewegung in der Haupttabelle (bekannter Fehler laut ESA); sie fehlen darum auch hier. Einen Vertrauenswert wie `fidelity_v2` gibt es für DR4 noch nicht.
+- **Lichtkurven:** „Kein Einbruch gefunden“ heißt nicht, dass es keinen gab – zwischen zwei Messungen liegen oft Wochen.
 - Alle Validierungen beziehen sich auf den **bisher geladenen Teil** des Himmels.
 - Lern- und Hobbyprojekt, **nicht mit der ESA verbunden**.
 
@@ -546,6 +572,8 @@ Kommandozeile ohne Oberfläche: `python main.py --demo` (Probelauf) · `python m
 - **AllWISE:** Wright et al. 2010, AJ 140, 1868; Cutri et al. 2013. **2MASS:** Skrutskie et al. 2006, AJ 131, 1163.
 - **Entfernungen:** Bailer-Jones et al. 2021, AJ 161, 147. **TESS-TOIs:** Guerrero et al. 2021, ApJS 254, 39; NASA Exoplanet Archive.
 - **Sternhaufen:** Hunt & Reffert 2023, A&A 673, A114. **Kugelsternhaufen:** Harris 1996 (2010 edition). **Maser:** Reid et al. 2019, ApJ 885, 131. **Pulsare:** ATNF, Manchester et al. 2005, AJ 129, 1993.
+- **Gaia DR4:** Gaia Collaboration 2026 (arXiv:2612.02808) und Katalog-Validierung (arXiv:2612.02792); Parallaxen-Nullpunkt Lindegren et al. 2026 laut DR4-Dokumentation. **Lichtkurven:** Asymmetrie M nach Cody et al. 2014, AJ 147, 82.
+- **Infrarot-Vergleich:** Cotten & Song 2016, ApJS 225, 15; Ren et al. 2024 (Radioquellen neben den Hephaistos-Kandidaten); Zackrisson et al. 2026, arXiv:2607.09460 (JWST). **Entfernungs-Vorwissen:** Bailer-Jones 2015, PASP 127, 994. **Isochronen:** PARSEC, Bressan et al. 2012, MNRAS 427, 127. **Auswahlfunktion:** Cantat-Gaudin et al. 2023, A&A 669, A55. **Bewegungsanomalie:** Kervella et al. 2022, A&A 657, A7.
 - **Exoplaneten:** NASA Exoplanet Archive (Caltech/IPAC). **Objektnamen:** SIMBAD und Sesame, CDS Strasbourg.
 - **Qualität der Astrometrie:** Rybizki et al. 2022, MNRAS 510, 2597 (`fidelity_v2`).
 - **Methode Infrarot-Überschuss:** angelehnt an *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695. **Bahnmodell:** Binney & Tremaine, *Galactic Dynamics*.
@@ -573,7 +601,7 @@ Entwickelt mit KI-Unterstützung (Claude Code). Anforderungen, Prioritäten und 
 - **Graphics:** custom GLSL pipeline · GPU colour picking (8.5× faster than CPU at 226k stars, near-constant cost) · density-based auto-exposure with Khronos PBR Neutral tone mapping · camera anchors for stable time-lapse videos.
 - **Online demo:** the same UI as a static page on GitHub Pages, no installation – https://voyeger12.github.io/gaia-scanner/demo/
 - **Exploration:** cluster and moving-group search (HDBSCAN + convergent-point method; recovers the Hyades' space motion), Monte-Carlo measurement errors, radial velocities from APOGEE/GALAH.
-- **Quality:** 233 pytest + 41 Vitest tests (incl. galpy vs. astropy and Python vs. TypeScript orbit agreement < 1 cm), mypy type checking, detector sensitivity measured by injection–recovery plus expected false alarms per detector and a literature gold standard, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; bilingual UI and API (German/English).
+- **Quality:** 294 pytest + 43 Vitest tests (incl. galpy vs. astropy and Python vs. TypeScript orbit agreement < 1 cm), mypy type checking, detector sensitivity measured by injection–recovery plus expected false alarms per detector and a literature gold standard, CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; bilingual UI and API (German/English).
 - **How it was built:** developed with AI assistance (Claude Code); requirements, priorities and testing against real data were mine, large parts of the code were written by the AI.
 
 ---

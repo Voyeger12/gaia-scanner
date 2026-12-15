@@ -22,13 +22,17 @@ from . import detektoren
 COTTEN_SONG = "J/ApJS/225/15"
 Z_SPALTEN = ["z_ks_w3", "z_ks_w4", "z_w1_w3", "z_w1_w4"]
 
+# D und E hat das James-Webb-Teleskop aufgelöst (Zackrisson et al. 2026, arXiv:2607.09460): staubige Galaxien etwa 1″ neben
+# dem Stern. Ein wiedergefundener Kandidat zeigt also nur, dass der Detektor anschlägt – nicht, dass etwas Besonderes da ist.
 # Suazo et al. (2024), Tabelle 5; Entfernung (pc, Bailer-Jones), Temperatur (K) und Anteil des aufgefangenen Lichts γ
 HEPHAISTOS = [
     {"name": "A", "dr3": 3496509309189181184, "distanz_pc": 142.9, "t_k": 138, "gamma": 0.08, "radioquelle": True},
     {"name": "B", "dr3": 4843191593270342656, "distanz_pc": 211.6, "t_k": 275, "gamma": 0.06, "radioquelle": True},
     {"name": "C", "dr3": 4649396037451459712, "distanz_pc": 219.4, "t_k": 187, "gamma": 0.14, "radioquelle": False},
-    {"name": "D", "dr3": 2660349163149053824, "distanz_pc": 211.5, "t_k": 178, "gamma": 0.16, "radioquelle": False},
-    {"name": "E", "dr3": 3190232820489766656, "distanz_pc": 274.7, "t_k": 180, "gamma": 0.08, "radioquelle": False},
+    {"name": "D", "dr3": 2660349163149053824, "distanz_pc": 211.5, "t_k": 178, "gamma": 0.16, "radioquelle": False,
+     "geklaert": "Hintergrundgalaxie, z = 0,92 (JWST)"},
+    {"name": "E", "dr3": 3190232820489766656, "distanz_pc": 274.7, "t_k": 180, "gamma": 0.08, "radioquelle": False,
+     "geklaert": "Hintergrundgalaxie, z = 0,41 (JWST)"},
     {"name": "F", "dr3": 2956570141274256512, "distanz_pc": 265.0, "t_k": 137, "gamma": 0.03, "radioquelle": False},
     {"name": "G", "dr3": 2644370304260053376, "distanz_pc": 249.9, "t_k": 100, "gamma": 0.13, "radioquelle": True},
 ]

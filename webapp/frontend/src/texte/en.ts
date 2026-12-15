@@ -524,7 +524,7 @@ export const en: Record<Schluessel, string> = {
   "guete.pma": "Hipparcos–Gaia proper-motion anomaly (Kervella et al. 2022): {auch} of {geprueft} also flagged by RUWE ({q}) – an overlap, not a 100 % target: the anomaly sees wide orbits over 25 years, RUWE close ones",
   "guete.bahnen": "Gaia orbital solutions (wobble proven): {gefunden} of {geprueft} reported ({q}); {ueber} more sit above the main sequence (bright companion, deliberately not reported)",
   "guete.gruppen": "Group search vs. Hunt & Reffert (2023)",
-  "guete.gruppenZeile": "{gefunden} of {n} known clusters within 250 pc recovered. By distance:",
+  "guete.gruppenZeile": "{gefunden} of {n} known clusters recovered (within 250 pc, part of the sky fully loaded). By distance:",
 
   // Online demo (no server, GitHub Pages)
   "statisch.nurLokal": "Not available in the online demo – this needs the Python server. Run the program locally (see the README) and everything works.",

@@ -95,3 +95,31 @@ def test_text_und_ja_nein_werte_der_detektoren_gehen_nicht_verloren():
             assert (s in statisch.F4_DETEKTOR) == ist_zahl, s
             geprueft.add(s)
     assert {"hr_grund", "gaia_bahn", "ir_basis"} & geprueft and np.all([s in statisch.KODIERT for s in statisch.KEINE_ZAHL])
+
+
+def test_export_liest_nur_und_veroeffentlicht_nichts_ungeprueftes(tmp_path, monkeypatch):
+    """Anlass: Der Export setzte einen angefangenen Download fort, und eine Fehlermeldung mit dem Benutzerordner lag
+    schon im Veröffentlichungsordner, als die Prüfung abbrach."""
+    from test_galaxis import bj_kachel, konfig_mit_tmp, schicht
+
+    from scanner.katalog import Katalog
+    from webapp import statisch
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    kat = Katalog(Path(k["galaxis"]["katalog_ordner"]), k["galaxis"]["schichten"])
+    kat.speichere_kachel("nah", 0, bereite_kachel_auf(bj_kachel(30, seed=1), schicht(k, "nah"), 8178.0))
+    (kat.ordner / "download_soll_laufen.json").write_text('{"soll_laufen": true}', encoding="utf-8")
+    gestartet = []
+    monkeypatch.setattr(GalaxisDienst, "starte_download", lambda self, r: gestartet.append(r))
+    monkeypatch.setattr(GalaxisDienst, "_pflege_kataloge", lambda self: gestartet.append("pflege"))
+    monkeypatch.setattr(GalaxisDienst, "_planeten_je_stern", lambda self, q: {})
+    monkeypatch.setattr(GalaxisDienst, "planeten_im_katalog", lambda self, q: [])
+    ziel = tmp_path / "demo"
+    monkeypatch.setattr(GalaxisDienst, "objekte", lambda self: {"objekte": [], "fehler": {"Pulsare": "weg"}})
+    with pytest.raises(RuntimeError, match="Pulsare"):
+        statisch.exportiere(k, "dr3", 20, ziel)
+    monkeypatch.setattr(GalaxisDienst, "objekte", lambda self: {"objekte": [], "fehler": {}})
+    monkeypatch.setattr(statisch, "pruefe_ohne_persoenliches", lambda o: (_ for _ in ()).throw(RuntimeError("persönlich")))
+    with pytest.raises(RuntimeError, match="persönlich"):
+        statisch.exportiere(k, "dr3", 20, ziel)
+    assert not ziel.exists() and gestartet == []

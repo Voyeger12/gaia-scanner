@@ -100,6 +100,7 @@
     <div class="zelle"><b>Galaxy map</b><span>Gaia DR3 or DR4 (or a demo with identical features), centred on the Sun or Sgr A*, all loaded stars at once (load test: 4.9 M).</span></div>
     <div class="zelle"><b>More wavelengths</b><span>AllWISE W1–W4, 2MASS J/H/Ks, Bailer-Jones distances and TESS planet candidates at the position of every star.</span></div>
     <div class="zelle"><b>Four detectors</b><span>Infrared excess (Ks − W3), invisible companions (RUWE per magnitude), high-velocity stars (relative to the local standard of rest), rare stars in the HR diagram – each with its natural explanation.</span></div>
+    <div class="zelle"><b>Light curves (Gaia DR4)</b><span>Does a star get fainter now and then? Individual measurements 2014–2020, counting only what the BP and RP colour channels show as well: 20 of 20 known eclipsing systems recognised, no false dip among 60 quiet stars.</span></div>
     <div class="zelle"><b>Gravity</b><span>Exact orbit of a star over ±500 Myr (galpy, McMillan 2017), thin/thick disc or halo (Bensby 2014), bound binaries (El-Badry 2021), Gaia's own binary orbits.</span></div>
     <div class="zelle"><b>Candidate vetting</b><span>SIMBAD type, extended WISE source, ambiguous match, signal strength, bright neighbours, Gaia classification, 2MASS cross-check – plus status and notes.</span></div>
     <div class="zelle"><b>Cosmic timeline</b><span>±300,000 years in straight lines or ±1 Gyr in the orbit model; camera follows, co-rotates (video) or stays fixed.</span></div>
@@ -112,7 +113,7 @@
   <div class="raster">
     <div class="zelle"><b>Data pipeline</b><span>Asynchronous TAP/UWS jobs (astroquery) with server-side abort (<code>PHASE=ABORT</code>), pause instead of retry on HTTP 429, a single session renewal on 401.</span></div>
     <div class="zelle"><b>HEALPix via the ID</b><span>Gaia encodes the position in the <code>source_id</code>: 192 tiles are plain integer ranges <code>k·4¹⁰·2³⁵ … (k+1)·4¹⁰·2³⁵−1</code> – interruptible and resumable, without overlap.</span></div>
-    <div class="zelle"><b>Multi-catalogue crossmatch</b><span>AllWISE and 2MASS via Gaia's official crossmatches, Bailer-Jones distances, DR4 via the bridge <code>dr3_neighbourhood</code> (quality condition determined empirically: 137,397 → 266 stars within 10 pc).</span></div>
+    <div class="zelle"><b>Multi-catalogue crossmatch</b><span>AllWISE and 2MASS via Gaia's official crossmatches, Bailer-Jones distances, DR4 via the bridge <code>dr3_neighbourhood</code> (binary solutions are kept, separate limits per release).</span></div>
     <div class="zelle"><b>Parquet + DuckDB</b><span>SQL directly on the tiles, de-duplication with <code>QUALIFY row_number()</code>, schema evolution via typed NULL columns, atomic writes, deterministic SplitMix64 sampling for level of detail.</span></div>
     <div class="zelle"><b>Binary transport</b><span>Columnar, 8-byte aligned; the browser lays <code>Float32Array</code>/<code>BigInt64Array</code> directly over the buffer. 19-digit IDs lossless – with a regression test across the whole chain.</span></div>
     <div class="zelle"><b>Orbit model on the GPU</b><span>Epicycle approximation (L<sub>z</sub>, R<sub>g</sub>, κ² = 2Ω²(1 + dln v/dln R) with a slightly falling rotation curve, vertical oscillation about the tilted mid-plane) identical in Python, TypeScript and GLSL – time travel over ±1 Gyr without CPU load.</span></div>
@@ -125,7 +126,7 @@
     <div class="zelle"><b>Exposure &amp; tone mapping</b><span>Screen grid, luminous area per cell from a sample, 97 % quantile → brightness per star; Khronos PBR Neutral preserves colour in dense regions. Detector rings as a separate pass on the same GPU buffers.</span></div>
     <div class="zelle"><b>Camera anchors</b><span>For videos: the camera co-rotates with the orbit around the centre, the anchor stays still in the frame; your own camera moves are kept as an offset.</span></div>
     <div class="zelle"><b>Internationalisation</b><span>Typed dictionaries (<code>Record&lt;Key, string&gt;</code> – TypeScript reports missing strings), language per request on the server via a <code>ContextVar</code>, vetting results stored bilingually and localised on display.</span></div>
-    <div class="zelle"><b>Quality</b><span>233 pytest + 41 Vitest tests (physics invariants, Python ↔ TypeScript orbits, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
+    <div class="zelle"><b>Quality</b><span>294 pytest + 43 Vitest tests (physics invariants, Python ↔ TypeScript orbits, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
   </div>
   <p class="hinweis" style="margin-top:12px">In depth with an architecture diagram: <a href="https://github.com/Voyeger12/gaia-scanner/blob/main/README.en.md#technical-deep-dive">technical deep dive in the README</a>.</p>
 
@@ -155,7 +156,7 @@
       (<a href="https://www.cosmos.esa.int/web/gaia-users/register">register for free</a>), then “Log in” at the top right of the app.</li>
   </ol>
   <p class="einleitung" style="font-size:15px;margin-top:16px">The app runs locally on your computer and loads the data directly from the archives.
-    This page is only the project description – there is no online version, because the archive queries need a local Python server.</p>
+    The <a href="../demo/">online demo</a> shows 150,000 real stars without installation; archive queries and calculations need the local app.</p>
 
   <h2><i>05</i>Sources</h2>
   <p style="color:var(--text-2);font-size:14px">Data: ESA Gaia (DPAC), NASA WISE/AllWISE, Bailer-Jones et al. 2021, Hunt &amp; Reffert 2023, Harris (2010),

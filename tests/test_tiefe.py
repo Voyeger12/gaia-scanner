@@ -105,16 +105,17 @@ def test_fits_kopf_lesen():
 
 # ---------------------------------------------------------------- B3 Goldstandard
 def test_goldstandard_bewertung():
-    objekte = [{"name": "A", "dr3": 1, "erwartet": ["infrarot_ueberschuss"], "nicht": [], "quelle": ""},
-               {"name": "B", "dr3": 2, "erwartet": ["infrarot_ueberschuss"], "nicht": ["schnelllaeufer"], "quelle": ""},
-               {"name": "C", "dr3": 99, "erwartet": ["schnelllaeufer"], "nicht": [], "quelle": ""},
-               {"name": "D", "dr3": None, "erwartet": ["schnelllaeufer"], "nicht": [], "quelle": ""},
-               {"name": "E", "dr3": 3, "erwartet": [], "nicht": ["schnelllaeufer"], "quelle": ""}]
+    objekte = [{"name": "A", "nummer": 1, "erwartet": ["infrarot_ueberschuss"], "nicht": [], "quelle": ""},
+               {"name": "B", "nummer": 2, "erwartet": ["infrarot_ueberschuss"], "nicht": ["schnelllaeufer"], "quelle": ""},
+               {"name": "C", "nummer": 99, "erwartet": ["schnelllaeufer"], "nicht": [], "quelle": ""},
+               {"name": "D", "nummer": None, "erwartet": ["schnelllaeufer"], "nicht": [], "quelle": ""},
+               {"name": "E", "nummer": 3, "erwartet": [], "nicht": ["schnelllaeufer"], "quelle": ""},
+               {"name": "F", "nummer": 0, "erwartet": [], "nicht": ["hr_sonderlinge"], "quelle": ""}]      # aufgelöst, Kachel fehlt
     tab = goldstandard.bewerte(objekte, {1, 2, 3}, {"infrarot_ueberschuss": {1}, "schnelllaeufer": {3}})
     status = dict(zip(tab["name"] + "/" + tab["detektor"], tab["status"]))
     assert status == {"A/infrarot_ueberschuss": "gefunden", "B/infrarot_ueberschuss": "verpasst",
                       "B/schnelllaeufer": "richtig still", "C/schnelllaeufer": "nicht im Katalog",
-                      "D/schnelllaeufer": "nicht aufgelöst", "E/schnelllaeufer": "Fehlalarm"}
+                      "D/schnelllaeufer": "nicht aufgelöst", "E/schnelllaeufer": "Fehlalarm", "F/hr_sonderlinge": "nicht im Katalog"}
     z = goldstandard.zusammenfassung(tab)
     assert z["infrarot_ueberschuss"] == {"gefunden": 1, "geprueft": 2, "fehlalarme": 0, "gegenproben": 0, "nicht_im_katalog": 0}
     assert z["schnelllaeufer"]["fehlalarme"] == 1 and z["schnelllaeufer"]["gegenproben"] == 2

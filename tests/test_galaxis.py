@@ -32,9 +32,9 @@ def konfig_mit_tmp(tmp_path: Path, kachel_stufe: int | None = None) -> Path:
     text = (PROJEKT / "config.toml").read_text(encoding="utf-8")
     text = text.replace('katalog_ordner     = "daten/katalog"', f'katalog_ordner = "{(tmp_path / "katalog").as_posix()}"')
     text = text.replace('cache_ordner           = "daten/cache"', f'cache_ordner = "{(tmp_path / "cache").as_posix()}"')
-    text = text.replace('releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }',
-                        f'releases = {{ dr3 = "{(PROJEKT / "config.toml").as_posix()}", '
-                        f'dr4 = "{(PROJEKT / "config_dr4.toml").as_posix()}" }}')
+    text = text.replace('releases               = { dr4 = "config.toml", dr3 = "config_dr3.toml" }',
+                        f'releases = {{ dr4 = "{(PROJEKT / "config.toml").as_posix()}", '
+                        f'dr3 = "{(PROJEKT / "config_dr3.toml").as_posix()}" }}')
     # Tests laufen ohne Internet: kein Laden der Spektroskopie-Kataloge beim Start
     text = text.replace("aktiv              = true", "aktiv              = false")
     if kachel_stufe is not None:
@@ -213,41 +213,88 @@ def warte(bedingung, max_s=60):
     raise TimeoutError
 
 
-def test_download_pausiert_bei_429_und_setzt_fort(tmp_path, monkeypatch):
+class SimuliertesArchiv:
+    """Archiv für beide Ladewege. DR3: EINE Abfrage je Kachel. DR4: viele kleine Schritte (scanner/kachel_dr4.py) – die
+    Gaia-Werte ohne Infrarot, WISE/2MASS kommen aus dem zweiten Archiv (IRSA), dazu Brücke und leere Doppelstern-Tabellen.
+    neue_kachel(nr): Rohdaten der nr-ten abgefragten Kachel (1, 2, …) oder eine Ausnahme."""
+    IR_WISE = ["w1mpro", "w2mpro", "w3mpro", "w4mpro", "ph_qual", "cc_flags"]
+    IR_TMASS = ["j_m", "h_m", "ks_m", "tmass_ph_qual"]
+
+    def __init__(self, neue_kachel):
+        self.neue_kachel, self.kacheln, self.ir_anfragen, self.sterne = neue_kachel, 0, 0, None
+
+    def einbauen(self, monkeypatch):
+        monkeypatch.setattr(archiv, "lade_kachel", self.lade_kachel)
+        monkeypatch.setattr(archiv, "frage_irsa", self.frage_irsa)
+        return self
+
+    def lade_kachel(self, adql, **kw):
+        if "nss_masses" in adql:
+            return pd.DataFrame({s: pd.Series(dtype=t) for s, t in {"source_id": "int64", "m1": float, "m2": float, "m2_lo": float}.items()})
+        if "g.parallax IS NULL" in adql:                                  # Doppelsterne ohne Parallaxe: hier keine
+            return pd.DataFrame({"source_id": pd.Series(dtype="int64"), "nss_signifikanz": pd.Series(dtype=float)})
+        if "FROM gaiadr4.nss_" in adql:
+            return pd.DataFrame({"source_id": pd.Series(dtype="int64"), "nss_typ": pd.Series(dtype=object), "nss_signifikanz": pd.Series(dtype=float),
+                                 "acceleration_ra": pd.Series(dtype=float), "acceleration_dec": pd.Series(dtype=float)})
+        if "SELECT n.source_id, n.dr3_source_id" in adql:
+            return pd.DataFrame({"source_id": self.sterne["source_id"], "dr3_source_id": self.sterne["source_id"] + 1, "dr3_abstand": 0.1})
+        self.kacheln += 1
+        df = self.neue_kachel(self.kacheln)
+        if "FROM gaiadr4.gaia_source AS g\nWHERE" not in adql:            # alter Weg: alles in einer Antwort
+            return df
+        self.sterne = df.reset_index(drop=True)
+        return self.sterne.drop(columns=[*self.IR_WISE, *self.IR_TMASS], errors="ignore")
+
+    def frage_irsa(self, adql, hochladen, **kw):
+        from scanner.infrarot_abgleich import TMASS_SPALTEN, WISE_SPALTEN
+        self.ir_anfragen += 1
+        namen = WISE_SPALTEN if "allwise" in adql else TMASS_SPALTEN
+        s = self.sterne.iloc[hochladen["nr"].to_numpy()].reset_index(drop=True)
+        return pd.DataFrame({"nr": hochladen["nr"], "designation": [f"Q{i}" for i in hochladen["nr"]], "ra": hochladen["ra_g"],
+                             "dec": hochladen["dec_g"], "jdate": 2451361.75,          # 1999,5 = Suchepoche
+                             **{fern: s[unser] if unser in s else np.nan for fern, unser in namen.items()}})
+
+
+BEIDE_WEGE = pytest.mark.parametrize("release", ["dr4", "dr3"])
+
+
+@BEIDE_WEGE
+def test_download_pausiert_bei_429_und_setzt_fort(tmp_path, monkeypatch, release):
     from webapp.galaxis import GalaxisDienst
     k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))   # 12 Kacheln je Schicht
     k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]          # nur "nah"
-    aufrufe = {"n": 0}
 
-    def ersatz_archiv(adql, **kw):
-        aufrufe["n"] += 1
-        if aufrufe["n"] == 6 and not aufrufe.get("schon_ueberlastet"):
-            aufrufe["schon_ueberlastet"] = True
+    def kachel(nr):
+        if nr == 6:
             raise archiv.ArchivUeberlastet("Archiv überlastet (Test)")
-        df = bj_kachel(20, seed=aufrufe["n"])
-        df["source_id"] += aufrufe["n"] * 10**9                        # verschiedene IDs je Kachel
+        df = bj_kachel(20, seed=nr)
+        df["source_id"] += nr * 10**9                                  # verschiedene IDs je Kachel
         return df
 
-    monkeypatch.setattr(archiv, "lade_kachel", ersatz_archiv)
+    simuliert = SimuliertesArchiv(kachel).einbauen(monkeypatch)
     g = GalaxisDienst(k)
-    g.starte_download()
-    d = g.downloads["dr3"]
+    g.starte_download(release)
+    d = g.downloads[release]
     warte(lambda: d.status not in ("laeuft", "wartet"))
     assert d.status == "pausiert" and "überlastet" in d.meldung["de"]
-    assert len(g.kataloge["dr3"].vorhandene_kacheln("nah")) == 5       # 5 geschafft, dann Pause
+    assert len(g.kataloge[release].vorhandene_kacheln("nah")) == 5       # 5 geschafft, dann Pause
     # Auch beim Pausieren werden die geladenen Sterne schon ausgewertet (Highlighting!)
-    zwischen = g.kataloge["dr3"].auswertung()
+    zwischen = g.kataloge[release].auswertung()
     assert zwischen is not None and zwischen["vollstaendig"] is False and zwischen["sterne"] > 0
-    assert g.status()["kataloge"]["dr3"]["auswertung"]["vollstaendig"] is False
+    assert g.kataloge[release].statistik()["auswertung"]["vollstaendig"] is False
 
-    g.starte_download()                                                # später fortsetzen
+    g.starte_download(release)                                                # später fortsetzen
     warte(lambda: d.status not in ("laeuft", "wartet"))
     assert d.status == "fertig"
-    assert len(g.kataloge["dr3"].vorhandene_kacheln("nah")) == 12
-    assert g.kataloge["dr3"].auswertung()["vollstaendig"] is True       # Endauswertung
-    assert g.ist_vollstaendig("dr3") and not g.ist_vollstaendig("dr4")
-    assert g.kataloge["dr4"].vorhandene_kacheln("nah") == set()       # DR4 bleibt unberührt
-    assert aufrufe["n"] == 6 + 7                                       # keine Kachel doppelt geladen
+    assert len(g.kataloge[release].vorhandene_kacheln("nah")) == 12
+    assert g.kataloge[release].auswertung()["vollstaendig"] is True       # Endauswertung
+    anderes = "dr3" if release == "dr4" else "dr4"
+    assert g.ist_vollstaendig(release) and not g.ist_vollstaendig(anderes)
+    assert g.kataloge[anderes].vorhandene_kacheln("nah") == set()      # das andere Release bleibt unberührt
+    sterne = g.kataloge[release]._df("SELECT * FROM sterne")
+    assert sterne["w3mpro"].notna().any() and sterne["ks_m"].notna().any()      # Infrarot kam in beiden Wegen an
+    assert (simuliert.ir_anfragen > 0) == (release == "dr4")
+    assert simuliert.kacheln == 6 + 7                                       # keine Kachel doppelt geladen
 
 
 # ---------------------------------------------------------------- API mit Demo-Galaxis
@@ -334,21 +381,22 @@ def test_namen_normierung():
 
 # ---------------------------------------------------------------- DR4 in der Galaxis
 @pytest.fixture(scope="module")
-def konfig_dr4():
-    return lade_konfiguration(PROJEKT / "config_dr4.toml")
+def konfig_dr3():
+    """Alte DR3-Kacheln: config_dr3.toml nennt nur die Abweichungen von config.toml."""
+    return lade_konfiguration(PROJEKT / "config_dr3.toml")
 
 
-def test_dr4_kachel_abfrage_ueber_bruecke(konfig, konfig_dr4):
+def test_dr4_kachel_abfrage_ueber_bruecke(konfig, konfig_dr3):
     g = konfig["galaxis"]
-    nah = archiv.baue_kachel_abfrage(schicht(konfig, "nah"), konfig_dr4["abfrage"], g, 1, 2)
+    nah = archiv.baue_kachel_abfrage(schicht(konfig, "nah"), konfig["abfrage"], g, 1, 2)
     assert "FROM gaiadr4.gaia_source AS g" in nah
     assert "LEFT OUTER JOIN gaiadr4.dr3_neighbourhood AS n" in nah and "n.probable_match = 'True'" in nah
     assert "ON n.dr3_source_id = x.source_id" in nah                  # WISE über den DR3-Partner
     assert "unreliable_astrometry = 'False'" in nah                    # Qualitätsbedingung
-    fern = archiv.baue_kachel_abfrage(schicht(konfig, "fern"), konfig_dr4["abfrage"], g, 1, 2)
+    fern = archiv.baue_kachel_abfrage(schicht(konfig, "fern"), konfig["abfrage"], g, 1, 2)
     assert "\nJOIN gaiadr4.dr3_neighbourhood AS n" in fern               # ohne Partner keine Entfernung
     assert "ON n.dr3_source_id = d.source_id" in fern
-    dr3 = archiv.baue_kachel_abfrage(schicht(konfig, "nah"), konfig["abfrage"], g, 1, 2)
+    dr3 = archiv.baue_kachel_abfrage(schicht(konfig, "nah"), konfig_dr3["abfrage"], g, 1, 2)
     assert "dr3_neighbourhood" not in dr3 and "ON g.source_id = x.source_id" in dr3
 
 
@@ -388,9 +436,32 @@ def test_dr4_planeten_ueber_dr3_nummer(tmp_path, konfig):
     assert g.suche("dr4", str(wirt_dr3))["source_id"] == str(wirt_dr4)  # Suche mit DR3-Nummer findet DR4-Stern
 
 
-def test_status_kennt_beide_releases(api):
+def test_stern_ohne_dr3_partner_bekommt_keine_falsche_nummer(tmp_path):
+    """Anlass (15.12.2026): Rund 5 % der DR4-Sterne haben keinen DR3-Partner. Sie bekamen ihre eigene DR4-Nummer als
+    DR3-Nummer – und damit in SIMBAD womöglich einen fremden Stern."""
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    roh = bj_kachel(3)
+    ids = [4667368899326729856, 4667368899326729857, 4667368899326729858]       # 19 Stellen: Rundung fiele auf
+    roh["source_id"] = ids
+    roh["dr3_source_id"] = pd.array([ids[0] + 10, pd.NA, ids[2]], dtype="Int64")
+    roh["dr3_abstand"] = 0.1
+    g.kataloge["dr4"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0))
+    g._planeten = pd.DataFrame(columns=archiv.PLANETEN_SPALTEN + ["dr3_source_id"])
+    mit, ohne = (g.stern_json("dr4", i) for i in ids[:2])
+    assert mit["werte"]["dr3_source_id"] == str(ids[0] + 10) and "SIMBAD" in mit["links"]
+    assert ohne["werte"]["dr3_source_id"] is None and "SIMBAD" not in ohne["links"]
+    kat = g.kataloge["dr4"]
+    assert kat.zuordnung_dr3([ids[0] + 10, ids[1], 0]) == {ids[0] + 10: ids[0]}
+    csv = pd.read_csv(io.StringIO(kat.export_csv({}, 10)), dtype=str).set_index("source_id")["dr3_source_id"]
+    assert csv[str(ids[0])] == str(ids[0] + 10) and pd.isna(csv[str(ids[1])])
+
+
+def test_status_zeigt_nur_dr4_und_demo(api):
     s = api.get("/api/galaxis/status").json()
-    assert set(s["downloads"]) == {"dr3", "dr4"} and set(s["kataloge"]) == {"dr3", "dr4", "demo"}
+    assert set(s["downloads"]) == {"dr4"} and set(s["kataloge"]) == {"dr4", "demo"} == set(s["spektren"]["kataloge"])
+    assert "DR3" not in json.dumps(s["downloads"]) + json.dumps(s["kataloge"])
     assert s["downloads"]["dr4"]["tabelle"] == "gaiadr4.gaia_source"
     assert api.post("/api/galaxis/download", json={"aktion": "start", "release": "dr9"}).status_code == 422
 
@@ -413,7 +484,8 @@ def test_alte_kacheln_ohne_dr3_spalte(tmp_path, konfig):
 
 
 
-def test_anhalten_mitten_in_einer_kachel(tmp_path, monkeypatch):
+@BEIDE_WEGE
+def test_anhalten_mitten_in_einer_kachel(tmp_path, monkeypatch, release):
     """Der Anhalten-Knopf muss auch während einer langen Kachel sofort wirken."""
     from webapp.galaxis import GalaxisDienst
     k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
@@ -430,22 +502,23 @@ def test_anhalten_mitten_in_einer_kachel(tmp_path, monkeypatch):
 
     monkeypatch.setattr(archiv, "lade_kachel", lange_kachel)
     g = GalaxisDienst(k)
-    g.starte_download("dr3")
+    g.starte_download(release)
     warte(lambda: gestartet["ja"])
-    g.stoppe_download("dr3")
-    assert g.status()["downloads"]["dr3"]["stopp_angefordert"] is True    # sofort sichtbar
+    g.stoppe_download(release)
+    assert g._download_status(release)["stopp_angefordert"] is True    # sofort sichtbar
     weiter.set()
-    warte(lambda: g.downloads["dr3"].status == "angehalten", max_s=3)
-    assert g.kataloge["dr3"].vorhandene_kacheln("nah") == set()           # halbe Kachel nicht gespeichert
-    assert g.status()["downloads"]["dr3"]["stopp_angefordert"] is False
+    warte(lambda: g.downloads[release].status == "angehalten", max_s=3)
+    assert g.kataloge[release].vorhandene_kacheln("nah") == set()           # halbe Kachel nicht gespeichert
+    assert g._download_status(release)["stopp_angefordert"] is False
     # Fortsetzen nach dem Anhalten funktioniert
-    monkeypatch.setattr(archiv, "lade_kachel", lambda adql, **kw: bj_kachel(5))
-    g.starte_download("dr3")
-    warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"), max_s=30)
-    assert g.downloads["dr3"].status == "fertig"
+    SimuliertesArchiv(lambda nr: bj_kachel(5)).einbauen(monkeypatch)
+    g.starte_download(release)
+    warte(lambda: g.downloads[release].status not in ("laeuft", "wartet"), max_s=30)
+    assert g.downloads[release].status == "fertig"
 
 
-def test_auswertung_alle_n_kacheln_waehrend_des_downloads(tmp_path, monkeypatch):
+@BEIDE_WEGE
+def test_auswertung_alle_n_kacheln_waehrend_des_downloads(tmp_path, monkeypatch, release):
     """Echte Sterne sollen schon während des Downloads markiert werden – nicht erst am Ende."""
     from webapp.galaxis import GalaxisDienst
     k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
@@ -456,23 +529,22 @@ def test_auswertung_alle_n_kacheln_waehrend_des_downloads(tmp_path, monkeypatch)
     original = g.werte_detektoren_aus
     monkeypatch.setattr(g, "werte_detektoren_aus",
                         lambda q, vollstaendig=True: (aufrufe.append(vollstaendig), original(q, vollstaendig))[1])
-    zaehler = {"n": 0}
 
-    def kachel(adql, **kw):
-        zaehler["n"] += 1
-        df = bj_kachel(20, seed=zaehler["n"])
-        df["source_id"] += zaehler["n"] * 10**9
+    def kachel(nr):
+        df = bj_kachel(20, seed=nr)
+        df["source_id"] += nr * 10**9
         return df
 
-    monkeypatch.setattr(archiv, "lade_kachel", kachel)
-    g.starte_download("dr3")
-    warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"))
-    assert g.downloads["dr3"].status == "fertig"
+    SimuliertesArchiv(kachel).einbauen(monkeypatch)
+    g.starte_download(release)
+    warte(lambda: g.downloads[release].status not in ("laeuft", "wartet"))
+    assert g.downloads[release].status == "fertig"
     # 12 Kacheln, alle 4 ein Zwischenstand (nach 4, 8, 12) + Endauswertung
     assert aufrufe == [False, False, False, True]
 
 
-def test_auswertung_fehler_stoppt_download_nicht(tmp_path, monkeypatch):
+@BEIDE_WEGE
+def test_auswertung_fehler_stoppt_download_nicht(tmp_path, monkeypatch, release):
     from webapp.galaxis import GalaxisDienst
     k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
     k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]
@@ -483,19 +555,20 @@ def test_auswertung_fehler_stoppt_download_nicht(tmp_path, monkeypatch):
         raise RuntimeError("Detektor kaputt (Test)")
 
     monkeypatch.setattr(g, "_werte_aus", kaputt)
-    monkeypatch.setattr(archiv, "lade_kachel", lambda adql, **kw: bj_kachel(5))
-    g.starte_download("dr3")
-    warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"))
-    assert g.downloads["dr3"].status == "fertig"
+    SimuliertesArchiv(lambda nr: bj_kachel(5)).einbauen(monkeypatch)
+    g.starte_download(release)
+    warte(lambda: g.downloads[release].status not in ("laeuft", "wartet"))
+    assert g.downloads[release].status == "fertig"
 
 
 def test_api_auswerten(tmp_path):
     from fastapi.testclient import TestClient
     from webapp.server import erstelle_app
     client = TestClient(erstelle_app(str(konfig_mit_tmp(tmp_path))))
-    assert client.post("/api/galaxis/auswerten?quelle=dr3").status_code == 409   # leer
+    for quelle in ("dr4", "dr3", "demo"):
+        assert client.post(f"/api/galaxis/auswerten?quelle={quelle}").status_code == 409, quelle     # leer
     assert client.post("/api/galaxis/auswerten?quelle=quatsch").status_code == 422
-    assert client.get("/api/galaxis/status").json()["kataloge"]["dr3"]["auswertung"] is None
+    assert client.get("/api/galaxis/status").json()["kataloge"]["dr4"]["auswertung"] is None
 
 
 # ---------------------------------------------------------------- Gleiches Verhalten: Demo wie echt
@@ -526,8 +599,26 @@ def test_demo_galaxis_hat_tess_und_2mass_wie_echte_daten(api):
     assert t0["abstand_bogensek"] < 0.05                               # Eigenbewegung korrekt berücksichtigt
     assert gefunden["werte"]["ks_m"] is not None                       # 2MASS auch in der Demo
     w = gefunden["werte"]
-    ra0, dec0 = physik.position_zur_epoche(w["ra"], w["dec"], w["pmra"], w["pmdec"], -16.0)
+    ra0, dec0 = physik.position_zur_epoche(w["ra"], w["dec"], w["pmra"], w["pmdec"],
+                                          api.app.state.galaxis.konfig["tess"]["epoche"] - api.app.state.galaxis.abfrage["dr4"]["referenzepoche"])
     assert physik.winkelabstand_bogensek(ra0, dec0, toi["ra"], toi["dec"]).min() < 0.05
+
+
+def test_demo_toi_aus_anderer_epoche_wird_neu_erzeugt(tmp_path):
+    """Die Demo rechnet seit der Umstellung mit der DR4-Epoche (2017,5). Eine ältere toi_demo.csv (2016) passte nicht mehr zu
+    den Sternen: Schnelle Sterne verloren ihren TESS-Kandidaten."""
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    g.kataloge["demo"].speichere_kachel("nah", 0, bereite_kachel_auf(erzeuge_demo_daten(40, seed=5), schicht(k, "nah"), 8178.0))
+    frisch = g._demo_toi()
+    datei = g.kataloge["demo"].ordner / "toi_demo.csv"
+    frisch.drop(columns="gaia_epoche").assign(ra=1.0).to_csv(datei, index=False)            # wie von der alten Version geschrieben
+    g._demo_toi_tabelle = None
+    assert np.allclose(g._demo_toi()["ra"], frisch["ra"]) and (pd.read_csv(datei)["gaia_epoche"] == 2017.5).all()
+    vorher = datei.stat().st_mtime_ns
+    g._demo_toi_tabelle = None
+    assert np.allclose(g._demo_toi()["ra"], frisch["ra"]) and datei.stat().st_mtime_ns == vorher      # passende Datei bleibt
 
 
 def test_alte_kacheln_ohne_2mass_spalten(tmp_path, konfig):
@@ -579,19 +670,20 @@ def test_verteilte_reihenfolge_deckt_den_himmel_frueh_ab():
         kacheln.lade_reihenfolge(2, "zufall")
 
 
-def test_download_laedt_verteilt_und_ueberspringt_vorhandene(tmp_path, monkeypatch):
+@BEIDE_WEGE
+def test_download_laedt_verteilt_und_ueberspringt_vorhandene(tmp_path, monkeypatch, release):
     from webapp.galaxis import GalaxisDienst
     k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=1))      # 48 Kacheln
     k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]
     g = GalaxisDienst(k)
-    g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(bj_kachel(3), k["galaxis"]["schichten"][0], 8178.0))
+    g.kataloge[release].speichere_kachel("nah", 0, bereite_kachel_auf(bj_kachel(3), k["galaxis"]["schichten"][0], 8178.0))
     geladen = []
-    original = g.kataloge["dr3"].speichere_kachel
-    monkeypatch.setattr(g.kataloge["dr3"], "speichere_kachel", lambda s, nr, df: (geladen.append(nr), original(s, nr, df))[1])
-    monkeypatch.setattr(archiv, "lade_kachel", lambda adql, **kw: bj_kachel(3))
-    g.starte_download("dr3")
-    warte(lambda: g.downloads["dr3"].status not in ("laeuft", "wartet"), max_s=120)
-    assert g.downloads["dr3"].status == "fertig"
+    original = g.kataloge[release].speichere_kachel
+    monkeypatch.setattr(g.kataloge[release], "speichere_kachel", lambda s, nr, df: (geladen.append(nr), original(s, nr, df))[1])
+    SimuliertesArchiv(lambda nr: bj_kachel(3)).einbauen(monkeypatch)
+    g.starte_download(release)
+    warte(lambda: g.downloads[release].status not in ("laeuft", "wartet"), max_s=120)
+    assert g.downloads[release].status == "fertig"
     assert geladen == [n for n in kacheln.lade_reihenfolge(1) if n != 0]   # Kachel 0 war schon da
 
 
@@ -668,12 +760,12 @@ def test_standard_wertet_nach_jeder_kachel_aus(konfig):
 
 
 # ---------------------------------------------------------------- Qualitätsfilter (Vertrauenswert)
-def test_abfragen_mit_vertrauenswert(konfig, konfig_dr4):
+def test_abfragen_mit_vertrauenswert(konfig, konfig_dr3):
     nah = schicht(konfig, "nah")
-    adql = archiv.baue_kachel_abfrage(nah, konfig["abfrage"], konfig["galaxis"], 0, 10)
+    adql = archiv.baue_kachel_abfrage(nah, konfig_dr3["abfrage"], konfig["galaxis"], 0, 10)
     assert "external.gaiaedr3_spurious AS q ON g.source_id = q.source_id" in adql and "q.fidelity_v2 AS fidelity" in adql
-    assert "spurious" not in archiv.baue_kachel_abfrage(nah, konfig_dr4["abfrage"], konfig["galaxis"], 0, 10)
-    nur = archiv.baue_fidelity_abfrage(nah, konfig["abfrage"], 5, 9)
+    assert "spurious" not in archiv.baue_kachel_abfrage(nah, konfig["abfrage"], konfig["galaxis"], 0, 10)
+    nur = archiv.baue_fidelity_abfrage(nah, konfig_dr3["abfrage"], 5, 9)
     assert "BETWEEN 5 AND 9" in nur and nah["bedingung"] in nur and "allwise" not in nur
 
 
@@ -846,6 +938,9 @@ def test_alte_kacheln_werden_beim_start_umgerechnet(tmp_path):
     spalten_dr4 = [n[1] for n in g._nachtraege("dr4")]
     assert ["a_g", "e_bp_rp"] in spalten_dr3 and ["a_g", "e_bp_rp"] not in spalten_dr4      # Staub (GSP-Phot) nur für DR3
     assert any("pmra_error" in s for s in spalten_dr3) and spalten_dr4 == []   # DR4: unvollständige Kacheln werden ganz ersetzt
+    from scanner import kachel_dr4
+    in_dr4 = {archiv.spalten_name(s) for s in kachel_dr4.gaia_spalten(g.abfrage["dr4"])}
+    assert {"pmra_error", "pmdec_error", "radial_velocity_error", archiv.NEUESTE_FEHLER_SPALTE, "tentative_parallax_bias"} <= in_dr4      # gleich mitgeladen
     messfehler = next(s for s in spalten_dr3 if "pmra_error" in s)
     assert messfehler[0] == archiv.NEUESTE_FEHLER_SPALTE and len(set(messfehler)) == len(messfehler)
     assert {"w3mpro_error", "phot_bp_rp_excess_factor", "wise_mates", "nu_eff_used_in_astrometry"} <= set(messfehler)
@@ -853,7 +948,7 @@ def test_alte_kacheln_werden_beim_start_umgerechnet(tmp_path):
     assert set(messfehler) <= set(KATALOG_SPALTEN)                     # jede nachgetragene Spalte ist bekannt
 
 
-def test_staub_wird_herausgerechnet(konfig):
+def test_staub_wird_herausgerechnet(konfig, konfig_dr3):
     roh = erzeuge_demo_daten(40, seed=3)
     roh["a_g"], roh["e_bp_rp"] = 0.3, 0.15
     roh.loc[roh.index[:5], ["a_g", "e_bp_rp"]] = np.nan              # ohne Wert -> unverändert
@@ -865,8 +960,8 @@ def test_staub_wird_herausgerechnet(konfig):
     aus = detektoren.bereite_vor(roh, dict(hr, staub_korrektur=False))
     assert np.allclose(aus["abs_g0"], aus["abs_g"])
     nah = schicht(konfig, "nah")
-    assert "g.ag_gspphot AS a_g" in archiv.baue_kachel_abfrage(nah, konfig["abfrage"], konfig["galaxis"], 0, 1)
-    nur = archiv.baue_staub_abfrage(nah, konfig["abfrage"], 5, 9)
+    assert "g.ag_gspphot AS a_g" in archiv.baue_kachel_abfrage(nah, konfig_dr3["abfrage"], konfig["galaxis"], 0, 1)
+    nur = archiv.baue_staub_abfrage(nah, konfig_dr3["abfrage"], 5, 9)
     assert "ebpminrp_gspphot AS e_bp_rp" in nur and "BETWEEN 5 AND 9" in nur and "allwise" not in nur
 
 

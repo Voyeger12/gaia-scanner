@@ -142,7 +142,7 @@ export interface Auswertung {
   ohne_vertrauenswert?: number;    // Sterne, deren Qualitätswert noch fehlt
   treffer: Record<string, number>;
   /** je Detektor: wie viele Treffer schon durch Zufall/Messfehler zu erwarten sind */
-  fehlalarme?: Record<string, { erwartet: number | null; bewertet?: number; methode: string }>;
+  fehlalarme?: Record<string, { erwartet: number | null; bewertet?: number; methode: string; hintergrund_erwartet?: number; hintergrund_ebene?: number; hintergrund_fehler?: number }>;
   /** Detektoren, die mit einem Fehler abgebrochen sind (Name -> Fehlermeldung) */
   fehlgeschlagen?: Record<string, string>;
 }
@@ -256,7 +256,7 @@ export interface Validierung {
   };
   goldstandard?: {
     zusammenfassung: Record<string, { gefunden: number; geprueft: number; fehlalarme: number; gegenproben: number }>;
-    bahnloesungen?: { geprueft: number; gefunden: number; quote: number | null; ueber_hauptreihe: number };
+    bahnloesungen?: { geprueft: number; gefunden: number; quote: number | null; ueber_hauptreihe: number; unabhaengig?: boolean };
     hipparcos_gaia?: { bedeutsam_im_katalog: number; ueber_hauptreihe: number; geprueft: number; auch_ruwe: number; quote: number | null } | null;
   };
   gruppensuche?: { haufen: number; gefunden?: number; nach_entfernung_pc?: Record<string, { anzahl: number; quote: number }> };

@@ -88,7 +88,7 @@ class DownloadMixin:
             self.starte_download(r)
         return fortgesetzt
 
-    def starte_download(self, release: str = "dr3") -> None:
+    def starte_download(self, release: str = "dr4") -> None:
         release = self._quelle(release)
         if release not in self.downloads:
             raise ValueError(sprache.text(_z(f"Unbekanntes Release '{release}'.", f"Unknown release '{release}'.")))
@@ -105,7 +105,7 @@ class DownloadMixin:
         # Sprache der Anfrage mitgeben (z. B. für Archiv-Fehlermeldungen im Hintergrund-Thread)
         self._arbeiter.submit(contextvars.copy_context().run, self._lade_kacheln, release)
 
-    def stoppe_download(self, release: str = "dr3") -> None:
+    def stoppe_download(self, release: str = "dr4") -> None:
         d = self.downloads[self._quelle(release)]
         if d.status not in ("laeuft", "wartet"):
             return
@@ -115,7 +115,7 @@ class DownloadMixin:
         # weniger Sekunden ab (archiv.lade_kachel fragt regelmäßig nach)
         d.meldung = _z("Wird angehalten – breche den laufenden Archiv-Auftrag ab …", "Stopping – aborting the running archive job …")
 
-    def _lade_kacheln(self, release: str = "dr3") -> None:
+    def _lade_kacheln(self, release: str = "dr4") -> None:
         d = self.downloads[release]
         d.status, d.gestartet = "laeuft", time.time()
         self._neu_seit_auswertung = 0

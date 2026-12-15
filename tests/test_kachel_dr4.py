@@ -12,7 +12,7 @@ from scanner.konfiguration import lade_konfiguration
 
 PROJEKT = Path(__file__).resolve().parent.parent
 K = lade_konfiguration(PROJEKT / "config.toml")
-DR4 = lade_konfiguration(PROJEKT / "config_dr4.toml")["abfrage"]
+DR4 = lade_konfiguration(PROJEKT / "config.toml")["abfrage"]
 NAH = next(s for s in K["galaxis"]["schichten"] if s.get("mit_wise"))
 BASIS = 5404333000000000000                     # 19 Stellen: Rundung über Kommazahlen würde auffallen
 

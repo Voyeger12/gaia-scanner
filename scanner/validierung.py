@@ -15,7 +15,7 @@ Eingebaut wird nur in Sterne, die der Detektor vorher NICHT gemeldet hat, und nu
 0,2 %), damit die Vergleichsstatistik der Detektoren praktisch unverändert bleibt.
 Reine Rechnung, kein Netzwerk.
 
-Aufruf: python -m scanner.validierung [--sterne 300000] [--anzahl 500]   (liest den lokalen DR3-Katalog)
+Aufruf: python -m scanner.validierung [--sterne 300000] [--anzahl 500]   (liest den lokalen DR4-Katalog)
 """
 
 from __future__ import annotations
@@ -158,11 +158,12 @@ def schwelle_50(stufen: list[dict]) -> float | None:
 
 
 def _treffer_aus_flags(kat) -> tuple[set[int], dict[str, set[int]]]:
-    """Alle Nummern im Katalog und je Detektor die gemeldeten (aus der letzten Auswertung, flags.parquet)."""
-    ids = set(kat._df("SELECT dr3_source_id FROM sterne")["dr3_source_id"].astype("int64"))
-    flags = kat._df("SELECT dr3_source_id, flags FROM sterne WHERE flags > 0")
+    """Alle Nummern im Katalog und je Detektor die gemeldeten (aus der letzten Auswertung, flags.parquet). Es zählt die
+    eigene Nummer des Katalogs (DR4), nicht die alte: Rund 5 % der Sterne haben keine alte Nummer und fielen sonst heraus."""
+    ids = set(kat._df("SELECT source_id FROM sterne")["source_id"].astype("int64"))
+    flags = kat._df("SELECT source_id, flags FROM sterne WHERE flags > 0")
     bits = {"infrarot_ueberschuss": 1, "unsichtbare_begleiter": 2, "schnelllaeufer": 4, "hr_sonderlinge": 8}
-    return ids, {n: set(flags.loc[(flags["flags"] & b) > 0, "dr3_source_id"].astype("int64")) for n, b in bits.items()}
+    return ids, {n: set(flags.loc[(flags["flags"] & b) > 0, "source_id"].astype("int64")) for n, b in bits.items()}
 
 
 def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
@@ -179,20 +180,30 @@ def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
             except Exception as fehler:                     # noqa: BLE001 – ein Name darf ausfallen
                 print(f"   SIMBAD: {o['name']}: {fehler}")
                 namen[o["name"]] = None
-        o["dr3"] = namen[o["name"]]
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(namen, indent=2, ensure_ascii=False), encoding="utf-8")
+    # SIMBAD nennt die alte Nummer -> Nummer desselben Sterns im Katalog. Nicht geladen: 0 (gibt es als Nummer nicht)
+    im_katalog = kat.zuordnung_dr3([int(v) for v in namen.values() if v is not None])
+    for o in objekte:
+        alt = namen[o["name"]]
+        o["nummer"] = None if alt is None else im_katalog.get(int(alt), 0)
     ids, treffer = _treffer_aus_flags(kat)
     tabelle = goldstandard.bewerte(objekte, ids, treffer)
     # Gegenprobe RUWE: Gaias astrometrische Bahnlösungen in der Sonnenumgebung
-    nss = archiv.lade_nss_bahnen(konfig["abfrage"], 1000.0 / 250.0)
     roh = kat.daten_fuer_detektoren()
+    if konfig["abfrage"].get("nss_dr4"):        # DR4: Die Lösungen stehen schon im Katalog (Kacheln ohne die Spalte zählen nicht)
+        nss_ids = roh.loc[roh["nss_typ"].isin(archiv.ASTROMETRISCHE_BAHNTYPEN), "source_id"]
+    else:
+        nss_ids = archiv.lade_nss_bahnen(konfig["abfrage"], 1000.0 / 250.0)["source_id"]
     d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)))
     h = physik.hoehe_ueber_hauptreihe(d["bp_rp0"], d["abs_g0"], d["ist_weisser_zwerg"])
-    hoehe = dict(zip(d["dr3_source_id"].astype("int64"), h))
-    bahn = goldstandard.bahn_gegenprobe(pd.to_numeric(nss["source_id"]).astype("int64"), ids,
+    hoehe = dict(zip(d["source_id"].astype("int64"), h))
+    bahn = goldstandard.bahn_gegenprobe(pd.to_numeric(nss_ids).astype("int64"), ids,
                                         treffer["unsichtbare_begleiter"], hoehe,
                                         float(konfig["ruwe"].get("heller_begleiter_mag") or 0))
+    # In DR4 meldet der Detektor Gaias Doppelstern-Lösungen selbst (astrometry_origin). Dann ist das keine unabhängige
+    # Gegenprobe mehr, sondern prüft nur, dass unterwegs keine verloren geht.
+    bahn["unabhaengig"] = "astrometry_origin" not in d.columns or not d["astrometry_origin"].notna().any()
     # Zweite, unabhängige Gegenprobe: Hipparcos–Gaia-Eigenbewegungsanomalie (Kervella et al. 2022), falls geladen
     pma_ergebnis = None
     pma_datei = Path(konfig["galaxis"]["katalog_ordner"]).parent / "spektren" / "pma_kervella2022.parquet"
@@ -200,7 +211,11 @@ def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
         from . import pma
         grenze = float(konfig["ruwe"].get("heller_begleiter_mag") or 0)
         ueber = {i for i, wert in hoehe.items() if np.isfinite(wert) and wert < -grenze}
-        pma_ergebnis = pma.gegenprobe(pd.read_parquet(pma_datei), ids, treffer["unsichtbare_begleiter"], ueber)
+        tabelle_pma = pd.read_parquet(pma_datei)                                    # nennt alte Nummern -> Katalognummern
+        neu = kat.zuordnung_dr3([int(i) for i in tabelle_pma["source_id"]])
+        tabelle_pma = tabelle_pma[tabelle_pma["source_id"].isin(neu)]
+        tabelle_pma = tabelle_pma.assign(source_id=[neu[int(i)] for i in tabelle_pma["source_id"]])
+        pma_ergebnis = pma.gegenprobe(tabelle_pma, ids, treffer["unsichtbare_begleiter"], ueber)
     return {"objekte": tabelle.to_dict(orient="records"), "zusammenfassung": goldstandard.zusammenfassung(tabelle),
             "bahnloesungen": bahn, "hipparcos_gaia": pma_ergebnis}
 
@@ -340,12 +355,12 @@ def haufen_einschleusen(konfig: dict, kat, felder: int = 12, groessen=(20, 40, 8
 
 
 def main() -> None:
-    from .katalog import Katalog
+    from .katalog import Katalog, release_ordner
     from .konfiguration import lade_konfiguration
 
     p = argparse.ArgumentParser(description="Empfindlichkeit der Detektoren mit eingeschleusten Testfällen messen")
     p.add_argument("--konfig", default="config.toml")
-    p.add_argument("--katalog", default=None, help="Katalogordner (Standard: aus config.toml)")
+    p.add_argument("--katalog", default=None, help="Katalogordner (Standard: daten/katalog_dr4)")
     p.add_argument("--sterne", type=int, default=300_000, help="Stichprobe aus dem Katalog (feste Auswahl)")
     p.add_argument("--anzahl", type=int, default=500, help="Testfälle je Stärke")
     p.add_argument("--arten", nargs="*", default=list(STANDARD_STAERKEN))
@@ -359,10 +374,12 @@ def main() -> None:
                    help="Infrarot-Detektor gegen Cotten & Song (2016) und die Hephaistos-Kandidaten prüfen (Internet)")
     a = p.parse_args()
     k = lade_konfiguration(a.konfig)
-    kat = Katalog(a.katalog or k["galaxis"]["katalog_ordner"], k["galaxis"]["schichten"])
+    release = "dr4" if k["abfrage"].get("nss_dr4") else "dr3"                 # config_dr3.toml misst die alten DR3-Kacheln
+    kat = Katalog(a.katalog or release_ordner(k["galaxis"]["katalog_ordner"], release), k["galaxis"]["schichten"])
+    stand = {"katalog": str(kat.ordner), "release": release, "kacheln": len(kat.vorhandene_kacheln("nah"))}
     if a.haufen_einschleusen:
         from .herkunft import herkunft
-        bericht_h = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)}, kat.ordner), "haufen_einschleusen": haufen_einschleusen(k, kat)}
+        bericht_h = {"herkunft": herkunft(k, stand, kat.ordner), "haufen_einschleusen": haufen_einschleusen(k, kat)}
         print(json.dumps(bericht_h["haufen_einschleusen"], indent=2, ensure_ascii=False))
         Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
         Path(a.ziel).write_text(json.dumps(bericht_h, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
@@ -370,14 +387,14 @@ def main() -> None:
     if a.literatur:
         from . import literatur
         from .herkunft import herkunft
-        bericht_l = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)}, kat.ordner), "literatur": literatur.pruefe(k, kat)}
+        bericht_l = {"herkunft": herkunft(k, stand, kat.ordner), "literatur": literatur.pruefe(k, kat)}
         print(json.dumps(bericht_l["literatur"], indent=2, ensure_ascii=False))
         Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
         Path(a.ziel).write_text(json.dumps(bericht_l, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
         return
     if a.goldstandard or a.gruppen:
         from .herkunft import herkunft
-        bericht: dict = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)}, kat.ordner)}
+        bericht: dict = {"herkunft": herkunft(k, stand, kat.ordner)}
         if a.goldstandard:
             bericht["goldstandard"] = goldstandard_pruefen(k, kat, "goldstandard.toml",
                                                            Path(k["galaxis"]["katalog_ordner"]) / "goldstandard_namen.json")
@@ -399,7 +416,7 @@ def main() -> None:
     nullpunkt = float(k["abfrage"].get("parallaxe_nullpunkt_mas", 0.0))
     from .herkunft import herkunft
     bericht = {"sterne": int(len(roh)), "anzahl_je_stufe": a.anzahl, "arten": {},
-               "herkunft": herkunft(k, {"katalog": str(kat.ordner), "stichprobe": int(len(roh))}, kat.ordner)}
+               "herkunft": herkunft(k, {**stand, "stichprobe": int(len(roh))}, kat.ordner)}
     for art in a.arten:
         e = vermesse(roh, k, art, anzahl=a.anzahl, nullpunkt_mas=nullpunkt)
         bericht["arten"][art] = {"grundrate": e["grundrate"], "stufen": e["stufen"], "schwelle_50": schwelle_50(e["stufen"])}

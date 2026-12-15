@@ -237,6 +237,68 @@ def test_app_zeigt_die_neueste_gruppensuche(tmp_path):
     k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
     ordner = Path(k["galaxis"]["katalog_ordner"]).parent
     ordner.mkdir(parents=True, exist_ok=True)
-    (ordner / "validierung_gold.json").write_text(json.dumps({"goldstandard": {}, "gruppensuche": {"haufen": 234, "gefunden": 10}}))
-    (ordner / "validierung_gruppen.json").write_text(json.dumps({"gruppensuche": {"haufen": 39, "gefunden": 17, "einzeln": []}}))
+    dr4 = {"herkunft": {"daten": {"release": "dr4"}}}
+    (ordner / "validierung_gold.json").write_text(json.dumps({**dr4, "goldstandard": {}, "gruppensuche": {"haufen": 234, "gefunden": 10}}))
+    (ordner / "validierung_gruppen.json").write_text(json.dumps({**dr4, "gruppensuche": {"haufen": 39, "gefunden": 17, "einzeln": []}}))
     assert GalaxisDienst(k).validierung()["gruppensuche"] == {"haufen": 39, "gefunden": 17}
+
+
+def test_app_zeigt_keine_an_dr3_gemessene_guete(tmp_path):
+    """Die Oberfläche zeigt DR4-Sterne. Eine an DR3 gemessene Trefferquote daneben wäre schlicht falsch."""
+    import json
+
+    from scanner.konfiguration import lade_konfiguration
+    from tests.test_galaxis import konfig_mit_tmp
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    ordner = Path(k["galaxis"]["katalog_ordner"]).parent
+    ordner.mkdir(parents=True, exist_ok=True)
+    g = GalaxisDienst(k)
+    for herkunft in ({}, {"herkunft": {}}, {"herkunft": {"daten": {"katalog": "daten/katalog"}}}, {"herkunft": {"daten": {"release": "dr3"}}}):
+        (ordner / "validierung.json").write_text(json.dumps({**herkunft, "sterne": 1}))
+        assert g.validierung() == {}, herkunft
+    (ordner / "validierung.json").write_text(json.dumps({"herkunft": {"daten": {"release": "dr4"}}, "sterne": 2}))
+    assert g.validierung()["empfindlichkeit"]["sterne"] == 2
+
+
+def test_goldstandard_findet_sterne_ueber_die_alte_nummer(tmp_path, monkeypatch):
+    """SIMBAD und der Hipparcos-Vergleich nennen DR3-Nummern, der Katalog hat DR4-Nummern. Vorher verglich das Programm
+    nur die alten Nummern; Sterne ohne alte Nummer (rund 5 %) fehlten in beiden Zählungen."""
+    import json
+
+    from scanner import archiv, goldstandard
+    from scanner.demo_daten import erzeuge_demo_daten
+    from scanner.katalog import Katalog, bereite_kachel_auf
+    from scanner.konfiguration import lade_konfiguration
+    k = lade_konfiguration(PROJEKT / "config.toml")
+    k["galaxis"]["katalog_ordner"] = str(tmp_path / "katalog")
+    kat = Katalog(tmp_path / "katalog_dr4", k["galaxis"]["schichten"])
+    roh = erzeuge_demo_daten(60, seed=3).head(400).reset_index(drop=True)
+    roh["parallax_error"] = roh["parallax"] / roh["parallax_over_error"]
+    ids = np.arange(400, dtype=np.int64) + 4667368899326729856
+    roh["source_id"] = ids
+    roh["dr3_source_id"] = pd.array([pd.NA if i == 5 else int(v) + 10_000 for i, v in enumerate(ids)], dtype="Int64")
+    roh["dr3_abstand"] = 0.1
+    roh["nss_typ"] = pd.array(["Orbital" if i < 4 or i == 5 else "SB1" if i == 4 else None for i in range(400)], dtype="string")
+    roh["astrometry_origin"] = "all_source_astrometry"
+    nah = next(s for s in k["galaxis"]["schichten"] if s.get("mit_wise"))
+    kat.speichere_kachel("nah", 0, bereite_kachel_auf(roh, nah, 8178.0))
+    kat.speichere_flags(pd.DataFrame({"source_id": ids[[0, 1, 5]], "flags": [1, 2, 2]}), {})
+    monkeypatch.setattr(goldstandard, "lade_liste", lambda _: [
+        {"name": "da", "erwartet": ["infrarot_ueberschuss"], "nicht": ["schnelllaeufer"], "quelle": ""},
+        {"name": "fremd", "erwartet": ["infrarot_ueberschuss"], "nicht": [], "quelle": ""},
+        {"name": "dr4nummer", "erwartet": ["infrarot_ueberschuss"], "nicht": [], "quelle": ""}])
+    cache = tmp_path / "namen.json"
+    # "dr4nummer": eine alte Nummer, die zufällig einer DR4-Nummer gleicht, aber ein anderer Stern ist
+    cache.write_text(json.dumps({"da": int(ids[0]) + 10_000, "fremd": 77, "dr4nummer": int(ids[0])}))
+    monkeypatch.setattr(archiv, "lade_nss_bahnen", lambda *_: pytest.fail("DR4-Bahnen stehen im Katalog, keine Abfrage nötig"))
+    (tmp_path / "spektren").mkdir()
+    pd.DataFrame({"source_id": [int(ids[1]) + 10_000, int(ids[2]) + 10_000, 77], "pma_snr": [9.0, 9.0, 9.0], "pma_dvt_ms": 1.0,
+                  "pma_dvt_fehler_ms": 0.1}).to_parquet(tmp_path / "spektren" / "pma_kervella2022.parquet")
+    e = validierung.goldstandard_pruefen(k, kat, "egal", cache)
+    status = {(o["name"], o["detektor"]): o["status"] for o in e["objekte"]}
+    assert status == {("da", "infrarot_ueberschuss"): "gefunden", ("da", "schnelllaeufer"): "richtig still",
+                      ("fremd", "infrarot_ueberschuss"): "nicht im Katalog", ("dr4nummer", "infrarot_ueberschuss"): "nicht im Katalog"}
+    assert e["bahnloesungen"]["im_katalog"] == 5 and e["bahnloesungen"]["unabhaengig"] is False      # mit Stern 5, ohne SB1
+    h = e["hipparcos_gaia"]                                                   # Stern 1 (gemeldet) und 2 (nicht); 77 ist nicht geladen
+    assert h["bedeutsam_im_katalog"] == 2 and h["geprueft"] + h["ueber_hauptreihe"] == 2 and h["auch_ruwe"] == 1

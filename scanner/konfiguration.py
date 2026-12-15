@@ -36,6 +36,23 @@ def lade_toml(pfad: str | Path) -> dict:
         return tomllib.load(datei)
 
 
+def _mit_basis(pfad: Path, abweichungen: dict) -> dict:
+    """Grunddatei + Abweichungen (je Abschnitt Wert für Wert). Die Abweichungen stehen zusätzlich unter "_abweichungen"."""
+    grund = pfad.parent / abweichungen["basis"]
+    if not grund.is_file():
+        raise KonfigurationsFehler(f"{pfad.name}: Grunddatei nicht gefunden: {grund}")
+    konfig = lade_toml(grund)
+    if "basis" in konfig:
+        raise KonfigurationsFehler(f"{grund.name} darf nicht selbst auf eine Grunddatei verweisen.")
+    abschnitte = {a: w for a, w in abweichungen.items() if a != "basis"}
+    for a, werte in abschnitte.items():
+        if a not in konfig:                    # vermutlich ein Tippfehler – sonst wirkte die Abweichung still nicht
+            raise KonfigurationsFehler(f"{pfad.name}: Abschnitt [{a}] gibt es in {grund.name} nicht.")
+        konfig[a] = {**konfig[a], **werte}
+    konfig["_abweichungen"] = {a: dict(w) for a, w in abschnitte.items()}
+    return konfig
+
+
 def lade_konfiguration(pfad: str | Path) -> dict:
     """Liest die TOML-Datei und gibt ein Dictionary zurück.
 
@@ -48,6 +65,8 @@ def lade_konfiguration(pfad: str | Path) -> dict:
 
     with pfad.open("rb") as datei:
         konfig = tomllib.load(datei)
+    if "basis" in konfig:                      # nur Abweichungen (config_dr3.toml): der Rest kommt aus der genannten Datei
+        konfig = _mit_basis(pfad, konfig)
 
     fehlend = [a for a in PFLICHT_ABSCHNITTE if a not in konfig]
     if fehlend:

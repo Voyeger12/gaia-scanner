@@ -73,18 +73,18 @@ def _einheitsvektor(ra, dec) -> np.ndarray:
     return np.column_stack([np.cos(d) * np.cos(a), np.cos(d) * np.sin(a), np.sin(d)])
 
 
-def ordne_zu(sterne: pd.DataFrame, liste: pd.DataFrame, max_bogensek: float = 3.0, max_g: float = 13.0) -> np.ndarray:
-    """Zeilennummer in 'sterne' je Listeneintrag (-1 = nicht da). Gaia misst für 2016,0, die Liste gilt für 2000,0:
-    Darum werden die Gaia-Orte erst um 16 Jahre Eigenbewegung zurückgerechnet (nahe Sterne laufen bis zu
+def ordne_zu(sterne: pd.DataFrame, liste: pd.DataFrame, epoche: float, max_bogensek: float = 3.0, max_g: float = 13.0) -> np.ndarray:
+    """Zeilennummer in 'sterne' je Listeneintrag (-1 = nicht da). Gaia misst für 'epoche' (DR4: 2017,5), die Liste gilt für
+    2000,0: Darum werden die Gaia-Orte erst um diese Jahre Eigenbewegung zurückgerechnet (nahe Sterne laufen bis zu
     mehreren Bogensekunden). Nur Sterne heller als max_g – die Liste stammt aus Tycho-2."""
     from scipy.spatial import cKDTree
     hell = np.flatnonzero(sterne["phot_g_mean_mag"].to_numpy(float) < max_g)
     if not len(hell) or not len(liste):
         return np.full(len(liste), -1)
     s = sterne.iloc[hell]
-    dec = s["dec"].to_numpy(float)
-    ra0 = s["ra"].to_numpy(float) - 16.0 * np.nan_to_num(s["pmra"].to_numpy(float)) / np.cos(np.radians(dec)) / 3.6e6
-    dec0 = dec - 16.0 * np.nan_to_num(s["pmdec"].to_numpy(float)) / 3.6e6
+    dec, jahre = s["dec"].to_numpy(float), float(epoche) - 2000.0
+    ra0 = s["ra"].to_numpy(float) - jahre * np.nan_to_num(s["pmra"].to_numpy(float)) / np.cos(np.radians(dec)) / 3.6e6
+    dec0 = dec - jahre * np.nan_to_num(s["pmdec"].to_numpy(float)) / 3.6e6
     abstand, i = cKDTree(_einheitsvektor(ra0, dec0)).query(_einheitsvektor(liste["ra"], liste["dec"]))
     return np.where(abstand < np.radians(max_bogensek / 3600.0), hell[i], -1)
 
@@ -106,9 +106,9 @@ def infrarot_bewertung(vorbereitet: pd.DataFrame, konfig_ir: dict) -> pd.DataFra
     return pd.DataFrame({"source_id": vorbereitet["source_id"].to_numpy(), "z": staerke, "grund": grund})
 
 
-def vergleiche_cotten_song(vorbereitet: pd.DataFrame, bewertung: pd.DataFrame, liste: pd.DataFrame) -> dict:
+def vergleiche_cotten_song(vorbereitet: pd.DataFrame, bewertung: pd.DataFrame, liste: pd.DataFrame, epoche: float) -> dict:
     """Trefferquote je Klasse (mit Gründen) und der umgekehrte Blick: Wie viele unserer HELLEN Treffer sind schon bekannt?"""
-    zeile = ordne_zu(vorbereitet, liste)
+    zeile = ordne_zu(vorbereitet, liste, epoche)
     da = zeile >= 0
     ergebnis: dict = {"liste": int(len(liste)), "im_katalog": int(da.sum()), "klassen": {}}
     grund, z = bewertung["grund"].to_numpy(), bewertung["z"].to_numpy(float)
@@ -186,13 +186,29 @@ def _lade_sterne_schrittweise(nummern: list[int], konfig_abfrage: dict) -> pd.Da
     return archiv.normalisiere(df)
 
 
+def _lade_sterne_dr4(alte_nummern: list[int], konfig_abfrage: dict) -> pd.DataFrame:
+    """Einzelne Sterne auf GENAU dem Weg einer DR4-Kachel (scanner/kachel_dr4.py): je Stern ein Nummernbereich der Länge 1,
+    ohne die Grenzen der Schicht. Fehlt ein Stern in DR4, bricht das ab – still weggelassen fiele es nicht auf."""
+    from . import archiv, kachel_dr4
+    ohne_grenzen = {"name": "einzeln", "bedingung": "g.parallax IS NOT NULL", "mit_wise": True}
+    teile = []
+    for alt in alte_nummern:
+        nummer = archiv.finde_dr4_nummer(alt, konfig_abfrage["dr3_bruecke"])
+        df = kachel_dr4.lade(ohne_grenzen, konfig_abfrage, nummer, nummer, archiv.lade_kachel, archiv.frage_irsa) if nummer else pd.DataFrame()
+        if len(df) != 1:
+            raise RuntimeError(f"Gaia DR3 {alt}: in DR4 nicht eindeutig gefunden (Nummer {nummer}, {len(df)} Zeilen)")
+        teile.append(df.assign(dr3_source_id=pd.array([alt], dtype="Int64"), dr3_abstand=0.0))
+    return pd.concat(teile, ignore_index=True)
+
+
 def lade_hephaistos(konfig: dict, schicht: dict, cache: Path) -> pd.DataFrame:
     """Die sieben Kandidaten mit denselben Spalten wie eine Katalog-Kachel (einige liegen knapp jenseits von 250 pc)."""
     from .katalog import bereite_kachel_auf
     if cache.is_file():
         roh = pd.read_parquet(cache)
     else:
-        roh = _lade_sterne_schrittweise([int(str(k["dr3"])) for k in HEPHAISTOS], konfig["abfrage"])
+        lade = _lade_sterne_dr4 if konfig["abfrage"].get("nss_dr4") else _lade_sterne_schrittweise
+        roh = lade([int(str(k["dr3"])) for k in HEPHAISTOS], konfig["abfrage"])
         cache.parent.mkdir(parents=True, exist_ok=True)
         roh.to_parquet(cache, index=False)
     a = konfig["abfrage"]
@@ -206,10 +222,10 @@ def pruefe(konfig: dict, kat) -> dict:
     schicht = next(s for s in konfig["galaxis"]["schichten"] if s.get("mit_wise"))
     roh = kat.daten_fuer_detektoren()
     roh = roh[~detektoren.ist_unzuverlaessig(roh, konfig["qualitaet"]["min_vertrauen"])]
-    heph = lade_hephaistos(konfig, schicht, ordner / "hephaistos.parquet")
+    heph = lade_hephaistos(konfig, schicht, ordner / ("hephaistos_dr4.parquet" if konfig["abfrage"].get("nss_dr4") else "hephaistos.parquet"))
     neu = heph[~heph["source_id"].isin(roh["source_id"])]
     roh = pd.concat([roh, neu[[s for s in neu.columns if s in roh.columns]]], ignore_index=True)
     d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)))
     b = infrarot_bewertung(d, konfig["infrarot"])
     liste = lade_cotten_song(konfig["galaxis"]["vizier_spiegel"], ordner / "cotten_song2016.parquet")
-    return {"sterne": int(len(d)), "cotten_song": vergleiche_cotten_song(d, b, liste), "hephaistos": bewerte_hephaistos(d, b)}
+    return {"sterne": int(len(d)), "cotten_song": vergleiche_cotten_song(d, b, liste, float(konfig["abfrage"]["referenzepoche"])), "hephaistos": bewerte_hephaistos(d, b)}

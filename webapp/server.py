@@ -5,7 +5,7 @@ HTTP (URLs, JSON, Statuscodes) und der Dienst-Schicht.
 
 Übersicht der Adressen (alle unter /api):
   GET  /konfig                       Releases, Detektor-Beschreibungen, Zitierhinweis
-Galaxis (quelle = "dr3", "dr4" oder "demo"):
+Galaxis (quelle = "dr4" oder "demo"):
   GET  /galaxis/status               Katalog- und Download-Stand
   POST /galaxis/download             {"aktion": "start" | "stopp"}
   POST /galaxis/demo                 künstliche Galaxis erzeugen
@@ -64,10 +64,10 @@ class DownloadAktion(BaseModel):
 
 
 class KandidatQuelle(BaseModel):
-    """Woher der Stern stammt: Galaxis-Katalog (dr3, dr4 oder demo)."""
+    """Woher der Stern stammt: Galaxis-Katalog (dr4 oder demo)."""
     source_id: str = Field(..., pattern=r"^\d{1,20}$")
     quelle: str = "galaxis"
-    katalog: str | None = None        # "dr3", "dr4" oder "demo"
+    katalog: str | None = None        # "dr4" oder "demo"
 
 
 class KandidatenNeu(BaseModel):

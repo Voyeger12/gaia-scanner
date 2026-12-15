@@ -12,7 +12,8 @@ from scanner.konfiguration import lade_konfiguration
 
 PROJEKT = Path(__file__).resolve().parent.parent
 K = lade_konfiguration(PROJEKT / "config.toml")
-DR4 = lade_konfiguration(PROJEKT / "config_dr4.toml")
+DR4 = K
+DR3 = lade_konfiguration(PROJEKT / "config_dr3.toml")
 
 
 # ---------------------------------------------------------------- Abfrage
@@ -24,7 +25,7 @@ def test_dr4_fragt_keine_spalten_ab_die_es_dort_nicht_gibt(schicht):
         assert "g.phot_bp_rp_excess_factor" not in adql and "astrometric_params_solved" not in adql
         assert "'DR4') AS farbguete_c_stern" in adql and "g.tentative_parallax_bias" in adql and "g.astrometry_origin" in adql
         assert "g.ecl_lat" in adql                         # der Rest bleibt
-    dr3 = archiv.baue_kachel_abfrage(schicht, K["abfrage"], K["galaxis"], 1, 2)
+    dr3 = archiv.baue_kachel_abfrage(schicht, DR3["abfrage"], K["galaxis"], 1, 2)
     assert "g.phot_bp_rp_excess_factor" in dr3 and "tentative_parallax_bias" not in dr3
 
 
@@ -69,13 +70,32 @@ def test_stern_mit_bahnloesung_aber_ohne_ruwe_wird_gemeldet():
     assert np.isnan(gesamt.set_index("source_id").loc[0, "q_gesamt"])       # kein p-Wert erfunden
 
 
-def test_dr4_grenzwerte_gelten_nur_fuer_dr4(tmp_path, monkeypatch):
+def test_dr3_kacheln_behalten_ihre_eigenen_grenzwerte(tmp_path, monkeypatch):
     from tests.test_galaxis import konfig_mit_tmp
     from webapp.galaxis import GalaxisDienst
     g = GalaxisDienst(lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0)))
     assert g.detektor_konfig("dr4")["ruwe"]["max_ipd_harmonisch"] == 0.3
-    assert g.detektor_konfig("dr3")["ruwe"]["max_ipd_harmonisch"] == g.konfig["ruwe"]["max_ipd_harmonisch"] == 0.1
-    assert g.detektor_konfig("dr4")["ruwe"]["schwelle"] == g.konfig["ruwe"]["schwelle"]
+    assert g.detektor_konfig("dr3")["ruwe"]["max_ipd_harmonisch"] == 0.1 != g.konfig["ruwe"]["max_ipd_harmonisch"]
+    assert g.detektor_konfig("dr3")["ruwe"]["schwelle"] == g.konfig["ruwe"]["schwelle"]
+
+
+def test_abweichungen_gelten_nur_wo_sie_stehen(tmp_path):
+    from scanner.konfiguration import KonfigurationsFehler
+    assert DR3["infrarot"] == K["infrarot"] and DR3["galaxis"]["schichten"] == K["galaxis"]["schichten"]
+    assert DR3["abfrage"]["max_distanz_pc"] == K["abfrage"]["max_distanz_pc"] and DR3["abfrage"]["gaia_tabelle"] == "gaiadr3.gaia_source"
+    (tmp_path / "config.toml").write_text((PROJEKT / "config.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "x.toml").write_text('basis = "config.toml"\n[ruwee]\nschwelle = 2.0\n', encoding="utf-8")
+    with pytest.raises(KonfigurationsFehler, match="ruwee"):                # Tippfehler fällt auf, statt still nichts zu tun
+        lade_konfiguration(tmp_path / "x.toml")
+    (tmp_path / "y.toml").write_text('basis = "fehlt.toml"\n', encoding="utf-8")
+    with pytest.raises(KonfigurationsFehler, match="fehlt.toml"):
+        lade_konfiguration(tmp_path / "y.toml")
+
+
+def test_datenordner_heissen_wie_bisher(tmp_path):
+    """Die Umstellung auf DR4 darf keinen Ordner mit Sterndaten verwaisen lassen."""
+    from scanner.katalog import release_ordner
+    assert [release_ordner("daten/katalog", q).name for q in ("dr4", "demo", "dr3")] == ["katalog_dr4", "katalog_demo", "katalog"]
 
 
 def test_wackel_groesse_waechst_mit_wurzel_der_messungen():

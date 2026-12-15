@@ -65,7 +65,9 @@ export function fehlalarmZeilen(a: Auswertung, detektoren: Record<string, Detekt
   const eintraege = Object.entries(a.fehlalarme ?? {}).filter(([, f]) => f && f.erwartet !== null && f.erwartet !== undefined);
   if (!eintraege.length) return "";
   return `<p class="kleingedruckt"><b>${t("galaxis.zufallErwartet")}</b><br>` + eintraege.map(([n, f]) =>
-    t("galaxis.zufallZeile", { titel: esc(detektoren[n]?.titel ?? n), erwartet: ganz(f.erwartet ?? 0), treffer: ganz(a.treffer[n] ?? 0) }))
+    t("galaxis.zufallZeile", { titel: esc(detektoren[n]?.titel ?? n), erwartet: ganz(f.erwartet ?? 0), treffer: ganz(a.treffer[n] ?? 0) })
+    + (typeof f.hintergrund_erwartet === "number"
+      ? `<br>${t("galaxis.hintergrundZeile", { erwartet: ganz(f.hintergrund_erwartet), fehler: ganz(Math.max(1, f.hintergrund_fehler ?? 0)) })}` : ""))
     .join("<br>") + `</p>`;
 }
 

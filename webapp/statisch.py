@@ -1,6 +1,6 @@
 """Daten für die Online-Demo (GitHub Pages, ohne Server) erzeugen.
 
-Aufruf:  python -m webapp.statisch [--quelle dr3] [--anzahl 150000] [--ziel docs/demo/daten]
+Aufruf:  python -m webapp.statisch [--quelle dr4] [--anzahl 150000] [--ziel docs/demo/daten]
 
 Die Online-Demo ist dieselbe Oberfläche, nur ohne Python-Server: Sie liest feste Dateien.
   konfig_de.json / konfig_en.json    wie /api/konfig
@@ -40,13 +40,15 @@ log = logging.getLogger(__name__)
 F8_SPALTEN = ["ra", "dec"]
 F4_SPALTEN = ["x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe", "ir_farbe", "fidelity",
               "l", "b", "parallax", "parallax_over_error", "distanz_lo", "distanz_hi", "v_tan_kms", "radial_velocity",
-              "phot_g_mean_mag", "w1mpro", "w2mpro", "w3mpro", "w4mpro", "j_m", "h_m", "ks_m"]
+              "phot_g_mean_mag", "w1mpro", "w2mpro", "w3mpro", "w4mpro", "j_m", "h_m", "ks_m",
+              # Doppelstern-Lösung und Massen (Gaia DR4)
+              "nss_periode", "nss_exzentrizitaet", "nss_signifikanz", "nss_beschleunigung", "m1", "m1_lo", "m1_hi", "m2", "m2_lo", "m2_hi"]
 # Detektor-Zusatzwerte (Zahlen) aus flags.parquet
 KEINE_ZAHL = ("ir_basis", "richtung", "kategorie", "hr_grund", "begleiter_art", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
               "photosphaere_bestaetigt")
 F4_DETEKTOR = [s for s in DETEKTOR_WERTE if s not in KEINE_ZAHL]
 # Text- und Ja/Nein-Werte als Kennziffer (Liste der Werte im Kopf; 0 = leer)
-KODIERT = ["distanz_quelle", "rv_quelle", *KEINE_ZAHL]
+KODIERT = ["distanz_quelle", "rv_quelle", "nss_typ", *KEINE_ZAHL]
 
 
 def _kodiere_text(werte: pd.Series) -> tuple[np.ndarray, list]:
@@ -60,7 +62,7 @@ def waehle_sterne(dienst: GalaxisDienst, quelle: str, anzahl: int) -> pd.DataFra
     """Alle Sterne mit Detektor-Treffer oder Planeten + gleichmäßige Stichprobe bis 'anzahl'."""
     katalog = dienst.katalog(quelle)
     spalten = ", ".join(sorted(set(F8_SPALTEN + F4_SPALTEN + ["source_id", "dr3_source_id", "flags", "zufall",
-                                                               "distanz_quelle", "rv_quelle"]) - {"ir_farbe"}))
+                                                               "distanz_quelle", "rv_quelle", "nss_typ"]) - {"ir_farbe"}))
     planeten = dienst._planeten_je_stern(quelle)
     # Vollständig: die SELTENEN Treffer (Infrarot, Schnellläufer, HR = Bits 1, 4, 8). RUWE-Treffer (Bit 2) sind
     # so häufig (~9 % aller Sterne), dass sie die Auswahl überschwemmen würden – sie kommen anteilig über die Stichprobe.
@@ -85,7 +87,9 @@ def waehle_sterne(dienst: GalaxisDienst, quelle: str, anzahl: int) -> pd.DataFra
 
 def kodiere_sterne(df: pd.DataFrame, quelle: str, stand: dict, regeln: dict | None = None) -> bytes:
     """regeln: Grenzwerte, die der Browser für die Infotafel braucht (Weiße-Zwerg-Linie, Mindest-Vertrauen)."""
-    spalten = {"id": ("i8", df["source_id"].to_numpy(np.int64))}
+    # dr3_id: Nummer desselben Sterns für SIMBAD (kennt DR4 noch nicht); 0 = keine
+    spalten = {"id": ("i8", df["source_id"].to_numpy(np.int64)),
+               "dr3_id": ("i8", df["dr3_source_id"].astype("Int64").fillna(0).to_numpy(np.int64))}
     spalten |= {s: ("f8", pd.to_numeric(df[s], errors="coerce").to_numpy(float)) for s in F8_SPALTEN}
     spalten |= {s: ("f4", pd.to_numeric(df[s], errors="coerce").to_numpy(np.float32))
                 for s in F4_SPALTEN + F4_DETEKTOR if s in df}

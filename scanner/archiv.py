@@ -162,7 +162,7 @@ LEFT OUTER JOIN {konfig_abfrage['wise_crossmatch']} AS x
         zusatz_spalten += ",\n       " + ", ".join(q_spalten)
     tmass_join += q_join
 
-    # Zusätzliche Qualitätsbedingung aus der Konfiguration (z. B. für DR4, siehe config_dr4.toml)
+    # Zusätzliche Qualitätsbedingung aus der Konfiguration (config.toml, zusatz_bedingung)
     extra = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
     zusatz = f"\n  AND ({extra})" if extra else ""
 

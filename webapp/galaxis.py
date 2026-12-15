@@ -1,10 +1,10 @@
 """Dienst für den Galaxis-Modus: Kachel-Download, Demo-Galaxis, Objekte, Abfragen.
 
 Drei Kataloge nebeneinander (werden nie vermischt):
-  "dr3"  – Gaia DR3 (daten/katalog/): nur noch im Hintergrund – Infrarotwerte für DR4, Vergleiche ("echt" = alter Name)
-  "dr4"  – Gaia DR4 aus dem Archiv (daten/katalog_dr4/), WISE + Entfernungen über die DR3-Brücke
+  "dr4"  – Gaia DR4 aus dem Archiv (daten/katalog_dr4/), WISE und 2MASS selbst zugeordnet ("echt" = alter Name)
   "demo" – künstliche Galaxis zum Ausprobieren (daten/katalog_demo/)
-Die Objektkataloge (Sternhaufen, Pulsare …) sind in BEIDEN Fällen echt.
+  "dr3"  – alte Gaia-DR3-Kacheln (daten/katalog/): nur Nachschlagewerk für Vergleiche, nicht in der Oberfläche
+Die Objektkataloge (Sternhaufen, Pulsare …) sind immer echt.
 """
 
 from __future__ import annotations
@@ -25,9 +25,10 @@ import pandas as pd
 
 
 from scanner import archiv, detektoren, herkunft, sprache
+from scanner.detektoren import HINTERGRUND_SPALTEN
 from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
 from scanner.kacheln import anzahl_kacheln
-from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, sql_pfad, werte_je_id
+from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, release_ordner, sql_pfad, werte_je_id
 from scanner.konfiguration import lade_konfiguration
 from scanner.objekte import planetensysteme, vereinheitliche
 from scanner.objekttypen import detektor_info
@@ -48,10 +49,13 @@ DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w
                   "ir_basis", "auf_hauptreihe", "hr_z", "nachbarn_im_diagramm", "richtung", "kategorie",
                   "v_lsr_kms", "v_lsr_3d", "gaia_bahn", "begleiter_art", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
                   "p_infrarot", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
-                  "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt",
+                  "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt", *HINTERGRUND_SPALTEN,
                   "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall",
                   "p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr",
                   "q_gesamt", "p_kombiniert", "anzahl_detektoren"]
+
+
+SICHTBAR = ("dr4", "demo")                      # was Status und Oberfläche zeigen
 
 
 class GalaxisDienst(DownloadMixin, WerkzeugMixin):
@@ -59,19 +63,15 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         self.konfig = konfig
         self.g = konfig["galaxis"]
         ordner = Path(self.g["katalog_ordner"])
-        self.kataloge = {
-            "dr3": Katalog(ordner, self.g["schichten"]),
-            "dr4": Katalog(ordner.parent / (ordner.name + "_dr4"), self.g["schichten"]),
-            "demo": Katalog(ordner.parent / (ordner.name + "_demo"), self.g["schichten"]),
-        }
-        # Abfrage-Einstellungen je Release (Tabellennamen, DR3-Brücke, Qualitätsbedingung)
+        self.kataloge = {q: Katalog(release_ordner(ordner, q), self.g["schichten"]) for q in ("dr4", "demo", "dr3")}
+        # Abfrage-Einstellungen je Release (Tabellennamen, Brücke, Qualitätsbedingung)
         releases = konfig.get("webapp", {}).get("releases", {})
-        self.abfrage = {"dr3": konfig["abfrage"]}
+        self.abfrage = {"dr4": konfig["abfrage"]}
         self._anpassung: dict[str, dict] = {}        # Detektor-Grenzwerte, die nur für ein Release gelten
-        if "dr4" in releases:
-            dr4 = lade_konfiguration(releases["dr4"])
-            self.abfrage["dr4"] = dr4["abfrage"]
-            self._anpassung["dr4"] = dr4.get("release_anpassung", {})
+        if "dr3" in releases:
+            dr3 = lade_konfiguration(releases["dr3"])
+            self.abfrage["dr3"] = dr3["abfrage"]
+            self._anpassung["dr3"] = {a: w for a, w in dr3.get("_abweichungen", {}).items() if a not in ("abfrage", "ausgabe")}
         n = anzahl_kacheln(int(self.g["kachel_stufe"]))
         self.downloads = {r: DownloadZustand(gesamt_kacheln=n) for r in self.abfrage}
         self.demo_status = "bereit"
@@ -108,7 +108,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                              name="pma", daemon=True).start()
 
     def nullpunkt(self, quelle: str) -> float:
-        """Parallaxen-Nullpunkt (mas) des Releases; Demo wie DR3 (die Demo-Parallaxen enthalten ihn)."""
+        """Parallaxen-Nullpunkt (mas) des Releases; Demo wie DR4 (die Demo-Parallaxen enthalten ihn)."""
         return float(self.abfrage[self.release_von(quelle)].get("parallaxe_nullpunkt_mas", 0.0))
 
     def nullpunkt_je_stern(self, quelle: str) -> bool:
@@ -116,7 +116,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         return self._quelle(quelle) != "demo" and bool(self.abfrage[self.release_von(quelle)].get("parallaxe_nullpunkt_je_stern", False))
 
     def detektor_konfig(self, quelle: str) -> dict:
-        """Einstellungen mit den Grenzwerten des Releases (config_dr4.toml, [release_anpassung.…])."""
+        """Einstellungen mit den Grenzwerten des Releases (für alte DR3-Kacheln: Abweichungen aus config_dr3.toml)."""
         anpassung = self._anpassung.get(self.release_von(quelle), {})
         return {**self.konfig, **{a: {**self.konfig.get(a, {}), **werte} for a, werte in anpassung.items()}}
 
@@ -147,19 +147,19 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
 
     @staticmethod
     def _quelle(quelle: str) -> str:
-        return "dr3" if quelle == "echt" else quelle          # alter Name bleibt gültig
+        return "dr4" if quelle == "echt" else quelle          # alter Name bleibt gültig
 
     def katalog(self, quelle: str) -> Katalog:
         quelle = self._quelle(quelle)
         if quelle not in self.kataloge:
-            raise ValueError(sprache.text(_z(f"quelle muss eine von {', '.join(self.kataloge)} sein.",
-                                             f"source must be one of {', '.join(self.kataloge)}.")))
+            raise ValueError(sprache.text(_z(f"quelle muss eine von {', '.join(SICHTBAR)} sein.",
+                                             f"source must be one of {', '.join(SICHTBAR)}.")))
         return self.kataloge[quelle]
 
     def release_von(self, quelle: str) -> str:
-        """Für Demo gelten die DR3-Regeln."""
+        """Für Demo gelten die DR4-Regeln."""
         quelle = self._quelle(quelle)
-        return quelle if quelle in self.abfrage else "dr3"
+        return quelle if quelle in self.abfrage else "dr4"
 
     def ist_vollstaendig(self, quelle: str) -> bool:
         """Sind alle Kacheln aller Schichten da? (Demo: immer vollständig)"""
@@ -186,10 +186,10 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         r0 = float(self.g["r0_pc"])
         l, b = np.radians(self.g["sgra_l"]), np.radians(self.g["sgra_b"])
         return {
-            "downloads": {r: self._download_status(r) for r in self.downloads},
+            "downloads": {r: self._download_status(r) for r in self.downloads if r in SICHTBAR},
             "demo_status": self.demo_status,
             "archiv": archiv.anmelde_status(),
-            "kataloge": {q: k.statistik() for q, k in self.kataloge.items()},
+            "kataloge": {q: self.kataloge[q].statistik() for q in SICHTBAR},
             "schichten": [{"name": s["name"], "titel": sprache.text(_titel(s)), "entfernung": s["entfernung"]}
                           for s in self.g["schichten"]],
             "filter_spalten": {k: sprache.text(v) for k, v in FILTER_SPALTEN.items()},
@@ -208,7 +208,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             "mitbeweger": {"radius_pc": self.konfig["mitbeweger"]["radius_pc"],
                            "max_dv_kms": self.konfig["mitbeweger"]["max_dv_kms"]},
             "haufen": {"radius_pc": self.konfig["haufen"]["radius_pc"], "max_radius_pc": self.konfig["haufen"]["max_radius_pc"]},
-            "spektren": {**self.spektren_status, "kataloge": {q: k.rv_spektro_info() for q, k in self.kataloge.items()}},
+            "spektren": {**self.spektren_status, "kataloge": {q: self.kataloge[q].rv_spektro_info() for q in SICHTBAR}},
             "max_punkte": {"global": self.g["max_punkte_global"], "detail": self.g["max_punkte_detail"]},
             "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in DETEKTOR_BITS.items()},
         }
@@ -263,6 +263,9 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             try:
                 inhalt = json.loads(pfad.read_text(encoding="utf-8"))
             except (OSError, ValueError):
+                continue
+            # Nur Messungen am DR4-Katalog: Ältere Berichte (DR3) sagen nichts über die Treffer, die hier zu sehen sind
+            if (inhalt.get("herkunft") or {}).get("daten", {}).get("release") != "dr4":
                 continue
             if schluessel:
                 ergebnis[schluessel] = inhalt
@@ -341,7 +344,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         try:
             gaia = katalog._df("SELECT dr3_source_id AS source_id, rv_gaia AS radial_velocity FROM sterne "
                                "WHERE rv_gaia IS NOT NULL AND NOT isnan(rv_gaia)")
-            ids = katalog._df("SELECT dr3_source_id AS source_id FROM sterne")["source_id"]
+            ids = katalog._df("SELECT dr3_source_id AS source_id FROM sterne WHERE dr3_source_id <> 0")["source_id"]
             versatz, info = {}, {}
             for t in tabellen:
                 name = str(t["quelle"].iloc[0]) if len(t) else "?"
@@ -606,13 +609,15 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         datei = self.kataloge["demo"].ordner / "toi_demo.csv"
         if getattr(self, "_demo_toi_tabelle", None) is not None and datei.is_file():
             return self._demo_toi_tabelle
-        if datei.is_file():
-            tabelle = pd.read_csv(datei, dtype={"toi": str})
-        else:
+        epoche = float(self.abfrage[self.release_von("demo")]["referenzepoche"])
+        tabelle = pd.read_csv(datei, dtype={"toi": str}) if datei.is_file() else None
+        # Für eine andere Gaia-Epoche erzeugt (ältere Version)? Dann passen die Positionen nicht mehr -> neu
+        if tabelle is None or "gaia_epoche" not in tabelle or not (tabelle["gaia_epoche"] == epoche).all():
             sterne = self.kataloge["demo"]._df(
-                "SELECT source_id, ra, dec, pmra, pmdec, parallax FROM sterne WHERE schicht = 'nah' AND distanz_pc < 40")
-            tabelle = erzeuge_demo_toi(sterne, gaia_epoche=float(self.abfrage["dr3"]["referenzepoche"]),
-                                       toi_epoche=float(self.konfig["tess"]["epoche"]))
+                "SELECT source_id, ra, dec, pmra, pmdec, parallax FROM sterne WHERE schicht = 'nah' AND distanz_pc < 40 "
+                "ORDER BY source_id")                          # feste Reihenfolge, sonst jedes Mal andere Kandidaten
+            tabelle = erzeuge_demo_toi(sterne, gaia_epoche=epoche,
+                                       toi_epoche=float(self.konfig["tess"]["epoche"])).assign(gaia_epoche=epoche)
             datei.parent.mkdir(parents=True, exist_ok=True)
             tabelle.to_csv(datei, index=False)
         self._demo_toi_tabelle = tabelle

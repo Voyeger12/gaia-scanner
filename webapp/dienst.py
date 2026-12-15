@@ -195,7 +195,7 @@ def links(werte: dict, dr3: str | None) -> dict:
 def konfig_fuer_oberflaeche(konfig: dict) -> dict:
     """Was die Oberfläche beim Start braucht: Releases, Detektor-Beschreibungen, Zitierhinweis."""
     return {
-        "releases": list(konfig["webapp"]["releases"]),
+        "releases": [r for r in konfig["webapp"]["releases"] if r != "dr3"],
         "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in DETEKTOR_BITS.items()},
         "zitierhinweis": ZITIERHINWEIS,
     }

@@ -75,6 +75,19 @@ const P_SPALTE: Record<string, string> = { infrarot_ueberschuss: "p_infrarot", s
 const FDR_SPALTE: Record<string, string> = { infrarot_ueberschuss: "fdr_infrarot", unsichtbare_begleiter: "fdr_ruwe" };
 const Q_SPALTE: Record<string, string> = { infrarot_ueberschuss: "q_infrarot", unsichtbare_begleiter: "q_ruwe" };
 
+/** Kann eine Galaxie hinter dem Stern den Überschuss vortäuschen? (Server: scanner/hintergrund.py) */
+export function hintergrundText(w: Record<string, unknown>): string {
+  const z = (k: string) => (typeof w[k] === "number" ? (w[k] as number) : null);
+  const p = z("p_hintergrund"), faelle = z("hintergrund_faelle"), treffer = z("hintergrund_treffer"), rang = z("wise_versatz_rang"), b = z("b");
+  const teile: string[] = [];
+  if (p !== null && faelle !== null && treffer !== null) {
+    teile.push(t("treffer.hintergrund", { mag: zahl(z("ueberschuss_mag"), 2), p: prozentText(p), faelle: faelle < 10 ? zahl(faelle, 1) : ganz(faelle), treffer: ganz(treffer) }));
+    if (b !== null && Math.abs(b) < 10) teile.push(t("treffer.hintergrundEbene"));
+  }
+  if (rang !== null && rang < 0.05) teile.push(t("treffer.versatz", { p: rang < 0.01 ? t("treffer.unter1") : ganz(100 * rang) }));
+  return teile.join(" · ");
+}
+
 function trefferDetails(tr: Treffer): string {
   const basis = trefferDetailsOhneSicherheit(tr);
   const p = tr.werte[P_SPALTE[tr.detektor] ?? ""];
@@ -83,6 +96,7 @@ function trefferDetails(tr: Treffer): string {
   const ph = tr.werte.ks_w3_ueber_photosphaere;
   if (tr.detektor === "infrarot_ueberschuss" && typeof ph === "number")
     teile.push(t(tr.werte.photosphaere_bestaetigt ? "treffer.photosphaereJa" : "treffer.photosphaereNein", { m: zahl(ph, 2) }));
+  if (tr.detektor === "infrarot_ueberschuss") teile.push(hintergrundText(tr.werte));
   // Fehlalarm-Wahrscheinlichkeit je Detektor eigene Spalte (Infrarot und RUWE werden getrennt bewertet)
   const fdr = tr.werte[FDR_SPALTE[tr.detektor] ?? ""], q = tr.werte[Q_SPALTE[tr.detektor] ?? ""];
   if (typeof fdr === "number")

@@ -107,7 +107,9 @@ def daten_dateien(konfig: dict) -> list[Path]:
     Vollständigkeitskarte. Nicht dabei: Ergebnisse (flags) und Zwischenspeicher."""
     ordner = Path(konfig["galaxis"]["katalog_ordner"])
     kacheln = [d for s in konfig["galaxis"]["schichten"] for d in (ordner / s["name"]).glob("kachel_*.parquet")]
-    rest = [*(ordner / "objekte").glob("*.parquet"), *(ordner.parent / "spektren").glob("*.parquet"), *ordner.parent.glob("*.npz")]
+    # Die Objektkataloge liegen für alle Quellen gemeinsam in daten/katalog/objekte
+    objekte = ordner.with_name(ordner.name.removesuffix("_dr4").removesuffix("_demo")) / "objekte"
+    rest = [*objekte.glob("*.parquet"), *(ordner.parent / "spektren").glob("*.parquet"), *ordner.parent.glob("*.npz")]
     return sorted(kacheln + rest)
 
 
@@ -204,8 +206,10 @@ def main() -> int:
         (PROJEKT / "requirements.lock").write_text(lockdatei_text(), encoding="utf-8", newline="\n")
         print("requirements.lock geschrieben.")
         return 0
+    from .katalog import release_ordner
     from .konfiguration import lade_konfiguration
-    s = daten_stand(lade_konfiguration(a.konfig), alles_neu=a.pruefe)
+    k = lade_konfiguration(a.konfig)
+    s = daten_stand({"galaxis": {**k["galaxis"], "katalog_ordner": str(release_ordner(k["galaxis"]["katalog_ordner"]))}}, alles_neu=a.pruefe)
     print(f"Datenstand {s['stand']}: {s['dateien']} Dateien, {s['bytes'] / 1e6:.0f} MB")
     for name in s["beschaedigt"]:
         print(f"   BESCHAEDIGT: {name} - Datei loeschen, sie wird dann neu geladen")

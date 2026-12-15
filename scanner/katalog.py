@@ -191,12 +191,21 @@ def sql_pfad(pfad) -> str:
     würde die Abfrage sonst zerbrechen. Platzhalter (*) bleiben erhalten."""
     return "'" + Path(pfad).as_posix().replace("'", "''") + "'"
 
+def release_ordner(grundname: str | Path, quelle: str = "dr4") -> Path:
+    """Datenordner einer Quelle: daten/katalog -> daten/katalog_dr4 bzw. _demo; DR3-Kacheln liegen im Grundordner selbst."""
+    g = Path(grundname)
+    return g if quelle == "dr3" else g.with_name(f"{g.name}_{quelle}")
+
+
 class Katalog:
     """Verwaltet die Kachel-Dateien und beantwortet Filter-Abfragen mit DuckDB."""
 
     def __init__(self, ordner: str | Path, schichten: list[dict]):
         self.ordner = Path(ordner)
         self.schichten = schichten
+        # DR3-Kacheln und Demo: Fehlt die Spalte dr3_source_id, ist die eigene Nummer die DR3-Nummer. In DR4 gilt das NICHT:
+        # Rund 5 % der Sterne haben keinen DR3-Partner, und ihre DR4-Nummer kann in DR3 ein anderer Stern sein.
+        self.eigene_nummer_ist_dr3 = not self.ordner.name.endswith("_dr4")
         self.prioritaet = {s["name"]: i for i, s in enumerate(schichten)}  # vorne = genauer
         # Anteil je Schicht in der Übersicht (dichte Schichten sonst ein weißer Fleck)
         self.anteile = {s["name"]: float(s.get("anteil_uebersicht", 1.0)) for s in schichten}
@@ -396,13 +405,15 @@ class Katalog:
                       if flags.is_file() else "")
         flags_spalte = "coalesce(f.flags, 0)" if flags.is_file() else "0"
         # Ältere Kacheln (vor DR4-Unterstützung) haben keine Spalte dr3_source_id.
-        # Für sie gilt: DR3-Nummer = eigene Nummer. Darum hier ergänzen statt neu laden.
+        # Für sie gilt: DR3-Nummer = eigene Nummer. Darum hier ergänzen statt neu laden. DR4-Sterne ohne Partner bekommen 0
+        # ("keine") statt NULL: Mit Lücken gäbe DuckDB die Spalte als Kommazahl aus und rundete 19-stellige Nummern.
+        ersatz = "source_id" if self.eigene_nummer_ist_dr3 else "0"
         spalten = {z[0] for z in con.execute(
             f"DESCRIBE SELECT * FROM read_parquet({sql_pfad(muster)}, union_by_name = true)").fetchall()}
-        quelle = (f"SELECT * REPLACE (coalesce(dr3_source_id, source_id)::BIGINT AS dr3_source_id) "
+        quelle = (f"SELECT * REPLACE (coalesce(dr3_source_id, {ersatz})::BIGINT AS dr3_source_id) "
                   f"FROM read_parquet({sql_pfad(muster)}, union_by_name = true)"
                   if "dr3_source_id" in spalten else
-                  f"SELECT *, source_id::BIGINT AS dr3_source_id FROM read_parquet({sql_pfad(muster)}, union_by_name = true)")
+                  f"SELECT *, {ersatz}::BIGINT AS dr3_source_id FROM read_parquet({sql_pfad(muster)}, union_by_name = true)")
         # Spalten, die es erst seit einer späteren Version gibt (z. B. 2MASS), fehlen in alten
         # Kacheln ganz. Als leere Werte (NULL) ergänzen -> jede Abfrage sieht dieselben Spalten.
         fehlend = [s for s in KATALOG_SPALTEN if s not in spalten and s != "dr3_source_id"]
@@ -544,7 +555,11 @@ class Katalog:
         if not self.hat_daten():
             return None
         df = self._df("SELECT * FROM sterne WHERE source_id = ?", [int(source_id)])
-        return None if df.empty else df.iloc[0].to_dict()
+        if df.empty:
+            return None
+        werte = df.iloc[0].to_dict()
+        werte["dr3_source_id"] = int(werte["dr3_source_id"]) or None         # 0 = kein DR3-Partner
+        return werte
 
     def zuordnung_dr3(self, dr3_ids: list[int], spalte: str = "dr3_source_id") -> dict[int, int]:
         """DR3-Nummern -> source_id im Katalog (bei DR3 gleich, bei DR4 über die Brücke)."""
@@ -555,7 +570,7 @@ class Katalog:
         con = self._sql("SELECT 1")
         try:
             con.execute("CREATE TEMP TABLE gesucht AS SELECT unnest(?::BIGINT[]) AS id", [list(dr3_ids)])
-            zeilen = con.execute(f"SELECT s.{spalte}, s.source_id FROM sterne s JOIN gesucht g ON s.{spalte} = g.id").fetchall()
+            zeilen = con.execute(f"SELECT s.{spalte}, s.source_id FROM sterne s JOIN gesucht g ON s.{spalte} = g.id WHERE g.id <> 0").fetchall()
             return {int(a): int(b) for a, b in zeilen}
         finally:
             con.close()
@@ -573,6 +588,7 @@ class Katalog:
         bedingung, werte = self.baue_bedingung(filter_)
         df = self._df(f"SELECT * EXCLUDE (zufall) FROM sterne WHERE {bedingung} ORDER BY distanz_pc LIMIT ?",
                       werte + [int(limit)])
+        df["dr3_source_id"] = df["dr3_source_id"].astype("Int64").replace(0, pd.NA)      # kein DR3-Partner -> leer
         return df.to_csv(index=False)
 
     # ---------------------------------------------------------------- Detektoren

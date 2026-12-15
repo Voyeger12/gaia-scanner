@@ -147,16 +147,16 @@ def test_adql_waehlt_alle_erwarteten_spalten(konfig):
         assert f".{spalte}" in select_teil, spalte
 
 
-def test_adql_dr3_ohne_bruecke(konfig):
+def test_adql_dr3_ohne_bruecke():
     # In der DR3-Konfiguration ist keine Brückentabelle eingetragen
-    abfrage = archiv.baue_adql_abfrage(konfig["abfrage"])
+    abfrage = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config_dr3.toml")["abfrage"])
     assert "dr3_neighbourhood" not in abfrage
     assert "g.source_id = x.source_id" in abfrage
 
 
 def test_adql_dr4_mit_bruecke():
     # DR4 hat keine eigene AllWISE-Tabelle -> Umweg über den DR3-Partner
-    konfig_dr4 = lade_konfiguration(PROJEKT / "config_dr4.toml")
+    konfig_dr4 = lade_konfiguration(PROJEKT / "config.toml")
     abfrage = archiv.baue_adql_abfrage(konfig_dr4["abfrage"])
     assert "FROM gaiadr4.gaia_source AS g" in abfrage
     assert "gaiadr4.dr3_neighbourhood AS n" in abfrage
@@ -164,7 +164,7 @@ def test_adql_dr4_mit_bruecke():
     assert "n.dr3_source_id = x.source_id" in abfrage
     assert "g.source_id = x.source_id" not in abfrage     # direkter Weg wäre falsch
     # Cache und Ergebnisse dürfen die DR3-Dateien nicht überschreiben (Cache: Dateiname aus der Abfrage selbst)
-    konfig_dr3 = lade_konfiguration(PROJEKT / "config.toml")
+    konfig_dr3 = lade_konfiguration(PROJEKT / "config_dr3.toml")
     assert archiv.cache_schluessel(abfrage) != archiv.cache_schluessel(archiv.baue_adql_abfrage(konfig_dr3["abfrage"]))
     assert konfig_dr4["ausgabe"]["ordner"].endswith("ergebnisse_dr4")
 
@@ -505,9 +505,9 @@ def test_netzwerkfehler_ist_kein_falsches_passwort(tmp_path, ersatz_archiv):
 
 def test_dr4_qualitaetsbedingung():
     from scanner.konfiguration import lade_konfiguration
-    dr4 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config_dr4.toml")["abfrage"])
+    dr4 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config.toml")["abfrage"])
     assert "unreliable_astrometry = 'False'" in dr4 and "winning_source_id_astro = g.source_id" in dr4
-    dr3 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config.toml")["abfrage"])
+    dr3 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config_dr3.toml")["abfrage"])
     assert "unreliable_astrometry" not in dr3                 # DR3 hat diese Spalte nicht
 
 
@@ -676,8 +676,8 @@ def test_laufender_auftrag_wird_sofort_abgebrochen(monkeypatch):
 
 def test_2mass_join_in_abfragen():
     """2MASS hängt über die offizielle Zuordnung an – bei DR4 über die DR3-Nummer."""
-    k3 = lade_konfiguration(PROJEKT / "config.toml")
-    k4 = lade_konfiguration(PROJEKT / "config_dr4.toml")
+    k3 = lade_konfiguration(PROJEKT / "config_dr3.toml")
+    k4 = lade_konfiguration(PROJEKT / "config.toml")
     scan = archiv.baue_adql_abfrage(k3["abfrage"])
     assert "t.ks_m" in scan and "tmass_ph_qual" in scan
     assert "ON g.source_id = tx.source_id" in scan

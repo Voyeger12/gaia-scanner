@@ -495,7 +495,7 @@ def farbguete_c_stern(bp_rp_excess_factor, bp_rp, g_mag) -> tuple[np.ndarray, np
 
 
 def z_werte_gleitend(farbe, wert, fehler=None, fenster: int = 401, min_sterne: int = 50,
-                     min_sigma: float = 0.02) -> pd.Series:
+                     min_sigma: float = 0.02, sigma_aus: pd.Series | None = None) -> pd.Series:
     """Wie ungewöhnlich ist 'wert' für die Farbe – mit gleitender Erwartung und Messfehlern.
 
     Unterschied zu z_werte_in_farbklassen (feste Klassen):
@@ -509,6 +509,7 @@ def z_werte_gleitend(farbe, wert, fehler=None, fenster: int = 401, min_sterne: i
          Nachweisgrenze (großer Fehler) braucht so einen viel größeren Überschuss als ein sauber gemessener.
     fehler: Messfehler je Stern (NaN/None = unbekannt -> nur die Streuung im Fenster, wie früher).
     Weniger als 'min_sterne' gültige Sterne insgesamt: z = NaN.
+    sigma_aus: leere Reihe mit demselben Index; dort steht danach der Nenner (so ist z · sigma die Abweichung in mag).
     """
     farbe, wert = pd.Series(farbe, dtype=float), pd.Series(wert, dtype=float)
     fehler = pd.Series(np.nan, index=wert.index) if fehler is None else pd.Series(fehler, index=wert.index, dtype=float)
@@ -542,6 +543,8 @@ def z_werte_gleitend(farbe, wert, fehler=None, fenster: int = 401, min_sterne: i
             sigma_echt = np.interp(f, mitten, werte)
             gesamt = np.where(mit_fehler, np.sqrt(sigma_echt ** 2 + np.nan_to_num(ef) ** 2), gesamt)
     z.loc[reihenfolge] = rest / gesamt
+    if sigma_aus is not None:
+        sigma_aus.loc[reihenfolge] = gesamt
     return z
 
 

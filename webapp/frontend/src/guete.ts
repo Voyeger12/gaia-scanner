@@ -33,7 +33,7 @@ export function gueteHtml(v: Validierung | null, titel: (detektor: string) => st
     const z = Object.entries(g.zusammenfassung).map(([d, s]) =>
       `${esc(titel(d))}: ${t("guete.goldZeile", { gefunden: ganz(s.gefunden), geprueft: ganz(s.geprueft), fehl: ganz(s.fehlalarme), gegen: ganz(s.gegenproben) })}`);
     teile.push(`<div class="guete-detektor"><b>${t("guete.gold")}</b><div class="kleingedruckt">${z.join("<br>")}</div>`
-      + (g.bahnloesungen?.geprueft ? `<div class="kleingedruckt">${t("guete.bahnen", {
+      + (g.bahnloesungen?.geprueft ? `<div class="kleingedruckt">${t(g.bahnloesungen.unabhaengig === false ? "guete.bahnenEigene" : "guete.bahnen", {
         gefunden: ganz(g.bahnloesungen.gefunden), geprueft: ganz(g.bahnloesungen.geprueft), q: prozent(g.bahnloesungen.quote),
         ueber: ganz(g.bahnloesungen.ueber_hauptreihe) })}</div>` : "")
       + (g.hipparcos_gaia?.geprueft ? `<div class="kleingedruckt">${t("guete.pma", {

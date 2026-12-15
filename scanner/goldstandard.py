@@ -24,7 +24,7 @@ def lade_liste(pfad: str | Path) -> list[dict]:
 def bewerte(objekte: list[dict], im_katalog: set[int], treffer: dict[str, set[int]]) -> pd.DataFrame:
     """Eine Zeile je (Objekt, Detektor-Erwartung).
 
-    objekte: wie lade_liste, zusätzlich "dr3" (Gaia-DR3-Nummer oder None).
+    objekte: wie lade_liste, zusätzlich "nummer" (Nummer im Katalog; None = Name nicht aufgelöst, 0 = nicht geladen).
     treffer: Detektorname -> Nummern der gemeldeten Sterne.
     status: "gefunden" | "verpasst" | "richtig still" | "Fehlalarm" | "nicht im Katalog" | "nicht aufgelöst"
     """
@@ -32,16 +32,16 @@ def bewerte(objekte: list[dict], im_katalog: set[int], treffer: dict[str, set[in
     for o in objekte:
         for art, detektoren in (("erwartet", o["erwartet"]), ("nicht", o["nicht"])):
             for d in detektoren:
-                if o.get("dr3") is None:
+                if o.get("nummer") is None:
                     status = "nicht aufgelöst"
-                elif int(o["dr3"]) not in im_katalog:
+                elif int(o["nummer"]) not in im_katalog:
                     status = "nicht im Katalog"
                 else:
-                    hit = int(o["dr3"]) in treffer.get(d, set())
+                    hit = int(o["nummer"]) in treffer.get(d, set())
                     status = ("gefunden" if hit else "verpasst") if art == "erwartet" else ("Fehlalarm" if hit else "richtig still")
-                zeilen.append({"name": o["name"], "dr3": o.get("dr3"), "detektor": d, "art": art, "status": status,
+                zeilen.append({"name": o["name"], "nummer": str(o["nummer"]) if o.get("nummer") else None, "detektor": d, "art": art, "status": status,
                                "quelle": o["quelle"]})
-    return pd.DataFrame(zeilen, columns=["name", "dr3", "detektor", "art", "status", "quelle"])
+    return pd.DataFrame(zeilen, columns=["name", "nummer", "detektor", "art", "status", "quelle"])
 
 
 def zusammenfassung(tabelle: pd.DataFrame) -> dict:

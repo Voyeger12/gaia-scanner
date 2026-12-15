@@ -4,54 +4,63 @@
 # ============================================================
 
 [abfrage]
-# Gaia-Tabelle. Sobald DR4 im Archiv ist, z. B. auf "gaiadr4.gaia_source" ändern
-# (den genauen Namen im Archiv nachsehen: python main.py --spalten).
-gaia_tabelle      = "gaiadr3.gaia_source"
+# Tabelle mit den Gaia-Werten (Gaia DR4, 2. Dezember 2026). Namen im Archiv nachsehen: python main.py --spalten
+gaia_tabelle      = "gaiadr4.gaia_source"
+# Brücke von der DR4-Nummer zur alten DR3-Nummer desselben Sterns. Nur zum Nachschlagen in Katalogen, die DR4 noch nicht
+# kennen (SIMBAD, Planeten, APOGEE/GALAH, Bailer-Jones-Entfernungen).
+dr3_bruecke       = "gaiadr4.dr3_neighbourhood"
+
+# Doppelstern-Tabellen. Ist dieser Eintrag da, lädt die Web-App jede Kachel in kleinen Schritten (scanner/kachel_dr4.py:
+# ~3 statt 20 Minuten); WISE und 2MASS ordnet sie selbst zu (scanner/infrarot_abgleich.py).
+nss_dr4 = { bahnen = "gaiadr4.nss_two_body_orbit", beschleunigung = "gaiadr4.nss_acceleration_astro", massen = "gaiadr4.nss_masses" }
+irsa_portion            = 5000     # so viele Sterne je Anfrage ans Infrarotarchiv
+ir_max_abstand_bogensek = 1.5      # weiter weg gilt eine Quelle als fremd (99 % der richtigen liegen unter 0,8″)
+
+# Infrarot über die Archiv-Tabellen der ESA – nur noch für die Kommandozeile (python main.py), die alles in EINER Abfrage
+# holt. Für DR4 hat die ESA keine eigenen Zuordnungen, darum über die alte Nummer.
+#   2MASS: gaia -> tmass_psc_xsc_best_neighbour (clean_tmass_psc_xsc_oid) -> tmass_psc_xsc_join -> tmass_original_valid
 wise_crossmatch   = "gaiadr3.allwise_best_neighbour"
 wise_katalog      = "gaiadr1.allwise_original_valid"
-# Vertrauenswert je Messung (fidelity_v2, Rybizki et al. 2022), 0 = unglaubwürdig, 1 = solide.
-fidelity_tabelle  = "external.gaiaedr3_spurious"
-# 2MASS (Nahinfrarot J/H/Ks) über die offizielle Gaia-Zuordnung. Weg (live geprüft 02.12.2026):
-#   gaia -> tmass_psc_xsc_best_neighbour (clean_tmass_psc_xsc_oid) -> tmass_psc_xsc_join
-#        -> tmass_original_valid (designation = original_psc_source_id)
-# Leer lassen ("") schaltet 2MASS ab.
 tmass_crossmatch  = "gaiadr3.tmass_psc_xsc_best_neighbour"
 tmass_join        = "gaiadr3.tmass_psc_xsc_join"
 tmass_katalog     = "gaiadr1.tmass_original_valid"
-# Brückentabelle von einer neueren Gaia-Version nach DR3. Für DR3 selbst leer lassen.
-# (Für DR4 siehe config_dr4.toml: dort steht "gaiadr4.dr3_neighbourhood".)
-dr3_bruecke       = ""
 
-# Suchradius um die Sonne in Parsec (1 pc = 3,26 Lichtjahre).
+# Vertrauenswert je Messung (fidelity): Für DR4 gibt es noch keinen veröffentlichten -> leer.
+fidelity_tabelle  = ""
+
+# Nur Sterne mit EIGENER, zuverlässiger Astrometrie. Ohne diese Bedingung lieferte eine Testabfrage (02.12.2026) 137 397
+# "Sterne" innerhalb 10 pc statt rund 300 – in dichten Feldern übernehmen viele Quellen die Messung eines Nachbarn
+# ('winning_source_id_astro').
+# ACHTUNG: Bei Sternen mit Doppelstern-Lösung (astrometry_origin = nss_…) ist unreliable_astrometry LEER. Nur "= 'False'"
+# warf sie alle hinaus – 165 in der Testkachel (gemessen 15.12.2026).
+zusatz_bedingung  = "g.winning_source_id_astro = g.source_id AND (g.unreliable_astrometry = 'False' OR g.astrometry_origin LIKE 'nss_%')"
+
+# Diese Spalten aus archiv.FEHLER_SPALTEN gibt es in gaiadr4.gaia_source nicht.
+spalten_entfallen = ["phot_bp_rp_excess_factor", "astrometric_params_solved"]
+# Dafür neu. Farbgüte C*: offizielle Archiv-Funktion mit der DR4-Eichung (Riellos DR3-Formel läge 13–15 σ daneben).
+zusatz_spalten = [
+    "gaia_phot_bp_rp_excess_factor_corr(g.phot_g_mean_flux, g.phot_bp_mean_flux, g.phot_rp_mean_flux, g.bp_rp, 'DR4') AS farbguete_c_stern",
+    "g.tentative_parallax_bias", "g.astrometry_origin",
+]
+
+# Suchradius um die Sonne in Parsec (1 pc = 3,26 Lichtjahre) – für die Kommandozeile.
 # 50 pc  -> ca. 40 000 Sterne, Download ~1 Minute
 # 100 pc -> ca. 300 000 Sterne, Download mehrere Minuten
 max_distanz_pc    = 60   # 60 statt 50, damit die Hyaden (~47 pc) vollständig drin sind
 
-# Zusätzliche ADQL-Bedingung (g = gaia_source). Für DR3 nicht nötig.
-zusatz_bedingung  = ""
+# Bezugszeitpunkt der Gaia-Positionen (Jahr) – wichtig für Positionsabgleiche mit anderen Katalogen
+# (Sterne bewegen sich; siehe [tess]).
+referenzepoche    = 2017.5
 
-# Bezugszeitpunkt der Gaia-Positionen (Jahr). DR3: 2016.0 – wichtig für Positionsabgleiche
-# mit anderen Katalogen (Sterne bewegen sich; siehe [tess]).
-referenzepoche    = 2016.0
+# Nullpunkt der Parallaxen: Gaia misst einen Hauch zu kleine Parallaxen. DR4 liefert den Fehler je Stern mit
+# (tentative_parallax_bias, Lindegren et al. 2026). Korrigiert wird: Parallaxe − Nullpunkt; die Rohwerte bleiben gespeichert.
+# Dieser Wert gilt nur, wo er fehlt: Median von 2 987 nahen Sternen (gemessen 15.12.2026, Streuung 0,003 mas).
+parallaxe_nullpunkt_mas = -0.056
+parallaxe_nullpunkt_je_stern = false     # true = Formel von Lindegren et al. (2021), gilt nur für DR3
 
-# Nullpunkt der Gaia-Parallaxen: Gaia DR3 misst im Mittel um 0,017 mas zu KLEINE Parallaxen
-# (Lindegren et al. 2021, A&A 649, A4; Median über Quasare, die eigentlich Parallaxe 0 haben).
-# Korrigiert wird: Parallaxe_korrigiert = Parallaxe − Nullpunkt. Die Rohwerte bleiben gespeichert.
-# Hinweis: Das ist der GLOBALE Wert. Lindegrens volle Formel hängt noch von Helligkeit, Farbe und
-# Himmelsposition ab (Abweichungen meist < 0,02 mas). Bailer-Jones-Entfernungen sind schon korrigiert.
-parallaxe_nullpunkt_mas = -0.017
-# Nullpunkt JE STERN nach Lindegren et al. (2021) mit dem offiziellen Paket gaiadr3-zeropoint (Helligkeit, Farbe,
-# ekliptische Breite). Der Pauschalwert oben gilt dann nur noch, wo Werte fehlen oder außerhalb der Kalibrierung.
-parallaxe_nullpunkt_je_stern = true
-
-# Staub zwischen uns und dem Stern macht ihn dunkler und röter. Gaia schätzt das je Stern
-# (GSP-Phot: ag_gspphot, ebpminrp_gspphot). true = diese Werte mitladen.
-mit_staubwerten   = true
-
-# Doppelstern-Bahnen, die Gaia selbst bestimmt hat (Gaia DR3, "Non-Single Stars"; Spalten live
-# geprüft 03.12.2026). Abgefragt über die DR3-Nummer beim Öffnen eines Sterns. Leer = aus.
-nss_tabelle           = "gaiadr3.nss_two_body_orbit"
-binaer_massen_tabelle = "gaiadr3.binary_masses"
+# Staubwerte je Stern (ag, ebpminrp) bleiben aus: laut DR4-Validierung (Abschn. 14.2) für nahe Sterne deutlich zu hoch.
+# Die 3D-Staubkarte liefert bessere Werte.
+mit_staubwerten   = false
 
 # Kommt so viele Sekunden lang gar nichts vom Archiv, gilt die Verbindung als tot.
 netz_zeitlimit_s  = 300
@@ -246,7 +255,12 @@ heller_begleiter_mag = 0.3
 # die Messung wegen eines aufgelösten Nachbarn – kein Begleiter auf einer Bahn (Fabricius et al. 2021).
 max_ipd_mehrgipflig_prozent = 10.0     # ipd_frac_multi_peak: Anteil der Durchgänge mit zwei Gipfeln (%)
 dunkel_min_mag              = 0.3      # „dunkler Begleiter“: ein normaler Stern dieser Masse müsste so viel mitleuchten (mag)
-max_ipd_harmonisch          = 0.1      # ipd_gof_harmonic_amplitude: Unrundheit des Bildes
+# ipd_gof_harmonic_amplitude: Unrundheit des Bildes (in DR4: Schwankung von ln GoF). Bei 0,3 liegen 1,5 % der ruhigen
+# Sterne (RUWE < 1,1) und 72 % der schon in DR3 Auffälligen darüber (gemessen 15.12.2026 an etwa 2 800 Sternen < 125 pc).
+max_ipd_harmonisch          = 0.3
+# Einzelmessungen je Stern im Verhältnis zur Tabelle in detektoren.py (Median 633 statt 326, gleiche Testkachel) – für
+# die Größe des Wackelns.
+einzelmessungen_faktor      = 1.94
 
 [geschwindigkeit]
 # Tangentialgeschwindigkeit in km/s. Sterne der Scheibe: meist < 100 km/s.
@@ -323,7 +337,7 @@ wd_steigung        = 3.0
 wd_achsenabschnitt = 9.5
 
 [ausgabe]
-ordner = "ergebnisse"
+ordner = "ergebnisse_dr4"
 
 [tess]
 # TESS-Planetenkandidaten (TOI = "TESS Object of Interest") aus dem NASA Exoplanet Archive.
@@ -348,8 +362,9 @@ cache_max_alter_tage = 7                 # Katalog ändert sich langsam -> 1x pr
 host                   = "127.0.0.1"     # nur auf diesem Rechner erreichbar
 port                   = 8000
 cache_ordner           = "daten/cache"   # eine Datei pro unterschiedlicher Abfrage
-# Welche Konfigurationsdatei zu welchem Gaia-Release gehört
-releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }
+# DR4 ist die Datenquelle (diese Datei). config_dr3.toml enthält nur die Abweichungen für alte DR3-Kacheln – ein
+# Nachschlagewerk im Hintergrund, das die Oberfläche nicht zeigt.
+releases               = { dr4 = "config.toml", dr3 = "config_dr3.toml" }
 
 [simbad]
 # Namensauflösung + Objekttyp über den CDS-Dienst "Sesame" (fragt SIMBAD).
@@ -363,6 +378,8 @@ timeout_s     = 20
 #  Bedingungen/Grenzen der Schichten unten vergrößern – der Code bleibt gleich.
 # ============================================================
 [galaxis]
+# Grundname der Datenordner: Gaia DR4 liegt in daten/katalog_dr4, die Demo in daten/katalog_demo, alte DR3-Kacheln und die
+# Objektkataloge in daten/katalog.
 katalog_ordner     = "daten/katalog"
 # Lief ein Download, als der Server beendet wurde (z. B. Neustart nach einer Änderung), geht er beim nächsten
 # Start von selbst weiter. Angehaltene, fertige oder an Fehlern gescheiterte Downloads nicht.

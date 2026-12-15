@@ -335,6 +335,8 @@ def main() -> None:
     p.add_argument("--karte", action="store_true", help="zusätzlich die Empfindlichkeitskarte (Entfernung × Farbe)")
     p.add_argument("--haufen-einschleusen", action="store_true",
                    help="künstliche Haufen in echte Felder setzen und die Gruppensuche vermessen (beide Suchräume)")
+    p.add_argument("--literatur", action="store_true",
+                   help="Infrarot-Detektor gegen Cotten & Song (2016) und die Hephaistos-Kandidaten prüfen (Internet)")
     a = p.parse_args()
     k = lade_konfiguration(a.konfig)
     kat = Katalog(a.katalog or k["galaxis"]["katalog_ordner"], k["galaxis"]["schichten"])
@@ -344,6 +346,14 @@ def main() -> None:
         print(json.dumps(bericht_h["haufen_einschleusen"], indent=2, ensure_ascii=False))
         Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
         Path(a.ziel).write_text(json.dumps(bericht_h, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        return
+    if a.literatur:
+        from . import literatur
+        from .herkunft import herkunft
+        bericht_l = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)}), "literatur": literatur.pruefe(k, kat)}
+        print(json.dumps(bericht_l["literatur"], indent=2, ensure_ascii=False))
+        Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.ziel).write_text(json.dumps(bericht_l, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
         return
     if a.goldstandard or a.gruppen:
         from .herkunft import herkunft

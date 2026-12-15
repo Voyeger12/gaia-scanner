@@ -918,6 +918,20 @@ def baue_ir_fehler_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis
             + (f"\n  AND ({zusatz})" if zusatz else ""))
 
 
+def baue_tmass_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
+    """Nur die 2MASS-Helligkeiten (J, H, Ks) und ihre Güte EINER schon geladenen Kachel (zum Nachtragen)."""
+    verbindung, dr3_schluessel = "", "g.source_id"
+    bruecke = str(konfig_abfrage.get("dr3_bruecke", "")).strip()
+    if bruecke:
+        verbindung += f"\nLEFT OUTER JOIN {bruecke} AS n ON g.source_id = n.source_id AND n.probable_match = 'True'"
+        dr3_schluessel = "n.dr3_source_id"
+    spalten, tmass_join = tmass_verbindung(konfig_abfrage, dr3_schluessel)
+    zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
+    return (f"SELECT g.source_id, {', '.join(spalten)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g{verbindung}{tmass_join}\n"
+            f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"
+            + (f"\n  AND ({zusatz})" if zusatz else ""))
+
+
 class DownloadAbgebrochen(RuntimeError):
     """Der Nutzer hat "Anhalten" geklickt; der laufende Archiv-Auftrag wurde abgebrochen."""
 

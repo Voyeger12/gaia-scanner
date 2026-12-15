@@ -143,6 +143,11 @@ class DownloadMixin:
             liste.append((_z("Qualitätswerte", "quality values"), ["fidelity"], archiv.baue_fidelity_abfrage))
         if konfig_abfrage.get("mit_staubwerten"):
             liste.append((_z("Staubwerte", "dust values"), ["a_g", "e_bp_rp"], archiv.baue_staub_abfrage))
+        # Die allerersten Kacheln entstanden, bevor 2MASS mitgeladen wurde. Ohne Ks vergleicht der Infrarot-Detektor
+        # dort nur über W1, das bei hellen Sternen oft überbelichtet ist.
+        if str(konfig_abfrage.get("tmass_crossmatch", "")).strip():
+            liste.append((_z("2MASS-Helligkeiten", "2MASS magnitudes"), ["ks_m", "j_m", "h_m", "tmass_ph_qual"],
+                          archiv.baue_tmass_abfrage))
         # Messfehler in EINER Abfrage: Infrarot (WISE/2MASS, für den Infrarot-Detektor) + Gaia (Monte-Carlo,
         # Farbgüte). Erkannt an der ersten Spalte (die zuletzt hinzugekommene) – auch Kacheln, die einen Teil
         # schon haben, bekommen so den Rest (vorhandene Werte werden dabei nur noch einmal gleich geschrieben).

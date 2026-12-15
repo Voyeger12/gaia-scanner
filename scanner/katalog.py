@@ -244,10 +244,15 @@ class Katalog:
         df = pd.read_parquet(self.kachel_datei(schicht, kachel))
         ziel = pd.Index(df["source_id"].to_numpy(dtype=np.int64))
         for spalte in [spalten] if isinstance(spalten, str) else spalten:
-            neu = pd.Series(pd.to_numeric(werte[spalte], errors="coerce").to_numpy(dtype=float),
-                            index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))
-            neu = neu[~neu.index.duplicated()]
-            df[spalte] = neu.reindex(ziel).to_numpy()
+            text = KATALOG_SPALTEN.get(spalte) == "string"                   # z. B. 2MASS-Güte "AAA"
+            if text:
+                from .archiv import _bytes_zu_text
+                inhalt = _bytes_zu_text(werte[spalte]).to_numpy(dtype=object)
+            else:
+                inhalt = pd.to_numeric(werte[spalte], errors="coerce").to_numpy(dtype=float)
+            neu = pd.Series(inhalt, index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))
+            neu = neu[~neu.index.duplicated()].reindex(ziel)
+            df[spalte] = pd.array(neu.to_numpy(), dtype="string") if text else neu.to_numpy()
         self.speichere_kachel(schicht, kachel, df)
 
     def braucht_nullpunkt_je_stern(self, schicht: str, kachel: int) -> bool:

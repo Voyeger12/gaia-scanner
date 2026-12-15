@@ -1055,3 +1055,37 @@ def test_download_geht_nach_neustart_von_selbst_weiter(tmp_path, monkeypatch):
     GalaxisDienst(k)
     time.sleep(0.3)
     assert gestartet == ["dr3", "dr3"]
+
+
+def test_jede_spaetere_spalte_wird_nachgetragen(tmp_path):
+    """Was die Kachel-Abfrage heute lädt, muss bei alten Kacheln auch nachgetragen werden können. Anlass: Den ersten
+    23 Kacheln fehlte das 2MASS-Ks, nachgetragen wurde aber nur dessen Messfehler – der Infrarot-Detektor wich
+    dort still auf das schlechtere W1 aus."""
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    von_anfang_an = {"source_id", "ra", "dec", "l", "b", "parallax", "parallax_error", "parallax_over_error", "pmra", "pmdec",
+                     "radial_velocity", "phot_g_mean_mag", "bp_rp", "ruwe", "w1mpro", "w2mpro", "w3mpro", "w4mpro",
+                     "ph_qual", "cc_flags"}
+    adql = archiv.baue_kachel_abfrage(schicht(k, "nah"), g.abfrage["dr3"], g.g, 0, 1)
+    geladen = {s.split(" AS ")[-1].split(".")[-1].strip() for s in adql.split("\nFROM ")[0].removeprefix("SELECT ").split(",")}
+    nachtragbar = {s for _, spalten, _ in g._nachtraege("dr3") for s in spalten}
+    assert geladen - von_anfang_an <= nachtragbar
+    # und jede Nachtrag-Abfrage holt auch wirklich, was sie verspricht
+    for _, spalten, baue in g._nachtraege("dr3"):
+        kopf = baue(schicht(k, "nah"), g.abfrage["dr3"], 0, 1).split("\nFROM ")[0]
+        assert all(s in kopf for s in spalten), spalten
+
+
+def test_textspalte_wird_als_text_nachgetragen(tmp_path):
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    kat = Katalog(k["galaxis"]["katalog_ordner"], k["galaxis"]["schichten"])
+    voll = bereite_kachel_auf(bj_kachel(5), schicht(k, "nah"), 8178.0)
+    kat.speichere_kachel("nah", 0, voll.drop(columns=["ks_m", "tmass_ph_qual"]))
+    ids = voll["source_id"].to_numpy()
+    werte = pd.DataFrame({"source_id": ids[:3], "ks_m": [5.0, 6.0, np.nan], "tmass_ph_qual": [b"AAA", "AAB", None]})
+    kat.trage_nach("nah", 0, werte, ["ks_m", "tmass_ph_qual"])
+    neu = pd.read_parquet(kat.kachel_datei("nah", 0)).set_index("source_id").loc[ids]
+    assert neu["tmass_ph_qual"].iloc[:2].tolist() == ["AAA", "AAB"] and neu["tmass_ph_qual"].iloc[2:].isna().all()
+    assert neu["ks_m"].iloc[:2].tolist() == [5.0, 6.0] and neu["ks_m"].iloc[2:].isna().all()
+    assert kat.kacheln_ohne_spalte("nah", "ks_m") == []

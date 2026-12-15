@@ -1,7 +1,7 @@
 """Dienst für den Galaxis-Modus: Kachel-Download, Demo-Galaxis, Objekte, Abfragen.
 
 Drei Kataloge nebeneinander (werden nie vermischt):
-  "dr3"  – Gaia DR3 aus dem Archiv (daten/katalog/)        ("echt" = alter Name, gleichbedeutend)
+  "dr3"  – Gaia DR3 (daten/katalog/): nur noch im Hintergrund – Infrarotwerte für DR4, Vergleiche ("echt" = alter Name)
   "dr4"  – Gaia DR4 aus dem Archiv (daten/katalog_dr4/), WISE + Entfernungen über die DR3-Brücke
   "demo" – künstliche Galaxis zum Ausprobieren (daten/katalog_demo/)
 Die Objektkataloge (Sternhaufen, Pulsare …) sind in BEIDEN Fällen echt.
@@ -46,7 +46,7 @@ from .galaxis_werkzeuge import WerkzeugMixin
 # Zusatzwerte der Detektoren, die pro Stern gespeichert werden (für die Infotafel)
 DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4",
                   "ir_basis", "auf_hauptreihe", "hr_z", "nachbarn_im_diagramm", "richtung", "kategorie",
-                  "v_lsr_kms", "v_lsr_3d", "gaia_bahn", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
+                  "v_lsr_kms", "v_lsr_3d", "gaia_bahn", "begleiter_art", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
                   "p_infrarot", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
                   "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt",
                   "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall",
@@ -281,6 +281,8 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         if not k.get("aktiv"):
             self.spektren_status = {"status": "aus"}
             return
+        import pyarrow.parquet as pq
+
         from scanner import spektren
         ordner = Path(self.g["katalog_ordner"]).parent / "spektren"
         ordner.mkdir(parents=True, exist_ok=True)
@@ -288,18 +290,21 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         for eintrag in k["kataloge"]:
             datei = ordner / f"{eintrag['name']}.parquet"
             try:
-                if not datei.is_file() or time.time() - datei.stat().st_mtime > float(k["neu_laden_tage"]) * 86400:
+                if not datei.is_file() or "fe_h" not in pq.read_schema(datei).names or time.time() - datei.stat().st_mtime > float(k["neu_laden_tage"]) * 86400:
                     self.spektren_status = {"status": "laedt", "katalog": eintrag["name"]}
-                    spalten = [eintrag[s] for s in ("id", "rv", "fehler", "streuung", "besuche") if eintrag.get(s)]
+                    spalten = [eintrag[s] for s in ("id", "rv", "fehler", "streuung", "besuche", "metall", "metall_fehler") if eintrag.get(s)]
+                    spalten += eintrag.get("metall_flaggen", [])
                     spektren.vereinheitliche(archiv.lade_vizier_spalten(eintrag["quelle"], spalten, self.g["vizier_spiegel"]),
                                              eintrag).to_parquet(datei, index=False)
                 tabellen.append(pd.read_parquet(datei))
             except Exception as f:                    # noqa: BLE001 – ein Katalog darf ausfallen
                 log.warning("Spektroskopie-Katalog %s: %s", eintrag["name"], f)
                 fehler[eintrag["name"]] = str(f)
+                if datei.is_file():                   # VizieR gestört: lieber die ältere Datei (evtl. ohne Metallgehalt) als gar nichts
+                    tabellen.append(pd.read_parquet(datei).reindex(columns=spektren.SPALTEN))
         self._spektren_roh = tabellen
         self.spektren_status = {"status": "fertig", "fehler": fehler}
-        for quelle in ("dr3", "dr4"):
+        for quelle in ("dr4",):                       # DR3 ist nur noch Nachschlagewerk und wird nicht mehr ausgewertet
             if self.kataloge[quelle].hat_daten():
                 self._werte_sicher_aus(quelle, vollstaendig=self.ist_vollstaendig(quelle))
 
@@ -406,7 +411,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         if len(gesamt):
             werte = werte.merge(gesamt, on="source_id", how="left")
         ergebnis = flags.merge(werte, on="source_id", how="left")
-        for spalte in ("richtung", "kategorie", "ir_basis", "hr_grund"):
+        for spalte in ("richtung", "kategorie", "ir_basis", "hr_grund", "begleiter_art"):
             if spalte in ergebnis:
                 ergebnis[spalte] = ergebnis[spalte].astype("string")
         for spalte in ("auf_hauptreihe", "v_lsr_3d", "wise_verschmolzen", "photosphaere_bestaetigt", "gaia_bahn"):

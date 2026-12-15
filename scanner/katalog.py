@@ -51,10 +51,16 @@ KATALOG_SPALTEN = {
     "phot_g_mean_flux_over_error": "float64", "phot_bp_mean_flux_over_error": "float64",
     "phot_rp_mean_flux_over_error": "float64", "visibility_periods_used": "float64",
     # Verschmelzung im WISE-Bildpunkt
+    "ir_nachbar_abstand": "float64",          # Abstand zur nächsten anderen 2MASS-Quelle (″; nur DR4)
     "wise_mates": "float64", "wise_abstand": "float64", "ext_flag": "float64",
     # Nur DR4: Gaias eigener Parallaxen-Nullpunkt je Stern, offiziell korrigierte Farbgüte C* und welches Modul die
     # Astrometrie lieferte (nss_… = Gaia hat selbst eine Doppelstern-Lösung bestimmt, dann ist RUWE leer)
     "tentative_parallax_bias": "float64", "farbguete_c_stern": "float64", "astrometry_origin": "string",
+    # Nur DR4 (scanner/kachel_dr4.py): Sternwerte aus Gaias Spektren, Doppelstern-Lösung, Massen beider Sterne (Sonnenmassen)
+    "teff": "float64", "logg": "float64", "mh": "float64", "ap_origin": "string",
+    "nss_typ": "string", "nss_periode": "float64", "nss_exzentrizitaet": "float64", "nss_signifikanz": "float64",
+    "nss_gof": "float64", "nss_beschleunigung": "float64", "m1": "float64", "m1_lo": "float64", "m1_hi": "float64",
+    "m2": "float64", "m2_lo": "float64", "m2_hi": "float64", "begleiter_licht": "float64", "masse_methode": "string",
     "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
     "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",
     "vx": "float32", "vy": "float32", "vz": "float32", "abs_g": "float32",
@@ -424,6 +430,10 @@ class Katalog:
         """
         gaia_ok = "(k.radial_velocity IS NOT NULL AND NOT isnan(k.radial_velocity))"
         datei = self.ordner / "rv_spektro.parquet"
+        fe_h = ""
+        if datei.is_file():                       # Dateien aus älteren Versionen haben noch keinen Metallgehalt
+            import pyarrow.parquet as pq
+            fe_h = ", r.fe_h AS fe_h_spektro" if "fe_h" in pq.read_schema(datei).names else ""
         if not datei.is_file():
             return "", (f", k.radial_velocity AS rv_gaia, CASE WHEN {gaia_ok} THEN 'gaia' END AS rv_quelle, "
                         f"k.radial_velocity_error AS rv_fehler")
@@ -434,7 +444,7 @@ class Katalog:
         spalten = (f" REPLACE (CASE WHEN {nimm} THEN r.rv ELSE k.radial_velocity END AS radial_velocity, {ersetze}), "
                    f"k.radial_velocity AS rv_gaia, "
                    f"CASE WHEN {nimm} THEN r.quelle WHEN {gaia_ok} THEN 'gaia' END AS rv_quelle, "
-                   f"CASE WHEN {nimm} THEN r.rv_fehler ELSE k.radial_velocity_error END AS rv_fehler")
+                   f"CASE WHEN {nimm} THEN r.rv_fehler ELSE k.radial_velocity_error END AS rv_fehler{fe_h}")
         return f"LEFT JOIN read_parquet({sql_pfad(datei)}) AS r ON r.source_id = k.dr3_source_id", spalten
 
     def speichere_rv_spektro(self, df: pd.DataFrame, meta: dict) -> None:

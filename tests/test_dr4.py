@@ -197,3 +197,13 @@ def test_dr4_nummer_wartet_bei_voller_warteschlange(monkeypatch):
     antworten[:] = [RuntimeError("Syntaxfehler bei dr3_source_id = 2035035202510918")]   # „503“ nur in der Nummer
     with pytest.raises(RuntimeError, match="Syntax"):                       # andere Fehler: nicht wiederholen
         archiv.finde_dr4_nummer(7, "t", pause_s=0)
+
+
+def test_metallgehalt_aus_farbspektren_darf_die_grenze_nur_senken():
+    """Gaias ap_xp-Werte melden metallarme Sterne oft als normal – sie dürfen echte Unterzwerge nicht „verdunkelt“ machen."""
+    hr = K["hr_diagramm"]
+    df = pd.DataFrame({"mh": [0.0, -1.6, 0.0, 0.0, np.nan], "ap_origin": ["ap_xp", "ap_xp", "ap_rvs", "ap_xp", None],
+                       "fe_h_spektro": [np.nan, np.nan, np.nan, -1.0, np.nan]})
+    g = detektoren.metall_grenze(df, np.full(5, -1.4), hr)
+    assert g == pytest.approx([-1.4, -2.0, -0.5, -1.3, -1.4])
+    assert detektoren.metall_grenze(df, np.full(5, -1.4), {**hr, "metall_gemessen": False}) == pytest.approx([-1.4] * 5)

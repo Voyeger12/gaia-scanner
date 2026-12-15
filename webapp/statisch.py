@@ -42,7 +42,7 @@ F4_SPALTEN = ["x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "
               "l", "b", "parallax", "parallax_over_error", "distanz_lo", "distanz_hi", "v_tan_kms", "radial_velocity",
               "phot_g_mean_mag", "w1mpro", "w2mpro", "w3mpro", "w4mpro", "j_m", "h_m", "ks_m"]
 # Detektor-Zusatzwerte (Zahlen) aus flags.parquet
-KEINE_ZAHL = ("ir_basis", "richtung", "kategorie", "hr_grund", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
+KEINE_ZAHL = ("ir_basis", "richtung", "kategorie", "hr_grund", "begleiter_art", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
               "photosphaere_bestaetigt")
 F4_DETEKTOR = [s for s in DETEKTOR_WERTE if s not in KEINE_ZAHL]
 # Text- und Ja/Nein-Werte als Kennziffer (Liste der Werte im Kopf; 0 = leer)
@@ -182,7 +182,7 @@ def _schreibe_export(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     p = argparse.ArgumentParser(description="Daten für die Online-Demo (GitHub Pages) erzeugen")
-    p.add_argument("--quelle", default="dr3")
+    p.add_argument("--quelle", default="dr4")
     p.add_argument("--anzahl", type=int, default=150_000)
     p.add_argument("--ziel", default="docs/demo/daten")
     p.add_argument("--konfig", default="config.toml")

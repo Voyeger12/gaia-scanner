@@ -50,6 +50,26 @@ function trefferKennzahl(tr: Treffer): string {
   }
 }
 
+/** Art des Begleiters aus Gaias Massen (Server: detektoren.begleiter_art) */
+const BEGLEITER: Record<string, Schluessel> = {
+  planet: "begleiter.planet", brauner_zwerg: "begleiter.brauner_zwerg", stern: "begleiter.stern", dunkel: "begleiter.dunkel", kompakt: "begleiter.kompakt",
+};
+
+/** Gaias Doppelstern-Lösung aus dem geladenen Katalog (DR4): Umlauf oder Beschleunigung, Massen beider Sterne. */
+export function doppelsternAusKatalog(w: Record<string, unknown>): string {
+  if (typeof w.nss_typ !== "string" || !w.nss_typ) return "";
+  const z = (k: string) => (typeof w[k] === "number" ? (w[k] as number) : null);
+  const spanne = (lo: number | null, hi: number | null) => (lo !== null && hi !== null ? ` <small>(${zahl(lo, 2)}–${zahl(hi, 2)})</small>` : "");
+  const periode = z("nss_periode"), a = z("nss_beschleunigung"), m1 = z("m1"), m2 = z("m2"), lo = z("m2_lo");
+  return `<div class="abschnitt"><h3>${t("doppel.titel")}</h3><div class="werte">
+      ${periode !== null ? kachel(t("doppel.umlauf"), periode > 730 ? zahl(periode / 365.25, 2) : zahl(periode, periode < 10 ? 3 : 1), periode > 730 ? t("einheit.jahre") : t("einheit.tage")) : ""}
+      ${z("nss_exzentrizitaet") !== null ? kachel(t("doppel.exzentrizitaet"), zahl(w.nss_exzentrizitaet, 2), t("doppel.kreis")) : ""}
+      ${a !== null ? kachel(t("doppel.beschleunigung"), zahl(a, 2), "mas/a²") : ""}
+      ${m1 !== null ? kachel(t("doppel.m1"), zahl(m1, 2) + spanne(z("m1_lo"), z("m1_hi")), "M☉") : ""}
+      ${m2 !== null || lo !== null ? kachel(t("doppel.m2"), m2 !== null ? zahl(m2, 2) + spanne(lo, z("m2_hi")) : zahl(lo, 2), m2 === null ? t("doppel.mindestmasse") : "M☉") : ""}
+    </div><p class="kleingedruckt">${esc(w.nss_typ)} · ${t("doppel.signifikanz", { n: zahl(w.nss_signifikanz, 0) })}${periode === null ? ` · ${t("doppel.langeBahn")}` : ""}</p></div>`;
+}
+
 /** Sicherheit des Treffers (Wahrscheinlichkeit aus Messfehlern, Server: detektoren.py) und Zusatzangaben. */
 const P_SPALTE: Record<string, string> = { infrarot_ueberschuss: "p_infrarot", schnelllaeufer: "p_schnell", hr_sonderlinge: "p_hr" };
 const FDR_SPALTE: Record<string, string> = { infrarot_ueberschuss: "fdr_infrarot", unsichtbare_begleiter: "fdr_ruwe" };
@@ -103,6 +123,7 @@ function trefferDetailsOhneSicherheit(tr: Treffer): string {
   if (tr.detektor === "unsichtbare_begleiter" && w.ruwe_schwelle) {
     const teile = [w.gaia_bahn ? t("treffer.gaiaBahn") : t("treffer.ruweSchwelle", { s: zahl(w.ruwe_schwelle, 2) })];
     if (typeof w.hoehe_ueber_hauptreihe === "number") teile.push(t("treffer.ruweHoehe", { h: zahl(w.hoehe_ueber_hauptreihe, 2) }));
+    if (typeof w.begleiter_art === "string" && w.begleiter_art in BEGLEITER) teile.push(t(BEGLEITER[w.begleiter_art]));
     return teile.join(" · ");
   }
   if (tr.detektor === "hr_sonderlinge") {
@@ -178,6 +199,7 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
 
       <div class="abschnitt" id="p-gruppen"></div>
 
+      ${doppelsternAusKatalog(w)}
       ${d.demo ? "" : `<div class="abschnitt ohne-statisch" id="p-lichtkurve"></div>`}
       <div class="abschnitt" id="p-bahn"></div>
 
@@ -200,8 +222,8 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
         ${kachel("RA / Dec", `${zahl(w.ra, 4)}° / ${zahl(w.dec, 4)}°`)}
         ${kachel(t("panel.vQuer"), zahl(w.v_tan_kms, 1), "km/s")}
         ${kachel(t("panel.vRadial"), vRad === null ? t("panel.unbekannt") : zahl(vRad, 1), vRad === null ? "" : `km/s${rvHerkunft(w.rv_quelle as string | null)}`)}
-        ${kachel("RUWE", zahl(w.ruwe, 2), (w.ruwe as number) > 1.4 ? t("panel.auffaellig") : t("panel.normal"))}
-        ${kachel(t("panel.vertrauen"), w.fidelity === null || w.fidelity === undefined ? "–" : zahl(w.fidelity, 2), w.fidelity === null || w.fidelity === undefined ? t("panel.nochNichtGeladen") : w.unzuverlaessig ? t("panel.unzuverlaessigKurz") : t("panel.solide"))}
+        ${kachel("RUWE", zahl(w.ruwe, 2), typeof w.ruwe !== "number" ? (w.nss_typ ? t("panel.ruweDoppelstern") : "") : w.ruwe > 1.4 ? t("panel.auffaellig") : t("panel.normal"))}
+        ${typeof w.fidelity !== "number" ? "" : kachel(t("panel.vertrauen"), zahl(w.fidelity, 2), w.unzuverlaessig ? t("panel.unzuverlaessigKurz") : t("panel.solide"))}
         ${kachel(t("panel.hrAbweichung"), w.hr_z === null ? "–" : zahl(w.hr_z, 1), w.hr_z === null ? "" : "σ")}
       </div></div>
 

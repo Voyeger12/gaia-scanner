@@ -121,7 +121,8 @@ export function verbinde(a: SternFeld, b: SternFeld): SternFeld {
 }
 
 // ====================================================================== Galaxis-Modus
-export type Quelle = "dr3" | "dr4" | "demo";
+/** Was die Karte zeigen kann. DR3 gibt es nur noch im Hintergrund (Infrarot-Zuordnung, Vergleichskataloge). */
+export type Quelle = "dr4" | "demo";
 
 export interface GalaxisFilter {
   schichten?: string[] | null;
@@ -158,7 +159,7 @@ export interface DownloadStatus {
 }
 
 export interface GalaxisStatus {
-  downloads: Record<"dr3" | "dr4", DownloadStatus>;
+  downloads: Record<"dr4", DownloadStatus>;
   demo_status: string;
   archiv: { datei_vorhanden: boolean; angemeldet: boolean; benutzer: string | null; fehler: string | null };
   kataloge: Record<Quelle, KatalogStatistik>;
@@ -269,7 +270,7 @@ export const galaxisApi = {
   mitbeweger: (q: Quelle, id: string, radius: number, dv: number) =>
     hole<Mitbeweger>(`/api/galaxis/mitbeweger/${id}?quelle=${q}&radius=${radius}&dv=${dv}`),
   status: () => hole<GalaxisStatus>("/api/galaxis/status"),
-  download: (aktion: "start" | "stopp", release: "dr3" | "dr4") => hole("/api/galaxis/download", {
+  download: (aktion: "start" | "stopp", release: "dr4") => hole("/api/galaxis/download", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aktion, release }) }),
   demo: () => hole("/api/galaxis/demo", { method: "POST" }),
   auswerten: (q: Quelle) => hole<{ auswertung: Auswertung | null }>(`/api/galaxis/auswerten?quelle=${q}`, { method: "POST" }),

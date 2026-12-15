@@ -845,7 +845,7 @@ def test_alte_kacheln_werden_beim_start_umgerechnet(tmp_path):
     spalten_dr3 = [n[1] for n in g._nachtraege("dr3")]
     spalten_dr4 = [n[1] for n in g._nachtraege("dr4")]
     assert ["a_g", "e_bp_rp"] in spalten_dr3 and ["a_g", "e_bp_rp"] not in spalten_dr4      # Staub (GSP-Phot) nur für DR3
-    assert all(any("pmra_error" in s for s in liste) for liste in (spalten_dr3, spalten_dr4))   # Messfehler für beide
+    assert any("pmra_error" in s for s in spalten_dr3) and spalten_dr4 == []   # DR4: unvollständige Kacheln werden ganz ersetzt
     messfehler = next(s for s in spalten_dr3 if "pmra_error" in s)
     assert messfehler[0] == archiv.NEUESTE_FEHLER_SPALTE and len(set(messfehler)) == len(messfehler)
     assert {"w3mpro_error", "phot_bp_rp_excess_factor", "wise_mates", "nu_eff_used_in_astrometry"} <= set(messfehler)
@@ -1037,24 +1037,28 @@ def test_download_geht_nach_neustart_von_selbst_weiter(tmp_path, monkeypatch):
     k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
     k["galaxis"]["schichten"] = k["galaxis"]["schichten"][:1]
     gestartet = []
-    monkeypatch.setattr(GalaxisDienst, "_lade_kacheln", lambda self, r="dr3": gestartet.append(r))
+    monkeypatch.setattr(GalaxisDienst, "_lade_kacheln", lambda self, r="dr4": gestartet.append(r))
     g = GalaxisDienst(k)
-    assert gestartet == [] and not g.soll_laufen("dr3")                # nichts gewollt -> nichts startet
-    g.starte_download("dr3")
-    warte(lambda: gestartet == ["dr3"])
+    assert gestartet == [] and not g.soll_laufen("dr4")                # nichts gewollt -> nichts startet
+    g.starte_download("dr4")
+    warte(lambda: gestartet == ["dr4"])
     g2 = GalaxisDienst(k)                                              # "Neustart"
-    warte(lambda: gestartet == ["dr3", "dr3"])
-    assert g2.soll_laufen("dr3")
-    g2.downloads["dr3"].status = "laeuft"
-    g2.stoppe_download("dr3")                                          # bewusst angehalten
+    warte(lambda: gestartet == ["dr4", "dr4"])
+    assert g2.soll_laufen("dr4")
+    g2.downloads["dr4"].status = "laeuft"
+    g2.stoppe_download("dr4")                                          # bewusst angehalten
     GalaxisDienst(k)
     time.sleep(0.3)
-    assert gestartet == ["dr3", "dr3"]                                 # kein weiterer Start
+    assert gestartet == ["dr4", "dr4"]                                 # kein weiterer Start
+    g2._merke_wunsch("dr3", True)                                      # DR3 ist nur Nachschlagewerk: lädt nie von selbst
+    GalaxisDienst(k)
+    time.sleep(0.3)
+    assert gestartet == ["dr4", "dr4"]
     k["galaxis"]["download_fortsetzen"] = False                        # abschaltbar
-    g2._merke_wunsch("dr3", True)
+    g2._merke_wunsch("dr4", True)
     GalaxisDienst(k)
     time.sleep(0.3)
-    assert gestartet == ["dr3", "dr3"]
+    assert gestartet == ["dr4", "dr4"]
 
 
 def test_jede_spaetere_spalte_wird_nachgetragen(tmp_path):

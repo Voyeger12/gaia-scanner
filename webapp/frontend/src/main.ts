@@ -1,7 +1,7 @@
 // Einstiegspunkt der Oberfläche: verbindet Karte, Paneele, Galaxis und die Bedienung.
 //
 // Zentrale Idee: eine "Ansicht" = ein Satz Sterne + woher Details kommen.
-// Die Galaxis liefert sie für DR3, DR4 und Demo gleich; Karte, HR-Diagramm,
+// Die Galaxis liefert sie für echte Daten (DR4) und Demo gleich; Karte, HR-Diagramm,
 // Infotafel, Zeitreise und Auswahl funktionieren für alle Quellen identisch.
 
 import "./style.css";
@@ -860,13 +860,13 @@ if (STATISCH) document.body.classList.add("statisch");      // Server-Knöpfe so
 
 /**
  * Stellt eine Ansicht aus Adress-Parametern her (für Links und Screenshots).
- *   quelle=dr3|dr4|demo   zentrum=sonne|sgra   demo=1 (= quelle=demo)
+ *   quelle=dr4|demo   zentrum=sonne|sgra   demo=1 (= quelle=demo)
  *   suche=TEXT   reiter=NAME   zeitmodus=nah|kosmisch   zeit=JAHRE   panel=0 (Infotafel schließen)
  *   (modus=… aus älteren Links wird ignoriert – es gibt nur noch die Galaxis)
  */
 async function ansichtAusAdresse(url: URLSearchParams): Promise<void> {
   const quelle = url.get("demo") === "1" ? "demo" : url.get("quelle");
-  if (quelle) galaxis.setzeQuelle(quelle as "dr3" | "dr4" | "demo");
+  if (quelle) galaxis.setzeQuelle(quelle as "dr4" | "demo");
   if (url.get("zentrum")) galaxis.setzeZentrum(url.get("zentrum") as "sonne" | "sgra");
   await starteGalaxis();
   if (url.get("zeitmodus") === "kosmisch" || url.get("zeitmodus") === "nah") setzeZeitModus(url.get("zeitmodus") as "nah" | "kosmisch");

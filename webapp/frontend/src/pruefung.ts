@@ -50,7 +50,7 @@ export class PruefUI {
 
   hat(id: string): boolean { return this.kandidaten.has(id); }
 
-  /** Die Karte zeigt jetzt andere Daten (Demo ↔ DR3 ↔ DR4) -> Liste neu filtern. */
+  /** Die Karte zeigt jetzt andere Daten (Demo ↔ echte Daten) -> Liste neu filtern. */
   ansichtGewechselt(): void {
     this.zeigeUebersicht();
     this.zeigeListe();
@@ -58,7 +58,7 @@ export class PruefUI {
 
   /**
    * Gehört ein Kandidat zur gewählten Herkunft? Standard: passend zur Ansicht –
-   * Demo-Kandidaten erscheinen also NICHT, während man echte DR3/DR4-Daten ansieht.
+   * Demo-Kandidaten erscheinen also NICHT, während man echte Daten ansieht.
    */
   private passtHerkunft(k: Kandidat): boolean {
     const wahl = $<HTMLSelectElement>("#pr-herkunft").value;
@@ -67,7 +67,7 @@ export class PruefUI {
     if (wahl === "demo") return k.demo;
     const h = this.k.herkunft();
     if (!h) return true;
-    return h.demo ? k.demo : !k.demo && k.release === h.release;
+    return h.demo === k.demo;
   }
 
   private sichtbare(): Kandidat[] { return [...this.kandidaten.values()].filter((k) => this.passtHerkunft(k)); }

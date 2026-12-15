@@ -70,6 +70,12 @@ cache_ordner      = "daten/cache"
 # also NICHT weitergeben. Fehlt sie, wird anonym abgefragt.
 zugangsdaten_datei = "zugang_gaia.txt"           # DR4
 
+# Doppelstern-Tabellen. Ist dieser Eintrag da, lädt die Web-App jede Kachel in kleinen Schritten (scanner/kachel_dr4.py:  # DR4
+# ~2 statt 20 Minuten); WISE und 2MASS ordnet sie selbst zu (scanner/infrarot_abgleich.py).
+nss_dr4 = { bahnen = "gaiadr4.nss_two_body_orbit", beschleunigung = "gaiadr4.nss_acceleration_astro", massen = "gaiadr4.nss_masses" }
+irsa_portion            = 5000     # so viele Sterne je Anfrage ans Infrarotarchiv
+ir_max_abstand_bogensek = 1.5      # weiter weg gilt eine Quelle als fremd (99 % der richtigen liegen unter 0,8″)
+
 # Grenzwerte, die in DR4 anders liegen als in DR3; gelten in der Web-App zusätzlich zu config.toml.              # DR4
 [release_anpassung.ruwe]
 # ipd_gof_harmonic_amplitude ist in DR4 neu definiert (Schwankung von ln GoF). Die DR3-Grenze 0,1 träfe 30 % aller

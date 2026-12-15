@@ -81,7 +81,7 @@ const WARTEN_AUF_AUSWERTUNG_MS = 60_000;
 
 export class GalaxisModus {
   private status: GalaxisStatus | null = null;
-  private quelle: Quelle = "dr3";
+  private quelle: Quelle = "dr4";
   private filter: GalaxisFilter = {};
   private global: SternFeld | null = null;
   private grenze: number | null = null;
@@ -121,7 +121,7 @@ export class GalaxisModus {
 
   /** Für Links mit Parametern (?quelle=…): Datenquelle setzen, bevor die Ansicht geladen wird. */
   setzeQuelle(q: Quelle): void {
-    if (!["dr3", "dr4", "demo"].includes(q)) return;
+    if (q !== "demo") q = "dr4";             // auch alte Links mit quelle=dr3
     this.quelle = q;
     this.geladenFuer = "";
     $$("[data-quelle]").forEach((x) => x.classList.toggle("aktiv", x.dataset.quelle === q));
@@ -142,8 +142,8 @@ export class GalaxisModus {
   async init(detektoren: Record<string, DetektorInfo>): Promise<void> {
     try { this.status = await galaxisApi.status(); } catch { return; }
     const st = this.status;
-    // Echte Daten bevorzugen (DR3, dann DR4); wenn es keine gibt, aber eine Demo: Demo zeigen
-    this.quelle = (["dr3", "dr4", "demo"] as Quelle[]).find((q) => st.kataloge[q]?.sterne) ?? "dr3";
+    // Echte Daten bevorzugen; wenn es keine gibt, aber eine Demo: Demo zeigen
+    this.quelle = (["dr4", "demo"] as Quelle[]).find((q) => st.kataloge[q]?.sterne) ?? "dr4";
     $$("[data-quelle]").forEach((b) => {
       b.classList.toggle("aktiv", b.dataset.quelle === this.quelle);
       b.addEventListener("click", () => {
@@ -228,10 +228,10 @@ export class GalaxisModus {
       this.k.meldung(t("galaxis.demoErzeugt"));
       await this.laden(true);
     }
-    // Ein Download (DR3 oder DR4) hat gerade aufgehört -> melden und Ansicht auffrischen.
+    // Der Download hat gerade aufgehört -> melden und Ansicht auffrischen.
     // Neue Detektor-Auswertung (Zwischenstand) -> ebenfalls auffrischen, damit die
     // gerade geladenen Sterne ihre Markierungen bekommen.
-    for (const r of ["dr3", "dr4"] as const) {
+    for (const r of ["dr4"] as const) {
       const alt = vorher?.downloads[r], neu = st.downloads[r];
       const aufgehoert = alt?.status === "laeuft" && neu.status !== "laeuft";
       const neueAuswertung = vorher?.kataloge[r]?.auswertung?.ausgewertet_am !== st.kataloge[r]?.auswertung?.ausgewertet_am
@@ -258,7 +258,7 @@ export class GalaxisModus {
     const kat = st.kataloge[this.quelle];
     if (!kat) return;                 // z. B. während eines Server-Neustarts mit altem Stand
     const echt = this.quelle !== "demo";
-    const d = echt ? st.downloads[this.quelle as "dr3" | "dr4"] : st.downloads.dr3;
+    const d = st.downloads.dr4;
     // Je Schicht nur Name + Fortschritt; Größe und Art der Entfernung beim Überfahren. Leere Schichten klein,
     // in der Online-Demo gar nicht (dort gibt es nichts nachzuladen).
     const zeilen = st.schichten.map((s) => {
@@ -287,7 +287,7 @@ export class GalaxisModus {
     } else if (kat.sterne) {
       auswertung = `<div class="kleingedruckt">${t("galaxis.nichtAusgewertet")}</div>`;
     }
-    $("#g-katalog").innerHTML = zeilen + auswertung + (this.quelle === "dr4" ? `<p class="hinweis">${t("galaxis.dr4Hinweis")}</p>` : "");
+    $("#g-katalog").innerHTML = zeilen + auswertung;
 
     let knoepfe = "", text = "";
     if (echt) {
@@ -312,14 +312,14 @@ export class GalaxisModus {
       knoepfe = st.demo_status === "laeuft"
         ? `<button class="knopf haupt" disabled>${t("galaxis.erzeugeDemo")}</button>`
         : `<button id="g-demo" class="knopf ${kat.sterne ? "geist" : "haupt"}">${t(kat.sterne ? "galaxis.demoNeu" : "galaxis.demoErzeugen")}</button>`;
-      // Gleiche Bedienung wie bei DR3/DR4
+      // Gleiche Bedienung wie bei echten Daten
       if (kat.sterne && st.demo_status !== "laeuft") knoepfe += `<button id="g-neu" class="knopf geist" title="${t("galaxis.ansichtTitel")}">${t("galaxis.ansicht")}</button>`
         + `<button id="g-auswerten" class="knopf geist" title="${t("galaxis.auswertenTitel")}">${t("galaxis.auswerten")}</button>`;
       text = t("galaxis.demoText");
     }
     $("#g-aktionen").innerHTML = knoepfe;
     $("#g-meldung").innerHTML = text;
-    const release = this.quelle === "dr4" ? "dr4" : "dr3";
+    const release = "dr4" as const;
     $("#g-start")?.addEventListener("click", async () => { await galaxisApi.download("start", release); this.aktualisiereStatus(); });
     $("#g-stopp")?.addEventListener("click", async (e) => {
       // Sofort sichtbar reagieren – das eigentliche Abbrechen dauert ein paar Sekunden
@@ -389,7 +389,7 @@ export class GalaxisModus {
     const q = this.quelle;
     return {
       art: "galaxis", feld, planeten: this.planeten, radius: this.ausdehnung, demo: q === "demo",
-      release: q === "dr4" ? "dr4" : "dr3", kandidatQuelle: { quelle: "galaxis", katalog: q },
+      release: "dr4", kandidatQuelle: { quelle: "galaxis", katalog: q },
       stern: (id) => galaxisApi.stern(q, id), live: (id) => galaxisApi.live(q, id),
       mitbeweger: {
         standard: this.status?.mitbeweger ?? { radius_pc: 10, max_dv_kms: 3 },
@@ -418,7 +418,7 @@ export class GalaxisModus {
     const q = this.quelle;
     this.k.plakette(`<span class="punkt" style="background:var(--signal)"></span>${t("galaxis.ladeSterne")}`, q === "demo");
     try {
-      // Planeten je Katalog neu holen (DR4-Sterne haben andere Nummern als DR3)
+      // Planeten je Katalog neu holen
       this.planeten = q === "demo" ? [] : await galaxisApi.planeten(q).catch(() => []);
       const r = await galaxisApi.sterne(q, this.filter);
       this.global = r.feld; this.grenze = r.grenze; this.gesamt = r.gesamt; this.rest = r.rest;

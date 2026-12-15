@@ -148,6 +148,8 @@ quelle          = "III/286/catalog"
 id              = "GaiaEDR3"
 rv              = "HRV"
 fehler          = "e_HRV"
+metall          = "[Fe/H]"
+metall_fehler   = "e_[Fe/H]"
 streuung        = "s_HRV"      # Streuung zwischen den Besuchen ...
 besuche         = "Nvis"
 max_streuung_kms = 1.0         # ... darüber: vermutlich enger Doppelstern, Mittelwert ungeeignet
@@ -159,6 +161,10 @@ name            = "galah_dr3"
 titel           = "GALAH DR3 (Buder et al. 2021)"
 quelle          = "J/MNRAS/506/150/stars"
 id              = "GaiaEDR3"
+metall          = "[Fe/H]"
+metall_fehler   = "e_[Fe/H]"
+max_metall_fehler = 0.2
+metall_flaggen  = ["Flagsp", "q_[Fe/H]"]
 rv              = "RVgalah"
 fehler          = "e_RVgalah"
 max_fehler_kms  = 5.0
@@ -219,6 +225,7 @@ fenster_sterne     = 401
 # WISE-Quelle, Zuordnung weiter als wise_max_abstand_bogensek oder ausgedehnte Quelle (ext_flag, Galaxie).
 verschmolzene_ausschliessen = true
 wise_max_abstand_bogensek   = 1.5
+nachbar_min_bogensek        = 6.0   # nächste andere 2MASS-Quelle näher als der WISE-Bildpunkt (W3: 6,5″) -> verschmolzen
 
 [ruwe]
 # RUWE > 1.4 deutet auf einen unsichtbaren Begleiter hin (Doppelstern, Brauner Zwerg,
@@ -238,6 +245,7 @@ heller_begleiter_mag = 0.3
 # Gaias Bildanalyse: Zeigt das Bild in vielen Durchgängen zwei Lichtflecken oder ist es unrund, dann "wackelt"
 # die Messung wegen eines aufgelösten Nachbarn – kein Begleiter auf einer Bahn (Fabricius et al. 2021).
 max_ipd_mehrgipflig_prozent = 10.0     # ipd_frac_multi_peak: Anteil der Durchgänge mit zwei Gipfeln (%)
+dunkel_min_mag              = 0.3      # „dunkler Begleiter“: ein normaler Stern dieser Masse müsste so viel mitleuchten (mag)
 max_ipd_harmonisch          = 0.1      # ipd_gof_harmonic_amplitude: Unrundheit des Bildes
 
 [geschwindigkeit]
@@ -299,6 +307,11 @@ verdunkelung_sigma        = 5.0    # so viele Messfehler (Parallaxe + Farbe) unt
 population_schwelle       = 0.01   # ab dieser Wahrscheinlichkeit gilt die metallärmere Population
 min_metall_duenne_scheibe = -0.8   # [M/H]
 min_metall_dicke_scheibe  = -1.4
+# Gemessener Metallgehalt statt Vermutung aus der Bewegung, wo ein hochaufgelöstes Spektrum vorliegt (APOGEE, GALAH,
+# Gaia-RVS). Spielraum nach unten: 1-%-Quantil der Abweichung DR4-RVS gegen APOGEE ist −0,1 bis −0,5 (gemessen 15.12.2026).
+metall_gemessen           = true
+metall_spielraum_spektro  = 0.3
+metall_spielraum_rvs      = 0.5
 min_metall_halo           = -2.0   # = Rand der Modelle; noch metallärmere Halo-Sterne sind sehr selten
 saubere_stichprobe        = true
 sauber_min_parallaxe_snr  = 10.0   # Parallaxe / Fehler

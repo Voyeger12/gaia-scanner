@@ -292,7 +292,9 @@ def wise_verschmolzen(df: pd.DataFrame, konfig: dict) -> pd.Series:
     def spalte(name):
         return pd.to_numeric(df[name], errors="coerce") if name in df.columns else pd.Series(np.nan, index=df.index)
     max_abstand = float(konfig.get("wise_max_abstand_bogensek", 1.0))
-    return ((spalte("wise_mates") > 0) | (spalte("wise_abstand") > max_abstand) | (spalte("ext_flag") > 0)).fillna(False).astype(bool)
+    # nächster anderer Stern im Nahinfrarot (2MASS) noch im WISE-Bildpunkt -> sein Licht ist mit drin
+    nachbar = spalte("ir_nachbar_abstand") < float(konfig.get("nachbar_min_bogensek", 0.0))
+    return (nachbar | (spalte("wise_mates") > 0) | (spalte("wise_abstand") > max_abstand) | (spalte("ext_flag") > 0)).fillna(False).astype(bool)
 
 
 def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
@@ -339,6 +341,7 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     kandidaten["p_wert_ruwe"] = fdr["p"][auswahl]
     kandidaten["ruwe_schwelle"] = schwelle[auswahl]
     kandidaten["gaia_bahn"] = bahn[auswahl]
+    kandidaten["begleiter_art"] = pd.array([a or None for a in begleiter_art(df, hoehe, konfig)[auswahl]], dtype="string")
     kandidaten["hoehe_ueber_hauptreihe"] = hoehe[auswahl]
     kandidaten["wackel_mas"] = wackel_amplitude_mas(kandidaten["ruwe"], kandidaten["phot_g_mean_mag"],
                                                     kandidaten["parallax_error"] if "parallax_error" in kandidaten else None,
@@ -347,7 +350,7 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # also IMMER größer als δa (Gl. 4/5) – δa ist eine Untergrenze für den Abstand der beiden Körper.
     kandidaten["wackel_ae"] = kandidaten["wackel_mas"] * kandidaten["distanz_pc"] / 1000.0
     spalten = ["source_id", "distanz_pc", "ruwe", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
-               "gaia_bahn", "fdr_ruwe", "q_ruwe", "p_wert_ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
+               "gaia_bahn", "begleiter_art", "fdr_ruwe", "q_ruwe", "p_wert_ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
     tabelle = kandidaten[spalten].sort_values("ruwe", ascending=False)
     tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(tabelle["fdr_ruwe"]), 1)),
                                    "gespiegelt": fdr["gespiegelt"],
@@ -355,6 +358,33 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
                                    "gaia_bahnen": int(np.sum(bahn & ~sichtbar)),
                                    "doppelbild_ausgeschlossen": int(np.sum(wackelt & ~sichtbar & doppelbild))}
     return tabelle
+
+
+def begleiter_art(df: pd.DataFrame, hoehe: np.ndarray, konfig: dict) -> np.ndarray:
+    """Was ist der Begleiter? Aus Gaias Massen (nss_masses, nur DR4), vorsichtig: gezählt wird die UNTERGRENZE (16 %).
+
+    "planet"        Obergrenze unter 13 Jupitermassen (0,0124 Sonnenmassen; darüber zündet Deuterium)
+    "brauner_zwerg" Obergrenze unter 0,08 Sonnenmassen (darunter kein Wasserstoffbrennen)
+    "kompakt"       Untergrenze über 1,4 Sonnenmassen (größte Masse Weißer Zwerge) und kein Licht zu sehen: nur
+                    Neutronenstern oder Schwarzes Loch – WENN die Bahn stimmt
+    "dunkel"        so schwer, dass ein normaler Stern sichtbar mitleuchten müsste, aber er tut es nicht: meist Weißer Zwerg
+    "stern"         übrige mit bekannter Masse
+    Mitleuchten: Ein Hauptreihenstern der Masse m2 ist rund (m2/m1)^4-mal so hell wie der andere; zusammen stünden beide um
+    2,5 · log10(1 + (m2/m1)^4) mag über der Hauptreihe. Verglichen wird mit der gemessenen Höhe (negativ = darüber)."""
+    def spalte(name):
+        return pd.to_numeric(df[name], errors="coerce").to_numpy(float) if name in df.columns else np.full(len(df), np.nan)
+    m1, lo, hi = spalte("m1"), spalte("m2_lo"), spalte("m2_hi")
+    gut = np.isfinite(lo) & np.isfinite(m1) & (m1 > 0)
+    with np.errstate(invalid="ignore", over="ignore"):
+        erwartet = 2.5 * np.log10(1.0 + (lo / m1) ** 4)
+        dunkel = gut & np.isfinite(hoehe) & (erwartet > float(konfig.get("dunkel_min_mag", 0.3))) & (-hoehe < 0.5 * erwartet)
+        art = np.full(len(df), "", dtype=object)
+        art[gut] = "stern"
+        art[gut & (hi < 0.08)] = "brauner_zwerg"
+        art[gut & (hi < 0.0124)] = "planet"
+        art[dunkel] = "dunkel"
+        art[dunkel & (lo > 1.4)] = "kompakt"
+    return art
 
 
 def ruwe_doppelbild(df: pd.DataFrame, konfig: dict) -> np.ndarray:
@@ -538,12 +568,35 @@ def hr_sauber(df: pd.DataFrame, konfig: dict) -> tuple[pd.Series, list[str]]:
     return ok, uebersprungen
 
 
+def metall_grenze(df: pd.DataFrame, aus_bewegung: np.ndarray, konfig: dict) -> np.ndarray:
+    """Kleinster plausibler Metallgehalt je Stern: gemessen, wo es ein verlässliches Spektrum gibt, sonst aus der Bewegung.
+
+    Verlässlich sind hochaufgelöste Spektren: APOGEE/GALAH (fe_h_spektro) und Gaias RVS (mh mit ap_origin "ap_rvs").
+    Gaias Metallgehalt aus den FARBSPEKTREN (ap_xp, 93 % aller Werte) ist es nicht. Verglichen mit APOGEE an 29 381 nahen
+    Sternen (15.12.2026) meldet er metallarme Sterne meist als normal (−2,3 -> −0,2). Er darf die Grenze darum nur
+    SENKEN (vorsichtiger machen), nie anheben – sonst gälten echte Unterzwerge als verdunkelt."""
+    def spalte(name):
+        return pd.to_numeric(df[name], errors="coerce").to_numpy(float) if name in df.columns else np.full(len(df), np.nan)
+    unten = float(konfig.get("min_metall_halo", -2.0))
+    grenze = np.asarray(aus_bewegung, float).copy()
+    if not konfig.get("metall_gemessen"):
+        return grenze
+    mh, spektro = spalte("mh"), spalte("fe_h_spektro")
+    rvs = (df["ap_origin"].astype("string") == "ap_rvs").fillna(False).to_numpy(bool) if "ap_origin" in df.columns else np.zeros(len(df), bool)
+    vorsichtig = mh - float(konfig["metall_spielraum_rvs"])
+    grenze = np.where(np.isfinite(mh) & ~rvs, np.fmin(grenze, vorsichtig), grenze)
+    grenze = np.where(np.isfinite(mh) & rvs, vorsichtig, grenze)
+    grenze = np.where(np.isfinite(spektro), spektro - float(konfig["metall_spielraum_spektro"]), grenze)
+    # In 0,1er-Schritten nach unten runden (je Grenze wird die Hauptreihe einmal gerechnet); nie über 0
+    return np.clip(np.floor(grenze * 10 + 1e-9) / 10, unten, 0.0)
+
+
 def verdunkelung(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     """Steht ein Stern tiefer als JEDE Hauptreihe, die für ihn in Frage kommt? (Verdunkelungs-Test)
 
     1. Population aus der Bewegung (Bensby et al. 2014; ohne Radialgeschwindigkeit über die Querbewegung, siehe
        physik.populations_wahrscheinlichkeit_quer) -> kleinster plausibler Metallgehalt (Einstellungen
-       min_metall_*): Ist Halo bzw. dicke Scheibe mit mehr als population_schwelle möglich, gilt deren Grenze.
+       min_metall_*); wo ein verlässliches Spektrum vorliegt, der gemessene Wert (metall_grenze). Ist Halo bzw. dicke Scheibe mit mehr als population_schwelle möglich, gilt deren Grenze.
     2. Tiefste mögliche Hauptreihe bei dieser Farbe (PARSEC-Isochronen, 0,3–10 Mrd. Jahre; isochronen.py).
     3. Abstand darunter in Messfehlern: Parallaxe (2,17 · σϖ/ϖ) und Farbe (aus dem Signal/Rauschen von BP und RP,
        mal Steigung der Hauptreihe).
@@ -570,6 +623,7 @@ def verdunkelung(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     min_mh = np.where(np.nan_to_num(p["halo"]) > schwelle, float(konfig.get("min_metall_halo", -2.0)),
                       np.where(np.nan_to_num(p["dicke_scheibe"]) > schwelle, float(konfig.get("min_metall_dicke_scheibe", -1.4)),
                                float(konfig.get("min_metall_duenne_scheibe", -0.8))))
+    min_mh = metall_grenze(df, min_mh, konfig)
     # 2. Tiefste Hauptreihe je Stern (je Metall-Grenze einmal rechnen)
     grenze = np.full(n, np.nan)
     steigung = np.full(n, np.nan)

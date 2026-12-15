@@ -291,6 +291,34 @@ def lade_text(url: str, timeout_s: float = 60) -> str:
     return antwort.text
 
 
+IRSA_URL = "https://irsa.ipac.caltech.edu/TAP/sync"
+
+
+def frage_irsa(adql: str, hochladen: pd.DataFrame, timeout_s: float = 300, versuche: int = 3) -> pd.DataFrame:
+    """Abfrage beim Infrarotarchiv IRSA (Caltech) mit hochgeladener Liste (dort TAP_UPLOAD.my_table). Ohne Anmeldung."""
+    from io import BytesIO
+
+    import requests
+    from astropy.table import Table
+    puffer = BytesIO()
+    Table.from_pandas(hochladen).write(puffer, format="votable")
+    fehler = ""
+    for versuch in range(versuche):
+        try:
+            antwort = requests.post(IRSA_URL, data={"QUERY": adql, "FORMAT": "csv", "LANG": "ADQL", "REQUEST": "doQuery",
+                                                    "UPLOAD": "my_table,param:liste"},
+                                    files={"liste": ("liste.xml", puffer.getvalue(), "application/x-votable+xml")}, timeout=(30, timeout_s))
+            # Fehler meldet IRSA mit HTTP 200 und einer XML-Antwort
+            if antwort.ok and not antwort.text.lstrip().startswith("<"):
+                return pd.read_csv(StringIO(antwort.text), dtype={"cc_flags": str, "ph_qual": str, "designation": str})
+            fehler = antwort.text[:600] if antwort.ok else f"HTTP {antwort.status_code}"
+        except requests.exceptions.RequestException as f:
+            fehler = type(f).__name__
+        if versuch + 1 < versuche:
+            time.sleep(5.0 * (versuch + 1))
+    raise RuntimeError(f"Infrarotarchiv IRSA: {fehler}")
+
+
 DATALINK_URL = "https://gea.esac.esa.int/data-server/data"
 
 
@@ -997,11 +1025,13 @@ def _job_abbrechen(Gaia, job) -> None:
 
 
 def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0,
-                zeitlimit_s: float | None = None) -> pd.DataFrame:
+                zeitlimit_s: float | None = None, hochladen: pd.DataFrame | None = None) -> pd.DataFrame:
     """Schickt eine Kachel-Abfrage ans Gaia-Archiv (asynchron, also ohne Zeilen-Limit).
 
     abbrechen: Funktion ohne Argumente; liefert sie True, wird der laufende Auftrag
     SOFORT abgebrochen. zeitlimit_s: nach so vielen Sekunden ohne Ergebnis wird aufgegeben.
+
+    hochladen: kleine Tabelle, die in der Abfrage als tap_upload.nummern zur Verfügung steht (z. B. Sternnummern).
 
     Wichtig: Die Netzverbindungen von astroquery haben KEIN eigenes Zeitlimit. Antwortet das
     Archiv nicht mehr, wartet so ein Aufruf endlos. Darum läuft die Archiv-Arbeit in einem
@@ -1011,7 +1041,11 @@ def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0,
     ablage: dict = {}
 
     def versuch(Gaia):
-        job = Gaia.launch_job_async(adql, background=True)
+        zusatz: dict = {}
+        if hochladen is not None:
+            from astropy.table import Table
+            zusatz = {"upload_resource": Table.from_pandas(hochladen), "upload_table_name": "nummern"}
+        job = Gaia.launch_job_async(adql, background=True, **zusatz)
         ablage["auftrag"] = (Gaia, job)
         while True:
             if aufgeben.is_set():
@@ -1066,7 +1100,7 @@ def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0,
     tabelle = ablage["tabelle"]
     df = tabelle.to_pandas()
     df.columns = [str(c).lower() for c in df.columns]
-    for spalte in ("ph_qual", "cc_flags", "tmass_ph_qual"):
+    for spalte in ("ph_qual", "cc_flags", "tmass_ph_qual", "astrometry_origin", "ap_origin", "nss_typ", "masse_methode"):
         if spalte in df.columns:
             df[spalte] = _bytes_zu_text(df[spalte])
     return df

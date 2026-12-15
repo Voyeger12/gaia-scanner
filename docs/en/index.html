@@ -69,7 +69,7 @@
 
 <main class="breite">
   <section class="held">
-    <i>v2 · ESA Gaia DR3/DR4 · AllWISE · 2MASS · galpy · NASA Exoplanet Archive · Open Source (MIT)</i>
+    <i>v2 · ESA Gaia DR4 · AllWISE · 2MASS · galpy · NASA Exoplanet Archive · Open Source (MIT)</i>
     <h1>The Milky Way in 3D –<br />with a sceptical search for technosignatures</h1>
     <p class="einleitung">Gaia Scanner shows real measurements of ESA's Gaia spacecraft as an interactive map, uses four detectors to look
       for statistical anomalies (e.g. an infrared excess, as the waste heat of a Dyson sphere would produce) –
@@ -97,7 +97,7 @@
 
   <h2 id="features"><i>01</i>Features</h2>
   <div class="raster">
-    <div class="zelle"><b>Galaxy map</b><span>Gaia DR3 or DR4 (or a demo with identical features), centred on the Sun or Sgr A*, all loaded stars at once (load test: 4.9 M).</span></div>
+    <div class="zelle"><b>Galaxy map</b><span>Gaia DR4 (or a demo with identical features), centred on the Sun or Sgr A*, all loaded stars at once (load test: 4.9 M).</span></div>
     <div class="zelle"><b>More wavelengths</b><span>AllWISE W1–W4, 2MASS J/H/Ks, Bailer-Jones distances and TESS planet candidates at the position of every star.</span></div>
     <div class="zelle"><b>Four detectors</b><span>Infrared excess (Ks − W3), invisible companions (RUWE per magnitude), high-velocity stars (relative to the local standard of rest), rare stars in the HR diagram – each with its natural explanation.</span></div>
     <div class="zelle"><b>Light curves (Gaia DR4)</b><span>Does a star get fainter now and then? Individual measurements 2014–2020, counting only what the BP and RP colour channels show as well: 20 of 20 known eclipsing systems recognised, no false dip among 60 quiet stars.</span></div>
@@ -113,20 +113,21 @@
   <div class="raster">
     <div class="zelle"><b>Data pipeline</b><span>Asynchronous TAP/UWS jobs (astroquery) with server-side abort (<code>PHASE=ABORT</code>), pause instead of retry on HTTP 429, a single session renewal on 401.</span></div>
     <div class="zelle"><b>HEALPix via the ID</b><span>Gaia encodes the position in the <code>source_id</code>: 192 tiles are plain integer ranges <code>k·4¹⁰·2³⁵ … (k+1)·4¹⁰·2³⁵−1</code> – interruptible and resumable, without overlap.</span></div>
-    <div class="zelle"><b>Multi-catalogue crossmatch</b><span>AllWISE and 2MASS via Gaia's official crossmatches, Bailer-Jones distances, DR4 via the bridge <code>dr3_neighbourhood</code> (binary solutions are kept, separate limits per release).</span></div>
+    <div class="zelle"><b>Multi-catalogue crossmatch</b><span>AllWISE and 2MASS matched by position and proper motion from Gaia DR4 (cross-check on one tile: 14,391 of 14,392 and all 15,151 identical), plus Gaia's binary orbits and masses.</span></div>
     <div class="zelle"><b>Parquet + DuckDB</b><span>SQL directly on the tiles, de-duplication with <code>QUALIFY row_number()</code>, schema evolution via typed NULL columns, atomic writes, deterministic SplitMix64 sampling for level of detail.</span></div>
     <div class="zelle"><b>Binary transport</b><span>Columnar, 8-byte aligned; the browser lays <code>Float32Array</code>/<code>BigInt64Array</code> directly over the buffer. 19-digit IDs lossless – with a regression test across the whole chain.</span></div>
     <div class="zelle"><b>Orbit model on the GPU</b><span>Epicycle approximation (L<sub>z</sub>, R<sub>g</sub>, κ² = 2Ω²(1 + dln v/dln R) with a slightly falling rotation curve, vertical oscillation about the tilted mid-plane) identical in Python, TypeScript and GLSL – time travel over ±1 Gyr without CPU load.</span></div>
-    <div class="zelle"><b>TESS with epoch correction</b><span>Gaia position propagated back to J2000 with the proper motion, haversine match within 2″ – without the correction a fast star would be 16″ off after 16 years.</span></div>
+    <div class="zelle"><b>TESS with epoch correction</b><span>Gaia position propagated back to J2000 with the proper motion, haversine match within 2″ – without the correction a fast star (1″ per year) would be 17.5″ off after 17.5 years.</span></div>
     <div class="zelle"><b>Orbit integration</b><span>galpy integrates the equations of motion in the McMillan (2017) potential; result in map coordinates, checked against astropy (10⁻¹² pc). Computed in the background with a cache.</span></div>
     <div class="zelle"><b>Boundness test</b><span>Equal parallax (3σ), velocity difference at a common distance &lt; √(2GM/s), tidal radius – with perspective correction. Check with GJ 338 A/B: 103 au, bound.</span></div>
-    <div class="zelle"><b>Rarity instead of σ</b><span>HR outliers via the local density in the colour–magnitude diagram (k-d tree, <code>scipy</code>): 12,642 → 494 hits on the same 925,734 stars.</span></div>
+    <div class="zelle"><b>Rarity instead of σ</b><span>HR outliers via the local density in the colour–magnitude diagram (k-d tree, <code>scipy</code>): 12,642 → 494 hits on the same 925,734 stars (DR3).</span></div>
+    <div class="zelle"><b>Galaxies behind the star?</b><span>WISE is blurry. Own counts in AllWISE (569 fields) tell how many infrared hits are just galaxies that happen to lie behind a star: 103 ± 14 of 1,855. Checked against a simulation.</span></div>
     <div class="zelle"><b>Robust statistics &amp; vetting</b><span>z = (x − median)/(1.4826·MAD) per colour bin; vetting with two batched ADQL queries (incl. a <code>CONTAINS(POINT, CIRCLE)</code> neighbour search) and SIMBAD, ranking artefact &gt; natural &gt; incomplete &gt; unexplained.</span></div>
     <div class="zelle"><b>GPU colour picking</b><span>21×21 pixel window via <code>setViewOffset</code>, ID = <code>gl_VertexID</code> as a 24-bit colour, one <code>readPixels</code>. Measured: 0.34 ms instead of 2.89 ms at 226,000 stars, nearly constant cost.</span></div>
     <div class="zelle"><b>Exposure &amp; tone mapping</b><span>Screen grid, luminous area per cell from a sample, 97 % quantile → brightness per star; Khronos PBR Neutral preserves colour in dense regions. Detector rings as a separate pass on the same GPU buffers.</span></div>
     <div class="zelle"><b>Camera anchors</b><span>For videos: the camera co-rotates with the orbit around the centre, the anchor stays still in the frame; your own camera moves are kept as an offset.</span></div>
     <div class="zelle"><b>Internationalisation</b><span>Typed dictionaries (<code>Record&lt;Key, string&gt;</code> – TypeScript reports missing strings), language per request on the server via a <code>ContextVar</code>, vetting results stored bilingually and localised on display.</span></div>
-    <div class="zelle"><b>Quality</b><span>294 pytest + 43 Vitest tests (physics invariants, Python ↔ TypeScript orbits, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
+    <div class="zelle"><b>Quality</b><span>355 pytest + 50 Vitest tests (physics invariants, Python ↔ TypeScript orbits, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
   </div>
   <p class="hinweis" style="margin-top:12px">In depth with an architecture diagram: <a href="https://github.com/Voyeger12/gaia-scanner/blob/main/README.en.md#technical-deep-dive">technical deep dive in the README</a>.</p>
 

@@ -20,7 +20,8 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - name: Abhängigkeiten installieren
-        run: python -m pip install -r requirements.txt
+        # 3.12: genau die Versionen, mit denen die Ergebnisse entstanden sind; 3.10: die neuesten, die passen
+        run: python -m pip install -r requirements.txt ${{ matrix.python == '3.12' && '-c requirements.lock' || '' }}
       - name: Tests
         run: python -m pytest -q
       - name: Typprüfung (mypy)

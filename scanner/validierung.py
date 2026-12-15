@@ -342,7 +342,7 @@ def main() -> None:
     kat = Katalog(a.katalog or k["galaxis"]["katalog_ordner"], k["galaxis"]["schichten"])
     if a.haufen_einschleusen:
         from .herkunft import herkunft
-        bericht_h = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)}), "haufen_einschleusen": haufen_einschleusen(k, kat)}
+        bericht_h = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)}, kat.ordner), "haufen_einschleusen": haufen_einschleusen(k, kat)}
         print(json.dumps(bericht_h["haufen_einschleusen"], indent=2, ensure_ascii=False))
         Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
         Path(a.ziel).write_text(json.dumps(bericht_h, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
@@ -350,14 +350,14 @@ def main() -> None:
     if a.literatur:
         from . import literatur
         from .herkunft import herkunft
-        bericht_l = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)}), "literatur": literatur.pruefe(k, kat)}
+        bericht_l = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)}, kat.ordner), "literatur": literatur.pruefe(k, kat)}
         print(json.dumps(bericht_l["literatur"], indent=2, ensure_ascii=False))
         Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
         Path(a.ziel).write_text(json.dumps(bericht_l, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
         return
     if a.goldstandard or a.gruppen:
         from .herkunft import herkunft
-        bericht: dict = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)})}
+        bericht: dict = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)}, kat.ordner)}
         if a.goldstandard:
             bericht["goldstandard"] = goldstandard_pruefen(k, kat, "goldstandard.toml",
                                                            Path(k["galaxis"]["katalog_ordner"]) / "goldstandard_namen.json")
@@ -379,7 +379,7 @@ def main() -> None:
     nullpunkt = float(k["abfrage"].get("parallaxe_nullpunkt_mas", 0.0))
     from .herkunft import herkunft
     bericht = {"sterne": int(len(roh)), "anzahl_je_stufe": a.anzahl, "arten": {},
-               "herkunft": herkunft(k, {"katalog": str(kat.ordner), "stichprobe": int(len(roh))})}
+               "herkunft": herkunft(k, {"katalog": str(kat.ordner), "stichprobe": int(len(roh))}, kat.ordner)}
     for art in a.arten:
         e = vermesse(roh, k, art, anzahl=a.anzahl, nullpunkt_mas=nullpunkt)
         bericht["arten"][art] = {"grundrate": e["grundrate"], "stufen": e["stufen"], "schwelle_50": schwelle_50(e["stufen"])}

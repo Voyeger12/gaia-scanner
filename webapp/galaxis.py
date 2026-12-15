@@ -429,7 +429,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                 "staubquelle": ("karte" if detektoren.staub_aus_karte(daten.head(1), self.konfig["hr_diagramm"]) is not None
                                 else "gspphot") if len(daten) else None,
                 "nullpunkt_je_stern": self.nullpunkt_je_stern(quelle),
-                "spektroskopie_rv": (katalog.rv_spektro_info() or {}).get("im_katalog")}),
+                "spektroskopie_rv": (katalog.rv_spektro_info() or {}).get("im_katalog")}, katalog.ordner),
             # Nachvollziehbarkeit: mit welchen Korrekturen ausgewertet wurde
             "parallaxe_nullpunkt_mas": self.nullpunkt(quelle),
             "staub_korrigiert": int(pd.to_numeric(daten.get("a_g"), errors="coerce").notna().sum())
@@ -725,7 +725,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                             "in config.toml). Für alle: Filter enger stellen.").replace(",", ".") if passend > grenze else None,
                 "parallaxe_nullpunkt_mas": self.nullpunkt(quelle),
                 "parallaxe_nullpunkt_je_stern": self.nullpunkt_je_stern(quelle),
-                "herkunft": herkunft.herkunft(self.konfig, {"auswertung": katalog.auswertung()}),
+                "herkunft": herkunft.herkunft(self.konfig, {"auswertung": katalog.auswertung()}, katalog.ordner),
                 "zitierhinweis": ZITIERHINWEIS + " Distances: Bailer-Jones et al. (2021), AJ 161, 147.",
             }, indent=2, ensure_ascii=False, default=str))
             z.writestr("sterne.csv", katalog.export_csv(filter_, grenze))

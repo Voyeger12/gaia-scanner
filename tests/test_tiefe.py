@@ -134,7 +134,8 @@ def test_herkunft_jedes_ergebnisses():
     assert herkunft.fingerabdruck(KONFIG) != herkunft.fingerabdruck(k2)                                     # Schwelle zählt
     assert herkunft.fingerabdruck(KONFIG) == herkunft.fingerabdruck({**KONFIG, "webapp": {"port": 1}})       # Oberfläche nicht
     h = herkunft.herkunft(KONFIG, {"kacheln": {"nah": 3}})
-    assert set(h) == {"erstellt_am", "code", "einstellungen", "daten"} and h["daten"]["kacheln"]["nah"] == 3
+    assert set(h) - {"daten_stand"} == {"pakete", "erstellt_am", "code", "einstellungen", "daten"}        # daten_stand nur, wenn ein Katalog da ist
+    assert h["daten"]["kacheln"]["nah"] == 3
     assert h["code"]["commit"] != "" and len(h["einstellungen"]) == 16
 
 

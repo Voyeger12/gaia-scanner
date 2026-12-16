@@ -45,13 +45,16 @@ def main() -> None:
                     f"any_value(dec) as dec from read_parquet({dateien!r}, union_by_name=true) group by 1) k using (source_id) order by s.h").df()
     g = gruppen(df)
     teile = {n: duckdb.sql(f"select {b} as ja from df").df()["ja"].to_numpy(bool) for n, b in LOSE.items()}
-    gelernt = np.zeros(g.max() + 1, dtype=bool)
-    gelernt[g[teile["lernen"]]] = True
+    # Eine Gruppe darf nur in EINEM Teil vorkommen. Das gilt auch zwischen Eich- und Prüfsternen, nicht nur zu den Lernsternen
+    vorhanden = np.zeros((len(teile), g.max() + 1), dtype=np.int8)
+    for i, ja in enumerate(teile.values()):
+        vorhanden[i, g[ja]] = 1
+    mehrfach = vorhanden.sum(0) > 1
     for n in ("eichen", "probe", "schluss"):
-        verwandt = gelernt[g[teile[n]]]
+        verwandt = mehrfach[g[teile[n]]]
         assert len(verwandt) == len(np.load(ORDNER / f"m_{n}.npy", mmap_mode="r"))
         np.save(ORDNER / f"verwandt_{n}.npy", verwandt)
-        print(f"{n}: {verwandt.mean():.2%} teilen sich eine Infrarotquelle mit einem Lernstern")
+        print(f"{n}: {verwandt.mean():.2%} teilen sich eine Infrarotquelle mit einem Stern aus einem anderen Teil")
 
 
 if __name__ == "__main__":

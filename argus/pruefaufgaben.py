@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from argus.merkmale import BEWERTET, GRUPPEN, MERKMALE, PAARE, SPALTEN, berechne, messfehler
+from scanner.extinktion import koeffizienten
 
 ORDNER = Path("daten/argus")
 STAND = ORDNER / "sterne.parquet"   # eingefrorener Katalogstand: Der Download läuft sonst unter der Studie weiter
@@ -22,6 +23,10 @@ SAMEN = 20261216
 # Die Sternnummer entscheidet, wozu ein Stern dient (Los 0 bis 999)
 LOSE = {"eichen": "los < 70", "probe": "los between 70 and 139", "schluss": "los between 140 and 209", "lernen": "los >= 210"}
 ANZAHL_FAELLE = 20_000
+WISE = ["w1mpro", "w2mpro", "w3mpro", "w4mpro"]
+# Wie stark Staub in der Sichtlinie jedes Band schwächt, A_Band/A_V: Wang & Chen (2019, Tab. 3), W4 nach Xue et al. (2016)
+A_JE_AV = {"j_m": 0.243, "h_m": 0.131, "ks_m": 0.078, "w1mpro": 0.039, "w2mpro": 0.026, "w3mpro": 0.040, "w4mpro": 0.028}
+AV_JE_E = 2.8   # A_V je Einheit E der Staubkarte (Edenhofer et al. 2024, Abschn. 7)
 
 
 def heller(df: pd.DataFrame, baender: list[str], mag: float) -> pd.DataFrame:
@@ -75,6 +80,47 @@ def sonderfaelle(normal: pd.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarray
     return aus
 
 
+def staubvorhang(df: pd.DataFrame, a_v: float) -> pd.DataFrame:
+    """Staub zwischen uns und dem Stern: schwächer UND röter, nach der gemessenen Extinktionskurve."""
+    aus, e = df.copy(), a_v / AV_JE_E
+    a_g, roetung = (k * e for k in koeffizienten(df["bp_rp"].to_numpy(float), e))
+    aus["phot_g_mean_mag"], aus["abs_g"], aus["bp_rp"] = df["phot_g_mean_mag"] + a_g, df["abs_g"] + a_g, df["bp_rp"] + roetung
+    for band, a in A_JE_AV.items():
+        aus[band] = df[band] + a * a_v
+    return aus
+
+
+def zusatzfaelle(normal: pd.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Weitere Auffälligkeiten ("echt_") und getrennt davon Messprobleme ("stoerung_"), bei denen NICHTS anschlagen soll."""
+    rng = np.random.default_rng(SAMEN + 1)
+    nah = normal.iloc[grundsterne(normal)[1]]
+    stern, optisch = ["j_m", "h_m", "ks_m", "w1mpro", "w2mpro"], ["phot_g_mean_mag", "abs_g"]
+    neu = {"echt_tempo_3fach": nah.assign(v_tan_kms=nah["v_tan_kms"] * 3),
+           # Teilweise Hülle: Sternlicht überall 0,3 mag schwächer, dafür 1 mag mehr Wärmestrahlung
+           "echt_huelle": heller(heller(nah, [*optisch, *stern], -0.3), ["w3mpro", "w4mpro"], 1.0),
+           # Gleiche Farben, aber 1 mag zu schwach für seine Entfernung
+           "echt_zu_schwach_1.0": heller(nah, [*optisch, *stern, "w3mpro", "w4mpro"], -1.0),
+           "echt_staubvorhang_av1": staubvorhang(nah, 1.0)}
+    aus = {n: (berechne(t), messfehler(t)) for n, t in neu.items()}
+
+    x, f = berechne(nah), messfehler(nah)
+    luecken = x.copy()
+    luecken[:, :len(BEWERTET)][rng.random((len(x), len(BEWERTET))) < 0.3] = np.nan
+    aus["stoerung_luecken"] = (luecken, f)
+    # Doppelter Messfehler: der Wert streut zusätzlich um Wurzel(2² − 1²) Fehler, und der genannte Fehler ist doppelt so groß
+    verrauscht = x.copy()
+    verrauscht[:, :len(BEWERTET)] += (np.sqrt(3) * f * rng.normal(size=f.shape)).astype(np.float32)
+    aus["stoerung_rauschen"] = (verrauscht, 2 * f)
+    # Ein fremder Stern steht 5 Bogensekunden daneben, und sein WISE-Licht ist mit in der Messung
+    fremd, licht = nah.iloc[rng.permutation(len(nah))], nah.copy()
+    for band in WISE:
+        a, b = nah[band].to_numpy(float), fremd[band].to_numpy(float)
+        licht[band] = np.where(np.isfinite(b), -2.5 * np.log10(10 ** (-0.4 * a) + 10 ** (-0.4 * b)), a)
+    licht = licht.assign(ir_nachbar_abstand=5.0, wise_mates=1.0)
+    aus["stoerung_nachbar"] = (berechne(licht), messfehler(licht))
+    return aus
+
+
 def main() -> None:
     ORDNER.mkdir(parents=True, exist_ok=True)
     schreibe_plan()
@@ -86,7 +132,7 @@ def main() -> None:
         assert df["source_id"].is_unique
         dateien = {name: (berechne(df), messfehler(df))}
         if name in ("probe", "schluss"):
-            dateien |= {f"{name}_{n}": t for n, t in sonderfaelle(df).items()}
+            dateien |= {f"{name}_{n}": t for n, t in sonderfaelle(df).items()} | {f"plus-{name}_{n}": t for n, t in zusatzfaelle(df).items()}
         for n, (merkmale, fehler) in dateien.items():
             np.save(ORDNER / f"m_{n}.npy", merkmale)
             np.save(ORDNER / f"f_{n}.npy", fehler)

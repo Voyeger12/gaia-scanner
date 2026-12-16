@@ -65,7 +65,7 @@ def test_gewoehnliche_sterne_loesen_je_frage_die_versprochene_quote_aus():
     rng = np.random.default_rng(7)
     e, t = (rng.normal(size=(20000, len(PAARE))) for _ in range(2))
     t[rng.random(t.shape) < 0.3] = np.nan             # Lücken dürfen die Quote nicht über das Versprochene heben
-    for frage, p in seltenheit(t, e).items():
+    for frage, p in seltenheit([t], [e]).items():
         assert 0.004 < (p <= 0.01).mean() < 0.0125, frage
 
 
@@ -73,7 +73,7 @@ def test_staub_faellt_nur_bei_der_staubfrage_auf():
     e = np.random.default_rng(7).normal(size=(20000, len(PAARE)))
     stern = np.full((1, len(PAARE)), 0.0)
     stern[0, [k for k, (_, m) in enumerate(PAARE) if m == "g_w3"]] = 9.0
-    p = seltenheit(stern, e)
+    p = seltenheit([stern], [e])
     # W3 wird in 4 Gruppen geprüft, die Staubfrage hat 2 Merkmale
     assert p["Staub"][0] == pytest.approx(4 * 2 / 20001) and min(p[f][0] for f in ("Infrarot", "Licht", "Bewegung")) > 0.3
 
@@ -136,3 +136,37 @@ def test_eichsterne_werden_nur_mit_den_uebrigen_verglichen():
     e[:50, 1] = np.nan
     einzeln = np.vstack([anteil_darueber(e[[i]], np.delete(e, i, axis=0)) for i in range(len(e))])
     assert np.allclose(anteil_darueber(e, e, selbst=True), einzeln, equal_nan=True)
+
+
+def test_zwei_masse_gemeinsam_bleiben_nach_neuer_eichung_bei_der_versprochenen_quote():
+    rng = np.random.default_rng(9)
+    def ziehe(n):
+        a = rng.normal(size=(n, len(PAARE)))
+        return [a, 0.8 * a + 0.6 * rng.normal(size=a.shape)]   # zwei Maße, die stark zusammenhängen
+    e, t = ziehe(20000), ziehe(20000)
+    grenzen = {f: np.quantile(s, 0.01, method="lower") for f, s in seltenheit(e, e, selbst=True).items()}
+    for frage, s in seltenheit(t, e).items():
+        assert (s <= grenzen[frage]).mean() == pytest.approx(0.01, abs=0.0035), frage
+        assert grenzen[frage] < 0.01                           # ungeeicht wären es zu viele Meldungen
+
+
+def test_staubvorhang_macht_schwaecher_und_roeter_aber_kaum_im_infraroten():
+    from argus.pruefaufgaben import staubvorhang
+    d = berechne(staubvorhang(sterne(), 1.0)) - berechne(sterne())
+    assert 0.6 < wert(d, "abs_g")[0] < 1.0 and 0.2 < wert(d, "bp_rp")[0] < 0.6
+    # G verliert A_G, Ks nur 0,078 mag: Die Farbe G - Ks wächst genau um den Unterschied
+    assert wert(d, "g_ks")[0] == pytest.approx(wert(d, "abs_g")[0] - 0.078, abs=1e-5)
+
+
+def test_zusatzaufgaben_aendern_nur_was_sie_sollen():
+    from argus.pruefaufgaben import zusatzfaelle
+    s = sterne(40)
+    s["ph_qual"], s["w3mpro_error"], vorher = "AAAA", 0.05, None
+    vorher = berechne(s)
+    z = {n: t - vorher for n, (t, _) in zusatzfaelle(s).items()}
+    assert wert(z["echt_tempo_3fach"], "lg_tempo") == pytest.approx(np.log10(3)) and not wert(z["echt_tempo_3fach"], "g_ks").any()
+    assert wert(z["echt_zu_schwach_1.0"], "abs_g") == pytest.approx(1.0) and wert(z["echt_zu_schwach_1.0"], "g_w3") == pytest.approx(0.0, abs=1e-6)
+    assert wert(z["echt_huelle"], "g_w3") == pytest.approx(1.3) and wert(z["echt_huelle"], "g_ks") == pytest.approx(0.0, abs=1e-6)
+    # Gleich heller Nachbar im selben Bildpunkt: doppeltes Licht = 0,753 mag heller, und die Umgebung nennt ihn
+    assert wert(z["stoerung_nachbar"], "g_w1") == pytest.approx(0.7526, abs=1e-3) and wert(z["stoerung_nachbar"], "nachbar") == pytest.approx(-25.0)
+    assert 0.2 < np.isnan(z["stoerung_luecken"][:, :len(BEWERTET)]).mean() < 0.4

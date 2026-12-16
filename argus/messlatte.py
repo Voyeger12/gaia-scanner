@@ -16,7 +16,8 @@ from argus.pruefaufgaben import ORDNER, SAMEN
 
 
 def pruefdateien(pruefung: str) -> list[str]:
-    return ["eichen", pruefung, *sorted(p.stem[2:] for p in Path(ORDNER).glob(f"m_{pruefung}_*.npy"))]
+    """Eichsterne, gewöhnliche Sterne, die neun festen Aufgaben, dann die Zusatzaufgaben ("plus-")."""
+    return ["eichen", pruefung, *(p.stem[2:] for muster in (f"m_{pruefung}_*.npy", f"m_plus-{pruefung}_*.npy") for p in sorted(Path(ORDNER).glob(muster)))]
 
 
 def baeume(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.ndarray]:

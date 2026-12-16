@@ -1,6 +1,6 @@
 """Trainiert das Netz und bewertet die Prüfsterne (.venv-ki: python -m argus.training NAME [Zusätze]).
 
-Zusätze: durchgaenge=30 stapel=4096 lernrate=0.001 breite=128 schichten=4 buendeln=3 mittel lehrer=NAME,NAME ohne=umgebung,fehler muon sterne=500000 samen=1 pruefung=probe nur_bewerten cpu
+Zusätze: durchgaenge=30 stapel=4096 lernrate=0.001 breite=128 schichten=4 buendeln=3 mittel staende lehrer=NAME,NAME team=NAME,NAME ohne=umgebung,fehler muon sterne=500000 samen=1 pruefung=probe nur_bewerten cpu
 """
 
 import json
@@ -33,13 +33,14 @@ class Rezept:
     breite: int = 128
     schichten: int = 4
     buendeln: int = 0
+    staende: bool = False         # alle 5 Durchgänge einen Zwischenstand speichern
     mittel: bool = False          # am Ende zählt das laufende Mittel der Gewichte (ruhiger als der letzte Stand)
     sterne: int | None = None
     lehrer: list[str] = field(default_factory=list)   # fertige Netze, deren Vorhersagen mitgelernt werden (Distillation)
 
     @classmethod
     def lies(cls, name: str, zusaetze: list[str]) -> "Rezept":
-        r = cls(name, muon="muon" in zusaetze, mittel="mittel" in zusaetze)
+        r = cls(name, muon="muon" in zusaetze, mittel="mittel" in zusaetze, staende="staende" in zusaetze)
         for z in zusaetze:
             schluessel, _, wert = z.partition("=")
             if schluessel in ("ohne", "lehrer"):
@@ -110,6 +111,10 @@ def lade_netz(name: str, geraet: torch.device) -> ArgusNetz:
     return netz.eval()
 
 
+def speichere(name: str, netz: ArgusNetz, r: Rezept, daten: Daten) -> None:
+    torch.save({"rezept": asdict(r), "netz": netz.state_dict(), "mitte": daten.mitte.tolist(), "breite": daten.breite.tolist()}, ORDNER / f"netz_{name}.pt")
+
+
 def optimierer(netz: ArgusNetz, r: Rezept) -> list[torch.optim.Optimizer]:
     if not r.muon:
         return [torch.optim.AdamW(netz.parameters(), lr=r.lernrate, weight_decay=1e-4, fused=True)]
@@ -153,6 +158,8 @@ def trainiere(daten: Daten, r: Rezept) -> ArgusNetz:
                 ruhig.update_parameters(netz)
             summe += verlust.detach()
         wert, sek = float(summe) / je, time.time() - start
+        if r.staende and d % 5 == 4 and d + 1 < r.durchgaenge:
+            speichere(f"{r.name}_d{d + 1:02d}", netz, r, daten)
         if d % 5 == 4 or d + 1 == r.durchgaenge:
             print(f"Durchgang {d + 1}/{r.durchgaenge}: Verlust {wert:.4f}, {(d + 1) * je * r.stapel / sek:,.0f} Sterne/s, {sek:.0f} s", flush=True)
         if not np.isfinite(wert):
@@ -161,9 +168,13 @@ def trainiere(daten: Daten, r: Rezept) -> ArgusNetz:
 
 
 @torch.no_grad()
-def bewerte(netz: ArgusNetz, x: Tensor, da: Tensor, f: Tensor) -> dict[str, np.ndarray]:
-    """Jede Prüfgruppe einmal verdecken und messen, wie weit die echten Werte danebenliegen."""
-    netz.eval()
+def bewerte(netze: list[ArgusNetz], x: Tensor, da: Tensor, f: Tensor) -> dict[str, np.ndarray]:
+    """Jede Prüfgruppe einmal verdecken und messen, wie weit die echten Werte danebenliegen.
+
+    Mehrere Netze: ihre Vorhersagen werden zu EINER Verteilung gemischt (Mittel der Wahrscheinlichkeitsdichten). Das ist etwas
+    anderes, als hinterher die Punkte zu mitteln (vergleich.py, "a&b")."""
+    for netz in netze:
+        netz.eval()
     gr = gruppen(x.device)
     aus = {n: torch.full((len(x), len(PAARE)), torch.nan) for n in ("wahrsch", "abstand", "fehler")}
     for a in range(0, len(x), 16384):
@@ -171,7 +182,9 @@ def bewerte(netz: ArgusNetz, x: Tensor, da: Tensor, f: Tensor) -> dict[str, np.n
         for g in range(len(gr)):
             spalten = [(p, z) for p, (gp, z) in enumerate(PAARE) if gp == g]
             nr, z = [p for p, _ in spalten], [z for _, z in spalten]
-            v = [k[:, z] for k in netz(t, d, gr[g].expand(len(t), -1), u)]
+            einzeln = [netz(t, d, gr[g].expand(len(t), -1), u) for netz in netze]
+            gewicht, mitte, breite = (torch.cat(k, -1)[:, z] for k in zip(*einzeln))
+            v = (gewicht - np.log(len(netze)), mitte, breite)
             roh, relativ = abstand(t[:, z], *v)
             for n, w in (("wahrsch", auffaelligkeit(t[:, z], *v)), ("abstand", relativ), ("fehler", roh)):
                 aus[n][a:a + 16384, nr] = torch.where(d[:, z], w, torch.nan).cpu()
@@ -185,15 +198,16 @@ def main() -> None:
     geraet = torch.device("cpu") if "cpu" in zusaetze else groesste_karte()
     torch.manual_seed(r.samen)
     daten = Daten(r, geraet)
-    if "nur_bewerten" in zusaetze:
-        netz = lade_netz(name, geraet)
+    team = next((z.partition("=")[2].split(",") for z in zusaetze if z.startswith("team=")), [name])
+    if "nur_bewerten" in zusaetze or len(team) > 1:
+        netze = [lade_netz(n, geraet) for n in team]
     else:
-        netz = trainiere(daten, r)
-        torch.save({"rezept": asdict(r), "netz": netz.state_dict(), "mitte": daten.mitte.tolist(), "breite": daten.breite.tolist()}, ORDNER / f"netz_{name}.pt")
+        netze = [trainiere(daten, r)]
+        speichere(name, netze[0], r, daten)
     start, anzahl = time.time(), 0
-    for n in ["eichen", pruefung, *sorted(p.stem[2:] for p in ORDNER.glob(f"m_{pruefung}_*.npy"))]:
+    for n in ["eichen", pruefung, *sorted(p.stem[2:] for m in (f"m_{pruefung}_*.npy", f"m_plus-{pruefung}_*.npy") for p in ORDNER.glob(m))]:
         sterne = daten.lade(n)
-        punkte = bewerte(netz, *sterne)
+        punkte = bewerte(netze, *sterne)
         fehler = punkte.pop("fehler")
         for v, w in punkte.items():
             np.save(ORDNER / f"p_{name}-{v}_{n}.npy", w)

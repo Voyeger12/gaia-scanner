@@ -1,6 +1,7 @@
 // Galaxis-Modus: Katalog laden (echt/Demo), Filter, Objekt-Ebenen, Mittelpunkt,
 // Nachladen beim Hineinzoomen ("Level of Detail"), Suche und Export.
 
+import { $, $$ } from "./dom";
 import { nachfrageAbstand } from "./nachfragen";
 import * as THREE from "three";
 import {
@@ -13,12 +14,10 @@ import { gebietsschema, t } from "./i18n";
 import { infoKnopf } from "./info";
 import type { Sonnenlage } from "./bahnfeld";
 import type { SternKarte } from "./karte";
-import type { Ansicht, AnsichtOptionen } from "./main";
+import type { Ansicht, AnsichtOptionen } from "./ansicht";
 import { OBJEKT_TITEL } from "./panel";
 import { STATISCH } from "./statisch";
 
-const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
-const $$ = <T extends HTMLElement = HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
 
 export interface GalaxisKontext {
   karte: SternKarte;

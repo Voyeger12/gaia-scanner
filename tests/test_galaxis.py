@@ -461,7 +461,7 @@ def api(tmp_path_factory):
     from webapp.server import erstelle_app
     tmp = tmp_path_factory.mktemp("galaxis_api")
     app = erstelle_app(str(konfig_mit_tmp(tmp)))
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://localhost")
     assert client.post("/api/galaxis/demo").status_code == 200
     warte(lambda: client.get("/api/galaxis/status").json()["demo_status"] != "laeuft", 180)
     assert client.get("/api/galaxis/status").json()["demo_status"] == "fertig"
@@ -725,7 +725,7 @@ def test_auswertung_fehler_stoppt_download_nicht(tmp_path, monkeypatch, release)
 def test_api_auswerten(tmp_path):
     from fastapi.testclient import TestClient
     from webapp.server import erstelle_app
-    client = TestClient(erstelle_app(str(konfig_mit_tmp(tmp_path))))
+    client = TestClient(erstelle_app(str(konfig_mit_tmp(tmp_path))), base_url="http://localhost")
     for quelle in ("dr4", "dr3", "demo"):
         assert client.post(f"/api/galaxis/auswerten?quelle={quelle}").status_code == 409, quelle     # leer
     assert client.post("/api/galaxis/auswerten?quelle=quatsch").status_code == 422

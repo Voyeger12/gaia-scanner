@@ -44,7 +44,7 @@ def client(tmp_path_factory):
     ordner = tmp_path_factory.mktemp("webapp")
     (ordner / "config.toml").write_text(ohne_echte_daten((PROJEKT / "config.toml").read_text(encoding="utf-8"), ordner),
                                         encoding="utf-8")
-    return TestClient(erstelle_app(str(ordner / "config.toml")))
+    return TestClient(erstelle_app(str(ordner / "config.toml")), base_url="http://localhost")
 
 
 def test_konfig_fuer_die_oberflaeche(client):
@@ -68,7 +68,7 @@ def test_anmeldefenster_api(tmp_path, monkeypatch):
     text = (PROJEKT / "config.toml").read_text(encoding="utf-8").replace(
         'zugangsdaten_datei = "zugang_gaia.txt"', f'zugangsdaten_datei = "{(tmp_path / "zugang.txt").as_posix()}"')
     (tmp_path / "config.toml").write_text(ohne_echte_daten(text, tmp_path), encoding="utf-8")
-    client = TestClient(erstelle_app(str(tmp_path / "config.toml")))
+    client = TestClient(erstelle_app(str(tmp_path / "config.toml")), base_url="http://localhost")
     datei = tmp_path / "zugang.txt"
     try:
         falsch = ErsatzGaia(login_klappt=False)

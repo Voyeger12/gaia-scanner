@@ -42,6 +42,7 @@ from scanner.konfiguration import lade_konfiguration
 
 from .dienst import konfig_fuer_oberflaeche, ohne_nan
 from .galaxis import GalaxisDienst
+from .schutz import Herkunftsschutz
 from .pruefliste import PruefDienst, Pruefliste, snapshot_aus_details, status_texte
 
 STATISCH = Path(__file__).resolve().parent / "static"
@@ -104,6 +105,8 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     app = FastAPI(title="Gaia-Scanner", version="3.0", default_response_class=SichereJSONAntwort)
     # Antworten komprimieren: die Sternliste schrumpft dadurch auf ~1/4
     app.add_middleware(GZipMiddleware, minimum_size=2000)
+    # Zuletzt hinzugefügt = läuft zuerst: fremde Webseiten kommen gar nicht bis zur App
+    app.add_middleware(Herkunftsschutz, host=konfig["webapp"]["host"])
 
     @app.middleware("http")
     async def sprache_der_anfrage(request, call_next):

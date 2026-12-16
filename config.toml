@@ -270,6 +270,10 @@ sb1_min_signifikanz         = 10.0
 sb1_periode_tage            = [1.0, 200.0]
 # „Dunkler Begleiter“ (detektoren/begleitermasse.py): höchstens dieser Anteil der so bezeichneten darf durch Messfehler falsch sein
 dunkel_max_falsch           = 0.01
+# … und nur Bahnen, die gut zu den Messungen passen (nss_gof, bei richtigem Modell um 0 mit Streuung 1). Gemessen an 39 715 Bahnen (16.12.2026):
+# Bis 5 haben 64 % der dunklen Begleiter die Masse eines typischen Weißen Zwergs (0,45–0,75 Sonnenmassen), darüber 2 von 9; die beiden
+# angeblichen Neutronensterne lagen bei 13,5 und 13,9.
+dunkel_max_gof              = 5.0
 # ipd_gof_harmonic_amplitude: Unrundheit des Bildes (in DR4: Schwankung von ln GoF). Sie hängt stark von Helligkeit und
 # Beobachtungszahl ab; darum gilt je Klasse die Grenze, über der nur 1 % der ruhigen Sterne (RUWE < 1,1) liegen. Gemessen an
 # 283 734 ruhigen Sternen und 15 999 Sternen mit Gaia-Bahn (15.12.2026): Die feste Grenze 0,3 verdächtigte bei G = 11,5–12 34 %

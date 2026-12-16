@@ -182,3 +182,20 @@ def test_grenze_ohne_angaben_ist_leer():
     assert np.isfinite(g[0]) and np.isnan(g[1:]).all()
     # Lichtschwacher Hauptstern: Schwere Begleiter wären heller als das ganze System, das Maximum kommt dann von den leichten
     assert bm.groesstes_bahnmass([1.0], [9.0], 1)[0] < bm.groesstes_bahnmass([1.0], [5.0], 1)[0]
+
+
+def test_schlecht_passende_bahn_beweist_nichts():
+    z = doppelstern(0.6, 0.7, leuchtkraft(0.6), 0.0)
+    df = _tabelle([{**z, "nss_gof": g} for g in (-1.0, 5.0, 5.1, np.nan)])
+    assert begleiter_art(df, df["abs_g"], K)["begleiter_art"].tolist() == ["dunkel", "dunkel", "stern", "dunkel"]
+
+
+def test_bekannter_weisser_zwerg_g_203_47():
+    """G 203-47 in 7,5 pc: roter Zwerg mit einem Weißen Zwerg, den Delfosse et al. (1999, A&A 344, 897)
+    an der Pendelbewegung erkannt haben. Werte aus Gaia DR4; ein leuchtender Begleiter käme nur auf halb so große Bahnen."""
+    df = pd.DataFrame({"nss_a0_mas": [9.711723], "nss_periode": 14.909774, "nss_signifikanz": 515.4, "parallax": 132.443391, "parallax_error": 0.015842, "m1": 0.272915,
+                       "m1_lo": 0.262279, "m1_hi": 0.283576, "m2": 0.596, "m2_lo": 0.58, "m2_hi": 0.61, "nss_typ": "OrbitalAlternative"})
+    t = begleiter_art(df, np.array([11.0858]), K)
+    assert t["begleiter_art"].tolist() == ["dunkel"] and t["begleiter_falsch"][0] < 1e-50
+    a = bm.bahnmass_gemessen(9.711723, 132.443391, 14.909774, 0.272915)
+    assert 0.5 < bm.masse_ohne_licht([a], [0.272915])[0] < 0.6 and a > 1.9 * bm.groesstes_bahnmass([0.272915], [11.0858], 2)[0]

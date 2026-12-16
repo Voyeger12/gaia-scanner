@@ -108,10 +108,10 @@ def begleiter_art(df: pd.DataFrame, abs_g, konfig: dict) -> pd.DataFrame:
     art[bekannt] = "stern"
     art[bekannt & (hi < BRAUNER_ZWERG_MAX)] = "brauner_zwerg"
     art[bekannt & (hi < PLANET_MAX)] = "planet"
-    # Nur Sterne mit gemessener, gut bestimmter Bahn (bei „VIM…“ wandert der Lichtschwerpunkt, weil ein Stern seine Helligkeit ändert).
+    # Nur Sterne mit gemessener, gut bestimmter und gut passender Bahn (ohne Gütewert: erlaubt; bei „VIM…“ wandert der Lichtschwerpunkt, weil ein Stern seine Helligkeit ändert).
     # Weiße Zwerge haben eine andere Masse-Helligkeits-Beziehung
     typ = df["nss_typ"].astype("string").fillna("") if "nss_typ" in df.columns else pd.Series("", index=df.index, dtype="string")
-    gut = ~typ.str.contains("PoorlyConstrained|^VIM", regex=True).to_numpy(bool)
+    gut = ~typ.str.contains("PoorlyConstrained|^VIM", regex=True).to_numpy(bool) & ~(spalte("nss_gof") > float(konfig["dunkel_max_gof"]))
     wz = df["ist_weisser_zwerg"].to_numpy(bool) if "ist_weisser_zwerg" in df.columns else np.zeros(len(df), bool)
     bahn = np.flatnonzero(np.isfinite(spalte("nss_a0_mas")) & np.isfinite(m1) & ~wz & gut)
     if not len(bahn):

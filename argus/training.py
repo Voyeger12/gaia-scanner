@@ -1,6 +1,6 @@
 """Trainiert das Netz und bewertet die Prüfsterne (.venv-ki: python -m argus.training NAME [Zusätze]).
 
-Zusätze: durchgaenge=30 stapel=4096 lernrate=0.001 breite=128 schichten=4 buendeln=3 mittel staende lehrer=NAME,NAME team=NAME,NAME ohne=umgebung,fehler muon sterne=500000 samen=1 pruefung=probe nur_bewerten cpu
+Zusätze: durchgaenge=30 stapel=4096 lernrate=0.001 breite=128 schichten=4 buendeln=3 mittel staende steigern lehrer=NAME,NAME team=NAME,NAME ohne=umgebung,fehler muon sterne=500000 samen=1 pruefung=probe nur_bewerten cpu
 """
 
 import json
@@ -34,6 +34,7 @@ class Rezept:
     breite: int = 128
     schichten: int = 4
     buendeln: int = 0
+    steigern: bool = False        # erst wenig verdecken, dann immer mehr und öfter ganze Prüfgruppen (Curriculum)
     staende: bool = False         # alle 5 Durchgänge einen Zwischenstand speichern
     mittel: bool = False          # am Ende zählt das laufende Mittel der Gewichte (ruhiger als der letzte Stand)
     sterne: int | None = None
@@ -41,7 +42,7 @@ class Rezept:
 
     @classmethod
     def lies(cls, name: str, zusaetze: list[str]) -> "Rezept":
-        r = cls(name, muon="muon" in zusaetze, mittel="mittel" in zusaetze, staende="staende" in zusaetze)
+        r = cls(name, muon="muon" in zusaetze, mittel="mittel" in zusaetze, staende="staende" in zusaetze, steigern="steigern" in zusaetze)
         for z in zusaetze:
             schluessel, _, wert = z.partition("=")
             if schluessel in ("ohne", "lehrer"):
@@ -92,12 +93,12 @@ def gruppen(geraet: torch.device) -> Tensor:
     return g
 
 
-def verdecke(n: int, gruppen: Tensor) -> Tensor:
-    """Was im Training verdeckt wird: bei der Hälfte genau eine Prüfgruppe, sonst zufällig viel."""
+def verdecke(n: int, gruppen: Tensor, anteil_gruppe: float = 0.5, hoechstens: float = 0.6) -> Tensor:
+    """Was im Training verdeckt wird: bei diesem Anteil genau eine Prüfgruppe, sonst zufällig viel (je Stern verschieden)."""
     g, m = gruppen.device, gruppen.shape[1]
-    zufall = torch.rand(n, m, device=g) < torch.rand(n, 1, device=g) * 0.6
+    zufall = torch.rand(n, m, device=g) < torch.rand(n, 1, device=g) * hoechstens
     zufall[:, BEWERTET:] = False
-    return torch.where(torch.rand(n, 1, device=g) < 0.5, gruppen[torch.randint(len(gruppen), (n,), device=g)], zufall)
+    return torch.where(torch.rand(n, 1, device=g) < anteil_gruppe, gruppen[torch.randint(len(gruppen), (n,), device=g)], zufall)
 
 
 def baue(r: Rezept) -> ArgusNetz:
@@ -138,7 +139,9 @@ def trainiere(daten: Daten, r: Rezept) -> ArgusNetz:
         reihe, summe = torch.randperm(len(x), device=x.device), torch.zeros((), device=x.device)
         for i in range(je):
             k = reihe[i * r.stapel:(i + 1) * r.stapel]
-            zu = verdecke(r.stapel, gr)
+            # Im Mittel über das ganze Training genauso schwer wie ohne Steigern (0,5 und 0,6), nur anders verteilt
+            weit = (d * je + i) / (r.durchgaenge * je)
+            zu = verdecke(r.stapel, gr, 0.2 + 0.6 * weit, 0.3 + 0.6 * weit) if r.steigern else verdecke(r.stapel, gr)
             ziel = (zu & da[k])[:, :BEWERTET]
             with torch.autocast(x.device.type, dtype=torch.bfloat16):
                 aus = netz(x[k], da[k], zu, f[k])

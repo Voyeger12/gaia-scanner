@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { links, werteVon } from "./statisch";
+import { links, werteVon, entpacke } from "./statisch";
 
 describe("Online-Demo: Stern-Details im Browser", () => {
   const bestand = {
@@ -53,5 +53,22 @@ describe("Online-Demo: Laden", () => {
     await expect(statischeAntwort("/api/galaxis/objekte")).resolves.toEqual({ objekte: [] });
     expect(aufrufe).toBe(2);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("Gepackte Sterndatei", () => {
+  const daten = Uint8Array.from({ length: 5000 }, (_, i) => (i * 7) % 251);
+  it("wird Byte für Byte wiederhergestellt", async () => {
+    const gepackt = await new Response(new Blob([daten]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+    expect(gepackt.byteLength).toBeLessThan(2000);
+    expect(new Uint8Array(await entpacke(gepackt))).toEqual(daten);
+  });
+  it("bleibt unverändert, wenn der Server sie schon ausgepackt hat", async () => {
+    expect(new Uint8Array(await entpacke(daten.slice().buffer))).toEqual(daten);
+    expect((await entpacke(new ArrayBuffer(0))).byteLength).toBe(0);
+  });
+  it("beschädigte Dateien fallen auf", async () => {
+    const kaputt = Uint8Array.of(0x1f, 0x8b, 1, 2, 3, 4).buffer;
+    await expect(entpacke(kaputt)).rejects.toThrow();
   });
 });

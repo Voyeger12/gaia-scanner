@@ -6,8 +6,8 @@ Die Online-Demo ist dieselbe Oberfläche, nur ohne Python-Server: Sie liest fest
   konfig_de.json / konfig_en.json    wie /api/konfig
   status_de.json / status_en.json    wie /api/galaxis/status (Download-Teile entfernt)
   objekte.json, planeten.json        wie /api/galaxis/objekte bzw. /planeten
-  sterne.bin                         eine Auswahl echter Sterne MIT allen Werten der Infotafel
-                                     (Binärformat aus binaer.py; der Browser baut die Details selbst)
+  sterne.bin.gz                      eine Auswahl echter Sterne MIT allen Werten der Infotafel (Binärformat aus binaer.py,
+                                     verlustfrei gepackt: ein Drittel der Größe; der Browser packt aus und baut die Details selbst)
 Auswahl: alle Sterne mit seltenem Detektor-Treffer oder Planeten, dazu eine gleichmäßige Zufallsstichprobe
 (fester Zufallswert je Stern, siehe katalog.zufallswert) bis zur gewünschten Anzahl.
 
@@ -17,6 +17,7 @@ Nur LESEN: Der Katalog wird nicht verändert, darum darf der Server dabei weiter
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import logging
 from datetime import datetime, timezone
@@ -114,7 +115,10 @@ def pruefe_ohne_persoenliches(ordner: Path, heim: Path | None = None) -> None:
     verboten = {v for v in verboten if len(v) >= 3}
     for datei in ordner.rglob("*"):
         if datei.is_file():
-            inhalt = datei.read_bytes().decode("utf-8", errors="ignore").lower()
+            roh = datei.read_bytes()
+            if datei.suffix == ".gz":                       # auch in gepackte Dateien hineinsehen
+                roh = gzip.decompress(roh)
+            inhalt = roh.decode("utf-8", errors="ignore").lower()
             treffer = [v for v in verboten if v in inhalt]
             if treffer:
                 raise RuntimeError(f"{datei.name} enthält persönliche Angaben (Benutzerordner/-name) – Export abgebrochen.")
@@ -130,6 +134,7 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
         bericht = _schreibe_export(konfig, quelle, anzahl, Path(tmp))
         pruefe_ohne_persoenliches(Path(tmp))
         ziel.mkdir(parents=True, exist_ok=True)
+        (ziel / "sterne.bin").unlink(missing_ok=True)       # ungepackter Vorgänger
         for datei in sorted(Path(tmp).iterdir()):
             (ziel / datei.name).write_bytes(datei.read_bytes())
     return bericht
@@ -177,9 +182,10 @@ def _schreibe_export(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict
     hr = konfig["hr_diagramm"]
     daten = kodiere_sterne(df, quelle, stand, {"wd_steigung": hr["wd_steigung"], "wd_achsenabschnitt": hr["wd_achsenabschnitt"],
                                                "min_vertrauen": konfig["qualitaet"]["min_vertrauen"]})
-    (ziel / "sterne.bin").write_bytes(daten)
+    gepackt = gzip.compress(daten, 9, mtime=0)              # ohne Uhrzeit: gleiche Sterne ergeben dieselbe Datei
+    (ziel / "sterne.bin.gz").write_bytes(gepackt)
     return {"sterne": int(len(df)), "mit_treffer": int((df["flags"].fillna(0).astype(int) & 15).astype(bool).sum()),
-            "planeten": len(planeten), "megabyte": round(len(daten) / 1e6, 1), "stand": stand,
+            "planeten": len(planeten), "megabyte": round(len(gepackt) / 1e6, 1), "stand": stand,
             "bits": DETEKTOR_BITS}
 
 

@@ -1,13 +1,13 @@
-"""Vergleicht Verfahren bei gleicher Fehlalarmquote (python -m stern_ki.vergleich [probe|schluss] [Verfahren ...])."""
+"""Vergleicht Verfahren bei gleicher Fehlalarmquote (python -m argus.vergleich [probe|schluss] [Verfahren ...])."""
 
 import json
 import sys
 
 import numpy as np
 
-from stern_ki.merkmale import BEWERTET, MERKMALE, PAARE
-from stern_ki.messlatte import pruefdateien
-from stern_ki.pruefaufgaben import ORDNER
+from argus.merkmale import BEWERTET, MERKMALE, PAARE
+from argus.messlatte import pruefdateien
+from argus.pruefaufgaben import ORDNER
 
 FEHLALARM = 0.001   # ein Fehlalarm je 1000 gewöhnliche Sterne
 NAH = 15.0          # Bogensekunden: so nah stört eine zweite Infrarotquelle das WISE-Bild (Schärfe bei W4: 12 Bogensekunden)

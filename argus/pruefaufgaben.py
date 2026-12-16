@@ -1,4 +1,4 @@
-"""Stellt Lern-, Eich- und Prüfsterne bereit und baut künstliche Sonderfälle ein (python -m stern_ki.pruefaufgaben [Lernsterne]).
+"""Stellt Lern-, Eich- und Prüfsterne bereit und baut künstliche Sonderfälle ein (python -m argus.pruefaufgaben [Lernsterne]).
 
 Läuft in der normalen Umgebung (.venv). Das Ergebnis sind einfache .npy-Dateien, die auch die KI-Umgebung lesen kann.
 Zwei getrennte Prüfungen: "probe" zum Entwickeln, "schluss" erst für das Endergebnis. Sonst wählte man das Rezept aus,
@@ -14,9 +14,9 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from stern_ki.merkmale import BEWERTET, GRUPPEN, MERKMALE, PAARE, SPALTEN, berechne, messfehler
+from argus.merkmale import BEWERTET, GRUPPEN, MERKMALE, PAARE, SPALTEN, berechne, messfehler
 
-ORDNER = Path("daten/stern_ki")
+ORDNER = Path("daten/argus")
 STAND = ORDNER / "sterne.parquet"   # eingefrorener Katalogstand: Der Download läuft sonst unter der Studie weiter
 SAMEN = 20261216
 # Die Sternnummer entscheidet, wozu ein Stern dient (Los 0 bis 999)

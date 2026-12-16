@@ -1,6 +1,6 @@
-"""Trainiert das Netz und bewertet die Prüfsterne (.venv-ki: python -m stern_ki.training NAME [Zusätze]).
+"""Trainiert das Netz und bewertet die Prüfsterne (.venv-ki: python -m argus.training NAME [Zusätze]).
 
-Zusätze: durchgaenge=30 stapel=4096 stutzen=0.01 ohne=umgebung,fehler muon sterne=500000 pruefung=probe nur_bewerten cpu
+Zusätze: durchgaenge=30 stapel=4096 ohne=umgebung,fehler muon sterne=500000 pruefung=probe nur_bewerten cpu
 """
 
 import json
@@ -13,9 +13,9 @@ import numpy as np
 import torch
 from torch import Tensor
 
-from stern_ki.netz import SternNetz, abstand, auffaelligkeit, log_dichte
+from argus.netz import ArgusNetz, abstand, auffaelligkeit, log_dichte
 
-ORDNER = Path("daten/stern_ki")   # wie in pruefaufgaben.py
+ORDNER = Path("daten/argus")   # wie in pruefaufgaben.py
 PLAN = json.loads((ORDNER / "plan.json").read_text(encoding="utf-8"))   # merkmale.py braucht pandas, das hier fehlt
 PAARE: list[tuple[int, int]] = [tuple(p) for p in PLAN["paare"]]
 BEWERTET: int = PLAN["bewertet"]
@@ -27,7 +27,6 @@ class Rezept:
     durchgaenge: int = 30
     stapel: int = 4096
     lernrate: float = 1e-3
-    stutzen: float = 0.0          # dieser Anteil der unwahrscheinlichsten Werte zählt je Schritt nicht mit
     ohne: list[str] = field(default_factory=list)
     muon: bool = False
     sterne: int | None = None
@@ -41,8 +40,8 @@ class Rezept:
                 r.ohne = wert.split(",")
             elif schluessel in ("durchgaenge", "stapel", "sterne"):
                 setattr(r, schluessel, int(wert))
-            elif schluessel in ("stutzen", "lernrate"):
-                setattr(r, schluessel, float(wert))
+            elif schluessel == "lernrate":
+                r.lernrate = float(wert)
         return r
 
 
@@ -93,14 +92,7 @@ def verdecke(n: int, gruppen: Tensor) -> Tensor:
     return torch.where(torch.rand(n, 1, device=g) < 0.5, gruppen[torch.randint(len(gruppen), (n,), device=g)], zufall)
 
 
-def stutze(dichte: Tensor, ziel: Tensor, anteil: float) -> Tensor:
-    """Lässt je Merkmal die unwahrscheinlichsten Werte weg. Sonst lernt das Netz Störungen als normal mit."""
-    k = (ziel.sum(0) * anteil).long()
-    sortiert = torch.where(ziel, dichte.detach(), torch.inf).sort(0).values
-    return ziel & (dichte.detach() >= sortiert.gather(0, k.clamp(max=len(dichte) - 1)[None]))
-
-
-def optimierer(netz: SternNetz, r: Rezept) -> list[torch.optim.Optimizer]:
+def optimierer(netz: ArgusNetz, r: Rezept) -> list[torch.optim.Optimizer]:
     if not r.muon:
         return [torch.optim.AdamW(netz.parameters(), lr=r.lernrate, weight_decay=1e-4, fused=True)]
     # Muon nur für die Gewichtsmatrizen in den Schichten, alles andere weiter mit AdamW
@@ -109,9 +101,9 @@ def optimierer(netz: SternNetz, r: Rezept) -> list[torch.optim.Optimizer]:
             torch.optim.AdamW([p for p in netz.parameters() if id(p) not in innen], lr=r.lernrate, weight_decay=1e-4, fused=True)]
 
 
-def trainiere(daten: Daten, r: Rezept) -> SternNetz:
+def trainiere(daten: Daten, r: Rezept) -> ArgusNetz:
     x, da, f = daten.lade("lernen", r.sterne)
-    netz, gr = SternNetz(x.shape[1]).to(x.device), gruppen(x.device)
+    netz, gr = ArgusNetz(x.shape[1]).to(x.device), gruppen(x.device)
     je = len(x) // r.stapel
     opts = optimierer(netz, r)
     plaene = [torch.optim.lr_scheduler.OneCycleLR(o, r.lernrate, total_steps=r.durchgaenge * je, pct_start=0.05) for o in opts]
@@ -125,8 +117,6 @@ def trainiere(daten: Daten, r: Rezept) -> SternNetz:
             with torch.autocast(x.device.type, dtype=torch.bfloat16):
                 aus = netz(x[k], da[k], zu, f[k])
             dichte = log_dichte(x[k], *aus)
-            if r.stutzen and d >= r.durchgaenge // 5:   # erst grob lernen, was normal ist, dann stutzen
-                ziel = stutze(dichte, ziel, r.stutzen)
             verlust = -torch.where(ziel, dichte, 0.0).sum() / ziel.sum().clamp(min=1)
             for o in opts:
                 o.zero_grad(set_to_none=True)
@@ -145,7 +135,7 @@ def trainiere(daten: Daten, r: Rezept) -> SternNetz:
 
 
 @torch.no_grad()
-def bewerte(netz: SternNetz, x: Tensor, da: Tensor, f: Tensor) -> dict[str, np.ndarray]:
+def bewerte(netz: ArgusNetz, x: Tensor, da: Tensor, f: Tensor) -> dict[str, np.ndarray]:
     """Jede Prüfgruppe einmal verdecken und messen, wie weit die echten Werte danebenliegen."""
     netz.eval()
     gr = gruppen(x.device)
@@ -170,7 +160,7 @@ def main() -> None:
     torch.manual_seed(20261216)
     daten = Daten(r, geraet)
     if "nur_bewerten" in zusaetze:
-        netz = SternNetz(len(PLAN["merkmale"])).to(geraet)
+        netz = ArgusNetz(len(PLAN["merkmale"])).to(geraet)
         netz.load_state_dict(torch.load(ORDNER / f"netz_{name}.pt", map_location=geraet)["netz"])
     else:
         netz = trainiere(daten, r)

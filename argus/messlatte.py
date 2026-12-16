@@ -1,4 +1,4 @@
-"""Die einfachen Verfahren, die das Netz schlagen muss (python -m stern_ki.messlatte [probe|schluss], normale Umgebung).
+"""Die einfachen Verfahren, die das Netz schlagen muss (python -m argus.messlatte [probe|schluss], normale Umgebung).
 
 1. Isolation Forest (Liu et al. 2008): das übliche Verfahren zur Suche nach Auffälligem in Tabellen.
 2. Entscheidungsbäume (HistGradientBoosting): sagen wie das Netz jeden verdeckten Wert voraus, samt Streuung.
@@ -11,8 +11,8 @@ from pathlib import Path
 import numpy as np
 from sklearn.ensemble import HistGradientBoostingRegressor, IsolationForest
 
-from stern_ki.merkmale import GRUPPEN, MERKMALE, PAARE
-from stern_ki.pruefaufgaben import ORDNER, SAMEN
+from argus.merkmale import GRUPPEN, MERKMALE, PAARE
+from argus.pruefaufgaben import ORDNER, SAMEN
 
 
 def pruefdateien(pruefung: str) -> list[str]:

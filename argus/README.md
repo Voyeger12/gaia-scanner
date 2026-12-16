@@ -1,4 +1,4 @@
-# Stern-KI
+# Argus
 
 Ein kleiner Transformer (0,86 Mio. Parameter) lernt aus den Messwerten im Katalog, welche Werte zusammenpassen. Ein Wert wird verdeckt und aus den übrigen vorhergesagt. Liegt die Messung weit daneben, ist der Stern auffällig, und der verdeckte Wert nennt den Grund.
 
@@ -41,10 +41,10 @@ Bei 21 von 26 geprüften Werten sagt das Netz mit allen Lernsternen genauer vora
 
 ```
 python -m venv .venv-ki
-.venv-ki\Scripts\python -m pip install -r stern_ki/requirements.txt
+.venv-ki\Scripts\python -m pip install -r argus/requirements.txt
 
-python -m stern_ki.pruefaufgaben [Lernsterne]    # Prüfdaten nach daten/stern_ki
-python -m stern_ki.messlatte                     # Isolation Forest und Entscheidungsbäume
-.venv-ki\Scripts\python -m stern_ki.training 30  # Netz trainieren und Prüfsterne bewerten
-python -m stern_ki.vergleich                     # Tafel mit allen Verfahren
+python -m argus.pruefaufgaben [Lernsterne]    # Prüfdaten nach daten/argus
+python -m argus.messlatte                     # Isolation Forest und Entscheidungsbäume
+.venv-ki\Scripts\python -m argus.training 30  # Netz trainieren und Prüfsterne bewerten
+python -m argus.vergleich                     # Tafel mit allen Verfahren
 ```

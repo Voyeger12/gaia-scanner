@@ -1,12 +1,12 @@
-"""Stern-KI: Merkmale, künstliche Sonderfälle und der faire Vergleich (ohne PyTorch, läuft überall)."""
+"""Argus: Merkmale, künstliche Sonderfälle und der faire Vergleich (ohne PyTorch, läuft überall)."""
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from stern_ki.merkmale import BEWERTET, GRUPPEN, MERKMALE, PAARE, berechne, messfehler
-from stern_ki.pruefaufgaben import heller, vertauscht
-from stern_ki.vergleich import seltenheit
+from argus.merkmale import BEWERTET, GRUPPEN, MERKMALE, PAARE, berechne, messfehler
+from argus.pruefaufgaben import heller, vertauscht
+from argus.vergleich import seltenheit
 
 
 def sterne(n: int = 3) -> pd.DataFrame:
@@ -29,7 +29,7 @@ def test_merkmale_stimmen_und_obergrenzen_gelten_als_nicht_gemessen():
 
 
 def test_position_und_detektorergebnisse_sieht_die_ki_nicht():
-    from stern_ki.merkmale import SPALTEN
+    from argus.merkmale import SPALTEN
     assert not {"ra", "dec", "l", "b", "ecl_lat", "flags", "teff", "logg", "mh"} & set(SPALTEN)
 
 
@@ -81,7 +81,7 @@ def test_messfehler_in_groessenklassen():
 
 
 def test_mehrere_pruefungen_desselben_merkmals_zaehlen_als_eine():
-    from stern_ki.vergleich import je_merkmal
+    from argus.vergleich import je_merkmal
     p = np.full((1, len(PAARE)), np.nan)
     w3 = [k for k, (_, m) in enumerate(PAARE) if m == "g_w3"]
     p[0, w3] = [0.5, 0.001, 0.2, 0.9]
@@ -91,6 +91,6 @@ def test_mehrere_pruefungen_desselben_merkmals_zaehlen_als_eine():
 
 def test_pruefsterne_fuer_den_schluss_sind_nie_lern_oder_probesterne():
     import duckdb
-    from stern_ki.pruefaufgaben import LOSE
+    from argus.pruefaufgaben import LOSE
     treffer = " + ".join(f"({b})::int" for b in LOSE.values())
     assert duckdb.sql(f"select min(n), max(n) from (select {treffer} as n from range(1000) t(los))").fetchall() == [(1, 1)]

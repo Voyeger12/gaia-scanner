@@ -9,7 +9,7 @@ BREITE, SCHICHTEN, KOEPFE, GLOCKEN = 128, 4, 8, 6
 WELLEN = 8   # feine Wellen je Wert: ohne sie sähe das Netz Unterschiede von 0,02 mag kaum
 
 
-class SternNetz(nn.Module):
+class ArgusNetz(nn.Module):
     """Jeder Messwert ist ein Baustein (welche Größe, welcher Wert). Fehlende und verdeckte Werte haben eigene Zeichen."""
 
     def __init__(self, merkmale: int) -> None:

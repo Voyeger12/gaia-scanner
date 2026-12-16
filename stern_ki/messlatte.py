@@ -30,11 +30,11 @@ def baeume(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.n
         sichtbar = [i for i, m in enumerate(MERKMALE) if m not in GRUPPEN[gruppe]]
         da = np.isfinite(lernen[:, z])
         a, b = np.flatnonzero(da[:halb]), halb + np.flatnonzero(da[halb:])
-        mitte = HistGradientBoostingRegressor(loss="absolute_error", max_iter=300, max_leaf_nodes=63, random_state=SAMEN)
+        mitte = HistGradientBoostingRegressor(loss="absolute_error", max_iter=1000, early_stopping=True, max_leaf_nodes=63, random_state=SAMEN)
         mitte.fit(lernen[a][:, sichtbar], lernen[a, z])
         # Streuung an der anderen Hälfte lernen: an den eigenen Lernsternen wäre sie zu klein
         rest = np.abs(lernen[b, z] - mitte.predict(lernen[b][:, sichtbar]))
-        streuung = HistGradientBoostingRegressor(max_iter=200, max_leaf_nodes=31, random_state=SAMEN)
+        streuung = HistGradientBoostingRegressor(max_iter=1000, early_stopping=True, max_leaf_nodes=31, random_state=SAMEN)
         streuung.fit(lernen[b][:, sichtbar], np.log(rest + 1e-4))
         for n, t in pruefen.items():
             x = t[:, sichtbar]

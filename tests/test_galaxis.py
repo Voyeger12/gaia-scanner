@@ -742,7 +742,7 @@ def test_anhalten_mitten_in_einer_kachel(tmp_path, monkeypatch, release):
     # Fortsetzen nach dem Anhalten funktioniert
     SimuliertesArchiv(lambda nr: bj_kachel(5)).einbauen(monkeypatch)
     g.starte_download(release)
-    warte(lambda: g.downloads[release].status not in ("laeuft", "wartet"), max_s=30)
+    warte(lambda: g.downloads[release].status not in ("laeuft", "wartet"), max_s=180)      # nur Schutz gegen Hängenbleiben, auch auf ausgelasteten Rechnern
     assert g.downloads[release].status == "fertig"
 
 

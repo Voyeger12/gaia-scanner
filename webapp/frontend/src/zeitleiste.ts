@@ -4,8 +4,9 @@
 // Beide Regler sind LINEAR: gleiche Strecke = gleiche Zeit. (Ein logarithmischer Regler sprang beim Abspielen in der ersten Sekunde
 // auf die halbe Strecke und kroch dann; das sah nach "viel zu schnell vorspulen" aus, obwohl die Zeit gleichmäßig lief.)
 
+import { bahnUnsicherheit } from "./bahnunsicherheit";
 import { $, $$, meldung, reglerFuellung } from "./dom";
-import { ganz, jahrText } from "./format";
+import { ganz, jahrText, zahl } from "./format";
 import { t } from "./i18n";
 import type { KameraAnker, SternKarte } from "./karte";
 import type { ZeitModus } from "./karte/sternschicht";
@@ -50,6 +51,14 @@ export class Zeitleiste {
     this.regler.value = String(jahre / einheit);
     reglerFuellung(this.regler);
     $("#zeit-wert").textContent = jahrText(jahre);
+    if (this.modus === "kosmisch") $("#zeit-bezug").textContent = this.genauigkeit(jahre);
+  }
+
+  /** Typischer Ortsfehler aus den Messfehlern; heute steht dort stattdessen das Bezugssystem. */
+  private genauigkeit(jahre: number): string {
+    if (Math.abs(jahre) < 1e6) return ZEIT_MODI.kosmisch.bezug;
+    const pc = (mitRv: boolean) => { const u = bahnUnsicherheit(jahre, mitRv); return u < 1000 ? `${ganz(Number(u.toPrecision(2)))} pc` : `${zahl(u / 1000, 1)} kpc`; };
+    return t("zeit.genauigkeit", { mit: pc(true), ohne: pc(false) });
   }
 
   setzeModus(modus: ZeitModus): void {

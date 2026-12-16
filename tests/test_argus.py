@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from argus.merkmale import BEWERTET, GRUPPEN, MERKMALE, PAARE, berechne, messfehler
+from argus.merkmale import BEWERTET, FRAGEN, GRUPPEN, MERKMALE, PAARE, berechne, messfehler
 from argus.pruefaufgaben import heller, vertauscht
 from argus.vergleich import seltenheit
 
@@ -61,15 +61,25 @@ def test_jedes_bewertete_merkmal_wird_auch_einzeln_verdeckt():
     assert ["g_w3", "g_w4"] in GRUPPEN                # sonst verriete W4 den Überschuss in W3
 
 
-def test_gewoehnliche_sterne_loesen_die_versprochene_quote_aus():
+def test_gewoehnliche_sterne_loesen_je_frage_die_versprochene_quote_aus():
     rng = np.random.default_rng(7)
-    e, t = rng.normal(size=(20000, 5)), rng.normal(size=(20000, 5))
-    t[rng.random(t.shape) < 0.3] = np.nan             # Lücken dürfen die Quote nicht verschieben
-    p = seltenheit(t, e)
-    assert (p <= 0.01).mean() == pytest.approx(0.01, abs=0.004)
-    auffaellig = np.full((1, 5), 0.0)
-    auffaellig[0, 3] = 9.0
-    assert seltenheit(auffaellig, e)[0] == pytest.approx(5 / 20001)
+    e, t = (rng.normal(size=(20000, len(PAARE))) for _ in range(2))
+    t[rng.random(t.shape) < 0.3] = np.nan             # Lücken dürfen die Quote nicht über das Versprochene heben
+    for frage, p in seltenheit(t, e).items():
+        assert 0.004 < (p <= 0.01).mean() < 0.0125, frage
+
+
+def test_staub_faellt_nur_bei_der_staubfrage_auf():
+    e = np.random.default_rng(7).normal(size=(20000, len(PAARE)))
+    stern = np.full((1, len(PAARE)), 0.0)
+    stern[0, [k for k, (_, m) in enumerate(PAARE) if m == "g_w3"]] = 9.0
+    p = seltenheit(stern, e)
+    # W3 wird in 4 Gruppen geprüft, die Staubfrage hat 2 Merkmale
+    assert p["Staub"][0] == pytest.approx(4 * 2 / 20001) and min(p[f][0] for f in ("Infrarot", "Licht", "Bewegung")) > 0.3
+
+
+def test_jedes_merkmal_gehoert_zu_genau_einer_frage():
+    assert sorted(m for namen in FRAGEN.values() for m in namen) == sorted(BEWERTET)
 
 
 def test_messfehler_in_groessenklassen():

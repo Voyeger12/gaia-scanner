@@ -5,11 +5,11 @@ import sys
 
 import numpy as np
 
-from argus.merkmale import BEWERTET, MERKMALE, PAARE
+from argus.merkmale import BEWERTET, FRAGEN, MERKMALE, PAARE
 from argus.messlatte import pruefdateien
 from argus.pruefaufgaben import ORDNER
 
-FEHLALARM = 0.001   # ein Fehlalarm je 1000 gewöhnliche Sterne
+FEHLALARM = 0.001   # je Frage ein Fehlalarm auf 1000 gewöhnliche Sterne
 NAH = 15.0          # Bogensekunden: so nah stört eine zweite Infrarotquelle das WISE-Bild (Schärfe bei W4: 12 Bogensekunden)
 
 
@@ -35,33 +35,48 @@ def je_merkmal(p: np.ndarray) -> np.ndarray:
     return aus
 
 
-def seltenheit(werte: np.ndarray, eichung: np.ndarray) -> np.ndarray:
-    """Je Stern: wie selten ist sein auffälligstes Merkmal, mal der Zahl der geprüften Merkmale (Bonferroni)."""
+def seltenheit(werte: np.ndarray, eichung: np.ndarray) -> dict[str, np.ndarray]:
+    """Je Frage und Stern: wie selten ist das auffälligste Merkmal, mal der Zahl der geprüften Merkmale (Bonferroni)."""
     p = je_merkmal(anteil_darueber(werte, eichung))
-    da = np.isfinite(p)
-    return np.where(da, p, 1.0).min(axis=1) * np.maximum(da.sum(axis=1), 1)
+    aus = {}
+    for frage, namen in FRAGEN.items():
+        q = p[:, [BEWERTET.index(m) for m in namen]]
+        da = np.isfinite(q)
+        aus[frage] = np.where(da, q, 1.0).min(axis=1) * np.maximum(da.sum(axis=1), 1)
+    return aus
 
 
-def entdeckt(verfahren: str, pruefung: str, quote: float = FEHLALARM) -> tuple[dict[str, float], dict[str, float]]:
-    """Anteil der gemeldeten Sterne je Prüfdatei (Grenze NUR aus den Eichsternen) und was die Gemeldeten stört."""
+def entdeckt(verfahren: str, pruefung: str, quote: float = FEHLALARM) -> dict[str, dict[str, float]]:
+    """Je Prüfdatei: Anteil der gemeldeten Sterne je Frage und insgesamt (Grenzen NUR aus den Eichsternen)."""
     lade = lambda n: np.load(ORDNER / f"p_{verfahren}_{n}.npy")  # noqa: E731
     e = lade("eichen")
     rang, rest = e[::2], e[1::2]   # an der einen Hälfte die Seltenheit, an der anderen die Grenze
-    grenze = np.quantile(seltenheit(rest, rang), quote, method="lower")
-    gemeldet = {n: seltenheit(lade(n), rang) <= grenze for n in pruefdateien(pruefung) if n != "eichen"}
-    m = np.load(ORDNER / f"m_{pruefung}.npy")[gemeldet[pruefung]]
-    stoerung = {"Nachbar < 15 Bogensek.": m[:, MERKMALE.index("nachbar")] < NAH, "ausgedehntes Objekt": m[:, MERKMALE.index("ausgedehnt")] > 0}
-    return {n: float(g.mean()) for n, g in gemeldet.items()}, {n: float(s.mean()) for n, s in stoerung.items()}
+    grenzen = {f: np.quantile(s, quote, method="lower") for f, s in seltenheit(rest, rang).items()}
+    aus = {}
+    for n in pruefdateien(pruefung)[1:]:
+        ja = {f: s <= grenzen[f] for f, s in seltenheit(lade(n), rang).items()}
+        ja["insgesamt"] = np.any(list(ja.values()), axis=0)
+        aus[n] = {f: float(j.mean()) for f, j in ja.items()}
+        if n == pruefung:
+            m = np.load(ORDNER / f"m_{pruefung}.npy")
+            for name, stoerung in (("Nachbar < 15 Bogensek.", m[:, MERKMALE.index("nachbar")] < NAH), ("ausgedehnt", m[:, MERKMALE.index("ausgedehnt")] > 0)):
+                aus[f"davon {name}"] = {f: float(stoerung[j].mean()) for f, j in ja.items()}
+    return aus
+
+
+# Welche Frage für welche Aufgabe zuständig ist
+ZUSTAENDIG = {"staub": "Staub", "wise": "Infrarot", "dunkel": "Licht", "vertauscht": "insgesamt"}
 
 
 def main() -> None:
     pruefung = sys.argv[1] if len(sys.argv) > 1 else "probe"
     da = sys.argv[2:] or sorted(p.stem[2:-len(pruefung) - 1] for p in ORDNER.glob(f"p_*_{pruefung}.npy"))
     tafel = {v: entdeckt(v, pruefung) for v in da}
-    print(f"{'Aufgabe':<24}" + "".join(f"{v[-17:]:>18}" for v in da))
-    for teil in (0, 1):
-        for n in tafel[da[0]][teil]:
-            print(f"{n:<24}" + "".join(f"{100 * tafel[v][teil][n]:>17.2f}%" for v in da))
+    print(f"{'Aufgabe und Frage':<42}" + "".join(f"{v[:4] + '..' + v[-7:] if len(v) > 13 else v:>14}" for v in da))
+    for n in tafel[da[0]]:
+        frage = next((f for kuerzel, f in ZUSTAENDIG.items() if f"_{kuerzel}" in n), None)
+        for f in ([frage, "insgesamt"] if frage not in (None, "insgesamt") else [frage] if frage else [*FRAGEN, "insgesamt"]):
+            print(f"{n.removeprefix(pruefung + '_')[:30] + ' ' + f:<42}" + "".join(f"{100 * tafel[v][n][f]:>13.2f}%" for v in da))
     netze = sorted({v.split("-")[0] for v in da if (ORDNER / f"fehler_{v.split('-')[0]}.npy").exists()})
     fehler = {v: np.load(ORDNER / f"fehler_{v}.npy") for v in netze}
     print("\nMittlerer Vorhersagefehler (Median)\n" + " " * 24 + "".join(f"{v:>14}" for v in netze))

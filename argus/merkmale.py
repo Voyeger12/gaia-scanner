@@ -19,6 +19,10 @@ MERKMALE = BEWERTET + KONTEXT
 # Was gemeinsam verdeckt wird. Ohne Gruppen verrät ein zu helles W4, dass auch W3 hell ist: Der Überschuss
 # sähe dann "passend" aus und bliebe unentdeckt.
 GRUPPEN = [[m] for m in BEWERTET] + [["g_w3", "g_w4"], ["g_w1", "g_w2", "g_w3", "g_w4"], list(INFRAROT)]
+# Vier getrennte Fragen mit je eigener Fehlalarmquote. Teilten sich alle Merkmale eine Quote, nähmen Ausreißer bei RUWE
+# oder Tempo dem Staub die Plätze weg.
+FRAGEN = {"Staub": ["g_w3", "g_w4"], "Infrarot": ["g_j", "g_h", "g_ks", "g_w1", "g_w2"],
+          "Licht": ["abs_g", "bp_rp", "farbguete"], "Bewegung": ["lg_ruwe", "lg_rauschen", "lg_tempo"]}
 PAARE = [(g, m) for g, namen in enumerate(GRUPPEN) for m in namen]   # (Nummer der Gruppe, geprüftes Merkmal)
 
 SPALTEN = ["source_id", "abs_g", "phot_g_mean_mag", "bp_rp", *INFRAROT.values(), "ph_qual", "ruwe", "astrometric_excess_noise",

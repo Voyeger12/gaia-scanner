@@ -56,6 +56,11 @@ referenzepoche    = 2017.5
 # (tentative_parallax_bias, Lindegren et al. 2026). Korrigiert wird: Parallaxe − Nullpunkt; die Rohwerte bleiben gespeichert.
 # Dieser Wert gilt nur, wo er fehlt: Median von 2 987 nahen Sternen (gemessen 15.12.2026, Streuung 0,003 mas).
 parallaxe_nullpunkt_mas = -0.056
+# Angegebene Parallaxenfehler mal diesem Faktor = wahre Fehler. Gemessen an 16 394 weiten Doppelsternen im eigenen Katalog
+# (16.12.2026): Beide Sterne sind gleich weit weg, ihre Parallaxen unterscheiden sich aber 1,09 ± 0,01-mal so stark wie
+# angegeben. Je nach Helligkeit, Abstand und Himmelsgegend liegt der Wert zwischen 1,05 und 1,15 (Fehler je ±0,02 bis 0,06).
+# Nachmessen: python -m scanner.fehlereichung
+parallaxe_fehler_faktor = 1.09
 parallaxe_nullpunkt_je_stern = false     # true = Formel von Lindegren et al. (2021), gilt nur für DR3
 
 # Staubwerte je Stern (ag, ebpminrp) bleiben aus: laut DR4-Validierung (Abschn. 14.2) für nahe Sterne deutlich zu hoch.
@@ -255,6 +260,10 @@ heller_begleiter_mag = 0.3
 # Gaias Bildanalyse: Zeigt das Bild in vielen Durchgängen zwei Lichtflecken oder ist es unrund, dann "wackelt"
 # die Messung wegen eines aufgelösten Nachbarn – kein Begleiter auf einer Bahn (Fabricius et al. 2021).
 max_ipd_mehrgipflig_prozent = 10.0     # ipd_frac_multi_peak: Anteil der Durchgänge mit zwei Gipfeln (%)
+# Bahnen aus der Radialgeschwindigkeit (SB1): ab dieser Signifikanz und in diesem Periodenbereich zählen sie als Begleiter.
+# An APOGEE geprüft: 132 von 136 bestätigt (detektoren.spektroskopische_bahn). 0 = aus.
+sb1_min_signifikanz         = 10.0
+sb1_periode_tage            = [1.0, 200.0]
 dunkel_min_mag              = 0.3      # „dunkler Begleiter“: ein normaler Stern dieser Masse müsste so viel mitleuchten (mag)
 # ipd_gof_harmonic_amplitude: Unrundheit des Bildes (in DR4: Schwankung von ln GoF). Sie hängt stark von Helligkeit und
 # Beobachtungszahl ab; darum gilt je Klasse die Grenze, über der nur 1 % der ruhigen Sterne (RUWE < 1,1) liegen. Gemessen an

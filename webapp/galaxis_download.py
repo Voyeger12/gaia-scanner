@@ -60,6 +60,7 @@ class DownloadMixin:
     _quelle: Callable[[str], str]
     nullpunkt: Callable[[str], float]
     nullpunkt_je_stern: Callable[[str], bool]
+    fehler_faktor: Callable[[str], float]
     _werte_sicher_aus: Callable[..., None]
 
     # ---------------------------------------------------------------- Download (echt)
@@ -286,7 +287,7 @@ class DownloadMixin:
             if ("nu_eff_used_in_astrometry" in spalten and schicht["entfernung"] == "parallaxe"
                     and self.nullpunkt_je_stern(release)):
                 # Jetzt sind die Werte für den Nullpunkt je Stern da -> Entfernungen und Bewegungen neu rechnen
-                katalog.korrigiere_nullpunkt(schicht, nr, float(self.g["r0_pc"]), self.nullpunkt(release), True)
+                katalog.korrigiere_nullpunkt(schicht, nr, float(self.g["r0_pc"]), self.nullpunkt(release), True, self.fehler_faktor(release))
             self._neu_seit_auswertung += 1
             if self._neu_seit_auswertung >= alle_n:
                 self._werte_sicher_aus(release, vollstaendig=False)
@@ -350,7 +351,7 @@ class DownloadMixin:
                     continue
                 katalog.speichere_kachel(schicht["name"], kachel,
                                          bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"]), self.nullpunkt(release),
-                                                            self.nullpunkt_je_stern(release)))
+                                                            self.nullpunkt_je_stern(release), self.fehler_faktor(release)))
                 d.kacheln_diese_sitzung += 1
                 geschafft += 1
                 self._neu_seit_auswertung += 1

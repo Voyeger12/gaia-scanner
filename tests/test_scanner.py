@@ -239,8 +239,13 @@ def test_detektoren_finden_eingebaute_anomalien(demo, konfig):
     # gefunden. Daneben darf die Dichte-Methode einzelne echt seltene Demo-Sterne melden.
     hr = erg["hr_sonderlinge"]
     verdunkelt = demo.nlargest(ANZAHL_VERDUNKELTE, "hr_z")["source_id"]
-    assert set(verdunkelt) <= set(hr["source_id"]) and len(hr) <= 3 * ANZAHL_VERDUNKELTE
-    assert (hr[hr["source_id"].isin(verdunkelt)]["richtung"] == "zu lichtschwach").all()
+    assert set(verdunkelt) <= set(hr["source_id"])
+    # So viele Sterne stehen bei glatter Verteilung zufällig allein (Vorhersage des Detektors, Poisson): höchstens 3 σ mehr
+    erwartet = hr.attrs["fehlalarme"]["erwartet"]
+    assert (hr["hr_grund"] != "verdunkelt").sum() <= erwartet + 3 * np.sqrt(erwartet)
+    assert (hr["hr_grund"] != "selten").sum() - ANZAHL_VERDUNKELTE <= 0.001 * len(demo)      # zweites Kriterium: echt 0,03 %
+    assert (hr[hr["source_id"].isin(verdunkelt)]["richtung"] == "unter jeder Hauptreihe").all()
+    assert (erg["schnelllaeufer"]["p_schnell"].isna() | (erg["schnelllaeufer"]["p_schnell"] > 0.99)).all()
     assert (erg["unsichtbare_begleiter"]["ruwe"] > konfig["ruwe"]["schwelle"]).all()
 
     mehrfach = detektoren.mehrfach_auffaellige(erg, demo)
@@ -395,7 +400,7 @@ def test_demo_anomalien_ueberschneiden_sich_nicht(radius, dichte, konfig):
     erg = detektoren.fuehre_alle_aus(daten, konfig)
     assert erg["infrarot_ueberschuss"]["auf_hauptreihe"].sum() >= ANZAHL_IR_ANOMALIEN
     assert len(erg["schnelllaeufer"]) >= ANZAHL_SCHNELLE
-    assert (erg["hr_sonderlinge"]["richtung"] == "zu lichtschwach").sum() >= ANZAHL_VERDUNKELTE
+    assert (erg["hr_sonderlinge"]["richtung"] == "unter jeder Hauptreihe").sum() >= ANZAHL_VERDUNKELTE
 
 
 # ---------------------------------------------------------------- Anmeldung beim Archiv
@@ -917,3 +922,14 @@ def test_grenzen_der_bahn_naeherung():
                                   SGRA, SONNE_V, V_KREIS, 0.074, 8178.0, 2600.0, STEIGUNG, Z_SONNE, max_hoehe_pc=1000.0)
     assert p["darstellbar"].tolist() == [True, True, True, False]      # rückläufig + fast kreisförmig: darstellbar
     assert p["gueltig"][3]                         # radial in Ordnung – nur die senkrechte Schwingung ist zu groß
+
+def test_demo_hauptreihe_wie_bei_echten_sternen(konfig):
+    """Die künstlichen Sterne müssen so liegen wie echte: höchstens vereinzelt „unter jeder Hauptreihe“ (echt: 2 von 10 000) –
+    abgesehen von den Sternen, die absichtlich verdunkelt eingebaut sind."""
+    from scanner.demo_daten import ANZAHL_VERDUNKELTE
+    roh = erzeuge_demo_daten(100.0, dichte_pro_pc3=0.01, seed=3)
+    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"])
+    t = detektoren.finde_hr_sonderlinge(d, detektoren.einstellungen_fuer("hr_sonderlinge", konfig))
+    dunkel = t[t["hr_grund"] != "selten"]
+    assert int(t.attrs["fehlalarme"]["verdunkelt_bewertet"]) > 0.8 * len(roh)         # der Test lief wirklich
+    assert len(dunkel) <= ANZAHL_VERDUNKELTE + 0.001 * len(roh)

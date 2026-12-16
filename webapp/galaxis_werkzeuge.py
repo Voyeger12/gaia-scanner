@@ -44,6 +44,7 @@ class WerkzeugMixin:
     _quelle: Callable[[str], str]
     katalog: Callable[[str], Katalog]
     objekte: Callable[[], dict]
+    fehler_faktor: Callable[[str], float]
 
     def mitbeweger(self, quelle: str, source_id: int, radius_pc: float | None, max_dv: float | None) -> dict:
         """Sterne in der Nähe mit (fast) gleicher Geschwindigkeit wie der gewählte Stern."""
@@ -62,6 +63,8 @@ class WerkzeugMixin:
         mitte = (float(ref["x"]), float(ref["y"]), float(ref["z"]))
         nah = katalog.umgebung(*mitte, radius, ohne_bits=QUALITAET_BIT)     # Fehlmessungen zählen nicht
         nah = nah[nah["source_id"] != int(source_id)].reset_index(drop=True)
+        faktor = self.fehler_faktor(quelle)                    # angegebene Parallaxenfehler sind etwas zu klein
+        ref["parallax_error"], nah["parallax_error"] = ref["parallax_error"] * faktor, nah["parallax_error"] * faktor
         v_ref = np.array([ref["vx"], ref["vy"], ref["vz"]], float)
         rv = ref.get("radial_velocity")
         ref_rv = rv is not None and not pd.isna(rv)
@@ -170,6 +173,8 @@ class WerkzeugMixin:
                                                       "pmdec_error", "pmra_pmdec_corr", "parallax_pmra_corr",
                                                       "parallax_pmdec_corr", "rv_fehler", "distanz_lo", "distanz_hi",
                                                       "distanz_quelle")}
+        if werte["parallax_error"] is not None:
+            werte["parallax_error"] *= self.fehler_faktor(quelle)
         if any(werte[k] is None for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec")):
             raise ValueError(sprache.text(_z("Für diesen Stern fehlen Entfernung oder Eigenbewegung – keine Bahn möglich.",
                                              "Distance or proper motion missing for this star – no orbit possible.")))

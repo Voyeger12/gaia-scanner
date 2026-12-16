@@ -70,6 +70,62 @@ def test_stern_mit_bahnloesung_aber_ohne_ruwe_wird_gemeldet():
     assert np.isnan(gesamt.set_index("source_id").loc[0, "q_gesamt"])       # kein p-Wert erfunden
 
 
+def test_bahnen_aus_dem_spektrum():
+    """SB1 (nur ein Stern im Spektrum zu sehen) zählt ab der an APOGEE geprüften Grenze, SB2 (beide zu sehen) nie – auch nicht
+    über RUWE oder eine übernommene Bahn: Dieser Begleiter ist nicht unsichtbar."""
+    df = _hauptreihe()
+    df["nss_typ"], df["nss_signifikanz"], df["nss_periode"] = pd.array([None] * len(df), dtype="string"), np.nan, np.nan
+    faelle = [("SB1", 20.0, 10.0, 1.0), ("SB1", 9.0, 10.0, 1.0), ("SB1", 20.0, 400.0, 1.0), ("SB2", 50.0, 10.0, 1.0),
+              ("SB2", 50.0, 10.0, 3.0), ("EclipsingSpectroSB1", 20.0, 5.0, 1.0), ("AstroSpectroSB2", 50.0, 300.0, np.nan), ("SB1", 20.0, 10.0, 3.0)]
+    for i, (typ, signifikanz, periode, ruwe) in enumerate(faelle):
+        df.loc[i, ["nss_typ", "nss_signifikanz", "nss_periode", "ruwe"]] = [typ, signifikanz, periode, ruwe]
+    df.loc[6, "astrometry_origin"] = "nss_two_body_orbit"
+    t = detektoren.finde_unsichtbare_begleiter(df, K["ruwe"]).set_index("source_id")
+    assert {0, 5, 7} <= set(t.index) and not {1, 2, 3, 4, 6} & set(t.index)
+    assert t.loc[[0, 5, 7], "gaia_bahn"].all()
+    assert np.isnan(t.loc[0, "wackel_mas"]) and t.loc[7, "wackel_mas"] > 0          # Wackeln nur, wo RUWE es zeigt
+    ohne = detektoren.finde_unsichtbare_begleiter(df, {**K["ruwe"], "sb1_min_signifikanz": 0}).set_index("source_id")
+    assert 0 not in ohne.index and 7 in ohne.index
+
+
+def test_parallaxenfehler_faktor_wirkt_ueberall(tmp_path):
+    """Entfernung im Katalog und in den Detektoren müssen mit demselben Fehler rechnen; gespeichert bleibt der Archivwert."""
+    from scanner import physik
+    from scanner.katalog import Katalog, bereite_kachel_auf
+    from tests.test_galaxis import bj_kachel
+    nah = {"name": "nah", "entfernung": "parallaxe"}
+    roh = bj_kachel(200)
+    roh["parallax_error"] = roh["parallax"] * 0.09
+    df = bereite_kachel_auf(roh, nah, 8178.0, fehler_faktor=1.09)
+    assert df["parallax_error"].to_numpy() == pytest.approx(roh["parallax_error"].to_numpy())
+    soll = physik.entfernung_posterior(roh["parallax"], roh["parallax_error"] * 1.09)
+    assert df[["distanz_pc", "distanz_lo", "distanz_hi"]].to_numpy() == pytest.approx(soll)
+    d = detektoren.bereite_vor(df, K["hr_diagramm"], 0.0, 1.09)
+    assert d["distanz_pc"].to_numpy() == pytest.approx(soll[:, 0])
+    assert detektoren.parallaxenfehler(d).to_numpy() == pytest.approx(roh["parallax_error"].to_numpy() * 1.09)
+    kat = Katalog(tmp_path, [nah])                                         # alte Kachel (ohne Faktor) wird erkannt und umgerechnet
+    kat.speichere_kachel("nah", 0, bereite_kachel_auf(roh, nah, 8178.0))
+    assert kat.braucht_entfernung_neu("nah", 0, 1.09) and not kat.braucht_entfernung_neu("nah", 0)
+    kat.korrigiere_nullpunkt(nah, 0, 8178.0, 0.0, False, 1.09)
+    assert not kat.braucht_entfernung_neu("nah", 0, 1.09)
+
+
+def test_fehlereichung_findet_den_eingebauten_faktor():
+    """Künstliche Doppelsterne mit 1,3-mal zu klein angegebenen Fehlern: Die Messung muss 1,3 ergeben."""
+    from scanner import fehlereichung
+    rng = np.random.default_rng(4)
+    n = 3000
+    dec = np.degrees(np.arcsin(rng.uniform(-0.9, 0.9, n)))
+    plx, fehler = rng.uniform(5, 20, n), rng.uniform(0.02, 0.1, (2, n))
+    mu = rng.uniform(40, 200, (2, n))
+    eins = {"ra": rng.uniform(0, 360, n), "dec": dec, "pmra": mu[0], "pmdec": mu[1], "parallaxe_nullpunkt": -0.05, "phot_g_mean_mag": 15.0, "b": 40.0}
+    teile = [pd.DataFrame({**eins, "dec": dec + k * 10 / 3600, "parallax": plx - 0.05 + 1.3 * fehler[k] * rng.normal(size=n),
+                           "parallax_error": fehler[k]}) for k in (0, 1)]
+    p = fehlereichung.doppelstern_paare(pd.concat(teile, ignore_index=True))
+    f, e = fehlereichung.faktor(p["z"])
+    assert len(p) > 0.95 * n and e < 0.04 and abs(f - 1.3) < 3 * e
+
+
 def test_dr3_kacheln_behalten_ihre_eigenen_grenzwerte(tmp_path, monkeypatch):
     from tests.test_galaxis import konfig_mit_tmp
     from webapp.galaxis import GalaxisDienst

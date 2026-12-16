@@ -21,6 +21,7 @@ referenzepoche    = 2016.0
 # Pauschalwert gilt, wo Werte fehlen oder außerhalb der Kalibrierung liegen.
 parallaxe_nullpunkt_mas = -0.017
 parallaxe_nullpunkt_je_stern = true
+parallaxe_fehler_faktor = 1.0             # für DR3 nicht gemessen
 # Gaias Staubwerte je Stern (GSP-Phot: ag_gspphot, ebpminrp_gspphot)
 mit_staubwerten   = true
 

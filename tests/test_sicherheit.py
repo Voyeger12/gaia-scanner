@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.special import iv
 
 PROJEKT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJEKT))
@@ -41,9 +42,38 @@ def test_wise_verschmelzung_und_gaia_doppelbild():
     w = detektoren.wackel_amplitude_mas([1.0, 2.0, 2.0], [12.0, 12.0, 18.0])
     # ohne eigenen Fehler: Median-Parallaxenfehler (bei G = 12 zwischen 0,018 und 0,015 mas) und N = 378 (Lindegren et al. 2021, Tab. 4)
     assert w[0] == 0 and w[1] == pytest.approx(0.53 * np.sqrt(378) * 0.0165 * np.sqrt(3)) and w[2] > w[1]
-    # mit eigenem Parallaxenfehler (Belokurov et al. 2020): σ_AL = 0,53 · √N · σ_ϖ
-    w2 = detektoren.wackel_amplitude_mas([2.0], [12.0], [0.05])
+    # mit eigenem Parallaxenfehler (Belokurov et al. 2020): σ_AL = 0,53 · √N · σ_ϖ. Gaia gibt σ_ϖ schon um RUWE vergrößert an:
+    # Zwei gleiche Sterne (Fehler in Ruhe 0,05), einer wackelt -> der angegebene Fehler 0,10 führt auf dieselbe Einzelgenauigkeit
+    w2 = detektoren.wackel_amplitude_mas([2.0], [12.0], [0.10])
     assert w2[0] == pytest.approx(0.53 * np.sqrt(378) * 0.05 * np.sqrt(3))
+    ruhig = detektoren.wackel_amplitude_mas([0.9], [12.0], [0.05])          # RUWE unter 1: nichts zu bereinigen, kein Wackeln
+    assert ruhig[0] == 0
+
+
+def test_lokale_fehlalarmrate_ist_im_mittel_richtig():
+    """Mit bekannter Wahrheit: Die Summe der lokalen Raten muss die echte Zahl der Fehlalarme treffen. Die frühere Rechnung
+    (kleinster bisheriger Anteil) lag im Mittel 3 % zu niedrig – bei 60 Läufen deutlich außerhalb des statistischen Fehlers."""
+    abweichung, wahr = [], []
+    for seed in range(60):
+        rng = np.random.default_rng(seed)
+        rauschen = rng.standard_t(6, 200_000)
+        stat = np.concatenate([rauschen, rng.exponential(3, 400) + 3])
+        # unabhängiges gespiegeltes Rauschen: die Unterseite derselben Verteilung, ohne die echten Signale
+        e = physik.empirische_fdr(stat, -rauschen, 5.0)
+        wahr.append(int((rauschen > 5).sum()))
+        abweichung.append(e["erwartet"] - wahr[-1])
+    fehler = np.std(abweichung) / np.sqrt(len(abweichung))
+    assert abs(np.mean(abweichung)) < 3 * fehler + 0.5          # 0,5: Mindestzahl für Stufen ganz ohne gespiegelte Sterne
+    assert fehler < 0.015 * np.mean(wahr)                         # der Test ist scharf genug, 3 % sicher zu bemerken
+
+
+def test_lokale_fehlalarmrate_stufen():
+    # Reihenfolge verletzt (0,2 dann 0,4): gemittelt statt auf 0,2 gedrückt; leere Stufen am Ende: klein, aber nicht 0
+    r = physik._fallende_anteile(np.array([80, 20, 40, 0, 0]), np.array([100, 100, 100, 60, 40]))
+    assert r == pytest.approx([0.8, 0.3, 0.3, 0.005, 0.005])
+    assert physik._fallende_anteile(np.array([5]), np.array([2])) == pytest.approx([1.0])      # mehr Rauschen als Treffer
+    # Stufe ohne Treffer: ihre gespiegelten Sterne gehen nicht verloren
+    assert physik._fallende_anteile(np.array([4, 1, 0]), np.array([10, 0, 10]))[0] == pytest.approx(0.5)
 
 
 def daten(n=4000, seed=2):
@@ -99,7 +129,19 @@ def test_empirische_fdr_nach_efron():
     stat = np.concatenate([rauschen, rng.normal(14, 1, 300)])
     e2 = physik.empirische_fdr(stat, -np.concatenate([rauschen, np.zeros(300)]), 5.0)
     echt = e2["lfdr"][-300:]
-    assert np.median(echt) < 0.05 and np.nanmax(e2["q"][-300:]) < 0.5
+    assert np.median(echt) < 0.12 and np.nanmax(e2["q"][-300:]) < 0.5      # einzelner Lauf: 99 % liegen unter 0,11
+    # Genauer Vergleich mit der Wahrheit. Die Verteilungen sind bekannt: Bei Stärke 12–16 stehen im Mittel 18,7 Rauschwerte
+    # neben 286 Signalen, also 6,1 %. (Die frühere Grenze „unter 5 %“ lag unter dem wahren Wert; nur die verzerrte Rechnung erfüllte sie.)
+    from scipy.stats import norm, t as student
+    n_rauschen = 200_000 * (student.sf(12, 4) - student.sf(16, 4))
+    wahr = n_rauschen / (n_rauschen + 300 * (norm.cdf(2) - norm.cdf(-2)))
+    raten = []
+    for seed in range(40):
+        g = np.random.default_rng(seed)
+        r = g.standard_t(4, 200_000)
+        lauf = physik.empirische_fdr(np.concatenate([r, g.normal(14, 1, 300)]), -np.concatenate([r, np.zeros(300)]), 5.0)
+        raten.append(np.median(lauf["lfdr"][-300:]))
+    assert np.mean(raten) == pytest.approx(wahr, rel=0.15) and wahr == pytest.approx(0.0614, abs=1e-3)
     # lfdr fällt nie mit zunehmender Stärke
     t = e2["treffer"]
     reihen = np.argsort(stat[t])
@@ -145,3 +187,41 @@ def test_gesamt_bewertung_ueber_alle_detektoren():
     assert zeile.loc[1, "q_gesamt"] == pytest.approx(1e-6 * 2000)             # bester p, Rang 1
     assert np.isnan(zeile.loc[1, "p_kombiniert"]) and zeile.loc[2, "p_kombiniert"] < 0.01
     assert info["infrarot_ueberschuss"] == {"treffer": 2, "q_unter_5_prozent": 1}
+
+
+def test_erwartete_nachbarn_bei_dichtegefaelle():
+    """Bekannte Dichte exp(g·x): Am dünnen Ende überschätzt die einfache Zählung die Nachbarn um ein Mehrfaches."""
+    rng = np.random.default_rng(8)
+    g, n = 1.5, 60_000
+    x = rng.exponential(1 / g, n) * -1.0                           # Dichte ∝ exp(g·x) für x < 0
+    y = rng.uniform(0, 40, n)
+    wahr = n * g * np.exp(g * x) / 40 * np.pi * 2 * iv(1, g) / g      # erwartete Zahl im Umkreis 1
+    innen = (x < -3.2) & (x > -5.5) & (y > 3) & (y < 37)             # weit genug vom Rand, dünn besetzt
+    neu = physik.erwartete_nachbarn(x, y, 1.0, 1.0, max_zahl=10 ** 6)
+    alt = (physik.nachbarn_im_diagramm(x, y, 3.0, 3.0)) / 9.0
+    assert innen.sum() > 100
+    assert np.mean(neu[innen] / wahr[innen]) == pytest.approx(1.0, abs=0.12)
+    assert np.mean(alt[innen] / wahr[innen]) > 2.5
+    # gleichmäßig verteilt: dasselbe wie die einfache Zählung; ohne Werte NaN
+    u, v = rng.uniform(0, 50, 40_000), rng.uniform(0, 50, 40_000)
+    mitte = (np.abs(u - 25) < 20) & (np.abs(v - 25) < 20)
+    assert np.mean(physik.erwartete_nachbarn(u, v, 1.0, 1.0)[mitte]) == pytest.approx(16 * np.pi, rel=0.03)
+    assert np.isnan(physik.erwartete_nachbarn([1.0, np.nan], [1.0, 2.0], 1.0, 1.0)[1])
+
+
+def test_zufallsvorhersage_der_hr_sonderlinge_gegen_die_wahrheit():
+    """Künstliche Sterne kennen ihre wahre Verteilung: 20 weitere Stichproben sagen, wie viele Sterne wirklich zufällig allein
+    stehen. Die Vorhersage des Detektors muss dazu passen und darf nicht zu niedrig sein (vorher weniger als die Hälfte)."""
+    from scipy.spatial import cKDTree
+
+    def lage(seed):
+        x = detektoren.bereite_vor(erzeuge_demo_daten(60, seed=seed), {**KONFIG["hr_diagramm"], "staub_korrektur": False})
+        ok, _ = detektoren.hr_sauber(x, KONFIG["hr_diagramm"])
+        return x.loc[ok, ["bp_rp", "abs_g"]].to_numpy(float) / [0.08, 0.30]
+    vorrat = cKDTree(np.vstack([lage(s) for s in range(100, 120)]))
+    wahr, gesagt = [], []
+    for seed in (1, 2, 3, 4):
+        p = lage(seed)
+        wahr.append(physik.poisson_unter(vorrat.query_ball_point(p, 1.0, return_length=True) / 20, 2).sum())
+        gesagt.append(physik.poisson_unter(physik.erwartete_nachbarn(p[:, 0], p[:, 1], 1.0, 1.0), 2).sum())
+    assert 0.9 < np.mean(gesagt) / np.mean(wahr) < 1.5

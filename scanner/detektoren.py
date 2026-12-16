@@ -17,8 +17,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .physik import (absolute_helligkeit, bewegung_aus_ziehungen, distanz_pc, empirische_fdr, entfernung_posterior, farbguete_c_stern,
-                     geschwindigkeit_lsr, gespiegelte_fehlalarme, hoehe_ueber_hauptreihe, nachbarn_im_diagramm, normal_verteilung,
+from .physik import (absolute_helligkeit, bewegung_aus_ziehungen, distanz_pc, empirische_fdr, entfernung_posterior,
+                     erwartete_nachbarn, farbguete_c_stern, galaktisch_kartesisch, geschwindigkeit_lsr, gespiegelte_fehlalarme, hoehe_ueber_hauptreihe, nachbarn_im_diagramm, normal_verteilung,
                      p_scheibenstern, poisson_unter, populations_wahrscheinlichkeit_quer, raumgeschwindigkeit_galaktisch,
                      robuste_schwelle_je_klasse, staub_entlang, tangentialgeschwindigkeit, tempo_gegen_lsr,
                      wahrscheinlichkeit_ueber_schwelle, wirksame_parallaxe, z_werte_gleitend, z_werte_in_farbklassen, ziehe_entfernungen,
@@ -49,6 +49,12 @@ def korrigierte_parallaxe(df: pd.DataFrame, nullpunkt_mas: float = 0.0) -> pd.Se
     else:
         np_wert = float(nullpunkt_mas)
     return df["parallax"].astype(float) - np_wert
+
+
+def parallaxenfehler(df: pd.DataFrame) -> pd.Series:
+    """Wahrer Parallaxenfehler je Stern (mas): der angegebene mal dem gemessenen Faktor (bereite_vor), sonst der angegebene."""
+    name = "parallax_error_echt" if "parallax_error_echt" in df.columns else "parallax_error"
+    return pd.to_numeric(df[name], errors="coerce").astype(float)
 
 
 def staub_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> tuple[pd.Series, pd.Series] | None:
@@ -108,19 +114,25 @@ def staub_bereinigt(df: pd.DataFrame, aktiv: bool, konfig_hr: dict | None = None
     return farbe - e, hell - a_g
 
 
-def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0) -> pd.DataFrame:
+def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0, fehler_faktor: float = 1.0) -> pd.DataFrame:
     """Berechnet abgeleitete Größen, die mehrere Detektoren brauchen.
 
     nullpunkt_mas: Parallaxen-Nullpunkt (gilt nur, wenn die Tabelle keine eigene Spalte dafür hat).
+    fehler_faktor: um so viel größer als angegeben ist der Parallaxenfehler wirklich (config.toml parallaxe_fehler_faktor).
     Neue Spalten bp_rp0 / abs_g0: Farbe und Helligkeit OHNE Staub (siehe staub_bereinigt).
     """
     df = df.copy()
     p = korrigierte_parallaxe(df, nullpunkt_mas)
     if "parallax_error" in df.columns:      # dieselbe Entfernung wie im Katalog: Parallaxe + Vorwissen
-        p = pd.Series(wirksame_parallaxe(p, pd.to_numeric(df["parallax_error"], errors="coerce")), index=df.index)
+        df["parallax_error_echt"] = pd.to_numeric(df["parallax_error"], errors="coerce").astype(float) * float(fehler_faktor)
+        p = pd.Series(wirksame_parallaxe(p, df["parallax_error_echt"]), index=df.index)
     df["distanz_pc"] = distanz_pc(p)
     df["abs_g"] = absolute_helligkeit(df["phot_g_mean_mag"], p)
     df["v_tan_kms"] = tangentialgeschwindigkeit(df["pmra"], df["pmdec"], p)
+    if not {"x", "y", "z"} <= set(df.columns) and {"l", "b"} <= set(df.columns):
+        # Kommandozeile: Die Tabelle kommt direkt aus dem Archiv. Ohne Ort liefen der Verdunkelungs-Test und die Sicherheit der
+        # Schnellläufer dort nie (beide brauchen die Blickrichtung)
+        df["x"], df["y"], df["z"] = galaktisch_kartesisch(df["l"], df["b"], df["distanz_pc"])
     # 3D-Bewegung (relativ zur Sonne) aus denselben, korrigierten Werten – für den Schnellläufer-Detektor
     df["vx"], df["vy"], df["vz"] = raumgeschwindigkeit_galaktisch(df["ra"], df["dec"], df["pmra"], df["pmdec"],
                                                                   df["radial_velocity"], p)
@@ -262,8 +274,12 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
                                            farb_fehler(kandidaten, "ks", "w3"), "w3")
     kandidaten["ks_w3_ueber_photosphaere"] = ueber
     kandidaten["photosphaere_bestaetigt"] = bestaetigt
-    # Fehlentdeckungsrate je Treffer (Efron 2004): Nullverteilung = gespiegelte Seite (stärkstes DEFIZIT)
+    # Fehlentdeckungsrate je Treffer (Efron 2004): Nullverteilung = gespiegelte Seite (stärkstes DEFIZIT). Verglichen wird in
+    # derselben Auswahl, aus der die Treffer stammen: Werden verschmolzene Quellen nicht gemeldet, zählen sie auch hier nicht mit
+    # (gemessen 16.12.2026: 276 gespiegelte Sterne mit ihnen, 131 ohne sie).
     z_alle = ergebnis[z_spalten].to_numpy(float)
+    if konfig.get("verschmolzene_ausschliessen", False):
+        z_alle[wise_verschmolzen(ergebnis, konfig).to_numpy(bool)] = np.nan
     bewertet = np.isfinite(z_alle).any(axis=1)
     hoch = np.where(bewertet, np.nanmax(np.where(np.isfinite(z_alle), z_alle, -np.inf), axis=1), np.nan)
     tief = np.where(bewertet, -np.nanmin(np.where(np.isfinite(z_alle), z_alle, np.inf), axis=1), np.nan)
@@ -369,6 +385,30 @@ def wise_verschmolzen(df: pd.DataFrame, konfig: dict) -> pd.Series:
     return (nachbar | (spalte("wise_mates") > 0) | (spalte("wise_abstand") > max_abstand) | (spalte("ext_flag") > 0)).fillna(False).astype(bool)
 
 
+# Gaia sieht im Spektrum die Linien BEIDER Sterne: Der Begleiter ist sichtbar, der Stern kein Fall für „unsichtbare Begleiter“
+BEIDE_SICHTBAR = ("SB2", "SB2ScanAngleK1", "AstroSpectroSB2", "EclipsingSpectroSB2")
+# Nur die Linien EINES Sterns, und sie pendeln hin und her: Bahn aus der Radialgeschwindigkeit
+NUR_EINER_SICHTBAR = ("SB1", "SB1ScanAngleK1", "EclipsingSpectroSB1")
+
+
+def beide_sichtbar(df: pd.DataFrame) -> np.ndarray:
+    return df["nss_typ"].isin(BEIDE_SICHTBAR).to_numpy(bool) if "nss_typ" in df.columns else np.zeros(len(df), bool)
+
+
+def spektroskopische_bahn(df: pd.DataFrame, konfig: dict) -> np.ndarray:
+    """Verlässliche Bahn aus der Radialgeschwindigkeit (nur DR4). RUWE sieht diese engen Paare meist nicht.
+
+    Geprüft an Sternen mit mindestens drei unabhängigen APOGEE-Messungen (16.12.2026): Mit Signifikanz > 10 und Periode
+    1–200 Tage schwankt die Geschwindigkeit auch dort bei 132 von 136 Sternen (97 %); unter Signifikanz 8 nur bei 30 %, bei
+    Sternen ohne Lösung bei 14 %. Längere Perioden lassen sich mit APOGEE nicht prüfen und zählen darum nicht."""
+    if not konfig.get("sb1_min_signifikanz") or not {"nss_typ", "nss_signifikanz", "nss_periode"} <= set(df.columns):
+        return np.zeros(len(df), bool)
+    signifikanz, periode = (pd.to_numeric(df[s], errors="coerce").to_numpy(float) for s in ("nss_signifikanz", "nss_periode"))
+    von, bis = (float(x) for x in konfig["sb1_periode_tage"])
+    return (df["nss_typ"].isin(NUR_EINER_SICHTBAR).to_numpy(bool) & (signifikanz > float(konfig["sb1_min_signifikanz"]))
+            & (periode >= von) & (periode <= bis))
+
+
 def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     """Sterne mit hohem RUWE: Die Bahn 'wackelt' -> vermutlich ein unsichtbarer Begleiter.
 
@@ -397,6 +437,8 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # Hinweis als RUWE selbst – ohne diese Zeile fiele in der Testkachel gut ein Drittel der DR3-Wackler still weg.
     bahn = (df["astrometry_origin"].astype("string").str.startswith("nss_").fillna(False).to_numpy(bool)
             if "astrometry_origin" in df.columns else np.zeros(len(df), bool))
+    sichtbar = sichtbar | beide_sichtbar(df)
+    bahn = bahn | spektroskopische_bahn(df, konfig)
     auswahl = ((wackelt & ~doppelbild) | bahn) & ~sichtbar
     # Fehlentdeckungsrate je Treffer (Efron 2004): Prüfgröße = Überschuss über den Median der Helligkeitsklasse
     # in Einheiten des Abstands Schwelle–Median; Nullverteilung = derselbe Abstand nach UNTEN (Einzelsterne
@@ -418,6 +460,8 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     kandidaten["wackel_mas"] = wackel_amplitude_mas(kandidaten["ruwe"], kandidaten["phot_g_mean_mag"],
                                                     kandidaten["parallax_error"] if "parallax_error" in kandidaten else None,
                                                     float(konfig.get("einzelmessungen_faktor", 1.0)))
+    # Bei unauffälligem RUWE (Bahn nur aus dem Spektrum) ist kein Wackeln gemessen
+    kandidaten.loc[~wackelt[auswahl], "wackel_mas"] = np.nan
     # Gl. 3 dort: δa [AE] = δθ [mas] · D [kpc]. Bei dunklem Begleiter (l = 0) ist die Bahn a = δa · (1 + q)/q,
     # also IMMER größer als δa (Gl. 4/5) – δa ist eine Untergrenze für den Abstand der beiden Körper.
     kandidaten["wackel_ae"] = kandidaten["wackel_mas"] * kandidaten["distanz_pc"] / 1000.0
@@ -509,7 +553,10 @@ def wackel_amplitude_mas(ruwe, g_mag, parallax_error=None, einzelmessungen_fakto
     """Größe des Wackelns des Lichtschwerpunkts (mas) nach Belokurov et al. (2020, MNRAS 496, 1922, Gl. 2):
     δθ ≈ σ_AL · √(RUWE² − 1).
 
-    σ_AL, die Genauigkeit EINER Gaia-Einzelmessung, je Stern aus seinem eigenen Parallaxenfehler:
+    σ_AL, die Genauigkeit EINER Gaia-Einzelmessung, je Stern aus seinem eigenen Parallaxenfehler OHNE das Wackeln:
+    Gaia vergrößert den angegebenen Fehler mit, wenn die Messungen streuen. Gemessen an 1,2 Mio. DR4-Sternen (16.12.2026)
+    wächst er bei gleicher Helligkeit fast genau mit RUWE (RUWE 2–3: 2,4–2,9-mal; 5–10: 7–8-mal). Darum σ_ϖ / RUWE – sonst
+    zählte das Wackeln doppelt und käme um den Faktor RUWE zu groß heraus.
     σ_AL ≈ 0,53 · √N · σ_ϖ (Belokurov et al. 2020, Abschn. 2.1), mit N = typische Zahl der Einzelmessungen bei
     seiner Helligkeit (Lindegren et al. 2021, Tab. 4). Ohne Parallaxenfehler: der Median-Parallaxenfehler aus
     derselben Tabelle. Bahnform, Blickwinkel und Abtastmuster gehen nicht ein – eine Abschätzung, keine Bahn."""
@@ -518,7 +565,7 @@ def wackel_amplitude_mas(ruwe, g_mag, parallax_error=None, einzelmessungen_fakto
     if parallax_error is None:
         fehler = np.full(g.shape, np.nan)
     else:
-        fehler = np.asarray(parallax_error, float)
+        fehler = np.asarray(parallax_error, float) / np.maximum(np.asarray(ruwe, float), 1.0)
     # Median-Parallaxenfehler je Helligkeit, Lindegren et al. (2021), Tab. 4 – Ersatz, wo der eigene fehlt
     median = np.interp(g, _N_AL_G, [0.018, 0.015, 0.019, 0.027, 0.042, 0.069, 0.120, 0.221, 0.459, 1.320])
     sigma_al = 0.53 * np.sqrt(n) * np.where(np.isfinite(fehler) & (fehler > 0), fehler, median)
@@ -569,6 +616,7 @@ def schnell_wahrscheinlichkeit(kandidaten: pd.DataFrame, konfig: dict, n: int = 
         w["rv_fehler"] = pd.to_numeric(kandidaten["radial_velocity_error"], errors="coerce").to_numpy(float)
     w["distanz_quelle"] = (kandidaten["distanz_quelle"].astype(str).to_numpy() if "distanz_quelle" in kandidaten.columns
                            else np.full(len(kandidaten), "parallaxe"))
+    w["parallax_error"] = parallaxenfehler(kandidaten).to_numpy(float) if "parallax_error" in kandidaten.columns else w["parallax_error"]
     z = ziehe_messwerte(w, n, seed=0)
     pos = kandidaten[["x", "y", "z"]].to_numpy(float) if {"x", "y", "z"} <= set(kandidaten.columns) else None
     if pos is None:
@@ -599,7 +647,7 @@ def hr_wahrscheinlichkeit(kandidaten: pd.DataFrame, farbe: pd.Series, hell: pd.S
     nullpunkt = (np.nan_to_num(pd.to_numeric(kandidaten["parallaxe_nullpunkt"], errors="coerce").to_numpy(float))
                  if "parallaxe_nullpunkt" in kandidaten.columns else 0.0)
     plx = pd.to_numeric(kandidaten["parallax"], errors="coerce").to_numpy(float) - nullpunkt
-    fehler = pd.to_numeric(kandidaten["parallax_error"], errors="coerce").to_numpy(float)
+    fehler = parallaxenfehler(kandidaten).to_numpy(float)
     f_k = (kandidaten["bp_rp0"] if "bp_rp0" in kandidaten.columns else kandidaten["bp_rp"]).to_numpy(float)
     h_k = (kandidaten["abs_g0"] if "abs_g0" in kandidaten.columns else kandidaten["abs_g"]).to_numpy(float)
     gezogen = ziehe_entfernungen(plx, fehler, np.random.default_rng(0).standard_normal((len(plx), n)))
@@ -738,7 +786,7 @@ def verdunkelung(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # 3. Messfehler
     plx = korrigierte_parallaxe(df).to_numpy(float)
     with np.errstate(invalid="ignore", divide="ignore"):
-        sigma_m = 2.1715 * pd.to_numeric(df["parallax_error"], errors="coerce").to_numpy(float) / plx
+        sigma_m = 2.1715 * parallaxenfehler(df).to_numpy(float) / plx
         sigma_c = np.zeros(n)
         if {"phot_bp_mean_flux_over_error", "phot_rp_mean_flux_over_error"} <= set(df.columns):
             snr_bp = pd.to_numeric(df["phot_bp_mean_flux_over_error"], errors="coerce").to_numpy(float)
@@ -808,10 +856,9 @@ def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
         if nur_dunkel.any():                     # Sicherheit wie beim Infrarot: Φ(z − Schwelle)
             kandidaten.loc[nur_dunkel, "p_hr"] = wahrscheinlichkeit_ueber_schwelle(
                 kandidaten.loc[nur_dunkel, "verdunkelt_sigma"], schwelle_v)
-        # Erwartete Fehlalarme bei GLATTER Dichte: Erwartung je Stern aus einer 3-mal so großen Ellipse (9-fache
-        # Fläche, eigene Lage nicht mitgezählt), dann Poisson: Wie wahrscheinlich hat er trotzdem < grenze Nachbarn?
-        gross = nachbarn_im_diagramm(farbe, hell, 3 * fr, 3 * hr)
-        lam = np.where(gross >= 0, gross / 9.0, np.nan)
+        # Erwartete Fehlalarme bei GLATTER Dichte: Erwartung je Stern aus seiner weiteren Umgebung samt Dichtegefälle
+        # (physik.erwartete_nachbarn), dann Poisson: Wie wahrscheinlich hat er trotzdem < grenze Nachbarn?
+        lam = erwartete_nachbarn(farbe, hell, fr, hr)
         # p-Wert je Treffer: selten -> Poisson mit derselben Erwartung; verdunkelt -> Normalverteilung Φ(−z);
         # beide Kriterien -> das kleinere mal 2 (Bonferroni, weil zwei Kriterien geprüft wurden)
         lam_s = pd.Series(lam, index=ergebnis.index)

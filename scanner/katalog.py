@@ -127,13 +127,15 @@ def zufallswert(source_ids) -> np.ndarray:
 
 
 def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt_mas: float = 0.0,
-                      je_stern: bool = False) -> pd.DataFrame:
+                      je_stern: bool = False, fehler_faktor: float = 1.0) -> pd.DataFrame:
     """Rohdaten einer Archiv-Kachel -> einheitliche Katalog-Tabelle mit 3D-Größen.
 
     nullpunkt_mas: systematischer Fehler der Parallaxen (siehe config.toml), wird VOR der
     Entfernungsrechnung abgezogen. Die Spalte 'parallax' bleibt der Rohwert aus dem Archiv.
     je_stern: Nullpunkt je Stern nach Lindegren et al. (2021) statt pauschal (physik.nullpunkt_je_stern);
     der Pauschalwert gilt dann nur noch, wo die nötigen Gaia-Werte fehlen.
+    fehler_faktor: um so viel größer als angegeben ist der Parallaxenfehler wirklich (config.toml parallaxe_fehler_faktor);
+    die Spalte parallax_error bleibt der Wert aus dem Archiv.
     """
     df = roh.copy()
     df.columns = [str(c).lower() for c in df.columns]
@@ -160,7 +162,7 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt
         gaia_wert = pd.to_numeric(df["tentative_parallax_bias"], errors="coerce").astype(float)
         df["parallaxe_nullpunkt"] = gaia_wert.fillna(df["parallaxe_nullpunkt"])
         p = df["parallax"].astype(float) - df["parallaxe_nullpunkt"].astype(float)
-        e = df["parallax_error"].astype(float)
+        e = df["parallax_error"].astype(float) * float(fehler_faktor)
         # Median und 16-%/84-%-Grenze aus Parallaxe + Vorwissen (Bailer-Jones), nicht einfach 1000/Parallaxe
         df[["distanz_pc", "distanz_lo", "distanz_hi"]] = entfernung_posterior(p, e)
         df["distanz_quelle"] = "parallaxe"
@@ -309,8 +311,8 @@ class Katalog:
         werte = pd.read_parquet(datei, columns=["parallaxe_nullpunkt", "nu_eff_used_in_astrometry"])
         return bool(werte["nu_eff_used_in_astrometry"].notna().any() and werte["parallaxe_nullpunkt"].nunique() <= 1)
 
-    def braucht_entfernung_neu(self, schicht: str, kachel: int) -> bool:
-        """Stammen die Entfernungen der Kachel noch aus der alten Rechnung 1000/Parallaxe? Geprüft wird an den
+    def braucht_entfernung_neu(self, schicht: str, kachel: int, fehler_faktor: float = 1.0) -> bool:
+        """Stammen die Entfernungen der Kachel aus einer älteren Rechnung (1000/Parallaxe, anderer Fehler-Faktor)? Geprüft wird an den
         100 Sternen mit dem größten relativen Fehler, denn dort unterscheiden sich die Verfahren am deutlichsten."""
         import pyarrow.parquet as pq
         datei = self.kachel_datei(schicht, kachel)
@@ -320,11 +322,11 @@ class Katalog:
         w = pd.read_parquet(datei, columns=spalten).astype(float).dropna()
         w = w[w["parallax_error"] > 0]
         w = w.loc[(w["parallax_error"] / w["parallax"].abs()).nlargest(100).index]
-        soll = entfernung_posterior(w["parallax"] - w["parallaxe_nullpunkt"], w["parallax_error"], (0.5,))[:, 0]
+        soll = entfernung_posterior(w["parallax"] - w["parallaxe_nullpunkt"], w["parallax_error"] * fehler_faktor, (0.5,))[:, 0]
         return bool(len(w)) and not np.allclose(w["distanz_pc"], soll, rtol=1e-4)
 
     def korrigiere_nullpunkt(self, schicht: dict, kachel: int, r0_pc: float, nullpunkt_mas: float,
-                             je_stern: bool = False) -> None:
+                             je_stern: bool = False, fehler_faktor: float = 1.0) -> None:
         """Ältere Kachel (ohne Nullpunkt-Korrektur oder mit alter Entfernungsrechnung) aus ihren gespeicherten Rohwerten neu berechnen.
 
         Kein Download nötig: Parallaxe, Position und Eigenbewegung stehen in der Kachel. Spalten,
@@ -332,7 +334,7 @@ class Katalog:
         Staub- oder Qualitätswerten sie fälschlich als "schon vorhanden" an).
         """
         alt = pd.read_parquet(self.kachel_datei(schicht["name"], kachel))
-        neu = bereite_kachel_auf(alt, schicht, r0_pc, nullpunkt_mas, je_stern)
+        neu = bereite_kachel_auf(alt, schicht, r0_pc, nullpunkt_mas, je_stern, fehler_faktor)
         behalten = [s for s in neu.columns if s in alt.columns or s == "parallaxe_nullpunkt"]
         self.speichere_kachel(schicht["name"], kachel, neu[behalten])
 

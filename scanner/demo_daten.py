@@ -11,8 +11,18 @@ import numpy as np
 import pandas as pd
 
 # Grobe Hauptreihe: Farbe BP-RP -> absolute Helligkeit M_G
-_HR_FARBE = np.array([-0.1, 0.0, 0.5, 0.82, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0])
-_HR_MAG = np.array([0.5, 1.5, 3.5, 4.6, 5.5, 7.5, 9.0, 10.5, 12.0, 13.5, 15.0])
+# Hauptreihe und Farbverteilung nach echten Gaia-DR4-Sternen (gemessen 16.12.2026): Median der absoluten Helligkeit je Farbe aus
+# der sauberen Stichprobe (752 000 Sterne näher als 250 pc), Häufigkeit der Farben aus 6 801 Sternen näher als 40 pc. Vorher waren rote
+# Zwerge bis zu 1,5 mag zu dunkel und viel zu zahlreich; der HR-Detektor meldete darum 11 % der Demo-Sterne.
+_HR_FARBE = np.array([0.14, 0.41, 0.67, 0.86, 1.12, 1.37, 1.63, 1.88, 2.14, 2.39, 2.63, 2.86, 3.09, 3.33, 3.59, 3.84, 4.09, 4.33])
+_HR_MAG = np.array([1.65, 2.45, 3.69, 4.94, 6.02, 6.81, 7.50, 8.19, 8.91, 9.72, 10.48, 11.17, 11.78, 12.41, 12.97, 13.47, 13.91, 14.27])
+# Streuung um den Median (mag): nach oben größer, weil dort unaufgelöste Doppelsterne und junge Sterne stehen
+_STREU_FARBE = np.array([0.25, 0.75, 1.25, 1.75, 2.25, 2.75, 3.25, 3.85])
+_STREU_HELLER = np.array([0.62, 0.49, 0.19, 0.18, 0.34, 0.47, 0.54, 0.89])
+_STREU_DUNKLER = np.array([0.29, 0.23, 0.15, 0.23, 0.47, 0.44, 0.32, 0.20])
+_FARB_GRENZEN = np.arange(0.0, 4.26, 0.25)
+_FARB_ANTEIL = np.array([0.0015, 0.0063, 0.0320, 0.0586, 0.0422, 0.0349, 0.0313, 0.0397, 0.0637, 0.1057, 0.1403, 0.1350, 0.0998,
+                         0.0589, 0.0430, 0.0236, 0.0244])
 
 # So viele Sterne jeder Sorte werden eingeschleust (Tests prüfen diese Zahlen).
 ANZAHL_IR_ANOMALIEN = 5
@@ -54,8 +64,14 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
     d[:HAUFEN_GROESSE] = rng.normal(25.0, 1.5, HAUFEN_GROESSE)
 
     # Farben: rote Zwerge sind am häufigsten
-    bp_rp = np.clip(0.2 + rng.gamma(4.0, 0.55, n), -0.1, 4.0)
-    abs_g = np.interp(bp_rp, _HR_FARBE, _HR_MAG) + rng.normal(0, 0.3, n)
+    bp_rp = np.interp(rng.random(n), np.r_[0.0, np.cumsum(_FARB_ANTEIL) / _FARB_ANTEIL.sum()], _FARB_GRENZEN)
+    # Nach unten endet die echte Verteilung schärfer als eine Normalverteilung (99,9 % liegen innerhalb von ~2,5 Streuungen:
+    # darunter kommen nur noch sehr metallarme Sterne) -> oberhalb von 2,5 neu ziehen
+    z = rng.normal(0, 1, n)
+    while (weit := z > 2.5).any():
+        z[weit] = rng.normal(0, 1, int(weit.sum()))
+    streuung = np.where(z < 0, np.interp(bp_rp, _STREU_FARBE, _STREU_HELLER), np.interp(bp_rp, _STREU_FARBE, _STREU_DUNKLER))
+    abs_g = np.interp(bp_rp, _HR_FARBE, _HR_MAG) + z * streuung
 
     # ~6 % Weiße Zwerge
     wd = rng.random(n) < 0.06
@@ -111,7 +127,9 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
     # Eingebaute Anomalien bekommen IMMER saubere Flags. Sonst könnte der Zufall
     # einem Test-Stern ein Artefakt-Flag geben und der Detektor würde ihn (zu Recht)
     # ignorieren – der Test wäre dann vom Zufall abhängig.
-    cc_flags[np.r_[i_ir, i_dunkel, i_schnell]] = "0000"
+    eingebaut = np.r_[i_ir, i_dunkel, i_schnell]
+    cc_flags[eingebaut] = "0000"
+    ruwe[eingebaut] = np.minimum(ruwe[eingebaut], 1.1)       # ebenso: zufällige Doppelsterne gehören nicht in die saubere HR-Stichprobe
 
     # Galaktische -> äquatoriale Koordinaten (nur für die Vollständigkeit)
     try:
@@ -126,7 +144,8 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
         "source_id": np.arange(1, n + 1, dtype="int64") * 1000 + 7,
         "ra": ra, "dec": dec, "l": l, "b": b,
         "parallax": parallax,
-        "parallax_over_error": rng.uniform(20, 2000, n),
+        "parallax_over_error": (guete := rng.uniform(20, 2000, n)),
+        "parallax_error": parallax / guete,
         "pmra": pmra, "pmdec": pmdec,
         "radial_velocity": np.where(rng.random(n) < 0.3, rng.normal(0, 30, n), np.nan),
         "phot_g_mean_mag": g, "bp_rp": bp_rp, "ruwe": ruwe,

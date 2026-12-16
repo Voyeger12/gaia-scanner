@@ -18,9 +18,9 @@ import numpy as np
 import pandas as pd
 
 from . import detektoren
+from .konfiguration import fehler_faktor
 
 COTTEN_SONG = "J/ApJS/225/15"
-Z_SPALTEN = ["z_ks_w3", "z_ks_w4", "z_w1_w3", "z_w1_w4"]
 
 # D und E hat das James-Webb-Teleskop aufgelöst (Zackrisson et al. 2026, arXiv:2607.09460): staubige Galaxien etwa 1″ neben
 # dem Stern. Ein wiedergefundener Kandidat zeigt also nur, dass der Detektor anschlägt – nicht, dass etwas Besonderes da ist.
@@ -223,7 +223,7 @@ def lade_hephaistos(konfig: dict, schicht: dict, cache: Path) -> pd.DataFrame:
         roh.to_parquet(cache, index=False)
     a = konfig["abfrage"]
     return bereite_kachel_auf(roh, schicht, float(konfig["galaxis"]["r0_pc"]), float(a.get("parallaxe_nullpunkt_mas", 0.0)),
-                              bool(a.get("parallaxe_nullpunkt_je_stern", False)))
+                              bool(a.get("parallaxe_nullpunkt_je_stern", False)), fehler_faktor(konfig))
 
 
 def pruefe(konfig: dict, kat) -> dict:
@@ -235,7 +235,7 @@ def pruefe(konfig: dict, kat) -> dict:
     heph = lade_hephaistos(konfig, schicht, ordner / ("hephaistos_dr4.parquet" if konfig["abfrage"].get("nss_dr4") else "hephaistos.parquet"))
     neu = heph[~heph["source_id"].isin(roh["source_id"])]
     roh = pd.concat([roh, neu[[s for s in neu.columns if s in roh.columns]]], ignore_index=True)
-    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)))
+    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)), fehler_faktor(konfig))
     b = infrarot_bewertung(d, konfig["infrarot"])
     liste = lade_cotten_song(konfig["galaxis"]["vizier_spiegel"], ordner / "cotten_song2016.parquet")
     return {"sterne": int(len(d)), "cotten_song": vergleiche_cotten_song(d, b, liste, float(konfig["abfrage"]["referenzepoche"])), "hephaistos": bewerte_hephaistos(d, b)}

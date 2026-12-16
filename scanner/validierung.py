@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from . import detektoren, physik
+from .konfiguration import fehler_faktor
 from .physik import KMS_PRO_AE_PRO_JAHR
 
 STANDARD_STAERKEN: dict[str, list[float]] = {
@@ -56,7 +57,7 @@ def geeignet(roh: pd.DataFrame, art: str, konfig: dict) -> np.ndarray:
     # Unsichtbarer Begleiter: Ein dunkler Begleiter verändert die Helligkeit nicht -> nur in Sterne einbauen,
     # die nicht schon über der Hauptreihe stehen (dort meldet der Detektor bewusst nichts, siehe [ruwe])
     grenze = float(konfig["ruwe"].get("heller_begleiter_mag") or 0)
-    ok = np.isfinite(roh["ruwe"].to_numpy(float))
+    ok = np.isfinite(roh["ruwe"].to_numpy(float)) & ~detektoren.beide_sichtbar(roh)
     if grenze:
         hell = (roh["abs_g"] if "abs_g" in roh.columns
                 else physik.absolute_helligkeit(roh["phot_g_mean_mag"], 1000.0 / roh["distanz_pc"].to_numpy(float)))
@@ -91,7 +92,7 @@ def schleuse_ein(roh: pd.DataFrame, art: str, staerke: float, ziele: np.ndarray,
 
 
 def _treffer(roh: pd.DataFrame, art: str, konfig: dict, nullpunkt_mas: float) -> set[int]:
-    daten = detektoren.bereite_vor(roh, konfig["hr_diagramm"], nullpunkt_mas)
+    daten = detektoren.bereite_vor(roh, konfig["hr_diagramm"], nullpunkt_mas, fehler_faktor(konfig))
     funktion, _ = detektoren.DETEKTOREN[DETEKTOR_NAME[art]]
     return set(funktion(daten, detektoren.einstellungen_fuer(DETEKTOR_NAME[art], konfig))["source_id"].astype("int64"))
 
@@ -200,7 +201,7 @@ def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
         nicht_uebernommen = int((bahn_da & ~uebernommen).sum())
     else:
         nss_ids, nicht_uebernommen = archiv.lade_nss_bahnen(konfig["abfrage"], 1000.0 / 250.0)["source_id"], 0
-    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)))
+    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)), fehler_faktor(konfig))
     h = physik.hoehe_ueber_hauptreihe(d["bp_rp0"], d["abs_g0"], d["ist_weisser_zwerg"])
     hoehe = dict(zip(d["source_id"].astype("int64"), h))
     bahn = goldstandard.bahn_gegenprobe(pd.to_numeric(nss_ids).astype("int64"), ids,

@@ -53,6 +53,11 @@ def _mit_basis(pfad: Path, abweichungen: dict) -> dict:
     return konfig
 
 
+def fehler_faktor(konfig: dict) -> float:
+    """Um so viel größer als angegeben ist der Parallaxenfehler wirklich (an Doppelsternen gemessen, siehe config.toml)."""
+    return float(konfig["abfrage"].get("parallaxe_fehler_faktor", 1.0))
+
+
 def lade_konfiguration(pfad: str | Path) -> dict:
     """Liest die TOML-Datei und gibt ein Dictionary zurück.
 

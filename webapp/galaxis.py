@@ -29,7 +29,7 @@ from scanner.detektoren import HINTERGRUND_SPALTEN
 from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
 from scanner.kacheln import anzahl_kacheln
 from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, release_ordner, sql_pfad, werte_je_id
-from scanner.konfiguration import lade_konfiguration
+from scanner.konfiguration import fehler_faktor, lade_konfiguration
 from scanner.objekte import planetensysteme, vereinheitliche
 from scanner.objekttypen import detektor_info
 
@@ -111,6 +111,10 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         """Parallaxen-Nullpunkt (mas) des Releases; Demo wie DR4 (die Demo-Parallaxen enthalten ihn)."""
         return float(self.abfrage[self.release_von(quelle)].get("parallaxe_nullpunkt_mas", 0.0))
 
+    def fehler_faktor(self, quelle: str) -> float:
+        """Um so viel größer als angegeben ist der Parallaxenfehler (config.toml). Demo: 1 – dort sind die Fehler exakt bekannt."""
+        return 1.0 if self._quelle(quelle) == "demo" else fehler_faktor({"abfrage": self.abfrage[self.release_von(quelle)]})
+
     def nullpunkt_je_stern(self, quelle: str) -> bool:
         """Nullpunkt je Stern nach Lindegren (2021)? Nur für echte DR3-Daten – DR4 liefert ihn selbst (tentative_parallax_bias)."""
         return self._quelle(quelle) != "demo" and bool(self.abfrage[self.release_von(quelle)].get("parallaxe_nullpunkt_je_stern", False))
@@ -135,9 +139,10 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                         alt |= {nr for nr in katalog.vorhandene_kacheln(schicht["name"])
                                 if katalog.braucht_nullpunkt_je_stern(schicht["name"], nr)}
                     alt |= {nr for nr in katalog.vorhandene_kacheln(schicht["name"])
-                            if katalog.braucht_entfernung_neu(schicht["name"], nr)}
+                            if katalog.braucht_entfernung_neu(schicht["name"], nr, self.fehler_faktor(quelle))}
                     for nr in sorted(alt):
-                        katalog.korrigiere_nullpunkt(schicht, nr, float(self.g["r0_pc"]), self.nullpunkt(quelle), je_stern)
+                        katalog.korrigiere_nullpunkt(schicht, nr, float(self.g["r0_pc"]), self.nullpunkt(quelle), je_stern,
+                                                     self.fehler_faktor(quelle))
                         geaendert += 1
                 if geaendert:
                     log.info("%s: Entfernungen in %d Kacheln neu berechnet.", quelle, geaendert)
@@ -398,7 +403,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             # Nichts Glaubwürdiges zum Auswerten – trotzdem speichern, sonst blieben alte Markierungen stehen
             daten, ergebnisse = pd.DataFrame({"source_id": pd.Series(dtype="int64"), "hr_z": pd.Series(dtype=float)}), {}
         else:
-            daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"], self.nullpunkt(quelle))
+            daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"], self.nullpunkt(quelle), self.fehler_faktor(quelle))
             ergebnisse = detektoren.fuehre_alle_aus(daten, self.detektor_konfig(quelle))
         flags = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "flags": 0})
         # hr_z für ALLE Sterne (nicht nur Treffer) – wird in der Infotafel angezeigt
@@ -456,6 +461,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                 "spektroskopie_rv": (katalog.rv_spektro_info() or {}).get("im_katalog")}, katalog.ordner),
             # Nachvollziehbarkeit: mit welchen Korrekturen ausgewertet wurde
             "parallaxe_nullpunkt_mas": self.nullpunkt(quelle),
+            "parallaxe_fehler_faktor": self.fehler_faktor(quelle),
             "staub_korrigiert": int(pd.to_numeric(daten.get("a_g"), errors="coerce").notna().sum())
                                 if "a_g" in daten and self.konfig["hr_diagramm"].get("staub_korrektur") else 0,
         })

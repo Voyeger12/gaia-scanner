@@ -21,6 +21,16 @@ def lies_plan() -> tuple[list[list[int]], list[tuple[int, int]], int]:
     return plan["gruppen"], [tuple(p) for p in plan["paare"]], plan["bewertet"]
 
 
+def groesste_karte() -> torch.device:
+    """Die Grafikkarte mit den meisten Recheneinheiten. Nummer 0 ist oft der kleine Grafikchip im Prozessor."""
+    karten = range(torch.cuda.device_count())
+    if not karten:
+        raise SystemExit("Keine nutzbare Grafikkarte gefunden. Mit 'cpu' als Zusatz rechnet der Prozessor.")
+    beste = max(karten, key=lambda i: torch.cuda.get_device_properties(i).multi_processor_count)
+    print("Grafikkarte:", torch.cuda.get_device_name(beste), flush=True)
+    return torch.device("cuda", beste)
+
+
 def verdecke(n: int, m: int, bewertet: int, gruppen: torch.Tensor) -> torch.Tensor:
     """Was im Training verdeckt wird: bei der Hälfte genau eine Prüfgruppe, sonst zufällig viel."""
     g = gruppen.device
@@ -77,7 +87,7 @@ def bewerte(netz: SternNetz, x: torch.Tensor, da: torch.Tensor, gruppen: torch.T
 
 def main() -> None:
     durchgaenge = int(sys.argv[1]) if len(sys.argv) > 1 else 30
-    geraet = torch.device("cpu" if "cpu" in sys.argv else "cuda")
+    geraet = torch.device("cpu") if "cpu" in sys.argv else groesste_karte()
     torch.manual_seed(20261216)
     gruppen_nr, paare, bewertet = lies_plan()
     roh = np.load(ORDNER / "lernen.npy")

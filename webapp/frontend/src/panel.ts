@@ -235,7 +235,9 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
         ${kachel(t("panel.lb"), `${zahl(w.l, 2)}° / ${zahl(w.b, 2)}°`)}
         ${kachel("RA / Dec", `${zahl(w.ra, 4)}° / ${zahl(w.dec, 4)}°`)}
         ${kachel(t("panel.vQuer"), zahl(w.v_tan_kms, 1), "km/s")}
-        ${kachel(t("panel.vRadial"), vRad === null ? t("panel.unbekannt") : zahl(vRad, 1), vRad === null ? "" : `km/s${rvHerkunft(w.rv_quelle as string | null)}`)}
+        ${w.rv_quelle === "gaia_verworfen"
+          ? kachel(t("panel.vRadial"), t("panel.rvVerworfen"), t("panel.rvVerworfenWert", { v: zahl(w.rv_gaia, 0), p: prozentZahl(Number(w.rv_fehlmessung)) }))
+          : kachel(t("panel.vRadial"), vRad === null ? t("panel.unbekannt") : zahl(vRad, 1), vRad === null ? "" : `km/s${rvHerkunft(w.rv_quelle as string | null)}`)}
         ${kachel("RUWE", zahl(w.ruwe, 2), typeof w.ruwe !== "number" ? (w.nss_typ ? t("panel.ruweDoppelstern") : "") : w.ruwe > 1.4 ? t("panel.auffaellig") : t("panel.normal"))}
         ${typeof w.fidelity !== "number" ? "" : kachel(t("panel.vertrauen"), zahl(w.fidelity, 2), w.unzuverlaessig ? t("panel.unzuverlaessigKurz") : t("panel.solide"))}
         ${kachel(t("panel.hrAbweichung"), w.hr_z === null ? "–" : zahl(w.hr_z, 1), w.hr_z === null ? "" : "σ")}

@@ -65,8 +65,6 @@ class Vertrag:
 
 
 def _spalte_verletzt(werte: pd.Series, s: Spalte) -> str | None:
-    if s.art == "egal":
-        return None
     if s.art == "nummer" and not pd.api.types.is_integer_dtype(werte.dtype):
         return f"muss ganze Zahlen enthalten, ist aber {werte.dtype}"
     if s.art == "ja_nein" and not pd.api.types.is_bool_dtype(werte.dtype):
@@ -74,7 +72,7 @@ def _spalte_verletzt(werte: pd.Series, s: Spalte) -> str | None:
     leer = werte.isna()
     if not s.leer and leer.any():
         return f"hat {int(leer.sum())} leere Werte"
-    if s.art == "ja_nein" or (np.isinf(s.von) and np.isinf(s.bis) and s.art == "nummer"):
+    if s.art in ("ja_nein", "egal") or (np.isinf(s.von) and np.isinf(s.bis) and s.art == "nummer"):
         return None
     if not pd.api.types.is_numeric_dtype(werte.dtype) and not leer.all():
         return f"muss Zahlen enthalten, ist aber {werte.dtype}"
@@ -124,12 +122,12 @@ DETEKTOR_EINGANG = Vertrag(
     {"source_id": Spalte("nummer", leer=False), "bp_rp": Spalte(), "abs_g": Spalte(), "distanz_pc": Spalte(von=0), "v_tan_kms": Spalte(von=0),
      "vx": Spalte(), "vy": Spalte(), "vz": Spalte(), "bp_rp0": Spalte(), "abs_g0": Spalte(), "staub_e": Spalte(von=0),
      "staub_e_sigma": Spalte(von=0), "ist_weisser_zwerg": Spalte("ja_nein", leer=False), "hr_z": Spalte()},
-    {"parallax_error_echt": Spalte(von=0)}, eindeutig="source_id")
+    {"parallax_error_echt": Spalte(von=0), "rv_fehlmessung": _ANTEIL}, eindeutig="source_id")
 
 DETEKTOR_ERGEBNIS = Vertrag(
     "Detektor → Auswertung", {"source_id": Spalte("nummer", leer=False)},
     {**{s: _ANTEIL for s in ("p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr", "p_infrarot", "p_schnell", "p_hr", "p_hintergrund",
-                             "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe")}},
+                             "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe", "rv_fehlmessung")}},
     eindeutig="source_id")
 
 ALLE_FLAGS = 31                        # vier Detektoren (1, 2, 4, 8) + „unzuverlässig“ (16)

@@ -68,7 +68,7 @@ class AuswertungMixin:
     def _werte_aus(self, quelle: str, vollstaendig: bool) -> int:
         katalog = self.katalog(quelle)
         self._aktualisiere_rv(quelle)              # neue Kacheln -> auch ihre Sterne bekommen Spektroskopie-Werte
-        roh = katalog.daten_fuer_detektoren()
+        roh = katalog.daten_fuer_detektoren()      # mit allen Radialgeschwindigkeiten, auch den zuletzt verworfenen
         if roh.empty:
             return 0
         grenze = float(self.konfig["qualitaet"]["min_vertrauen"])
@@ -79,11 +79,14 @@ class AuswertungMixin:
             # Nichts Glaubwürdiges zum Auswerten – trotzdem speichern, sonst blieben alte Markierungen stehen
             daten, ergebnisse = pd.DataFrame({"source_id": pd.Series(dtype="int64"), "hr_z": pd.Series(dtype=float)}), {}
         else:
-            daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"], self.nullpunkt(quelle), self.fehler_faktor(quelle))
+            daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"], self.nullpunkt(quelle), self.fehler_faktor(quelle),
+                                             self.konfig["geschwindigkeit"])
             ergebnisse = detektoren.fuehre_alle_aus(daten, self.detektor_konfig(quelle))
         flags = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "flags": 0})
         # hr_z für ALLE Sterne (nicht nur Treffer) – wird in der Infotafel angezeigt
         werte = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "hr_z": daten["hr_z"]})
+        if "rv_fehlmessung" in daten:         # für ALLE Sterne: Der Katalog blendet falsche Radialgeschwindigkeiten danach überall aus
+            werte["rv_fehlmessung"] = daten["rv_fehlmessung"]
         for name, tabelle in ergebnisse.items():
             if tabelle.empty:
                 continue
@@ -117,6 +120,7 @@ class AuswertungMixin:
             "ohne_vertrauenswert": ohne_wert,
             "ausgewertet_am": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "sterne": int(len(daten)),
+            "rv_verworfen": int((werte["rv_fehlmessung"] > float(self.konfig["geschwindigkeit"]["rv_fehlmessung_grenze"])).sum()) if "rv_fehlmessung" in werte else 0,
             "vollstaendig": bool(vollstaendig),
             "treffer": {n: int(len(ergebnisse.get(n, []))) for n in DETEKTOR_BITS},
             # Detektoren, die mit einem Fehler abgebrochen sind (deren „0 Treffer“ heißt dann NICHT „nichts gefunden“)

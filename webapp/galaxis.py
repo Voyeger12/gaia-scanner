@@ -63,7 +63,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         self.konfig = konfig
         self.g = konfig["galaxis"]
         ordner = Path(self.g["katalog_ordner"])
-        self.kataloge = {q: Katalog(release_ordner(ordner, q), self.g["schichten"]) for q in ("dr4", "demo", "dr3")}
+        self.kataloge = {q: Katalog(release_ordner(ordner, q), self.g["schichten"], konfig["geschwindigkeit"]["rv_fehlmessung_grenze"]) for q in ("dr4", "demo", "dr3")}
         # Abfrage-Einstellungen je Release (Tabellennamen, Brücke, Qualitätsbedingung)
         releases = konfig.get("webapp", {}).get("releases", {})
         self.abfrage = {"dr4": konfig["abfrage"]}

@@ -186,16 +186,16 @@ Die Sonnenumgebung umfasst alle Sterne bis 250 pc mit Parallaxe/Fehler über 10.
 
 ### Auswertung
 
-Stand 16.12.2026: 1 687 827 Sterne aus 89 von 192 Kacheln.
+Stand 16.12.2026: 2 056 995 Sterne aus 108 von 192 Kacheln.
 
 | Detektor | Treffer | Erwartete Fehlalarme |
 |---|---:|---:|
-| Infrarot-Überschuss | 7 672 | 189 durch Rauschen, 446 ± 78 durch Hintergrundgalaxien |
-| Unsichtbarer Begleiter | 72 783 | 3 |
-| Schnellläufer | 8 208 | 96 |
-| HR-Sonderling | 553 | 446 |
+| Infrarot-Überschuss | 9 399 | 220 durch Rauschen, 527 ± 84 durch Hintergrundgalaxien |
+| Unsichtbarer Begleiter | 88 510 | 4 |
+| Schnellläufer | 10 000 | 120 |
+| HR-Sonderling | 605 | 374 |
 
-62 212 der Begleiter-Treffer haben eine Bahn- oder Beschleunigungslösung aus Gaia DR4. Darunter sind 293 Planeten, 794 Braune Zwerge und 930 dunkle, schwere Begleiter.
+75 645 der Begleiter-Treffer haben eine Bahn- oder Beschleunigungslösung aus Gaia DR4. Darunter sind 364 Planeten, 948 Braune Zwerge und 1 101 dunkle, schwere Begleiter.
 
 ### Empfindlichkeit
 

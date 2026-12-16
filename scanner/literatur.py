@@ -235,7 +235,7 @@ def pruefe(konfig: dict, kat) -> dict:
     heph = lade_hephaistos(konfig, schicht, ordner / ("hephaistos_dr4.parquet" if konfig["abfrage"].get("nss_dr4") else "hephaistos.parquet"))
     neu = heph[~heph["source_id"].isin(roh["source_id"])]
     roh = pd.concat([roh, neu[[s for s in neu.columns if s in roh.columns]]], ignore_index=True)
-    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)), fehler_faktor(konfig))
+    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)), fehler_faktor(konfig), konfig["geschwindigkeit"])
     b = infrarot_bewertung(d, konfig["infrarot"])
     liste = lade_cotten_song(konfig["galaxis"]["vizier_spiegel"], ordner / "cotten_song2016.parquet")
     return {"sterne": int(len(d)), "cotten_song": vergleiche_cotten_song(d, b, liste, float(konfig["abfrage"]["referenzepoche"])), "hephaistos": bewerte_hephaistos(d, b)}

@@ -284,6 +284,9 @@ extrem_schwelle_kms   = 500          # außergewöhnlich schnell
 # Die Eigenbewegung der Sonne wird herausgerechnet (U zum Zentrum; Schönrich et al. 2010).
 # Mit Radialgeschwindigkeit: volle 3D-Geschwindigkeit, sonst nur quer zur Blickrichtung (Untergrenze).
 sonne_pekuliar_kms    = [11.1, 12.24, 7.25]
+# Ist eine Radialgeschwindigkeit mit größerer Wahrscheinlichkeit als dieser eine Fehlmessung (scanner/rv_pruefung.py), gilt sie als
+# unbekannt: im Detektor, in der Karte, auf der Zeitachse und bei den Mitbewegern. Gaias Wert bleibt als rv_gaia sichtbar.
+rv_fehlmessung_grenze = 0.5
 
 [hr_diagramm]
 # Sterne, deren Helligkeit stark vom Normalwert für ihre Farbe abweicht.

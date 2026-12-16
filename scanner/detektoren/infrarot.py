@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 
+from typing import Callable
+
 import numpy as np
 import pandas as pd
 
@@ -16,17 +18,21 @@ log = logging.getLogger(__name__)
 WISE_BAND_INDEX = {"w1": 0, "w2": 1, "w3": 2, "w4": 3}
 
 
+def _je_code(spalte: pd.Series, erfuellt: Callable[[str], bool]) -> np.ndarray:
+    """Bedingung für jeden Stern – geprüft wird jeder vorkommende Code nur einmal (Millionen Sterne, aber wenige hundert Codes).
+
+    Das Ergebnis sind ausdrücklich Wahrheitswerte: pandas gibt bei einer ganz leeren Textspalte sonst Text zurück, und das & scheitert –
+    der Infrarot-Detektor fiel dann für Kacheln ohne WISE-Werte stillschweigend aus."""
+    nummer, codes = pd.factorize(spalte)
+    ergebnis = np.array([isinstance(c, str) and erfuellt(c) for c in codes] + [False], dtype=bool)      # letzter Platz: ohne Code (−1)
+    return ergebnis[nummer]
+
+
 def wise_band_sauber(df: pd.DataFrame, band: str, erlaubte_qualitaet: list[str]) -> pd.Series:
     """True, wenn die WISE-Messung im Band gültig, gut (A/B) und artefaktfrei ist."""
     i = WISE_BAND_INDEX[band]
-
-    def zeichen(code, position):
-        return code[position] if isinstance(code, str) and len(code) == 4 else None
-
-    # Ausdrücklich als Wahrheitswerte (nicht .map): pandas gibt bei einer ganz leeren Textspalte sonst Text zurück,
-    # und das & scheitert – der Infrarot-Detektor fiel dann für Kacheln ohne WISE-Werte stillschweigend aus
-    qualitaet_ok = np.array([zeichen(c, i) in erlaubte_qualitaet for c in df["ph_qual"]], dtype=bool)
-    flags_ok = np.array([zeichen(c, i) == "0" for c in df["cc_flags"]], dtype=bool)
+    qualitaet_ok = _je_code(df["ph_qual"], lambda c: len(c) == 4 and c[i] in erlaubte_qualitaet)
+    flags_ok = _je_code(df["cc_flags"], lambda c: len(c) == 4 and c[i] == "0")
     wert_ok = df[f"{band}mpro"].notna().to_numpy(dtype=bool)
     return pd.Series(qualitaet_ok & flags_ok & wert_ok, index=df.index)
 
@@ -36,7 +42,7 @@ def tmass_ks_sauber(df: pd.DataFrame, erlaubte_qualitaet: list[str], saettigung_
     """True, wenn das 2MASS-Ks gemessen, gut (A/B) und nicht überbelichtet ist."""
     if "ks_m" not in df.columns or "tmass_ph_qual" not in df.columns:
         return pd.Series(False, index=df.index)
-    qual = np.array([isinstance(c, str) and len(c) == 3 and c[2] in erlaubte_qualitaet for c in df["tmass_ph_qual"]], dtype=bool)
+    qual = _je_code(df["tmass_ph_qual"], lambda c: len(c) == 3 and c[2] in erlaubte_qualitaet)
     ks = pd.to_numeric(df["ks_m"], errors="coerce")
     return pd.Series(qual & ks.notna().to_numpy(dtype=bool) & (ks > saettigung_mag).to_numpy(dtype=bool), index=df.index)
 

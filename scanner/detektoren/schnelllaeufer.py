@@ -26,6 +26,12 @@ def finde_schnelllaeufer(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # Sicherheit je Treffer: Anteil der Monte-Carlo-Ziehungen (Parallaxe, Eigenbewegung, RV mit Fehlern und
     # Korrelationen), in denen der Stern über der Schwelle bleibt
     kandidaten["p_schnell"] = schnell_wahrscheinlichkeit(kandidaten, konfig)
+    if "rv_fehlmessung" in kandidaten:
+        # Nur durch die Radialgeschwindigkeit schnell? Dann muss auch sie stimmen (Restzweifel unter der Grenze in config.toml)
+        quer, _ = tempo_gegen_lsr(kandidaten["l"], kandidaten["b"], kandidaten["vx"], kandidaten["vy"], kandidaten["vz"],
+                                  np.zeros(len(kandidaten), bool), konfig["sonne_pekuliar_kms"])
+        zweifel = np.where(quer > float(konfig["halo_schwelle_kms"]), 0.0, kandidaten["rv_fehlmessung"].fillna(0.0))
+        kandidaten["p_schnell"] = kandidaten["p_schnell"] * (1.0 - zweifel)
     # p-Wert: so schnell wäre ein Scheibenstern (Bensby et al. 2014) nur mit dieser Wahrscheinlichkeit
     kandidaten["p_wert_schnell"] = p_scheibenstern(kandidaten["v_lsr_kms"], kandidaten["v_lsr_3d"].astype(bool),
                                                    np.column_stack(galaktisch_kartesisch(kandidaten["l"], kandidaten["b"], 1.0)))

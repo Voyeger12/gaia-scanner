@@ -60,24 +60,32 @@ def ebene_je_quadratgrad(band: str, mag, l_grad, b_grad) -> np.ndarray:
     niedrig), zwischen den Helligkeitsstufen linear in log10. Heller als die erste Stufe: Steigung 0,6 je mag. Schwächer als die
     letzte: nur noch Galaxien kommen dazu (schwächere Staubflecken sind nicht gemessen; gebraucht werden dort fast nur hellere
     Quellen). Zwischen der äußersten Gitterbreite und 10° geht der Wert stufenlos in die reine Galaxienzahl über."""
+    m, lo, b = np.broadcast_arrays(*(np.atleast_1d(np.asarray(v, float)) for v in (mag, l_grad, b_grad)))
+    return _ebene_bei(band, m, *_ebene_ort(band, lo, b))
+
+
+def _ebene_ort(band: str, lo: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Der Teil, der nur vom Ort abhängt: log10 der Quellen je Helligkeitsstufe (Form Ort × Stufe) und der Anteil der Ebene (0 bis 1)."""
     g = _tabelle()["ebene"]
     laengen, breiten = np.array(g["l"], float), np.array(g["b"], float)
-    stufen = np.array(g[band]["mag"], float)
     werte = np.array(g[band]["je_quadratgrad"], float)                    # [l][b][Stufe]
-    m, lo, b = np.broadcast_arrays(*(np.atleast_1d(np.asarray(v, float)) for v in (mag, l_grad, b_grad)))
     i = (lo % 360.0) / (360.0 / len(laengen))                              # l läuft im Kreis
     i0 = np.floor(i).astype(int) % len(laengen); i1 = (i0 + 1) % len(laengen); fi = (i - np.floor(i))[..., None]
     j = np.interp(b, breiten, np.arange(len(breiten)))
     j0 = np.minimum(np.floor(j).astype(int), len(breiten) - 2); fj = (j - j0)[..., None]
     je_stufe = np.log10((werte[i0, j0] * (1 - fi) + werte[i1, j0] * fi) * (1 - fj) + (werte[i0, j0 + 1] * (1 - fi) + werte[i1, j0 + 1] * fi) * fj)
+    return je_stufe, np.clip((EBENE_GRAD - np.abs(b)) / (EBENE_GRAD - np.max(np.abs(breiten))), 0.0, 1.0)
+
+
+def _ebene_bei(band: str, m, je_stufe: np.ndarray, anteil: np.ndarray) -> np.ndarray:
+    """Quellen heller als m je Quadratgrad. m: eine Helligkeit für alle Orte (schnell) oder eine je Ort."""
+    stufen = np.array(_tabelle()["ebene"][band]["mag"], float)
     k = np.clip(np.searchsorted(stufen, m) - 1, 0, len(stufen) - 2)
-    a, z = (np.take_along_axis(je_stufe, (k + d)[..., None], -1)[..., 0] for d in (0, 1))
+    a, z = ((je_stufe[..., k + d] if np.ndim(m) == 0 else np.take_along_axis(je_stufe, (k + d)[..., None], -1)[..., 0]) for d in (0, 1))
     lage = np.clip((m - stufen[k]) / (stufen[k + 1] - stufen[k]), 0.0, 1.0)
     ort = 10.0 ** (a * (1 - lage) + z * lage + np.minimum(m - stufen[0], 0.0) * 0.6)
     gal = galaxien_je_quadratgrad(band, m)
     ort = ort + np.where(m > stufen[-1], gal - galaxien_je_quadratgrad(band, stufen[-1]), 0.0)
-    rand = np.max(np.abs(breiten))
-    anteil = np.clip((EBENE_GRAD - np.abs(b)) / (EBENE_GRAD - rand), 0.0, 1.0)
     return ort * anteil + gal * (1 - anteil)
 
 
@@ -99,6 +107,19 @@ def _wirksam(band: str) -> tuple[np.ndarray, np.ndarray]:
     return m, np.log10(np.array([np.sum(galaxien_je_quadratgrad(band, x - verlust) * flaeche) for x in m]))
 
 
+def _ebene_je_stern(band: str, noetig, je_stufe: np.ndarray, anteil: np.ndarray) -> np.ndarray:
+    """Wie zahl_je_stern für Sterne in der Ebene; der Ort ist schon ausgewertet (_ebene_ort)."""
+    verlust, flaeche = _ringe(band)
+    # die Verluste in 24 gleich großen Flächenstufen zusammenfassen (sonst 600 Ringe je Stern)
+    summe = np.zeros(len(anteil))
+    for teil in np.array_split(np.arange(len(flaeche)), 24):
+        f = flaeche[teil].sum()
+        if f > 0:
+            mittel = -2.5 * np.log10(np.sum(flaeche[teil] * 10.0 ** (-0.4 * verlust[teil])) / f)
+            summe = summe + f * _ebene_bei(band, noetig - mittel, je_stufe, anteil)
+    return summe
+
+
 def zahl_je_stern(band: str, noetig_mag, l_grad, b_grad) -> np.ndarray:
     """So viele Quellen, die den Überschuss erklären könnten, liegen im Schnitt im Bildpunkt eines Sterns."""
     n, lo, b = np.broadcast_arrays(*(np.atleast_1d(np.asarray(v, float)) for v in (noetig_mag, l_grad, b_grad)))
@@ -106,15 +127,7 @@ def zahl_je_stern(band: str, noetig_mag, l_grad, b_grad) -> np.ndarray:
     zahl = 10.0 ** np.interp(n, stufen, log_zahl, left=-30.0)
     ebene = np.isfinite(n) & (np.abs(b) < EBENE_GRAD)
     if ebene.any():
-        verlust, flaeche = _ringe(band)
-        # die Verluste in 24 gleich großen Flächenstufen zusammenfassen (sonst 600 Ringe je Stern)
-        ordnung, je_ring = np.array_split(np.arange(len(flaeche)), 24), np.zeros(int(ebene.sum()))
-        for teil in ordnung:
-            f = flaeche[teil].sum()
-            if f > 0:
-                mittel = -2.5 * np.log10(np.sum(flaeche[teil] * 10.0 ** (-0.4 * verlust[teil])) / f)
-                je_ring = je_ring + f * ebene_je_quadratgrad(band, n[ebene] - mittel, lo[ebene], b[ebene])
-        zahl[ebene] = je_ring
+        zahl[ebene] = _ebene_je_stern(band, n[ebene], *_ebene_ort(band, lo[ebene], b[ebene]))
     return np.where(np.isfinite(n), zahl, np.nan)
 
 
@@ -148,7 +161,8 @@ def _zusammengefasst(m, s, schritt_mag: float = 0.02, schritt_sigma: float = 0.0
 def _ortstabelle(band: str, l_grad, b_grad) -> tuple[np.ndarray, np.ndarray]:
     """Für Sterne in der Ebene: log10 der störenden Quellen je Stern auf einem Raster nötiger Helligkeiten, einmal gerechnet."""
     raster = np.arange(0.0, 18.01, 0.25)
-    return raster, np.log10(np.stack([zahl_je_stern(band, r, l_grad, b_grad) for r in raster], axis=1))
+    ort = _ebene_ort(band, np.asarray(l_grad, float), np.asarray(b_grad, float))             # einmal je Stern statt 1 752-mal
+    return raster, np.log10(np.stack([_ebene_je_stern(band, r, *ort) for r in raster], axis=1))
 
 
 def erwartete_faelle(band: str, ohne_galaxie_mag, sigma_mag, l_grad, b_grad, schwelle_sigma: float, ueberschuss_mag) -> np.ndarray:

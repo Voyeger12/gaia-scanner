@@ -26,7 +26,7 @@ def nachbarn_im_diagramm(farbe, hell, farb_radius: float, hell_radius: float) ->
         return ergebnis
     punkte = np.column_stack([f[ok] / farb_radius, h[ok] / hell_radius])
     baum = cKDTree(punkte)
-    ergebnis[ok] = baum.query_ball_point(punkte, r=1.0, return_length=True) - 1     # sich selbst nicht zählen
+    ergebnis[ok] = baum.query_ball_point(punkte, r=1.0, return_length=True, workers=-1) - 1     # sich selbst nicht zählen
     return ergebnis
 
 
@@ -114,12 +114,15 @@ def p_zufaellig_allein(farbe, hell, farb_radius: float, hell_radius: float, k: i
         return ergebnis
     punkte = np.column_stack([f[ok] / farb_radius, h[ok] / hell_radius])
     baum = cKDTree(punkte)
-    zahl = baum.query_ball_point(punkte, r=WEITE, return_length=True) - 1
+    zahl = baum.query_ball_point(punkte, r=WEITE, return_length=True, workers=-1) - 1
     p = np.zeros(len(punkte))
     wenige = np.flatnonzero(zahl <= max_zahl)
     for start in range(0, len(wenige), 5000):
         teil = wenige[start:start + 5000]
-        summe = np.array([np.sum((punkte[nb] - punkte[i]) ** 2) for i, nb in zip(teil, baum.query_ball_point(punkte[teil], r=WEITE))])
+        nachbarn = baum.query_ball_point(punkte[teil], r=WEITE, workers=-1)
+        stern = np.repeat(np.arange(len(teil)), [len(nb) for nb in nachbarn])
+        abstand2 = ((punkte[np.concatenate(nachbarn).astype(np.int64)] - punkte[teil][stern]) ** 2).sum(axis=1)
+        summe = np.bincount(stern, weights=abstand2, minlength=len(teil))
         p[teil] = weniger_als_k_innen(zahl[teil], summe / WEITE ** 2, 1.0 / WEITE ** 2, k)
     ergebnis[ok] = p
     return ergebnis

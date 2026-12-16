@@ -221,7 +221,8 @@ def release_ordner(grundname: str | Path, quelle: str = "dr4") -> Path:
 class Katalog:
     """Verwaltet die Kachel-Dateien und beantwortet Filter-Abfragen mit DuckDB."""
 
-    def __init__(self, ordner: str | Path, schichten: list[dict]):
+    def __init__(self, ordner: str | Path, schichten: list[dict], rv_fehlmessung_grenze: float = 0.5):
+        self.rv_fehlmessung_grenze = float(rv_fehlmessung_grenze)
         self.ordner = Path(ordner)
         self.schichten = schichten
         # DR3-Kacheln und Demo: Fehlt die Spalte dr3_source_id, ist die eigene Nummer die DR3-Nummer. In DR4 gilt das NICHT:
@@ -467,13 +468,23 @@ class Katalog:
             leer = ", ".join(f"NULL::{_SQL_TYP[KATALOG_SPALTEN[s]]} AS {s}" for s in fehlend)
             quelle = f"SELECT *, {leer} FROM ({quelle})"
         rv_join, rv_spalten = self._rv_sicht()
+        import pyarrow.parquet as pq
+        fehlmessung = "f.rv_fehlmessung" if flags.is_file() and "rv_fehlmessung" in pq.read_schema(flags).names else "NULL::DOUBLE"
         con.execute(f"""
-            CREATE VIEW sterne AS
-            SELECT k.* {rv_spalten}, {flags_spalte}::INTEGER AS flags
+            CREATE VIEW sterne_gemessen AS
+            SELECT k.* {rv_spalten}, {flags_spalte}::INTEGER AS flags, {fehlmessung} AS rv_fehlmessung
             FROM (
               {quelle}
               QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY CASE schicht {fall} ELSE 99 END) = 1
             ) AS k {flags_join} {rv_join}""")
+        # Radialgeschwindigkeiten, die laut letzter Auswertung wahrscheinlich Fehlmessungen sind (rv_pruefung.py), gelten als unbekannt.
+        # Ihr Anteil zeigt genau in Richtung des Sterns und lässt sich deshalb aus der Raumbewegung wieder abziehen (wie in _rv_sicht).
+        falsch = f"(rv_quelle = 'gaia' AND rv_fehlmessung > {self.rv_fehlmessung_grenze:.6f})"
+        ohne_rv = ", ".join(f"CASE WHEN {falsch} THEN v{a} - radial_velocity * {a} / distanz_pc ELSE v{a} END AS v{a}" for a in "xyz")
+        con.execute(f"""
+            CREATE VIEW sterne AS SELECT * REPLACE ({ohne_rv},
+              CASE WHEN {falsch} THEN NULL ELSE radial_velocity END AS radial_velocity, CASE WHEN {falsch} THEN NULL ELSE rv_fehler END AS rv_fehler,
+              CASE WHEN {falsch} THEN 'gaia_verworfen' ELSE rv_quelle END AS rv_quelle) FROM sterne_gemessen""")
         return con.execute(abfrage, parameter or [])
 
     def _rv_sicht(self) -> tuple[str, str]:
@@ -644,7 +655,7 @@ class Katalog:
         if not namen or not self.hat_daten():
             return pd.DataFrame()
         platz = ", ".join("?" for _ in namen)
-        return self._df(f"SELECT * EXCLUDE (flags) FROM sterne WHERE schicht IN ({platz})", namen)
+        return self._df(f"SELECT * EXCLUDE (flags, rv_fehlmessung) FROM sterne_gemessen WHERE schicht IN ({platz})", namen)
 
     def auswertung(self) -> dict | None:
         """Wann und mit welchem Ergebnis die Detektoren zuletzt liefen (None = noch nie)."""

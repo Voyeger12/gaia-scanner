@@ -91,11 +91,27 @@ def staub_bereinigt(df: pd.DataFrame, aktiv: bool, konfig_hr: dict | None = None
     return farbe - e, hell - a_g
 
 
-def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0, fehler_faktor: float = 1.0) -> pd.DataFrame:
+def ohne_fehlmessungen(df: pd.DataFrame, konfig_v: dict | None, parallaxe) -> pd.DataFrame:
+    """Radialgeschwindigkeiten, die wahrscheinlich Fehlmessungen sind, gelten als unbekannt; die Raumbewegung enthält dann nur die
+    Querbewegung. Neue Spalte rv_fehlmessung: die Wahrscheinlichkeit dafür (rv_pruefung.py). Ohne konfig_v ([geschwindigkeit]): keine Prüfung."""
+    if konfig_v is None or not {"l", "b"} <= set(df.columns):
+        return df
+    from ..rv_pruefung import ausreisser_wahrscheinlichkeit
+    df["rv_fehlmessung"] = ausreisser_wahrscheinlichkeit(df, konfig_v["sonne_pekuliar_kms"])
+    verworfen = df["rv_fehlmessung"] > float(konfig_v["rv_fehlmessung_grenze"])
+    if verworfen.any():
+        df["radial_velocity"] = pd.to_numeric(df["radial_velocity"], errors="coerce").astype(float).mask(verworfen)
+        df["vx"], df["vy"], df["vz"] = raumgeschwindigkeit_galaktisch(df["ra"], df["dec"], df["pmra"], df["pmdec"], df["radial_velocity"], parallaxe)
+    return df
+
+
+def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0, fehler_faktor: float = 1.0,
+                konfig_v: dict | None = None) -> pd.DataFrame:
     """Berechnet abgeleitete Größen, die mehrere Detektoren brauchen.
 
     nullpunkt_mas: Parallaxen-Nullpunkt (gilt nur, wenn die Tabelle keine eigene Spalte dafür hat).
     fehler_faktor: um so viel größer als angegeben ist der Parallaxenfehler wirklich (config.toml parallaxe_fehler_faktor).
+    konfig_v: Abschnitt [geschwindigkeit]; damit werden falsche Radialgeschwindigkeiten aussortiert (ohne_fehlmessungen).
     Neue Spalten bp_rp0 / abs_g0: Farbe und Helligkeit OHNE Staub (siehe staub_bereinigt).
     """
     df = df.copy()
@@ -113,6 +129,7 @@ def bereite_vor(df: pd.DataFrame, konfig_hr: dict, nullpunkt_mas: float = 0.0, f
     # 3D-Bewegung (relativ zur Sonne) aus denselben, korrigierten Werten – für den Schnellläufer-Detektor
     df["vx"], df["vy"], df["vz"] = raumgeschwindigkeit_galaktisch(df["ra"], df["dec"], df["pmra"], df["pmdec"],
                                                                   df["radial_velocity"], p)
+    df = ohne_fehlmessungen(df, konfig_v, p)
     df["bp_rp0"], df["abs_g0"] = staub_bereinigt(df, bool(konfig_hr.get("staub_korrektur", False)), konfig_hr)
     # Staubmenge E der 3D-Karte je Stern (für die Infrarot-Farben); ohne Karte: NaN
     df["staub_e"] = staub_e_aus_karte(df, konfig_hr) if konfig_hr.get("staub_korrektur") else np.nan

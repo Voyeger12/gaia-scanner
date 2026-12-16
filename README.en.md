@@ -186,16 +186,16 @@ The solar neighbourhood contains all stars within 250 pc with parallax/error abo
 
 ### Results
 
-As of 16 December 2026: 1,687,827 stars from 89 of 192 tiles.
+As of 16 December 2026: 2,056,995 stars from 108 of 192 tiles.
 
 | Detector | Hits | Expected false alarms |
 |---|---:|---:|
-| Infrared excess | 7,672 | 189 from noise, 446 ± 78 from background galaxies |
-| Invisible companion | 72,783 | 3 |
-| High-velocity star | 8,208 | 96 |
-| HR outlier | 553 | 446 |
+| Infrared excess | 9,399 | 220 from noise, 527 ± 84 from background galaxies |
+| Invisible companion | 88,510 | 4 |
+| High-velocity star | 10,000 | 120 |
+| HR outlier | 605 | 374 |
 
-62,212 of the companion hits have an orbit or acceleration solution from Gaia DR4. These include 293 planets, 794 brown dwarfs and 930 dark, massive companions.
+75,645 of the companion hits have an orbit or acceleration solution from Gaia DR4. These include 364 planets, 948 brown dwarfs and 1,101 dark, massive companions.
 
 ### Sensitivity
 

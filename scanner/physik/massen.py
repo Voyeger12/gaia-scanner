@@ -73,7 +73,7 @@ def gebunden_pruefung(ref: dict, nachbarn: dict, masse_ref: float, masse_nachbar
     erwartet_ost, erwartet_nord = o2 @ v_ref, n2 @ v_ref              # so sähe "gleiche Bewegung" dort aus
     dv = np.hypot(k * np.asarray(nachbarn["pmra"], float) - erwartet_ost,
                   k * np.asarray(nachbarn["pmdec"], float) - erwartet_nord)
-    winkel = np.arccos(np.clip(r2 @ r1, -1.0, 1.0))
+    winkel = np.arctan2(np.linalg.norm(np.cross(r2, r1), axis=-1), r2 @ r1)      # auch bei winzigen Winkeln genau (arccos nicht)
     s = winkel * d_pc                                                # projizierter Abstand (pc)
     m_ges = float(masse_ref) + np.asarray(masse_nachbarn, float)
     with np.errstate(divide="ignore"):

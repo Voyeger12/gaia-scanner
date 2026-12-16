@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 
 from .grundlagen import distanz_pc
@@ -10,6 +13,7 @@ from .grundlagen import distanz_pc
 # Skalenlänge des Entfernungs-Vorwissens: Sterndichte fällt exponentiell mit der Entfernung
 # (Astraatmadja & Bailer-Jones 2016: L = 1,35 kpc). Für nahe Sterne ist der genaue Wert fast egal.
 ENTFERNUNG_SKALENLAENGE_PC = 1350.0
+PORTION = 5000                              # Sterne je Rechenschritt (je 400 Stützstellen)
 
 
 def _entfernungs_verteilung(plx: np.ndarray, fehler: np.ndarray, skala_pc: float,
@@ -47,8 +51,8 @@ def entfernung_posterior(parallaxe_mas, fehler_mas, anteile=(0.5, 0.16, 0.84),
     # sehr kleine Fehler: Gitter unnötig; jenseits der Gittergrenze (40 kpc) bleibt es bei 1000/Parallaxe
     nutzbar = np.flatnonzero(np.isfinite(plx) & np.isfinite(fehler) & (fehler > 0)
                              & ~(plx - 8 * np.nan_to_num(fehler) > 1e5))
-    for start in range(0, len(nutzbar), 20_000):              # in Portionen, sonst reicht der Speicher nicht
-        i = nutzbar[start:start + 20_000]
+
+    def rechne(i: np.ndarray) -> None:
         ln_r, summe = _entfernungs_verteilung(plx[i], fehler[i], skala_pc)
         zeile = np.arange(len(i))
         for k, anteil in enumerate(anteile):
@@ -56,6 +60,14 @@ def entfernung_posterior(parallaxe_mas, fehler_mas, anteile=(0.5, 0.16, 0.84),
             s0, s1 = summe[zeile, j - 1], summe[zeile, j]
             f = np.clip((anteil - s0) / np.maximum(s1 - s0, 1e-300), 0.0, 1.0)
             aus[i, k] = np.exp(ln_r[zeile, j - 1] + f * (ln_r[zeile, j] - ln_r[zeile, j - 1]))
+
+    # In Portionen, sonst reicht der Speicher nicht; auf mehreren Kernen (numpy gibt sie frei). Jede Portion schreibt nur ihre Zeilen
+    teile = [nutzbar[s:s + PORTION] for s in range(0, len(nutzbar), PORTION)]
+    if len(teile) > 1:
+        with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+            list(pool.map(rechne, teile))
+    elif teile:
+        rechne(teile[0])
     return aus
 
 

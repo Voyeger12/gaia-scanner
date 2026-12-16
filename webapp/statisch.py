@@ -39,7 +39,7 @@ log = logging.getLogger(__name__)
 # Spalten der Infotafel (zusätzlich zu den Kartenspalten wie in sterne_binaer)
 F8_SPALTEN = ["ra", "dec"]
 F4_SPALTEN = ["x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe", "ir_farbe", "fidelity",
-              "l", "b", "parallax", "parallax_over_error", "distanz_lo", "distanz_hi", "v_tan_kms", "radial_velocity",
+              "l", "b", "parallax", "parallax_over_error", "distanz_lo", "distanz_hi", "v_tan_kms", "radial_velocity", "rv_gaia", "rv_fehlmessung",
               "phot_g_mean_mag", "w1mpro", "w2mpro", "w3mpro", "w4mpro", "j_m", "h_m", "ks_m",
               # Doppelstern-Lösung und Massen (Gaia DR4)
               "nss_periode", "nss_exzentrizitaet", "nss_signifikanz", "nss_beschleunigung", "m1", "m1_lo", "m1_hi", "m2", "m2_lo", "m2_hi"]

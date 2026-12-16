@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from ..physik import empirische_fdr, hoehe_ueber_hauptreihe, robuste_schwelle_je_klasse
+from .begleitermasse import begleiter_art
 
 
 # Gaia sieht im Spektrum die Linien BEIDER Sterne: Der Begleiter ist sichtbar, der Stern kein Fall für „unsichtbare Begleiter“
@@ -78,18 +79,17 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     kandidaten["p_wert_ruwe"] = fdr["p"][auswahl]
     kandidaten["ruwe_schwelle"] = schwelle[auswahl]
     kandidaten["gaia_bahn"] = bahn[auswahl]
-    kandidaten["begleiter_art"] = pd.array([a or None for a in begleiter_art(df, hoehe, konfig)[auswahl]], dtype="string")
+    # Über ALLE Bahnen gerechnet, nicht nur die gemeldeten: Davon hängt ab, wie viele Zufallstreffer zu erwarten sind
+    kandidaten = kandidaten.join(begleiter_art(df, hell, konfig)[auswahl])
     kandidaten["hoehe_ueber_hauptreihe"] = hoehe[auswahl]
-    kandidaten["wackel_mas"] = wackel_amplitude_mas(kandidaten["ruwe"], kandidaten["phot_g_mean_mag"],
-                                                    kandidaten["parallax_error"] if "parallax_error" in kandidaten else None,
-                                                    float(konfig.get("einzelmessungen_faktor", 1.0)))
+    kandidaten["wackel_mas"] = wackeln_mas(kandidaten)
     # Bei unauffälligem RUWE (Bahn nur aus dem Spektrum) ist kein Wackeln gemessen
     kandidaten.loc[~wackelt[auswahl], "wackel_mas"] = np.nan
     # Gl. 3 dort: δa [AE] = δθ [mas] · D [kpc]. Bei dunklem Begleiter (l = 0) ist die Bahn a = δa · (1 + q)/q,
     # also IMMER größer als δa (Gl. 4/5) – δa ist eine Untergrenze für den Abstand der beiden Körper.
     kandidaten["wackel_ae"] = kandidaten["wackel_mas"] * kandidaten["distanz_pc"] / 1000.0
     spalten = ["source_id", "distanz_pc", "ruwe", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
-               "gaia_bahn", "begleiter_art", "fdr_ruwe", "q_ruwe", "p_wert_ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
+               "gaia_bahn", "begleiter_art", "begleiter_falsch", "fdr_ruwe", "q_ruwe", "p_wert_ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
     tabelle = kandidaten[spalten].sort_values("ruwe", ascending=False)
     tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(tabelle["fdr_ruwe"]), 1)),
                                    "gespiegelt": fdr["gespiegelt"],
@@ -97,33 +97,6 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
                                    "gaia_bahnen": int(np.sum(bahn & ~sichtbar)),
                                    "doppelbild_ausgeschlossen": int(np.sum(wackelt & ~sichtbar & doppelbild))}
     return tabelle
-
-
-def begleiter_art(df: pd.DataFrame, hoehe: np.ndarray, konfig: dict) -> np.ndarray:
-    """Was ist der Begleiter? Aus Gaias Massen (nss_masses, nur DR4), vorsichtig: gezählt wird die UNTERGRENZE (16 %).
-
-    "planet"        Obergrenze unter 13 Jupitermassen (0,0124 Sonnenmassen; darüber zündet Deuterium)
-    "brauner_zwerg" Obergrenze unter 0,08 Sonnenmassen (darunter kein Wasserstoffbrennen)
-    "kompakt"       Untergrenze über 1,4 Sonnenmassen (größte Masse Weißer Zwerge) und kein Licht zu sehen: nur
-                    Neutronenstern oder Schwarzes Loch – WENN die Bahn stimmt
-    "dunkel"        so schwer, dass ein normaler Stern sichtbar mitleuchten müsste, aber er tut es nicht: meist Weißer Zwerg
-    "stern"         übrige mit bekannter Masse
-    Mitleuchten: Ein Hauptreihenstern der Masse m2 ist rund (m2/m1)^4-mal so hell wie der andere; zusammen stünden beide um
-    2,5 · log10(1 + (m2/m1)^4) mag über der Hauptreihe. Verglichen wird mit der gemessenen Höhe (negativ = darüber)."""
-    def spalte(name):
-        return pd.to_numeric(df[name], errors="coerce").to_numpy(float) if name in df.columns else np.full(len(df), np.nan)
-    m1, lo, hi = spalte("m1"), spalte("m2_lo"), spalte("m2_hi")
-    gut = np.isfinite(lo) & np.isfinite(m1) & (m1 > 0)
-    with np.errstate(invalid="ignore", over="ignore"):
-        erwartet = 2.5 * np.log10(1.0 + (lo / m1) ** 4)
-        dunkel = gut & np.isfinite(hoehe) & (erwartet > float(konfig.get("dunkel_min_mag", 0.3))) & (-hoehe < 0.5 * erwartet)
-        art = np.full(len(df), "", dtype=object)
-        art[gut] = "stern"
-        art[gut & (hi < 0.08)] = "brauner_zwerg"
-        art[gut & (hi < 0.0124)] = "planet"
-        art[dunkel] = "dunkel"
-        art[dunkel & (lo > 1.4)] = "kompakt"
-    return art
 
 
 def ruwe_doppelbild(df: pd.DataFrame, konfig: dict) -> np.ndarray:
@@ -164,6 +137,16 @@ def ipd_harmonisch_grenze(df: pd.DataFrame, konfig: dict) -> np.ndarray:
         wert = pd.Series(klasse).map(je_klasse).to_numpy(float)
         grenze = np.where(np.isfinite(wert), wert, grenze)
     return grenze
+
+
+def wackeln_mas(df: pd.DataFrame) -> np.ndarray:
+    """Größe des Wackelns (mas, Streuung je Einzelmessung). DR4: gemessen – Gaia gibt an, wie stark die Einzelmessungen über ihren
+    Messfehler hinaus um die geradlinige Bewegung streuen (astrometric_excess_noise); Sterne ohne Wert bleiben leer.
+    Die Rechnung aus RUWE und Tabellenwerten (wackel_amplitude_mas) gilt nur für Kataloge ganz ohne diese Spalte (DR3). Verglichen an
+    2 536 DR4-Sternen mit RUWE > 1,2 (16.12.2026) ergab sie im Median 1,38-mal so große Werte, bei 5 % fast doppelt so große."""
+    if "astrometric_excess_noise" in df.columns and df["astrometric_excess_noise"].notna().any():
+        return pd.to_numeric(df["astrometric_excess_noise"], errors="coerce").to_numpy(float)
+    return wackel_amplitude_mas(df["ruwe"], df["phot_g_mean_mag"], df["parallax_error"] if "parallax_error" in df else None)
 
 
 # Mittlere Zahl guter Einzelmessungen (CCD, entlang der Abtastrichtung) je Stern nach Helligkeit:

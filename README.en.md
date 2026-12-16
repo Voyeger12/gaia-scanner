@@ -45,7 +45,7 @@ Infrared excess, invisible companions, high-velocity stars and rare stars in the
 
 ![G 203-47 with a dark companion](docs/bilder/03_doppelstern.webp)
 
-Orbits, periods and masses from the Gaia DR4 binary tables. Companions are classified as planet, brown dwarf, star, or “massive but dark”. Shown: G 203-47 at 7.5 pc, a 0.27 solar-mass star with a dark companion of 0.60 solar masses.
+Orbits, periods and masses from the Gaia DR4 binary tables. Companions are classified as planet, brown dwarf, star, close pair of stars, or “massive but dark”. A companion counts as dark only if neither a star nor a pair of stars can explain the measured orbit. Shown: G 203-47 at 7.5 pc, a 0.27 solar-mass star with a dark companion of 0.60 solar masses.
 
 ### Orbits through the Milky Way
 
@@ -335,7 +335,7 @@ GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12
 - **Gaia DR4:** Gaia Collaboration 2026 (arXiv:2612.02808) and catalogue validation (arXiv:2612.02792); parallax zero point Lindegren et al. 2026 according to the DR4 documentation. **Light curves:** asymmetry M from Cody et al. 2014, AJ 147, 82.
 - **Infrared comparison:** Cotten & Song 2016, ApJS 225, 15; Ren et al. 2024 (radio sources next to the Hephaistos candidates); Zackrisson et al. 2026, arXiv:2607.09460 (JWST). **Distance prior:** Bailer-Jones 2015, PASP 127, 994. **Isochrones:** PARSEC, Bressan et al. 2012, MNRAS 427, 127. **Selection function:** Cantat-Gaudin et al. 2023, A&A 669, A55. **Proper-motion anomaly:** Kervella et al. 2022, A&A 657, A7.
 - **Parallax zero-point:** Lindegren et al. 2021, A&A 649, A4 (`gaiadr3-zeropoint` package). **Extinction (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.
-- **3D dust map:** Edenhofer et al. 2024, A&A 685, A82; extinction curve Zhang, Green & Rix 2023, MNRAS 524, 1855; model spectra BT-Settl, Allard et al. 2012. **Colour quality C\*:** Riello et al. 2021, A&A 649, A3. **RUWE wobble:** Belokurov et al. 2020, MNRAS 496, 1922. **IPD values:** Lindegren et al. 2021, A&A 649, A2.
+- **3D dust map:** Edenhofer et al. 2024, A&A 685, A82; extinction curve Zhang, Green & Rix 2023, MNRAS 524, 1855; model spectra BT-Settl, Allard et al. 2012. **Colour quality C\*:** Riello et al. 2021, A&A 649, A3. **Dark companions:** Shahaf et al. 2019, MNRAS 487, 5610; 2023, MNRAS 518, 2991. **Dust at 22 µm:** Xue et al. 2016, ApJS 224, 23. **RUWE wobble (DR3):** Belokurov et al. 2020, MNRAS 496, 1922. **IPD values:** Lindegren et al. 2021, A&A 649, A2.
 
 <div align="center">
 

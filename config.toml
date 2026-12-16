@@ -40,7 +40,7 @@ spalten_entfallen = ["phot_bp_rp_excess_factor", "astrometric_params_solved"]
 # Dafür neu. Farbgüte C*: offizielle Archiv-Funktion mit der DR4-Eichung (Riellos DR3-Formel läge 13–15 σ daneben).
 zusatz_spalten = [
     "gaia_phot_bp_rp_excess_factor_corr(g.phot_g_mean_flux, g.phot_bp_mean_flux, g.phot_rp_mean_flux, g.bp_rp, 'DR4') AS farbguete_c_stern",
-    "g.tentative_parallax_bias", "g.astrometry_origin",
+    "g.tentative_parallax_bias", "g.astrometry_origin", "g.astrometric_excess_noise",
 ]
 
 # Suchradius um die Sonne in Parsec (1 pc = 3,26 Lichtjahre) – für die Kommandozeile.
@@ -213,7 +213,10 @@ staub_korrektur    = true
 av_je_e            = 2.8      # A_V je Karten-Einheit E (Edenhofer et al. 2024, Abschn. 7)
 a_ks_je_av         = 0.078
 a_w1_je_av         = 0.039
-a_w3_je_av         = 0.040    # W4: kein Wert veröffentlicht -> unkorrigiert
+a_w3_je_av         = 0.040
+# W4 steht dort nicht: A_W4 = 0,364 · A_Ks, gemessen an 2 008 roten Riesen (Xue et al. 2016, ApJS 224, 23). Unabhängig dazu Gordon et al. 2021
+# (ApJ 916, 33): 0,029 ± 0,011 bei 23,4 µm und 0,036 ± 0,005 bei 22,7 µm.
+a_w4_je_av         = 0.028
 # Suche nach Infrarot-Überschuss (Abwärme, wie bei einer Dyson-Sphäre erwartet).
 # Ein Stern wird markiert, wenn seine Farbe W1-W3 bzw. W1-W4 um mehr als
 # 'sigma_schwelle' robuste Standardabweichungen über dem Normalwert
@@ -265,16 +268,14 @@ max_ipd_mehrgipflig_prozent = 10.0     # ipd_frac_multi_peak: Anteil der Durchg�
 # An APOGEE geprüft: 132 von 136 bestätigt (detektoren.spektroskopische_bahn). 0 = aus.
 sb1_min_signifikanz         = 10.0
 sb1_periode_tage            = [1.0, 200.0]
-dunkel_min_mag              = 0.3      # „dunkler Begleiter“: ein normaler Stern dieser Masse müsste so viel mitleuchten (mag)
+# „Dunkler Begleiter“ (detektoren/begleitermasse.py): höchstens dieser Anteil der so bezeichneten darf durch Messfehler falsch sein
+dunkel_max_falsch           = 0.01
 # ipd_gof_harmonic_amplitude: Unrundheit des Bildes (in DR4: Schwankung von ln GoF). Sie hängt stark von Helligkeit und
 # Beobachtungszahl ab; darum gilt je Klasse die Grenze, über der nur 1 % der ruhigen Sterne (RUWE < 1,1) liegen. Gemessen an
 # 283 734 ruhigen Sternen und 15 999 Sternen mit Gaia-Bahn (15.12.2026): Die feste Grenze 0,3 verdächtigte bei G = 11,5–12 34 %
 # der ruhigen Sterne und schlösse 33 % der nachgewiesenen Bahnen aus, diese Regel überall 1 % und 17 %.
 ipd_harmonisch_quantil      = 0.99
 max_ipd_harmonisch          = 0.3      # nur für Klassen mit zu wenigen ruhigen Sternen
-# Einzelmessungen je Stern im Verhältnis zur Tabelle in detektoren/begleiter.py (Median 633 statt 326, gleiche Testkachel) – für
-# die Größe des Wackelns.
-einzelmessungen_faktor      = 1.94
 
 [geschwindigkeit]
 # Tangentialgeschwindigkeit in km/s. Sterne der Scheibe: meist < 100 km/s.

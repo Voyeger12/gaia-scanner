@@ -157,3 +157,17 @@ def test_naher_infrarot_nachbar_gilt_als_verschmolzen():
     from scanner import detektoren
     df = pd.DataFrame({"ir_nachbar_abstand": [3.0, 15.0, np.nan], "wise_mates": [0, 0, np.nan], "wise_abstand": 0.1, "ext_flag": 0})
     assert detektoren.wise_verschmolzen(df, K["infrarot"]).tolist() == [True, False, False]
+
+
+def test_wackeln_wird_nur_der_richtigen_bahn_zugeordnet():
+    """Nachtrag für Kacheln von früher: Ein Stern kann zwei Bahnen haben; die Größe muss zu der Bahn gehören, die in der Kachel steht."""
+    def archiv(adql):
+        if "nss_two_body_orbit" in adql:
+            assert "o.semi_major_axis AS nss_a0_mas" in adql
+            return pd.DataFrame({"source_id": [BASIS + 1, BASIS + 1, BASIS + 2], "nss_periode": [9.0, 400.0, 77.0], "nss_a0_mas": [0.1, 2.5, 3.0]})
+        assert "g.astrometric_excess_noise" in adql and "(g.parallax > 4.0" in adql
+        return pd.DataFrame({"source_id": [BASIS + 3, BASIS + 1], "astrometric_excess_noise": [0.3, 0.8]})
+    kachel = pd.DataFrame({"source_id": [BASIS + 1, BASIS + 2, BASIS + 3], "nss_periode": [400.0, 78.0, np.nan]})
+    t = kachel_dr4.lade_wackeln(NAH, DR4, 1, 2, kachel, archiv).set_index("source_id")
+    assert t["nss_a0_mas"].tolist() == pytest.approx([2.5, np.nan, np.nan], nan_ok=True)
+    assert t["astrometric_excess_noise"].tolist() == pytest.approx([0.8, np.nan, 0.3], nan_ok=True)

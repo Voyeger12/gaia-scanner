@@ -37,42 +37,41 @@ def parallaxenfehler(df: pd.DataFrame) -> pd.Series:
     return pd.to_numeric(df[name], errors="coerce").astype(float)
 
 
-def staub_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> tuple[pd.Series, pd.Series] | None:
-    """(A_G, E(BP−RP)) aus der 3D-Staubkarte (staubkarte.py) – oder None, wenn keine Karte da ist."""
+def _staub_bis_zum_stern(df: pd.DataFrame, konfig_hr: dict, welche: str) -> np.ndarray | None:
+    """Staubmenge E zwischen Sonne und Stern aus der Karte konfig_hr[welche]; None, wenn es die Karte oder die Orte nicht gibt."""
     from .. import staubkarte
-    pfad = konfig_hr.get("staubkarte")
-    karte = staubkarte.lade(str(pfad)) if pfad and konfig_hr.get("staub_quelle", "gspphot") == "karte" else None
+    pfad = konfig_hr.get(welche)
+    karte = staubkarte.lade(str(pfad)) if pfad and konfig_hr.get("staub_quelle") == "karte" else None
     if karte is None or not {"l", "b", "distanz_pc"} <= set(df.columns):
         return None
-    e = staub_entlang(karte, df["l"], df["b"], df["distanz_pc"])
+    return staub_entlang(karte, df["l"], df["b"], df["distanz_pc"])
+
+
+def staub_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> tuple[pd.Series, pd.Series] | None:
+    """(A_G, E(BP−RP)) aus der 3D-Staubkarte (staubkarte.py) – oder None, wenn keine Karte da ist."""
+    e = _staub_bis_zum_stern(df, konfig_hr, "staubkarte")
+    if e is None:
+        return None
     if konfig_hr.get("karte_umrechnung", "kurve") == "kurve":
         # Abhängig von Farbe und Staubmenge, aus der Extinktionskurve der Karte und echten Sternspektren (extinktion.py)
         from ..extinktion import entroete
         a_g, e_farbe = entroete(pd.to_numeric(df["bp_rp"], errors="coerce").to_numpy(float), e)
         return pd.Series(a_g, index=df.index), pd.Series(e_farbe, index=df.index)
-    return (pd.Series(e * float(konfig_hr.get("karte_a_g_je_e", 2.740)), index=df.index),
-            pd.Series(e * float(konfig_hr.get("karte_e_bp_rp_je_e", 1.339)), index=df.index))
+    return (pd.Series(e * float(konfig_hr["karte_a_g_je_e"]), index=df.index),
+            pd.Series(e * float(konfig_hr["karte_e_bp_rp_je_e"]), index=df.index))
 
 
 def staub_e_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> np.ndarray:
     """Staubmenge E (Einheit der Karte) zwischen Sonne und Stern; NaN ohne Karte oder außerhalb."""
-    from .. import staubkarte
-    pfad = konfig_hr.get("staubkarte")
-    karte = staubkarte.lade(str(pfad)) if pfad and konfig_hr.get("staub_quelle", "gspphot") == "karte" else None
-    if karte is None or not {"l", "b", "distanz_pc"} <= set(df.columns):
-        return np.full(len(df), np.nan)
-    return staub_entlang(karte, df["l"], df["b"], df["distanz_pc"])
+    e = _staub_bis_zum_stern(df, konfig_hr, "staubkarte")
+    return np.full(len(df), np.nan) if e is None else e
 
 
 def staub_sigma_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> np.ndarray:
     """Unsicherheit der Staubmenge E (obere Grenze, siehe staubkarte.erstelle_unsicherheit); 0 ohne Unsicherheits-Karte
-    – dann bleibt es beim bisherigen Verhalten (Staub als genau bekannt behandelt)."""
-    from .. import staubkarte
-    pfad = konfig_hr.get("staubkarte_unsicherheit")
-    karte = staubkarte.lade(str(pfad)) if pfad and konfig_hr.get("staub_quelle", "gspphot") == "karte" else None
-    if karte is None or not {"l", "b", "distanz_pc"} <= set(df.columns):
-        return np.zeros(len(df))
-    return np.nan_to_num(staub_entlang(karte, df["l"], df["b"], df["distanz_pc"]))
+    – dann gilt der Staub als genau bekannt."""
+    e = _staub_bis_zum_stern(df, konfig_hr, "staubkarte_unsicherheit")
+    return np.zeros(len(df)) if e is None else np.nan_to_num(e)
 
 
 def staub_bereinigt(df: pd.DataFrame, aktiv: bool, konfig_hr: dict | None = None) -> tuple[pd.Series, pd.Series]:

@@ -45,7 +45,7 @@ Infrarot-Überschuss, unsichtbare Begleiter, Schnellläufer und seltene Sterne i
 
 ![G 203-47 mit dunklem Begleiter](docs/bilder/03_doppelstern.webp)
 
-Bahnen, Umlaufzeiten und Massen aus den Doppelstern-Tabellen von Gaia DR4. Begleiter werden als Planet, Brauner Zwerg, Stern oder „schwer, aber dunkel“ eingeordnet. Im Bild: G 203-47 in 7,5 pc Entfernung, ein Stern mit 0,27 Sonnenmassen und einem dunklen Begleiter von 0,60 Sonnenmassen.
+Bahnen, Umlaufzeiten und Massen aus den Doppelstern-Tabellen von Gaia DR4. Begleiter werden als Planet, Brauner Zwerg, Stern, enges Sternpaar oder „schwer, aber dunkel“ eingeordnet. Als dunkel gilt ein Begleiter nur, wenn weder ein Stern noch ein Sternpaar die gemessene Bahn erklären kann. Im Bild: G 203-47 in 7,5 pc Entfernung, ein Stern mit 0,27 Sonnenmassen und einem dunklen Begleiter von 0,60 Sonnenmassen.
 
 ### Bahnen durch die Milchstraße
 
@@ -336,7 +336,7 @@ GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12
 - **Bahnen:** galpy – Bovy 2015, ApJS 216, 29; Potential McMillan 2017, MNRAS 465, 76; Rechenverfahren Omelyan, Mryglod & Folk 2002, Comput. Phys. Commun. 146, 188; Sonnenbewegung Schönrich et al. 2010, MNRAS 403, 1829. **Populationen:** Bensby et al. 2014, A&A 562, A71.
 - **Weite Doppelsterne:** El-Badry et al. 2021, MNRAS 506, 2269; Gezeitenradius Jiang & Tremaine 2010, MNRAS 401, 977; Massen nach Mann et al. 2019, ApJ 871, 63. **Positionen zu anderen Epochen:** Butkevich & Lindegren 2014, A&A 570, A62. **Gaia-Doppelsternbahnen:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
 - **Parallaxen-Nullpunkt:** Lindegren et al. 2021, A&A 649, A4 (Paket `gaiadr3-zeropoint`). **Staubwerte (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.
-- **3D-Staubkarte:** Edenhofer et al. 2024, A&A 685, A82; Extinktionskurve Zhang, Green & Rix 2023, MNRAS 524, 1855; Sternspektren BT-Settl, Allard et al. 2012. **Farbgüte C\*:** Riello et al. 2021, A&A 649, A3. **RUWE-Wackeln:** Belokurov et al. 2020, MNRAS 496, 1922. **IPD-Werte:** Lindegren et al. 2021, A&A 649, A2.
+- **3D-Staubkarte:** Edenhofer et al. 2024, A&A 685, A82; Extinktionskurve Zhang, Green & Rix 2023, MNRAS 524, 1855; Sternspektren BT-Settl, Allard et al. 2012. **Farbgüte C\*:** Riello et al. 2021, A&A 649, A3. **Dunkle Begleiter:** Shahaf et al. 2019, MNRAS 487, 5610; 2023, MNRAS 518, 2991. **Staub bei 22 µm:** Xue et al. 2016, ApJS 224, 23. **RUWE-Wackeln (DR3):** Belokurov et al. 2020, MNRAS 496, 1922. **IPD-Werte:** Lindegren et al. 2021, A&A 649, A2.
 
 ---
 

@@ -413,6 +413,46 @@ def test_ausgefallene_alte_nummern_werden_nachgetragen(tmp_path, monkeypatch):
     assert g.kataloge["dr4"].kacheln_ohne_werte("nah", "dr3_source_id") == []
 
 
+def test_gemessenes_wackeln_wird_in_alte_kacheln_nachgetragen(tmp_path, monkeypatch):
+    """Kacheln von vor dem 16.12.2026 haben weder das gemessene Wackeln noch die Bahngröße. Beim Fortsetzen kommen beide dazu, ohne dass
+    eine Kachel neu geladen wird; stört das Archiv, bleibt die Kachel, wie sie ist."""
+    g = _dienst(tmp_path, monkeypatch)
+    g.WIEDERHOLUNG_PAUSEN_S = ()
+    sim = SimuliertesArchiv(lambda nr: _eigene_sterne(nr)).einbauen(monkeypatch)
+    g.starte_download("dr4")
+    warte(lambda: g.downloads["dr4"].status not in ("laeuft", "wartet"))
+    kat, geladen = g.kataloge["dr4"], sim.kacheln
+    neu = ["astrometric_excess_noise", "nss_a0_mas"]
+    ids = {}
+    for nr in (2, 5):
+        k = pd.read_parquet(kat.kachel_datei("nah", nr)).drop(columns=neu)
+        k.loc[0, "nss_periode"] = 400.0
+        ids[nr] = k["source_id"].to_numpy()
+        k.to_parquet(kat.kachel_datei("nah", nr))
+    echt, gestoert = sim.lade_kachel, {"an": True}
+
+    def mit_wackeln(adql, **kw):
+        if "SELECT g.source_id, g.astrometric_excess_noise" in adql:
+            if gestoert["an"]:
+                raise RuntimeError(STOERUNG)
+            nr = next(n for n in ids if str(kacheln.kachel_bereich(0, n)[0]) in adql)
+            return pd.DataFrame({"source_id": ids[nr], "astrometric_excess_noise": np.arange(len(ids[nr])) / 10})
+        if "nss_two_body_orbit" in adql and "o.semi_major_axis" in adql:
+            return pd.DataFrame({"source_id": [ids[n][0] for n in ids], "nss_periode": 400.0, "nss_a0_mas": 1.5})
+        return echt(adql, **kw)
+    monkeypatch.setattr(archiv, "lade_kachel", mit_wackeln)
+    for an, offen in ((True, {2, 5}), (False, set())):
+        gestoert["an"] = an
+        g.starte_download("dr4")
+        warte(lambda: g.downloads["dr4"].status not in ("laeuft", "wartet"))
+        assert set(kat.kacheln_ohne_spalte("nah", neu[0])) == offen
+    assert sim.kacheln == geladen
+    for nr in (2, 5):
+        k = pd.read_parquet(kat.kachel_datei("nah", nr)).set_index("source_id").loc[ids[nr]]
+        assert k[neu[0]].to_numpy() == pytest.approx(np.arange(len(k)) / 10)
+        assert k[neu[1]].iloc[0] == 1.5 and k[neu[1]].iloc[1:].isna().all()
+
+
 def test_nach_einer_archivstoerung_geht_es_von_selbst_weiter(tmp_path, monkeypatch):
     g = _dienst(tmp_path, monkeypatch, pause_weiter_nach_min=0.01)               # 0,6 s statt 45 min
     sim = SimuliertesArchiv(_eigene_sterne).einbauen(monkeypatch)

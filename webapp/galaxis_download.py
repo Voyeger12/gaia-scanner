@@ -253,6 +253,28 @@ class DownloadMixin:
             katalog.trage_nach(schicht["name"], nr, werte, ["dr3_source_id"])
             self._neu_seit_auswertung += 1
 
+    def _trage_wackeln_nach(self, release: str, schicht: dict) -> None:
+        """Kacheln von früher um das gemessene Wackeln und die Bahngröße ergänzen (nur DR4), in einem Zug und mit einer Auswertung am Ende."""
+        if not self._in_schritten(release, schicht):
+            return
+        d, katalog, konfig_abfrage = self.downloads[release], self.kataloge[release], self.abfrage[release]
+        offen = [nr for nr in katalog.kacheln_ohne_spalte(schicht["name"], "astrometric_excess_noise")
+                 if nr not in self._unvollstaendig(release, schicht)]
+        for i, nr in enumerate(offen):
+            if d.stopp:
+                return
+            d.meldung = _z(f"Gemessenes Wackeln nachtragen: Kachel {i + 1}/{len(offen)}", f"Adding measured wobble: tile {i + 1}/{len(offen)}")
+            von, bis = kachel_bereich(int(self.g["kachel_stufe"]), nr)
+            kachel = pd.read_parquet(katalog.kachel_datei(schicht["name"], nr), columns=["source_id", "nss_periode"])
+            try:
+                werte = kachel_dr4.lade_wackeln(schicht, konfig_abfrage, von, bis, kachel, lambda adql: self._mit_wiederholung(
+                    lambda: archiv.lade_kachel(adql, abbrechen=lambda: d.stopp, zeitlimit_s=60 * float(self.g["kachel_zeitlimit_min"])), d))
+            except RuntimeError as fehler:
+                log.warning("Wackeln für Kachel %s/%d nicht ladbar: %s", schicht["name"], nr, str(fehler)[:300])
+                return                                  # Archiv gestört: beim nächsten Mal weiter
+            katalog.trage_nach(schicht["name"], nr, werte, ["astrometric_excess_noise", "nss_a0_mas"])
+            self._neu_seit_auswertung += 1
+
     def _trage_vertrauen_nach(self, release: str) -> tuple[str, dict] | None:
         """Ältere Kacheln um fehlende Spalten ergänzen (Qualität, Staub). None = weiter mit dem Download."""
         for titel, spalten, baue in self._nachtraege(release):
@@ -325,6 +347,7 @@ class DownloadMixin:
                 d.dauern = []                          # andere Schicht, anderes Tempo
             d.schicht = schicht["name"]
             self._trage_alte_nummern_nach(release, schicht)
+            self._trage_wackeln_nach(release, schicht)
             fertig = katalog.vorhandene_kacheln(schicht["name"]) - self._unvollstaendig(release, schicht)
             geschafft = len(fertig)
             for kachel in lade_reihenfolge(stufe, self.g["lade_reihenfolge"]):

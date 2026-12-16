@@ -52,7 +52,7 @@ function trefferKennzahl(tr: Treffer): string {
 
 /** Art des Begleiters aus Gaias Massen (Server: detektoren.begleiter_art) */
 const BEGLEITER: Record<string, Schluessel> = {
-  planet: "begleiter.planet", brauner_zwerg: "begleiter.brauner_zwerg", stern: "begleiter.stern", dunkel: "begleiter.dunkel", kompakt: "begleiter.kompakt",
+  planet: "begleiter.planet", brauner_zwerg: "begleiter.brauner_zwerg", stern: "begleiter.stern", paar: "begleiter.paar", dunkel: "begleiter.dunkel", kompakt: "begleiter.kompakt",
 };
 
 /** Gaias Doppelstern-Lösung aus dem geladenen Katalog (DR4): Umlauf oder Beschleunigung, Massen beider Sterne. */
@@ -137,7 +137,7 @@ function trefferDetailsOhneSicherheit(tr: Treffer): string {
   if (tr.detektor === "unsichtbare_begleiter" && w.ruwe_schwelle) {
     const teile = [w.gaia_bahn ? t("treffer.gaiaBahn") : t("treffer.ruweSchwelle", { s: zahl(w.ruwe_schwelle, 2) })];
     if (typeof w.hoehe_ueber_hauptreihe === "number") teile.push(t("treffer.ruweHoehe", { h: zahl(w.hoehe_ueber_hauptreihe, 2) }));
-    if (typeof w.begleiter_art === "string" && w.begleiter_art in BEGLEITER) teile.push(t(BEGLEITER[w.begleiter_art]));
+    if (typeof w.begleiter_art === "string" && w.begleiter_art in BEGLEITER) teile.push(t(BEGLEITER[w.begleiter_art]) + (typeof w.begleiter_falsch === "number" ? t("begleiter.falsch", { p: prozentZahl(w.begleiter_falsch) }) : ""));
     return teile.join(" · ");
   }
   if (tr.detektor === "hr_sonderlinge") {

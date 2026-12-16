@@ -95,11 +95,13 @@ def test_ks_formel_nur_fuer_rote_zwerge():
 # ---------------------------------------------------------------- Populationen (scipy + Tabelle der Veröffentlichung)
 def test_populationen_mit_scipy_nachgerechnet():
     from scipy.stats import multivariate_normal
-    bensby = {"duenne_scheibe": (0.85, 35, 20, 16, -15), "dicke_scheibe": (0.09, 67, 38, 35, -46),          # Bensby et al. 2014, Tab. A.1
-              "halo": (0.0015, 160, 90, 90, -220), "hercules_strom": (0.06, 26, 9, 17, -48)}
+    # X, σU, σV, σW, U_asym, V_asym – abgeschrieben aus Bensby et al. (2014), Tab. A.1 (arXiv:1309.2631), nicht aus dem Programm. Anlass: Bis zum
+    # 16.12.2026 fehlte beim Hercules-Strom U = −40, und V war −48 statt −50; dieser Test hatte denselben Fehler
+    bensby = {"duenne_scheibe": (0.85, 35, 20, 16, 0, -15), "dicke_scheibe": (0.09, 67, 38, 35, 0, -46),
+              "halo": (0.0015, 160, 90, 90, 0, -220), "hercules_strom": (0.06, 26, 9, 17, -40, -50)}
     rng = np.random.default_rng(4)
-    uvw = rng.normal([0, -60, 0], [80, 80, 50], (40, 3))
-    dichte = {n: x * multivariate_normal([0, v, 0], np.diag([su**2, sv**2, sw**2])).pdf(uvw) for n, (x, su, sv, sw, v) in bensby.items()}
+    uvw = rng.normal([-20, -60, 0], [80, 80, 50], (40, 3))
+    dichte = {n: x * multivariate_normal([u, v, 0], np.diag([su**2, sv**2, sw**2])).pdf(uvw) for n, (x, su, sv, sw, u, v) in bensby.items()}
     ist = physik.populations_wahrscheinlichkeit(*uvw.T)
     assert set(ist) == set(bensby)
     for n in bensby:

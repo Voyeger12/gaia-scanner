@@ -23,7 +23,9 @@
 
 | Verfahren | Umsetzung |
 |---|---|
-| Wackelgröße aus RUWE | δθ = 0,53 · √N · σ_ϖ / RUWE · √(RUWE² − 1); der Archivfehler wächst mit RUWE und wird darauf zurückgerechnet |
+| Wackeln je Einzelmessung | gemessen: `astrometric_excess_noise` aus Gaia DR4 (mas) |
+| Dunkler Begleiter | Bahnmaß A = (a₀/ϖ) · M₁^(−1/3) · P^(−2/3) nach Shahaf et al. (2019, 2023) gegen das größte A, das ein leuchtender Stern oder ein enges Sternpaar erreicht; Licht des Hauptsterns gemessen, Licht des Begleiters aus der lichtschwächsten PARSEC-Hauptreihe seiner Masse; Fehler aus Bahngröße, Parallaxe und M₁; höchstens 1 % falsche unter den gemeldeten (Benjamini-Hochberg) |
+| Staub im Infrarot | A_Ks = 0,078, A_W1 = 0,039, A_W3 = 0,040 · A_V (Wang & Chen 2019), A_W4 = 0,364 · A_Ks (Xue et al. 2016) |
 | Spektroskopische Bahnen | SB1 ab Signifikanz 10 und Periode 1–200 Tage; APOGEE bestätigt 132 von 136. SB2 ausgeschlossen |
 | Lokale Fehlalarmrate | gespiegelte Verteilung, isotone Regression; Infrarot ohne verschmolzene WISE-Quellen |
 | Zufallszahl der HR-Sonderlinge | exakter bedingter Test: Wahrscheinlichkeit für so wenige nahe Nachbarn bei gegebener Zahl und Lage der Sterne in der weiteren Umgebung (Dichteprofil ohne Annahme über ihre Höhe); gegen simulierte Stichproben geprüft |
@@ -263,6 +265,8 @@ Probleme, die im Betrieb mit echten Daten aufgetreten sind – mit Ursache und L
 | Abstand sehr enger Paare bis 0,8 % falsch | arccos verliert bei Winkeln unter 0,1″ Stellen | Winkel über Kreuz- und Skalarprodukt |
 | Fünf DR3-Sterne standen doppelt im Katalog | zwei 2MASS-Quellen passten gleich gut, das Archiv lieferte beide Zeilen | zu einer Zeile zusammengefasst, widersprüchliche Werte gelten als unbekannt |
 | 4 300 von 10 300 Schnellläufern waren keine; auf der Zeitachse schossen sie aus der Milchstraße | bei schwachen Sternen trifft Gaia manchmal eine falsche Linie, die Radialgeschwindigkeit liegt dann irgendwo bis ±1000 km/s. Verraten hat es die Richtung: 64 % der Schnellläufer flogen fast genau längs der Blickrichtung | Wahrscheinlichkeit je Stern für eine Fehlmessung (`scanner/rv_pruefung.py`); danach sind alle Richtungen gleich häufig (20/20/20/19/21 %) |
+| 40 % der „dunklen“ Begleiter waren nicht belegt | Faustformel Leuchtkraft ∝ Masse⁴ und ein Vergleich mit der Hauptreihe statt mit der Bahn | Triage nach Shahaf et al. (2019): Was die Bahn eines leuchtenden Begleiters höchstens zeigen kann, wird je Stern ausgerechnet. Die so gefundenen dunklen Begleiter haben im Median 0,59 Sonnenmassen, wie Weiße Zwerge |
+| Wackeln im Median 1,38-mal zu groß | aus RUWE und Tabellenmittelwerten gerechnet | Gaias eigener Messwert je Stern |
 | Auswertung dauerte bei 2,2 Mio. Sternen 9 Minuten | derselbe Ort wurde 1 752-mal ausgerechnet, Suche auf einem Kern | einmal je Stern, alle Kerne: 85 s bei gleichem Ergebnis |
 | Infrarot-Treffer häuften sich bei schwachen, roten Sternen (bis 11 %) | ein Stern an der W3-Nachweisgrenze (Signal/Rauschen 3) zählte wie ein sauber gemessener | WISE/2MASS-Fehler laden; Erwartung gleitend, Bewertung gegen echte Streuung + eigenen Messfehler |
 | HR-Detektor fand eingeschleuste Sterne 3 mag unter der Hauptreihe nur zu 4 % | dort lagen im Median 100 Nachbarn: lichtschwache rote Sterne mit durch Nachbarlicht verfälschter BP-Helligkeit | Farbgüte C* nach Riello et al. (2021), verfälschte Farben zählen nicht mit |

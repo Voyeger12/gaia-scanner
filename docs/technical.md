@@ -23,7 +23,9 @@
 
 | Method | Implementation |
 |---|---|
-| Wobble size from RUWE | δθ = 0.53 · √N · σ_ϖ / RUWE · √(RUWE² − 1); the archive error grows with RUWE and is scaled back |
+| Wobble per single measurement | measured: `astrometric_excess_noise` from Gaia DR4 (mas) |
+| Dark companion | orbit measure A = (a₀/ϖ) · M₁^(−1/3) · P^(−2/3) after Shahaf et al. (2019, 2023) against the largest A a luminous star or a close pair of stars can reach; light of the primary measured, light of the companion from the faintest PARSEC main sequence at its mass; errors from orbit size, parallax and M₁; at most 1 % false among those reported (Benjamini-Hochberg) |
+| Infrared dust | A_Ks = 0.078, A_W1 = 0.039, A_W3 = 0.040 · A_V (Wang & Chen 2019), A_W4 = 0.364 · A_Ks (Xue et al. 2016) |
 | Spectroscopic orbits | SB1 from significance 10 and period 1–200 days; APOGEE confirms 132 of 136. SB2 excluded |
 | Local false-discovery rate | mirrored distribution, isotonic regression; infrared without blended WISE sources |
 | Expected chance HR outliers | exact conditional test: probability of so few close neighbours given the number and positions of the stars in the wider surroundings (density profile, no assumption about its level); checked against simulated samples |
@@ -263,6 +265,8 @@ Problems that came up while running on real data – with cause and fix:
 | Separation of very close pairs off by up to 0.8 % | arccos loses digits for angles below 0.1″ | angle from cross and dot product |
 | Five DR3 stars appeared twice in the catalogue | two 2MASS sources matched equally well and the archive returned both rows | merged into one row, contradicting values count as unknown |
 | 4,300 of 10,300 high-velocity stars were not real; on the timeline they shot out of the Milky Way | for faint stars Gaia sometimes locks onto the wrong line and the radial velocity ends up anywhere within ±1000 km/s. The direction gave it away: 64 % of the high-velocity stars moved almost exactly along the line of sight | probability of a mismeasurement per star (`scanner/rv_pruefung.py`); afterwards all directions are equally common (20/20/20/19/21 %) |
+| 40 % of the “dark” companions were not proven | rule of thumb luminosity ∝ mass⁴ and a comparison with the main sequence instead of the orbit | triage after Shahaf et al. (2019): the largest orbit a luminous companion could show is computed for every star. The dark companions found this way have a median of 0.59 solar masses, like white dwarfs |
+| Wobble 1.38 times too large in the median | computed from RUWE and tabulated averages | Gaia's own measurement per star |
 | Evaluation took 9 minutes for 2.2 million stars | the same position was computed 1,752 times, search on one core | once per star, all cores: 85 s with the same result |
 | Infrared hits piled up for faint red stars (up to 11 %) | a star at the W3 detection limit (S/N 3) counted like a well-measured one | load WISE/2MASS errors; running expectation, assessed against intrinsic scatter + own measurement error |
 | HR detector recovered stars injected 3 mag below the main sequence only 4 % of the time | that region held a median of 100 neighbours: faint red stars whose BP flux is contaminated by neighbours | colour quality C* after Riello et al. (2021), corrupted colours are ignored |

@@ -60,7 +60,10 @@ KATALOG_SPALTEN = {
     # Nur DR4 (scanner/kachel_dr4.py): Sternwerte aus Gaias Spektren, Doppelstern-Lösung, Massen beider Sterne (Sonnenmassen)
     "teff": "float64", "logg": "float64", "mh": "float64", "ap_origin": "string",
     "nss_typ": "string", "nss_periode": "float64", "nss_exzentrizitaet": "float64", "nss_signifikanz": "float64",
-    "nss_gof": "float64", "nss_beschleunigung": "float64", "m1": "float64", "m1_lo": "float64", "m1_hi": "float64",
+    "nss_gof": "float64", "nss_beschleunigung": "float64",
+    "nss_a0_mas": "float64",                  # Größe der Bahn des Lichtschwerpunkts (mas)
+    "astrometric_excess_noise": "float64",    # gemessenes Wackeln je Einzelmessung (mas)
+    "m1": "float64", "m1_lo": "float64", "m1_hi": "float64",
     "m2": "float64", "m2_lo": "float64", "m2_hi": "float64", "begleiter_licht": "float64", "masse_methode": "string",
     "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
     "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",

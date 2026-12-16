@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 
+from stern_ki.merkmale import PAARE
 from stern_ki.messlatte import pruefdateien
 from stern_ki.pruefaufgaben import ORDNER
 
@@ -32,12 +33,18 @@ def entdeckt(verfahren: str, quote: float = FEHLALARM) -> dict[str, float]:
 
 
 def main() -> None:
-    da = [v for v in ("wald", "baeume", "netz") if (ORDNER / f"punkte_{v}_normal.npy").exists()]
+    da = [v for v in ("wald", "baeume", "netz", "netzabstand") if (ORDNER / f"punkte_{v}_normal.npy").exists()]
     tafel = {v: entdeckt(v) for v in da}
-    print(f"{'Aufgabe':<18}" + "".join(f"{v:>10}" for v in da))
+    print(f"{'Aufgabe':<18}" + "".join(f"{v:>12}" for v in da))
     for n in tafel[da[0]]:
-        print(f"{n:<18}" + "".join(f"{100 * tafel[v][n]:>9.2f}%" for v in da))
-    (ORDNER / "vergleich.json").write_text(json.dumps(tafel, indent=1), encoding="utf-8")
+        print(f"{n:<18}" + "".join(f"{100 * tafel[v][n]:>11.2f}%" for v in da))
+    fehler = {v: np.load(ORDNER / f"fehler_{v}.npy") for v in ("baeume", "netz") if (ORDNER / f"fehler_{v}.npy").exists()}
+    print("\nMittlerer Vorhersagefehler (Median, gewöhnliche Sterne)\n" + " " * 26 + "".join(f"{v:>12}" for v in fehler))
+    for p, (g, ziel) in enumerate(PAARE):
+        print(f"{ziel:<14}Gruppe {g:<5}" + "".join(f"{f[p]:>12.4f}" for f in fehler.values()))
+    lernsterne = len(np.load(ORDNER / "lernen.npy", mmap_mode="r"))
+    ergebnis = {"lernsterne": lernsterne, "entdeckt": tafel, "fehler": {v: f.tolist() for v, f in fehler.items()}}
+    (ORDNER / f"vergleich_{lernsterne}.json").write_text(json.dumps(ergebnis, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,11 @@
-"""Stellt Lern-, Eich- und Prüfsterne bereit und baut künstliche Sonderfälle ein (python -m stern_ki.pruefaufgaben).
+"""Stellt Lern-, Eich- und Prüfsterne bereit und baut künstliche Sonderfälle ein (python -m stern_ki.pruefaufgaben [Lernsterne]).
 
 Läuft in der normalen Umgebung (.venv). Das Ergebnis sind einfache .npy-Dateien, die auch die KI-Umgebung lesen kann.
 """
 
 import glob
 import json
+import sys
 from pathlib import Path
 
 import duckdb
@@ -15,7 +16,9 @@ from stern_ki.merkmale import BEWERTET, GRUPPEN, INFRAROT, MERKMALE, PAARE, SPAL
 
 ORDNER = Path("daten/stern_ki")
 SAMEN = 20261216
-ANZAHL = {"lernen": 500_000, "eichen": 200_000, "normal": 200_000}
+# Die Sternnummer entscheidet, wozu ein Stern dient (Los 0 bis 999). So bleibt er auch dann in seiner Gruppe,
+# wenn neue Kacheln dazukommen oder mehr Lernsterne benutzt werden.
+LOSE = {"eichen": "los < 70", "normal": "los between 70 and 139", "lernen": "los >= 140"}
 ANZAHL_FAELLE = 20_000
 
 
@@ -49,16 +52,17 @@ def main() -> None:
     ORDNER.mkdir(parents=True, exist_ok=True)
     schreibe_plan()
     dateien = sorted(glob.glob("daten/katalog_dr4/nah/*.parquet"))
-    # Reihenfolge aus der Sternnummer (hash), damit dieselben Daten immer dieselbe Aufteilung ergeben
-    df = duckdb.sql(f"select {', '.join(SPALTEN)} from read_parquet({dateien!r}, union_by_name=true) "
-                    f"order by hash(source_id + {SAMEN}) limit {sum(ANZAHL.values())}").df()
-    assert df["source_id"].is_unique and len(df) == sum(ANZAHL.values())
-    anfang = 0
-    for name, n in ANZAHL.items():
-        teil = df.iloc[anfang:anfang + n]
-        np.save(ORDNER / f"{name}.npy", berechne(teil))
-        anfang += n
-    normal = df.iloc[-ANZAHL["normal"]:]
+    grenze = f" limit {int(sys.argv[1])}" if len(sys.argv) > 1 else ""
+
+    def hole(bedingung: str, ende: str) -> pd.DataFrame:
+        return duckdb.sql(f"select {', '.join(SPALTEN)} from (select *, hash(source_id + {SAMEN}) as h, h % 1000 as los "
+                          f"from read_parquet({dateien!r}, union_by_name=true)) where {bedingung} order by h{ende}").df()
+
+    for name in ("lernen", "eichen", "normal"):
+        normal = hole(LOSE[name], grenze if name == "lernen" else "")
+        assert normal["source_id"].is_unique
+        np.save(ORDNER / f"{name}.npy", berechne(normal))
+        print(name, len(normal))
     rng = np.random.default_rng(SAMEN)
     gut = normal["ph_qual"].fillna("").astype(str)
     w3 = normal[gut.str[2:3].isin(["A", "B"])].head(ANZAHL_FAELLE)

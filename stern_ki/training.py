@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from stern_ki.netz import SternNetz, auffaelligkeit, log_dichte
+from stern_ki.netz import SternNetz, abstand, auffaelligkeit, log_dichte
 
 ORDNER = Path("daten/stern_ki")   # wie in pruefaufgaben.py
 STAPEL = 4096
@@ -71,22 +71,25 @@ def trainiere(x: torch.Tensor, da: torch.Tensor, gruppen: torch.Tensor, bewertet
 
 
 @torch.no_grad()
-def bewerte(netz: SternNetz, x: torch.Tensor, da: torch.Tensor, gruppen: torch.Tensor, paare: list[tuple[int, int]]) -> np.ndarray:
+def bewerte(netz: SternNetz, x: torch.Tensor, da: torch.Tensor, gruppen: torch.Tensor, paare: list[tuple[int, int]]) -> dict[str, np.ndarray]:
     """Jede Prüfgruppe einmal verdecken und messen, wie weit die echten Werte danebenliegen."""
     netz.eval()
-    aus = torch.full((len(x), len(paare)), torch.nan)
+    aus = {n: torch.full((len(x), len(paare)), torch.nan) for n in ("netz", "netzabstand", "fehler")}
     for a in range(0, len(x), 16384):
         t, d = x[a:a + 16384], da[a:a + 16384]
         for g, gruppe in enumerate(gruppen):
-            punkte = auffaelligkeit(t, *netz(t, d, gruppe.expand(len(t), -1)))
+            vorhersage = netz(t, d, gruppe.expand(len(t), -1))
             for p, (gp, z) in enumerate(paare):
                 if gp == g:
-                    aus[a:a + 16384, p] = torch.where(d[:, z], punkte[:, z], torch.nan).cpu()
-    return aus.numpy()
+                    v = [k[:, z] for k in vorhersage]
+                    roh, relativ = abstand(t[:, z], *v)
+                    for n, w in (("netz", auffaelligkeit(t[:, z], *v)), ("netzabstand", relativ), ("fehler", roh)):
+                        aus[n][a:a + 16384, p] = torch.where(d[:, z], w, torch.nan).cpu()
+    return {n: w.numpy() for n, w in aus.items()}
 
 
 def main() -> None:
-    durchgaenge = int(sys.argv[1]) if len(sys.argv) > 1 else 30
+    durchgaenge = int(sys.argv[1]) if len(sys.argv) > 1 else 30   # 0 = fertiges Netz nur neu bewerten
     geraet = torch.device("cpu") if "cpu" in sys.argv else groesste_karte()
     torch.manual_seed(20261216)
     gruppen_nr, paare, bewertet = lies_plan()
@@ -102,13 +105,22 @@ def main() -> None:
     for g, nummern in enumerate(gruppen_nr):
         gruppen[g, nummern] = True
     start = time.time()
-    netz = trainiere(x, da, gruppen, bewertet, durchgaenge)
+    if durchgaenge == 0:
+        netz = SternNetz(x.shape[1]).to(geraet)
+        netz.load_state_dict(torch.load(ORDNER / "netz.pt", map_location=geraet)["netz"])
+    else:
+        netz = trainiere(x, da, gruppen, bewertet, durchgaenge)
     print(f"Training: {time.time() - start:.0f} s", flush=True)
     torch.save({"netz": netz.state_dict(), "mitte": mitte.tolist(), "breite": breite.tolist()}, ORDNER / "netz.pt")
     start, anzahl = time.time(), 0
     for n in ["eichen", "normal", *sorted(p.stem for p in ORDNER.glob("fall_*.npy"))]:
         t = np.load(ORDNER / f"{n}.npy")
-        np.save(ORDNER / f"punkte_netz_{n}.npy", bewerte(netz, *lade(t), gruppen, paare))
+        punkte = bewerte(netz, *lade(t), gruppen, paare)
+        fehler = punkte.pop("fehler")
+        for v, w in punkte.items():
+            np.save(ORDNER / f"punkte_{v}_{n}.npy", w)
+        if n == "normal":   # mittlerer Fehler in den echten Einheiten (mag, lg)
+            np.save(ORDNER / "fehler_netz.npy", np.nanmedian(fehler, 0) * breite[[z for _, z in paare]])
         anzahl += len(t)
     print(f"Bewertung: {anzahl / (time.time() - start):,.0f} Sterne/s", flush=True)
 

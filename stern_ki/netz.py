@@ -52,3 +52,21 @@ def auffaelligkeit(x: Tensor, gewicht: Tensor, mitte: Tensor, breite: Tensor) ->
     unten = torch.logsumexp(gewicht + torch.special.log_ndtr(z), -1)
     oben = torch.logsumexp(gewicht + torch.special.log_ndtr(-z), -1)
     return -torch.minimum(unten, oben)
+
+
+def quantil(anteil: float, gewicht: Tensor, mitte: Tensor, breite: Tensor) -> Tensor:
+    """Der Wert, unter dem dieser Anteil der Vorhersage liegt (Halbierungsverfahren)."""
+    rand = 12 * breite.exp().amax(-1)
+    a, b = mitte.amin(-1) - rand, mitte.amax(-1) + rand
+    for _ in range(40):
+        m = (a + b) / 2
+        p = (gewicht.exp() * torch.special.ndtr((m[..., None] - mitte) * (-breite).exp())).sum(-1)
+        a, b = torch.where(p < anteil, m, a), torch.where(p < anteil, b, m)
+    return (a + b) / 2
+
+
+def abstand(x: Tensor, gewicht: Tensor, mitte: Tensor, breite: Tensor) -> tuple[Tensor, Tensor]:
+    """Abstand zur Mitte der Vorhersage: roh und gemessen in ihrer halben 68-%-Spanne auf derselben Seite."""
+    unten, halb, oben = (quantil(q, gewicht, mitte, breite) for q in (0.16, 0.5, 0.84))
+    spanne = torch.where(x > halb, oben - halb, halb - unten).clamp(min=1e-4)
+    return (x - halb).abs(), (x - halb).abs() / spanne

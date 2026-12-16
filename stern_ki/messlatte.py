@@ -24,6 +24,7 @@ def baeume(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.n
     """Auffälligkeit je Stern und Paar: Abstand zur Vorhersage, gemessen in der vorhergesagten Streuung."""
     aus = {n: np.full((len(t), len(PAARE)), np.nan, np.float32) for n, t in pruefen.items()}
     halb = len(lernen) // 2
+    fehler = np.full(len(PAARE), np.nan)
     for p, (gruppe, ziel) in enumerate(PAARE):
         z = MERKMALE.index(ziel)
         sichtbar = [i for i, m in enumerate(MERKMALE) if m not in GRUPPEN[gruppe]]
@@ -37,8 +38,12 @@ def baeume(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.n
         streuung.fit(lernen[b][:, sichtbar], np.log(rest + 1e-4))
         for n, t in pruefen.items():
             x = t[:, sichtbar]
-            aus[n][:, p] = np.abs(t[:, z] - mitte.predict(x)) / np.exp(streuung.predict(x))
+            roh = np.abs(t[:, z] - mitte.predict(x))
+            aus[n][:, p] = roh / np.exp(streuung.predict(x))
+            if n == "normal":
+                fehler[p] = np.nanmedian(roh)
         print(f"{p + 1}/{len(PAARE)} {ziel} (Gruppe {gruppe})", flush=True)
+    np.save(ORDNER / "fehler_baeume.npy", fehler)
     return aus
 
 

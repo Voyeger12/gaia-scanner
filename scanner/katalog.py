@@ -127,6 +127,23 @@ def zufallswert(source_ids) -> np.ndarray:
     return (x >> np.uint64(11)).astype(np.float64) / float(2 ** 53)
 
 
+def jeder_stern_einmal(df: pd.DataFrame) -> pd.DataFrame:
+    """Doppelte Sterne zusammenfassen. Werte, in denen sich die Zeilen widersprechen, sind danach leer statt geraten.
+
+    Anlass: Passen zwei 2MASS-Quellen gleich gut zu einem Stern, liefert das DR3-Archiv ihn zweimal (5 Fälle in 192 Kacheln)."""
+    doppelt = df["source_id"].duplicated(keep=False)
+    if not doppelt.any():
+        return df
+    gruppen = df[doppelt].groupby("source_id")
+    einzeln = df.drop_duplicates("source_id").copy()
+    for spalte in df.columns.drop("source_id"):
+        uneinig = gruppen[spalte].nunique(dropna=False)
+        uneinig = uneinig.index[uneinig > 1]
+        if len(uneinig):
+            einzeln[spalte] = einzeln[spalte].mask(einzeln["source_id"].isin(uneinig))
+    return einzeln
+
+
 def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt_mas: float = 0.0,
                       je_stern: bool = False, fehler_faktor: float = 1.0) -> pd.DataFrame:
     """Rohdaten einer Archiv-Kachel -> einheitliche Katalog-Tabelle mit 3D-Größen.
@@ -143,6 +160,7 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt
     if "dr3_abstand" in df.columns:
         # DR4: ein Stern kann mehrere DR3-Partner haben -> den nächsten behalten
         df = df.sort_values("dr3_abstand", na_position="last", kind="stable").drop_duplicates("source_id")
+    df = jeder_stern_einmal(df)
     if "dr3_source_id" in df.columns:
         from .archiv import als_ganzzahl
         df["dr3_source_id"] = als_ganzzahl(df["dr3_source_id"])
@@ -168,9 +186,9 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt
         df[["distanz_pc", "distanz_lo", "distanz_hi"]] = entfernung_posterior(p, e)
         df["distanz_quelle"] = "parallaxe"
     else:
-        df["distanz_pc"] = roh["r_med_geo"].astype(float)
-        df["distanz_lo"] = roh["r_lo_geo"].astype(float)
-        df["distanz_hi"] = roh["r_hi_geo"].astype(float)
+        df["distanz_pc"] = df["r_med_geo"].astype(float)
+        df["distanz_lo"] = df["r_lo_geo"].astype(float)
+        df["distanz_hi"] = df["r_hi_geo"].astype(float)
         df["distanz_quelle"] = "bailer_jones"
         df["parallaxe_nullpunkt"] = 0.0          # Bailer-Jones haben den Nullpunkt schon berücksichtigt
 
@@ -285,7 +303,7 @@ class Katalog:
 
     def trage_nach(self, schicht: str, kachel: int, werte: pd.DataFrame, spalten: str | list[str]) -> None:
         """Spalten in eine vorhandene Kachel ergänzen (Zuordnung über die exakte source_id)."""
-        df = pd.read_parquet(self.kachel_datei(schicht, kachel))
+        df = jeder_stern_einmal(pd.read_parquet(self.kachel_datei(schicht, kachel)))
         ziel = pd.Index(df["source_id"].to_numpy(dtype=np.int64))
         for spalte in [spalten] if isinstance(spalten, str) else spalten:
             if KATALOG_SPALTEN.get(spalte) == "Int64":                       # 19-stellige Nummern: nie über Kommazahlen

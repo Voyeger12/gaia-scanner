@@ -195,7 +195,7 @@ zeitraum_myr       = 500       # so weit in Vergangenheit UND Zukunft
 schritte           = 1001      # Punkte entlang der Bahn (insgesamt)
 # Bahnfächer aus den Messfehlern (Monte-Carlo): so viele weitere Bahnen mit gezogenen Messwerten.
 # Mit galpys C-Teil ~0,04 s je Bahn (200 Bahnen ~8 s) – gleich viele Ziehungen wie bei den Mitbewegern.
-# Ohne C-Teil (fehlt unter Windows ohne das Paket „mkl“, siehe physik._galpy_c_vorbereiten) ~20 s je Bahn.
+# Ohne C-Teil (fehlt unter Windows ohne das Paket „mkl“, siehe physik.galpy_c_vorbereiten) ~20 s je Bahn.
 monte_carlo        = 200
 monte_carlo_ohne_c = 12             # parallel auf mehreren Prozessorkernen (16 Kerne: ~1 Minute)
 monte_carlo_anzeige = 50            # so viele Fächer-Bahnen werden in der Karte gezeigt (Statistik: alle)

@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-CMD_URL = "http://stev.oapd.inaf.it/cgi-bin/cmd"
+CMD_URL = "https://stev.oapd.inaf.it/cgi-bin/cmd"
 TABELLE = Path(__file__).with_name("isochronen_parsec.json")
 ALTER_LOG = (8.5, 9.0, 9.5, 10.0)              # 0,3 / 1 / 3 / 10 Milliarden Jahre
 METALL = tuple(round(-2.0 + 0.2 * i, 1) for i in range(12))     # [M/H] = −2,0 … +0,2 (metallreichere stehen höher – für die Untergrenze egal)

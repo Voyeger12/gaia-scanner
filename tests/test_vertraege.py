@@ -8,7 +8,7 @@ import pytest
 
 from scanner import detektoren, vertraege
 from scanner.demo_daten import erzeuge_demo_daten
-from scanner.katalog import Katalog, bereite_kachel_auf
+from scanner.katalog import Katalog, bereite_kachel_auf, jeder_stern_einmal
 from scanner.konfiguration import lade_konfiguration
 from scanner.vertraege import VertragsFehler
 from tests.test_webapp import PROJEKT
@@ -81,6 +81,30 @@ def test_katalog_speichert_keine_falsche_kachel(tmp_path, kachel, aendere, meldu
     assert k.vorhandene_kacheln("nah") == set()                              # nichts auf der Platte gelandet
     k.speichere_kachel("nah", 1, kachel)
     assert k.vorhandene_kacheln("nah") == {1}
+
+
+def test_zwei_gleich_gute_2mass_partner_ergeben_einen_stern_ohne_geratene_werte(tmp_path, roh):
+    """Wie in fünf echten DR3-Kacheln: derselbe Stern zweimal, nur die 2MASS-Werte verschieden."""
+    nummer = roh["source_id"].iloc[7]
+    zweite = roh.iloc[[7]].assign(ks_m=3.21)
+    doppelt = pd.concat([roh, zweite], ignore_index=True)
+    assert roh["ks_m"].notna().iloc[7]
+    fertig = bereite_kachel_auf(doppelt, SCHICHT, 8178.0).set_index("source_id")
+    soll = bereite_kachel_auf(roh, SCHICHT, 8178.0).set_index("source_id")
+    assert fertig.index.is_unique and set(fertig.index) == set(soll.index)
+    assert np.isnan(fertig.loc[nummer, "ks_m"]) and fertig.loc[nummer, "j_m"] == soll.loc[nummer, "j_m"]
+    pd.testing.assert_frame_equal(fertig.drop(index=nummer), soll.drop(index=nummer))            # alle anderen unberührt
+    k = Katalog(tmp_path, [SCHICHT])                                       # alte Kachel mit Doppelten: Nachtragen räumt auf
+    alt = pd.concat([soll.reset_index(), soll.loc[[nummer]].reset_index().assign(ks_m=3.21)], ignore_index=True)
+    k.kachel_datei("nah", 1).parent.mkdir(parents=True)
+    alt.to_parquet(k.kachel_datei("nah", 1), index=False)
+    k.trage_nach("nah", 1, pd.DataFrame({"source_id": soll.index, "a_g": 0.25}), "a_g")
+    neu = pd.read_parquet(k.kachel_datei("nah", 1))
+    assert neu["source_id"].is_unique and len(neu) == len(soll) and (neu["a_g"] == 0.25).all()
+
+
+def test_ohne_doppelte_bleibt_die_tabelle_dieselbe(roh):
+    assert jeder_stern_einmal(roh) is roh
 
 
 @pytest.mark.parametrize("flags", [32, -1])

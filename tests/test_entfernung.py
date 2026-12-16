@@ -81,6 +81,9 @@ def test_alte_kachel_wird_erkannt_und_umgerechnet(tmp_path):
     neu = bereite_kachel_auf(roh, schicht, 8178.0, -0.017)
     alt = neu.copy()
     alt["distanz_pc"] = 1000.0 / (alt["parallax"] + 0.017)
+    for spalte in ("x", "y", "z"):                                        # in sich stimmig, wie eine wirklich früher geladene Kachel
+        alt[spalte] = (alt[spalte] * alt["distanz_pc"] / neu["distanz_pc"]).astype("float32")
+    assert (alt["x"] / neu["x"]).sub(1).abs().max() > 0.01                # die alten Orte sind wirklich andere
     katalog = Katalog(tmp_path, [schicht])
     katalog.speichere_kachel("nah", 0, alt)
     assert katalog.braucht_entfernung_neu("nah", 0)
@@ -88,4 +91,5 @@ def test_alte_kachel_wird_erkannt_und_umgerechnet(tmp_path):
     assert not katalog.braucht_entfernung_neu("nah", 0)
     fertig = pd.read_parquet(katalog.kachel_datei("nah", 0))
     assert fertig["distanz_pc"].to_numpy() == pytest.approx(neu["distanz_pc"].to_numpy())
+    assert fertig[["x", "y", "z"]].to_numpy() == pytest.approx(neu[["x", "y", "z"]].to_numpy(), rel=1e-5)
     assert fertig["parallax"].to_numpy() == pytest.approx(roh["parallax"].to_numpy())        # Rohwerte unangetastet

@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from scanner import sprache
+from scanner import sprache, vertraege
 from scanner.herkunft import ohne_persoenliches
 from scanner.katalog import werte_je_id
 from scanner.konfiguration import lade_konfiguration
@@ -103,7 +103,7 @@ def kodiere_sterne(df: pd.DataFrame, quelle: str, stand: dict, regeln: dict | No
             spalten[s] = ("u1", werte)
     meta = {"anzahl": int(len(df)), "gesamt": int(len(df)), "zufall_grenze": 1.0, "rest_vorhanden": False,
             "quelle": quelle, "detail": False, "statisch": True, "codes": codes, "stand": stand, "regeln": regeln or {}}
-    return binaer.kodiere(meta, spalten)
+    return binaer.kodiere(meta, vertraege.pruefe_sterne_binaer(spalten))
 
 
 def pruefe_ohne_persoenliches(ordner: Path, heim: Path | None = None) -> None:

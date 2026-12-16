@@ -1,6 +1,6 @@
 // Verbindung zum Python-Server. NUR diese Datei schickt Anfragen (wie archiv.py im Backend).
 
-import { dekodiere } from "./binaer";
+import { dekodiere, pruefeSterne } from "./binaer";
 import { sprache } from "./i18n";
 import { NurLokal, STATISCH, statischeAntwort, sterneLaden } from "./statisch";
 
@@ -291,16 +291,12 @@ export const galaxisApi = {
       if (!antwort.ok) throw new Error((await antwort.json().catch(() => ({}))).detail ?? antwort.statusText);
       ({ kopf, spalten: s } = dekodiere(await antwort.arrayBuffer()));
     }
-    const ids = s.id as BigInt64Array;
+    const g = pruefeSterne(kopf, s);
     const feld: SternFeld = {
       anzahl: kopf.anzahl,
-      id: Array.from(ids, (v) => v.toString()),     // BigInt -> Text: alle 19 Stellen exakt
-      x: s.x as Float32Array, y: s.y as Float32Array, z: s.z as Float32Array,
-      vx: s.vx as Float32Array, vy: s.vy as Float32Array, vz: s.vz as Float32Array,
-      bp_rp: s.bp_rp as Float32Array, abs_g: s.abs_g as Float32Array,
-      dist: s.distanz_pc as Float32Array, ruwe: s.ruwe as Float32Array,
-      ir_farbe: s.ir_farbe as Float32Array, fidelity: s.fidelity as Float32Array,
-      flags: s.flags as Uint8Array, planeten: s.planeten as Uint8Array, rv_bekannt: s.rv_bekannt as Uint8Array,
+      id: Array.from(g.id, (v) => v.toString()),     // BigInt -> Text: alle 19 Stellen exakt
+      x: g.x, y: g.y, z: g.z, vx: g.vx, vy: g.vy, vz: g.vz, bp_rp: g.bp_rp, abs_g: g.abs_g, dist: g.distanz_pc, ruwe: g.ruwe,
+      ir_farbe: g.ir_farbe, fidelity: g.fidelity, flags: g.flags, planeten: g.planeten, rv_bekannt: g.rv_bekannt,
     };
     return { feld, gesamt: kopf.gesamt, grenze: kopf.zufall_grenze, rest: kopf.rest_vorhanden };
   },

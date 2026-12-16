@@ -1016,8 +1016,9 @@ def test_mitbeweger_findet_gruppe_und_nicht_den_zufall(tmp_path):
     df.loc[:gruppe - 1, ["vx", "vy", "vz"]] = np.array([25.0, -12.0, 4.0]) + rng.normal(0, 0.5, (gruppe, 3))
     df.loc[:gruppe - 1, ["x", "y", "z"]] = np.array([40.0, 0, 0]) + rng.uniform(-3, 3, (gruppe, 3))
     k_ = g.kataloge["dr3"]
+    d = np.linalg.norm(df[["x", "y", "z"]], axis=1)                       # Entfernung muss zum gesetzten Ort passen
     k_.speichere_kachel("nah", 0, bereite_kachel_auf(df.assign(l=0.0, b=0.0, ra=0.0, dec=0.0, parallax=25.0), k["galaxis"]["schichten"][0], 8178.0)
-                        .assign(x=df["x"].astype("float32"), y=df["y"].astype("float32"), z=df["z"].astype("float32"),
+                        .assign(distanz_pc=d, distanz_lo=0.99 * d, distanz_hi=1.01 * d, x=df["x"].astype("float32"), y=df["y"].astype("float32"), z=df["z"].astype("float32"),
                                 vx=df["vx"].astype("float32"), vy=df["vy"].astype("float32"), vz=df["vz"].astype("float32")))
     r = g.mitbeweger("dr3", 1, 12.0, 3.0)
     assert r["anzahl"] == gruppe - 1 and {int(t["source_id"]) for t in r["treffer"]} == set(range(2, gruppe + 1))

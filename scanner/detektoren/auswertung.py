@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .. import vertraege
 from .begleiter import finde_unsichtbare_begleiter
 from .hr_sonderlinge import finde_hr_sonderlinge
 from .infrarot import finde_infrarot_ueberschuss
@@ -69,11 +70,12 @@ def einstellungen_fuer(name: str, konfig: dict) -> dict:
 
 
 def fuehre_alle_aus(df: pd.DataFrame, konfig: dict) -> dict[str, pd.DataFrame]:
-    """Startet alle Detektoren; ein Fehler in einem stoppt nicht die anderen."""
+    """Startet alle Detektoren; ein Fehler in einem stoppt nicht die anderen. df kommt aus vorbereitung.bereite_vor."""
+    vertraege.DETEKTOR_EINGANG.pruefe(df)
     ergebnisse: dict[str, pd.DataFrame] = {}
     for name, (funktion, _abschnitt) in DETEKTOREN.items():
         try:
-            ergebnisse[name] = funktion(df, einstellungen_fuer(name, konfig))
+            ergebnisse[name] = vertraege.pruefe_ergebnis(funktion(df, einstellungen_fuer(name, konfig)), df)
             log.info("Detektor %-22s: %d Treffer", name, len(ergebnisse[name]))
         except Exception as fehler:
             log.exception("Detektor %s ist fehlgeschlagen – wird übersprungen.", name)

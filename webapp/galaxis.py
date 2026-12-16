@@ -34,7 +34,7 @@ import numpy as np
 import pandas as pd
 
 
-from scanner import archiv, herkunft, sprache
+from scanner import archiv, herkunft, sprache, vertraege
 from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
 from scanner.kacheln import anzahl_kacheln
 from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, release_ordner, sql_pfad, werte_je_id
@@ -275,7 +275,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
             "rv_bekannt": ("u1", df["rv_bekannt"].to_numpy(dtype=np.uint8)),
             "planeten": ("u1", np.asarray(anzahl_planeten, dtype=np.uint8)),
         }
-        return binaer.kodiere(meta, spalten)
+        return binaer.kodiere(meta, vertraege.pruefe_sterne_binaer(spalten))
 
     # ---------------------------------------------------------------- Einzelner Stern
     def stern_json(self, quelle: str, source_id: int) -> dict:

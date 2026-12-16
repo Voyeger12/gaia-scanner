@@ -17,7 +17,7 @@ from typing import Callable
 
 import pandas as pd
 
-from scanner import archiv, sprache
+from scanner import archiv, sprache, vertraege
 from scanner import kachel_dr4
 from scanner.kacheln import anzahl_kacheln, kachel_bereich, lade_reihenfolge
 from scanner.katalog import Katalog, bereite_kachel_auf
@@ -337,7 +337,10 @@ class DownloadMixin:
                 d.meldung = _z(f"{titel['de']}: Kachel {geschafft + 1}/{anzahl_kacheln(stufe)}",
                                f"{titel['en']}: tile {geschafft + 1}/{anzahl_kacheln(stufe)}")
                 try:
-                    roh = self._lade_eine_kachel(release, schicht, kachel, d)
+                    roh = vertraege.KACHEL_ROH.pruefe(self._lade_eine_kachel(release, schicht, kachel, d))
+                    fertige = bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"]), self.nullpunkt(release),
+                                                 self.nullpunkt_je_stern(release), self.fehler_faktor(release))
+                    katalog.speichere_kachel(schicht["name"], kachel, fertige)
                     fehler_in_folge = 0
                 except archiv.DownloadAbgebrochen:
                     return "angehalten", _z("Angehalten – 'Fortsetzen' lädt den Rest (fertige Kacheln bleiben).",
@@ -353,9 +356,6 @@ class DownloadMixin:
                             return "pausiert", _z("Das Gaia-Archiv ist gerade gestört (3 Fehler in Folge).", "The Gaia archive is currently failing (3 errors in a row).")
                         return "fehler", _z(f"3 Fehler in Folge, angehalten. Letzter: {fehler}", f"3 errors in a row, stopped. Last: {fehler}")
                     continue
-                katalog.speichere_kachel(schicht["name"], kachel,
-                                         bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"]), self.nullpunkt(release),
-                                                            self.nullpunkt_je_stern(release), self.fehler_faktor(release)))
                 d.dauern.append(time.time() - d.kachel_seit)
                 geschafft += 1
                 self._neu_seit_auswertung += 1

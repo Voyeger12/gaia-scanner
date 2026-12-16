@@ -6,7 +6,7 @@ import { DETEKTOR_FARBEN } from "./farben";
 const FELD = { anzahl: 6, flags: Uint8Array.of(0, 1, 2, 1 | 4, 0, 8 | 16), planeten: Uint8Array.of(0, 0, 0, 2, 3, 0) };
 const ALLES = new Set(["infrarot_ueberschuss", "unsichtbare_begleiter", "schnelllaeufer", "hr_sonderlinge", "planeten"]);
 const anzeige = (a: Partial<Anzeige> = {}): Anzeige => ({ ebenen: ALLES, nurMarkierte: false, unzuverlaessigAus: false, hervorgehoben: null, ...a });
-const rund = (f: Float32Array) => [...f].map((v) => Math.round(v * 10) / 10);
+const rund = (f: Float32Array) => [...f].map((v) => Math.round(v * 1000) / 1000);
 
 describe("Ringe und Sichtbarkeit", () => {
   it("jeder Detektor hat seinen Ring, mehrere zusammen den Mehrfach-Ring, Planeten nur ohne Detektor", () => {

@@ -20,6 +20,7 @@ import time
 import numpy as np
 import pandas as pd
 
+from . import vertraege
 from .physik import (absolute_helligkeit, entfernung_posterior, galaktisch_kartesisch, galaktozentrischer_radius, nullpunkt_je_stern,
                      raumgeschwindigkeit_galaktisch, tangentialgeschwindigkeit)
 
@@ -187,11 +188,11 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt
     return df[list(KATALOG_SPALTEN)].astype(KATALOG_SPALTEN)
 
 
-
 def sql_pfad(pfad) -> str:
     """Dateipfad als SQL-Text für DuckDB ('…'), mit verdoppeltem Hochkomma – ein Ordnername wie O'Brien
     würde die Abfrage sonst zerbrechen. Platzhalter (*) bleiben erhalten."""
     return "'" + Path(pfad).as_posix().replace("'", "''") + "'"
+
 
 def release_ordner(grundname: str | Path, quelle: str = "dr4") -> Path:
     """Datenordner einer Quelle: daten/katalog -> daten/katalog_dr4 bzw. _demo; DR3-Kacheln liegen im Grundordner selbst."""
@@ -249,6 +250,8 @@ class Katalog:
         tmp.replace(ziel)
 
     def speichere_kachel(self, schicht: str, kachel: int, df: pd.DataFrame) -> None:
+        """Wirft VertragsFehler, wenn die Tabelle keine gültige Kachel ist – dann bleibt die Datei, wie sie war."""
+        vertraege.KACHEL.pruefe(df)
         self._schreibe_sicher(df, self.kachel_datei(schicht, kachel))
 
     def kacheln_ohne_spalte(self, schicht: str, spalte: str) -> list[int]:
@@ -636,6 +639,7 @@ class Katalog:
             return None
 
     def speichere_flags(self, flags: pd.DataFrame, meta: dict) -> None:
+        vertraege.FLAGS.pruefe(flags)
         self.ordner.mkdir(parents=True, exist_ok=True)
         self._schreibe_sicher(flags, self.ordner / "flags.parquet")
         self._schreibe_json_sicher(meta, self.ordner / "flags.json")

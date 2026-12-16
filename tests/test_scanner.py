@@ -12,7 +12,7 @@ import pytest
 PROJEKT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJEKT))
 
-from scanner import archiv, detektoren, physik, sektoren  # noqa: E402
+from scanner import diagramm, archiv, detektoren, physik, sektoren  # noqa: E402
 from scanner.demo_daten import (ANZAHL_IR_ANOMALIEN, ANZAHL_SCHNELLE,  # noqa: E402
                                 ANZAHL_VERDUNKELTE, erzeuge_demo_daten)
 from scanner.konfiguration import KonfigurationsFehler, lade_konfiguration  # noqa: E402
@@ -920,7 +920,7 @@ def test_nachbarn_im_diagramm():
     rng = np.random.default_rng(1)
     farbe = np.concatenate([rng.normal(1.0, 0.02, 500), [3.0, np.nan]])      # dichte Gruppe + Einzelgänger + ohne Wert
     hell = np.concatenate([rng.normal(6.0, 0.05, 500), [2.0, 5.0]])
-    n = physik.nachbarn_im_diagramm(farbe, hell, 0.08, 0.3)
+    n = diagramm.nachbarn_im_diagramm(farbe, hell, 0.08, 0.3)
     assert (n[:500] > 100).all() and n[500] == 0 and n[501] == -1
 
 

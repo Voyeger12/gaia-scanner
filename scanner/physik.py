@@ -507,12 +507,6 @@ def fisher_kombiniert(p_werte) -> float:
     return float(chi2.sf(-2.0 * np.sum(np.log(p)), 2 * len(p)))
 
 
-def poisson_unter(lam, k: int) -> np.ndarray:
-    """P(N < k) für eine Poisson-Verteilung mit Erwartung lam (k klein)."""
-    from scipy.stats import poisson
-    return poisson.cdf(int(k) - 1, np.maximum(np.asarray(lam, float), 0.0))
-
-
 def hoehe_ueber_hauptreihe(farbe, hell, ausschliessen=None, fenster: int = 801, min_sterne: int = 50) -> np.ndarray:
     """Abstand zum Kamm der Hauptreihe in mag (negativ = HELLER als normal, also darüber).
 
@@ -1214,67 +1208,6 @@ def gebunden_pruefung(ref: dict, nachbarn: dict, masse_ref: float, masse_nachbar
     return {"s_pc": s, "dv_quer_kms": dv, "v_flucht_kms": v_flucht, "parallaxe_gleich": plx_gleich,
             "gezeitenradius_pc": gezeiten,
             "gebunden": plx_gleich & (dv < v_flucht) & (s < gezeiten)}
-
-
-# ---------------------------------------------------------------- Seltenheit im Farben-Helligkeits-Diagramm
-def nachbarn_im_diagramm(farbe, hell, farb_radius: float, hell_radius: float) -> np.ndarray:
-    """Wie viele ANDERE Sterne liegen im Diagramm in einer Ellipse um jeden Stern?
-
-    Ellipse: (ΔFarbe/farb_radius)² + (ΔHelligkeit/hell_radius)² ≤ 1. Gezählt mit einem k-d-Baum
-    (scipy.spatial.cKDTree) – auch bei Millionen Sternen in Sekunden. Ohne Werte: −1.
-    """
-    from scipy.spatial import cKDTree
-    f, h = np.asarray(farbe, float), np.asarray(hell, float)
-    ok = np.isfinite(f) & np.isfinite(h)
-    ergebnis = np.full(len(f), -1, dtype=np.int64)
-    if ok.sum() == 0:
-        return ergebnis
-    punkte = np.column_stack([f[ok] / farb_radius, h[ok] / hell_radius])
-    baum = cKDTree(punkte)
-    ergebnis[ok] = baum.query_ball_point(punkte, r=1.0, return_length=True) - 1     # sich selbst nicht zählen
-    return ergebnis
-
-
-def erwartete_nachbarn(farbe, hell, farb_radius: float, hell_radius: float, weite: float = 3.0, max_zahl: int = 3000) -> np.ndarray:
-    """Wie viele Nachbarn (nachbarn_im_diagramm) wären für jeden Stern zu erwarten, wenn die Sterne glatt verteilt sind?
-
-    Gezählt wird in einer 'weite'-mal so großen Ellipse. Am Rand des besetzten Gebiets fällt die Dichte aber steil ab, und die
-    große Ellipse reicht weit ins dichte Gebiet. Darum wird das Gefälle mitbestimmt (lokale Likelihood, Loader 1996, Ann. Stat.
-    24, 1602): Dichte ∝ exp(g·x). Dann liegt der Schwerpunkt der Nachbarn um R · I₂(gR)/I₁(gR) neben dem Stern, und ihre Zahl
-    ist das F(gR)-fache einer gleichmäßigen Verteilung, F(u) = 2 I₁(u)/u (I: modifizierte Besselfunktionen).
-    Geprüft an 12 künstlichen Stichproben mit bekannter Verteilung (16.12.2026): Im Mittel stehen 15,5 Sterne zufällig allein. Ohne
-    Gefälle kamen 6,6 heraus, mit Gefälle 19,3 – etwas zu viele, also auf der vorsichtigen Seite.
-    Sterne mit mehr als max_zahl Nachbarn im großen Gebiet stehen sicher nicht allein; dort bleibt es bei der einfachen Zählung.
-    Ohne Werte: NaN."""
-    from scipy.spatial import cKDTree
-    from scipy.special import ive
-    f, h = np.asarray(farbe, float), np.asarray(hell, float)
-    ok = np.isfinite(f) & np.isfinite(h)
-    ergebnis = np.full(len(f), np.nan)
-    if not ok.any():
-        return ergebnis
-    punkte = np.column_stack([f[ok] / farb_radius, h[ok] / hell_radius])
-    baum = cKDTree(punkte)
-    zahl = baum.query_ball_point(punkte, r=weite, return_length=True) - 1
-    lam = zahl / weite ** 2
-    steil = np.linspace(0.0, 60.0, 6001)                                        # gR
-    versatz = np.r_[0.0, ive(2, steil[1:]) / ive(1, steil[1:])]
-
-    def ln_f(u):
-        return np.log(2.0 * ive(1, np.maximum(u, 1e-6)) / np.maximum(u, 1e-6)) + u
-    wenige = np.flatnonzero(zahl <= max_zahl)
-    schwerpunkt = np.zeros(len(wenige))
-    for start in range(0, len(wenige), 5000):                                   # in Portionen, sonst reicht der Speicher nicht
-        teil = wenige[start:start + 5000]
-        for n, (i, nachbarn) in enumerate(zip(teil, baum.query_ball_point(punkte[teil], r=weite))):
-            if len(nachbarn) > 1:                                               # der Stern selbst ist dabei, Abstand 0
-                schwerpunkt[start + n] = np.linalg.norm((punkte[nachbarn] - punkte[i]).sum(axis=0)) / (len(nachbarn) - 1) / weite
-    # Auch ohne Gefälle liegt der Schwerpunkt weniger Sterne nicht genau in der Mitte: E[m²] = 1/(2n) abziehen
-    m = np.sqrt(np.maximum(schwerpunkt ** 2 - 0.5 / np.maximum(zahl[wenige], 1), 0.0))
-    g_r = np.interp(m, versatz, steil)
-    lam[wenige] = lam[wenige] * np.exp(ln_f(g_r / weite) - ln_f(g_r))
-    ergebnis[ok] = lam
-    return ergebnis
 
 
 def robuste_schwelle_je_klasse(klasse_wert, wert, bin_breite: float, n_sigma: float, untergrenze: float,

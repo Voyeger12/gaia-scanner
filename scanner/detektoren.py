@@ -17,9 +17,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .diagramm import nachbarn_im_diagramm, p_zufaellig_allein
 from .physik import (absolute_helligkeit, bewegung_aus_ziehungen, distanz_pc, empirische_fdr, entfernung_posterior,
-                     erwartete_nachbarn, farbguete_c_stern, galaktisch_kartesisch, geschwindigkeit_lsr, gespiegelte_fehlalarme, hoehe_ueber_hauptreihe, nachbarn_im_diagramm, normal_verteilung,
-                     p_scheibenstern, poisson_unter, populations_wahrscheinlichkeit_quer, raumgeschwindigkeit_galaktisch,
+                     farbguete_c_stern, galaktisch_kartesisch, geschwindigkeit_lsr, gespiegelte_fehlalarme, hoehe_ueber_hauptreihe, normal_verteilung,
+                     p_scheibenstern, populations_wahrscheinlichkeit_quer, raumgeschwindigkeit_galaktisch,
                      robuste_schwelle_je_klasse, staub_entlang, tangentialgeschwindigkeit, tempo_gegen_lsr,
                      wahrscheinlichkeit_ueber_schwelle, wirksame_parallaxe, z_werte_gleitend, z_werte_in_farbklassen, ziehe_entfernungen,
                      ziehe_messwerte)
@@ -66,13 +67,10 @@ def staub_aus_karte(df: pd.DataFrame, konfig_hr: dict) -> tuple[pd.Series, pd.Se
         return None
     e = staub_entlang(karte, df["l"], df["b"], df["distanz_pc"])
     if konfig_hr.get("karte_umrechnung", "kurve") == "kurve":
-        # Farbabhängig aus der Extinktionskurve der Karte (Zhang, Green & Rix 2023, extinktion.py): erst mit
-        # einem mittleren Wert entröten, dann mit der so geschätzten staubfreien Farbe nachschlagen
-        from .extinktion import koeffizienten
-        farbe = pd.to_numeric(df["bp_rp"], errors="coerce").to_numpy(float)
-        _, e_je_e = koeffizienten(farbe - 1.2 * np.nan_to_num(e))
-        a_je_e, e_je_e = koeffizienten(farbe - e_je_e * np.nan_to_num(e))
-        return pd.Series(e * a_je_e, index=df.index), pd.Series(e * e_je_e, index=df.index)
+        # Abhängig von Farbe und Staubmenge, aus der Extinktionskurve der Karte und echten Sternspektren (extinktion.py)
+        from .extinktion import entroete
+        a_g, e_farbe = entroete(pd.to_numeric(df["bp_rp"], errors="coerce").to_numpy(float), e)
+        return pd.Series(a_g, index=df.index), pd.Series(e_farbe, index=df.index)
     return (pd.Series(e * float(konfig_hr.get("karte_a_g_je_e", 2.740)), index=df.index),
             pd.Series(e * float(konfig_hr.get("karte_e_bp_rp_je_e", 1.339)), index=df.index))
 
@@ -803,7 +801,7 @@ def verdunkelung(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
         sigma_staub = np.zeros(n)
         if np.nan_to_num(sigma_e).any():
             from .extinktion import koeffizienten
-            a_je_e, e_je_e = koeffizienten(farbe)
+            a_je_e, e_je_e = koeffizienten(farbe, pd.to_numeric(df["staub_e"], errors="coerce").to_numpy(float) if "staub_e" in df.columns else 0.0)
             sigma_staub = np.abs(a_je_e - np.nan_to_num(steigung) * e_je_e) * np.nan_to_num(sigma_e)
         sigma = np.sqrt(sigma_m ** 2 + (np.nan_to_num(steigung) * sigma_c) ** 2 + sigma_staub ** 2)
         unter = hell - grenze
@@ -860,22 +858,21 @@ def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
         if nur_dunkel.any():                     # Sicherheit wie beim Infrarot: Φ(z − Schwelle)
             kandidaten.loc[nur_dunkel, "p_hr"] = wahrscheinlichkeit_ueber_schwelle(
                 kandidaten.loc[nur_dunkel, "verdunkelt_sigma"], schwelle_v)
-        # Erwartete Fehlalarme bei GLATTER Dichte: Erwartung je Stern aus seiner weiteren Umgebung samt Dichtegefälle
-        # (physik.erwartete_nachbarn), dann Poisson: Wie wahrscheinlich hat er trotzdem < grenze Nachbarn?
-        lam = erwartete_nachbarn(farbe, hell, fr, hr)
-        # p-Wert je Treffer: selten -> Poisson mit derselben Erwartung; verdunkelt -> Normalverteilung Φ(−z);
+        # Wie wahrscheinlich hat jeder Stern bei glatter Verteilung zufällig weniger als 'grenze' Nachbarn? (exakt, siehe diagramm.py)
+        p_allein = p_zufaellig_allein(farbe, hell, fr, hr, int(np.ceil(grenze)))
+        # p-Wert je Treffer: selten -> diese Wahrscheinlichkeit; verdunkelt -> Normalverteilung Φ(−z);
         # beide Kriterien -> das kleinere mal 2 (Bonferroni, weil zwei Kriterien geprüft wurden)
-        lam_s = pd.Series(lam, index=ergebnis.index)
+        p_allein_s = pd.Series(p_allein, index=ergebnis.index)
         p_selten = np.where(kandidaten["hr_grund"] != "verdunkelt",
-                            poisson_unter(lam_s.loc[kandidaten.index].to_numpy(), int(np.ceil(grenze))), np.nan)
+                            p_allein_s.loc[kandidaten.index].to_numpy(), np.nan)
         p_dunkel = np.where(kandidaten["hr_grund"] != "selten",
                             normal_verteilung(-kandidaten["verdunkelt_sigma"].to_numpy(float)), np.nan)
         kandidaten["p_wert_hr"] = np.minimum(2.0 * np.fmin(p_selten, p_dunkel), 1.0)
         spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "hr_z", "nachbarn_im_diagramm", "richtung", "p_hr",
                    "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall", "p_wert_hr", "ruwe", "l", "b"]
         tabelle = kandidaten[spalten].sort_values("nachbarn_im_diagramm")
-        tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(poisson_unter(lam, int(np.ceil(grenze)))), 1)),
-                                       "bewertet": int((nachbarn >= 0).sum()), "methode": "poisson",
+        tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(p_allein), 1)),
+                                       "bewertet": int((nachbarn >= 0).sum()), "methode": "bedingt_exakt",
                                        "farbe_verfaelscht": int(verfaelscht.sum()), "nicht_sauber": nicht_sauber,
                                        "sauber_uebersprungen": uebersprungen,
                                        # Verdunkelt: bei reinem Gauß-Rauschen erwartet (Systematik nicht enthalten)

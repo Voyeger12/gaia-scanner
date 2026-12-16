@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.special import iv
 
 PROJEKT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJEKT))
@@ -30,7 +29,6 @@ def test_gespiegelte_fehlalarme_schaetzen_den_zufall():
 
 def test_wahrscheinlichkeiten():
     assert physik.wahrscheinlichkeit_ueber_schwelle([5.0, 6.0, 4.0], 5.0) == pytest.approx([0.5, 0.8413, 0.1587], abs=1e-4)
-    assert physik.poisson_unter([0.0, 2.0], 2) == pytest.approx([1.0, np.exp(-2) * 3])     # P(N<2) = e^-λ (1 + λ)
 
 
 def test_wise_verschmelzung_und_gaia_doppelbild():
@@ -209,41 +207,3 @@ def test_gesamt_bewertung_ueber_alle_detektoren():
     assert zeile.loc[1, "q_gesamt"] == pytest.approx(1e-6 * 2000)             # bester p, Rang 1
     assert np.isnan(zeile.loc[1, "p_kombiniert"]) and zeile.loc[2, "p_kombiniert"] < 0.01
     assert info["infrarot_ueberschuss"] == {"treffer": 2, "q_unter_5_prozent": 1}
-
-
-def test_erwartete_nachbarn_bei_dichtegefaelle():
-    """Bekannte Dichte exp(g·x): Am dünnen Ende überschätzt die einfache Zählung die Nachbarn um ein Mehrfaches."""
-    rng = np.random.default_rng(8)
-    g, n = 1.5, 60_000
-    x = rng.exponential(1 / g, n) * -1.0                           # Dichte ∝ exp(g·x) für x < 0
-    y = rng.uniform(0, 40, n)
-    wahr = n * g * np.exp(g * x) / 40 * np.pi * 2 * iv(1, g) / g      # erwartete Zahl im Umkreis 1
-    innen = (x < -3.2) & (x > -5.5) & (y > 3) & (y < 37)             # weit genug vom Rand, dünn besetzt
-    neu = physik.erwartete_nachbarn(x, y, 1.0, 1.0, max_zahl=10 ** 6)
-    alt = (physik.nachbarn_im_diagramm(x, y, 3.0, 3.0)) / 9.0
-    assert innen.sum() > 100
-    assert np.mean(neu[innen] / wahr[innen]) == pytest.approx(1.0, abs=0.12)
-    assert np.mean(alt[innen] / wahr[innen]) > 2.5
-    # gleichmäßig verteilt: dasselbe wie die einfache Zählung; ohne Werte NaN
-    u, v = rng.uniform(0, 50, 40_000), rng.uniform(0, 50, 40_000)
-    mitte = (np.abs(u - 25) < 20) & (np.abs(v - 25) < 20)
-    assert np.mean(physik.erwartete_nachbarn(u, v, 1.0, 1.0)[mitte]) == pytest.approx(16 * np.pi, rel=0.03)
-    assert np.isnan(physik.erwartete_nachbarn([1.0, np.nan], [1.0, 2.0], 1.0, 1.0)[1])
-
-
-def test_zufallsvorhersage_der_hr_sonderlinge_gegen_die_wahrheit():
-    """Künstliche Sterne kennen ihre wahre Verteilung: 20 weitere Stichproben sagen, wie viele Sterne wirklich zufällig allein
-    stehen. Die Vorhersage des Detektors muss dazu passen und darf nicht zu niedrig sein (vorher weniger als die Hälfte)."""
-    from scipy.spatial import cKDTree
-
-    def lage(seed):
-        x = detektoren.bereite_vor(erzeuge_demo_daten(60, seed=seed), {**KONFIG["hr_diagramm"], "staub_korrektur": False})
-        ok, _ = detektoren.hr_sauber(x, KONFIG["hr_diagramm"])
-        return x.loc[ok, ["bp_rp", "abs_g"]].to_numpy(float) / [0.08, 0.30]
-    vorrat = cKDTree(np.vstack([lage(s) for s in range(100, 120)]))
-    wahr, gesagt = [], []
-    for seed in (1, 2, 3, 4):
-        p = lage(seed)
-        wahr.append(physik.poisson_unter(vorrat.query_ball_point(p, 1.0, return_length=True) / 20, 2).sum())
-        gesagt.append(physik.poisson_unter(physik.erwartete_nachbarn(p[:, 0], p[:, 1], 1.0, 1.0), 2).sum())
-    assert 0.9 < np.mean(gesagt) / np.mean(wahr) < 1.5

@@ -31,7 +31,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .physik import KMS_PRO_AE_PRO_JAHR, MAD_ZU_SIGMA, _himmelsebene, _querkomponente, raumgeschwindigkeit_galaktisch
+from .physik import KMS_PRO_AE_PRO_JAHR, MAD_ZU_SIGMA, himmelsebene, querkomponente, raumgeschwindigkeit_galaktisch
 
 
 # ---------------------------------------------------------------- Bausteine
@@ -42,7 +42,7 @@ def _richtungen(pos: np.ndarray) -> np.ndarray:
 def quer_geschwindigkeit(pos: np.ndarray, vel: np.ndarray) -> np.ndarray:
     """Geschwindigkeit ohne den Anteil entlang der Sichtlinie (km/s), je Stern ein 3D-Vektor."""
     pos = np.atleast_2d(np.asarray(pos, float))
-    return _querkomponente(np.nan_to_num(np.atleast_2d(np.asarray(vel, float))), _richtungen(pos))
+    return querkomponente(np.nan_to_num(np.atleast_2d(np.asarray(vel, float))), _richtungen(pos))
 
 
 def merkmale(pos: np.ndarray, quer: np.ndarray, skala_ort_pc: float, skala_tempo_kms: float) -> np.ndarray:
@@ -189,7 +189,7 @@ def beschreibe(pos, vel, mit_rv, mitglieder: np.ndarray, abw: np.ndarray, radius
         "entfernung_pc": float(np.linalg.norm(mitte)),
         "r50_pc": float(np.median(np.linalg.norm(p - mitte, axis=1))),          # halbe Sterne liegen innerhalb
         # Querbewegung an der Gruppenmitte (für den Vergleich mit Katalogen, die nur Eigenbewegungen haben)
-        "v_quer": [float(x) for x in _querkomponente(bewegung["v"][None, :], mitte / max(np.linalg.norm(mitte), 1e-12))[0]],
+        "v_quer": [float(x) for x in querkomponente(bewegung["v"][None, :], mitte / max(np.linalg.norm(mitte), 1e-12))[0]],
         "v_raum": [float(x) for x in bewegung["v"]] if bewegung["bestimmt"] else None,
         "streuung_kms": float(np.median(abw[mitglieder])),
         "mit_rv": int(np.asarray(mit_rv, bool)[mitglieder].sum()),
@@ -212,7 +212,7 @@ def mitglied_wahrscheinlichkeit(pos, vel, mitglieder: np.ndarray, v_gruppe, radi
     im_umkreis = np.linalg.norm(pos - mitte, axis=1) <= float(radius_pc)
     p = np.zeros(len(pos))
     r = _richtungen(pos)
-    e1, e2 = _himmelsebene(r)
+    e1, e2 = himmelsebene(r)
     dv = np.nan_to_num(vel) - np.asarray(v_gruppe, float)[None, :]
     d = np.column_stack([np.sum(dv * e1, axis=1), np.sum(dv * e2, axis=1)])        # (n, 2) quer zur Sichtlinie
     feld = im_umkreis & ~m
@@ -419,7 +419,7 @@ def vergleiche_mit_bekannten(gruppen: list[dict], bekannte: pd.DataFrame, faktor
         grenze = faktor * np.maximum(r50, g["r50_pc"]) + 2.0
         # Querbewegung des Katalog-Haufens auf die Himmelsebene der GRUPPE legen (Perspektive)
         richtung = mitte / max(np.linalg.norm(mitte), 1e-12)
-        dv = np.linalg.norm(_querkomponente(v_bekannt, richtung) - _querkomponente(np.asarray(g["v_quer"], float)[None, :], richtung), axis=1)
+        dv = np.linalg.norm(querkomponente(v_bekannt, richtung) - querkomponente(np.asarray(g["v_quer"], float)[None, :], richtung), axis=1)
         passt = (abstand <= grenze) & (np.isnan(dv) | (dv <= max_dv_kms))
         if passt.any():
             j = int(np.flatnonzero(passt)[np.argmin(abstand[passt])])

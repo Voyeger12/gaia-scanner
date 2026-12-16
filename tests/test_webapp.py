@@ -72,14 +72,14 @@ def test_anmeldefenster_api(tmp_path, monkeypatch):
     datei = tmp_path / "zugang.txt"
     try:
         falsch = ErsatzGaia(login_klappt=False)
-        monkeypatch.setattr(archiv, "_gaia_klasse", lambda: falsch)
+        monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: falsch)
         antwort = client.post("/api/anmeldung", json={"benutzer": "testnutzer", "passwort": "falsch"})
         assert antwort.status_code == 401 and "falsch" not in antwort.text
         assert not datei.exists()
 
         richtig = ErsatzGaia(login_klappt=True)
         richtig.logout = lambda: None
-        monkeypatch.setattr(archiv, "_gaia_klasse", lambda: richtig)
+        monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: richtig)
         antwort = client.post("/api/anmeldung", json={"benutzer": " testnutzer ", "passwort": "geheim"})
         assert antwort.status_code == 200
         status = antwort.json()

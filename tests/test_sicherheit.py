@@ -67,11 +67,11 @@ def test_lokale_fehlalarmrate_ist_im_mittel_richtig():
 
 def test_lokale_fehlalarmrate_stufen():
     # Reihenfolge verletzt (0,2 dann 0,4): gemittelt statt auf 0,2 gedrückt; leere Stufen am Ende: klein, aber nicht 0
-    r = physik._fallende_anteile(np.array([80, 20, 40, 0, 0]), np.array([100, 100, 100, 60, 40]))
+    r = physik.statistik._fallende_anteile(np.array([80, 20, 40, 0, 0]), np.array([100, 100, 100, 60, 40]))
     assert r == pytest.approx([0.8, 0.3, 0.3, 0.005, 0.005])
-    assert physik._fallende_anteile(np.array([5]), np.array([2])) == pytest.approx([1.0])      # mehr Rauschen als Treffer
+    assert physik.statistik._fallende_anteile(np.array([5]), np.array([2])) == pytest.approx([1.0])      # mehr Rauschen als Treffer
     # Stufe ohne Treffer: ihre gespiegelten Sterne gehen nicht verloren
-    assert physik._fallende_anteile(np.array([4, 1, 0]), np.array([10, 0, 10]))[0] == pytest.approx(0.5)
+    assert physik.statistik._fallende_anteile(np.array([4, 1, 0]), np.array([10, 0, 10]))[0] == pytest.approx(0.5)
 
 
 def daten(n=4000, seed=2):

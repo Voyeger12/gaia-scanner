@@ -175,11 +175,11 @@ def _lade_sterne_schrittweise(nummern: list[int], konfig_abfrage: dict) -> pd.Da
     tx = hole(["tx.source_id", "tx.clean_tmass_psc_xsc_oid"], konfig_abfrage["tmass_crossmatch"], "source_id", nummern, "tx")
     tj = hole(["tj.clean_tmass_psc_xsc_oid", "tj.original_psc_source_id"], konfig_abfrage["tmass_join"],
               "clean_tmass_psc_xsc_oid", tx["clean_tmass_psc_xsc_oid"], "tj")
-    tj["original_psc_source_id"] = archiv._bytes_zu_text(tj["original_psc_source_id"])
+    tj["original_psc_source_id"] = archiv.bytes_zu_text(tj["original_psc_source_id"])
     t = hole(["t.designation", "t.j_m", "t.h_m", "t.ks_m", "t.ph_qual AS tmass_ph_qual", *archiv.TMASS_FEHLER_SPALTEN],
              konfig_abfrage["tmass_katalog"], "designation", list(tj["original_psc_source_id"]), "t")
     q = hole(["q.source_id", "q.fidelity_v2 AS fidelity"], konfig_abfrage["fidelity_tabelle"], "source_id", nummern, "q")
-    t["designation"] = archiv._bytes_zu_text(t["designation"])              # Text kommt je nach Weg als Bytes
+    t["designation"] = archiv.bytes_zu_text(t["designation"])              # Text kommt je nach Weg als Bytes
     tmass = tx.merge(tj, on="clean_tmass_psc_xsc_oid").merge(t, left_on="original_psc_source_id", right_on="designation")
     for teil in (x.merge(w, on="allwise_oid", how="left"), tmass, q):
         df = df.merge(teil, on="source_id", how="left")

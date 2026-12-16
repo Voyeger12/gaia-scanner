@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .physik import PC_PRO_MYR_PRO_KMS, _galpy_c_vorbereiten
+from .physik import PC_PRO_MYR_PRO_KMS, galpy_c_vorbereiten
 
 DATEI = Path(__file__).resolve().parents[1] / "webapp" / "frontend" / "src" / "tabellen" / "kraftfeld.bin"
 POTENTIAL = "McMillan17"
@@ -39,7 +39,7 @@ def achse(n: int, skala: float, maximum: float) -> np.ndarray:
 
 def _zeile(z_pc: float) -> np.ndarray:
     """(a_R, a_z) in pc/Myr² für alle R bei einer Höhe z."""
-    _galpy_c_vorbereiten()
+    galpy_c_vorbereiten()
     from galpy.potential import evaluateRforces, evaluatezforces, mwpotentials
     from galpy.util.conversion import get_physical
     pot = getattr(mwpotentials, POTENTIAL)
@@ -54,7 +54,7 @@ def _zeile(z_pc: float) -> np.ndarray:
 
 def berechne(arbeiter: int | None = None) -> tuple[dict, np.ndarray]:
     """(Kopf, Feld der Form (NZ, NR, 2)) – auf mehreren Prozessorkernen."""
-    _galpy_c_vorbereiten()
+    galpy_c_vorbereiten()
     from galpy.potential import mwpotentials
     from galpy.util.conversion import get_physical
     einheit = get_physical(getattr(mwpotentials, POTENTIAL))

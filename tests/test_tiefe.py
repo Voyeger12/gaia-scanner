@@ -122,8 +122,8 @@ def test_fits_kopf_lesen():
     zeilen = ["SIMPLE  =                    T", "NAXIS1  =               786432", "NSIDE   =                  256 / Aufloesung",   # FITS-Köpfe sind reines ASCII
               "EXTNAME = 'MEAN    '           / Name", "END"]
     kopf = "".join(z.ljust(80) for z in zeilen).encode().ljust(2880, b" ")
-    assert archiv._fits_wert(kopf, "NAXIS1") == "786432" and archiv._fits_wert(kopf, "NSIDE") == "256"
-    assert archiv._fits_wert(kopf, "EXTNAME") == "MEAN" and archiv._fits_kopf_ende(kopf, 0) == 2880
+    assert archiv.staubkarte._fits_wert(kopf, "NAXIS1") == "786432" and archiv.staubkarte._fits_wert(kopf, "NSIDE") == "256"
+    assert archiv.staubkarte._fits_wert(kopf, "EXTNAME") == "MEAN" and archiv.staubkarte._fits_kopf_ende(kopf, 0) == 2880
 
 
 # ---------------------------------------------------------------- B3 Goldstandard

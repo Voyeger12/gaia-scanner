@@ -292,8 +292,8 @@ class Katalog:
                 continue
             text = KATALOG_SPALTEN.get(spalte) == "string"                   # z. B. 2MASS-Güte "AAA"
             if text:
-                from .archiv import _bytes_zu_text
-                inhalt = _bytes_zu_text(werte[spalte]).to_numpy(dtype=object)
+                from .archiv import bytes_zu_text
+                inhalt = bytes_zu_text(werte[spalte]).to_numpy(dtype=object)
             else:
                 inhalt = pd.to_numeric(werte[spalte], errors="coerce").to_numpy(dtype=float)
             neu = pd.Series(inhalt, index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))

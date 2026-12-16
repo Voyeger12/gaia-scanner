@@ -297,9 +297,9 @@ def test_kompletter_demo_lauf(tmp_path):
 def test_cache_wird_gelesen_ohne_internet(tmp_path, konfig, monkeypatch):
     df = erzeuge_demo_daten(20, seed=5)
     df.loc[:10, "ph_qual"] = None                      # fehlende WISE-Daten simulieren
-    monkeypatch.setattr(archiv, "_frage_archiv_ab", lambda k: archiv.normalisiere(df))
+    monkeypatch.setattr(archiv.gaia_laden, "_frage_archiv_ab", lambda k: archiv.normalisiere(df))
     archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)                 # schreibt den Cache
-    monkeypatch.setattr(archiv, "_frage_archiv_ab", lambda k: pytest.fail("Internet!"))
+    monkeypatch.setattr(archiv.gaia_laden, "_frage_archiv_ab", lambda k: pytest.fail("Internet!"))
     geladen, meta = archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)
     assert meta["aus_cache"] and len(geladen) == len(df)
     assert geladen["source_id"].dtype == "int64"       # IDs dürfen nicht zu Kommazahlen werden
@@ -342,7 +342,7 @@ def test_cache_je_abfrage(tmp_path, konfig, monkeypatch):
         aufrufe.append(k["max_distanz_pc"])
         return archiv.normalisiere(erzeuge_demo_daten(12, seed=1))
 
-    monkeypatch.setattr(archiv, "_frage_archiv_ab", falsches_archiv)
+    monkeypatch.setattr(archiv.gaia_laden, "_frage_archiv_ab", falsches_archiv)
     k = dict(konfig["abfrage"])
     df1, meta1 = archiv.lade_daten_gecacht(k, tmp_path)
     df2, meta2 = archiv.lade_daten_gecacht(k, tmp_path)          # gleiche Abfrage -> Cache
@@ -379,7 +379,7 @@ def test_dr3_nummern_mit_luecken_ueberleben_den_cache(tmp_path, konfig, monkeypa
     roh = erzeuge_demo_daten(12, seed=1)
     roh["dr3_source_id"] = pd.array([grosse_id] + [pd.NA] * (len(roh) - 1), dtype="Int64")
     roh["dr3_abstand"] = 0.1
-    monkeypatch.setattr(archiv, "_frage_archiv_ab", lambda k: archiv.normalisiere(roh))
+    monkeypatch.setattr(archiv.gaia_laden, "_frage_archiv_ab", lambda k: archiv.normalisiere(roh))
     archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)        # schreibt CSV
     aus_cache, _ = archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)
     assert aus_cache["dr3_source_id"].dropna().tolist() == [grosse_id]  # exakt gleich
@@ -436,7 +436,7 @@ class ErsatzGaia:
 def ersatz_archiv(monkeypatch):
     def einrichten(login_klappt=True):
         g = ErsatzGaia(login_klappt)
-        monkeypatch.setattr(archiv, "_gaia_klasse", lambda: g)
+        monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: g)
         return g
     yield einrichten
     archiv.setze_zugangsdaten(None)          # nachfolgende Tests wieder anonym
@@ -549,7 +549,7 @@ def test_laufender_auftrag_wird_sofort_abgebrochen(monkeypatch):
             assert kw.get("background") is True      # im Hintergrund starten, nicht blockieren
             return LangerAuftrag()
 
-    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: Archiv())
+    monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: Archiv())
     archiv.setze_zugangsdaten(None)
     abfragen = {"n": 0}
 
@@ -637,7 +637,7 @@ def test_abgelaufene_sitzung_wird_genau_einmal_erneuert(monkeypatch):
         def logout(self):
             ErsatzGaia.abmeldungen += 1
 
-    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: ErsatzGaia())
+    monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: ErsatzGaia())
     abgelaufen = RuntimeError("Error 401: HTTP Status 401 – Unauthorized. Message: Credentials expiration")
     versuche = []
 
@@ -716,10 +716,10 @@ def test_population_nach_bensby():
 def _paar(ra2, dec2, v_bahn_kms=(0.0, 0.0), plx2=20.0, rv_ref=25.0):
     """Bezugsstern bei 50 pc; Nachbar mit derselben 3D-Bewegung (+ kleiner Bahnbewegung quer)."""
     d = 50.0
-    r1, o1, n1 = physik._icrs_achsen(60.0, 20.0)
+    r1, o1, n1 = physik.position._icrs_achsen(60.0, 20.0)
     k = physik.KMS_PRO_AE_PRO_JAHR * d / 1000.0
     v = rv_ref * r1 + k * 120.0 * o1 + k * (-40.0) * n1
-    _, o2, n2 = physik._icrs_achsen(ra2, dec2)
+    _, o2, n2 = physik.position._icrs_achsen(ra2, dec2)
     pmra2 = (o2 @ v + v_bahn_kms[0]) / k
     pmdec2 = (n2 @ v + v_bahn_kms[1]) / k
     ref = {"ra": 60.0, "dec": 20.0, "pmra": 120.0, "pmdec": -40.0, "parallax": 20.0, "parallax_error": 0.02,
@@ -747,10 +747,10 @@ def test_perspektive_wird_herausgerechnet():
     assert b["dv_quer_kms"][0] == pytest.approx(0.0, abs=1e-9)
     # Gegenprobe: Einfach die Eigenbewegungen abziehen (ohne Perspektive) ergäbe einen falschen Unterschied,
     # viel größer als die Fluchtgeschwindigkeit dort – das Paar würde fälschlich als "nicht gebunden" gelten
-    r1, o1, n1 = physik._icrs_achsen(60.0, 20.0)
+    r1, o1, n1 = physik.position._icrs_achsen(60.0, 20.0)
     k = physik.KMS_PRO_AE_PRO_JAHR * 50.0 / 1000.0
     v = 25.0 * r1 + k * 120.0 * o1 - k * 40.0 * n1
-    _, o2, n2 = physik._icrs_achsen(61.0, 20.5)
+    _, o2, n2 = physik.position._icrs_achsen(61.0, 20.5)
     naiv = np.hypot(o2 @ v - k * 120.0, n2 @ v + k * 40.0)
     assert naiv > 4 * b["v_flucht_kms"][0]                  # ~0,6 km/s gegen 0,13 km/s Fluchtgeschwindigkeit
 

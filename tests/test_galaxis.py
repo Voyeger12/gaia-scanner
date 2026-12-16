@@ -884,7 +884,7 @@ class HaengendesArchiv:
 @pytest.mark.parametrize("haengt_bei", ["phase", "ergebnis"])
 def test_anhalten_wirkt_auch_wenn_das_archiv_nicht_antwortet(monkeypatch, haengt_bei):
     ersatz = HaengendesArchiv(haengt_bei)
-    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: ersatz)
+    monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: ersatz)
     start = time.time()
     with pytest.raises(archiv.DownloadAbgebrochen):
         archiv.lade_kachel("SELECT 1", abbrechen=lambda: time.time() - start > 0.3, pruef_intervall_s=0.1)
@@ -894,7 +894,7 @@ def test_anhalten_wirkt_auch_wenn_das_archiv_nicht_antwortet(monkeypatch, haengt
 
 def test_zeitlimit_beendet_endloses_warten(monkeypatch):
     ersatz = HaengendesArchiv("phase")
-    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: ersatz)
+    monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: ersatz)
     start = time.time()
     with pytest.raises(RuntimeError, match="antwortet nicht"):
         archiv.lade_kachel("SELECT 1", pruef_intervall_s=0.1, zeitlimit_s=0.5)
@@ -1252,8 +1252,8 @@ def test_gebundener_partner_auch_jenseits_der_tempo_grenze(tmp_path):
     roh.loc[0, ["ra", "dec", "parallax", "pmra", "pmdec", "radial_velocity", "phot_g_mean_mag", "bp_rp"]] = \
         [100.0, 30.0, 50.0, 200.0, -100.0, 20.0, 5.0, 0.8]
     # Partner 20" daneben (400 AE bei 20 pc), gleiche Entfernung, Bahnbewegung 2 km/s nach Osten
-    _, ost, nord = physik._icrs_achsen(100.0 + 20 / 3600 / np.cos(np.radians(30)), 30.0)
-    r1, o1, n1 = physik._icrs_achsen(100.0, 30.0)
+    _, ost, nord = physik.position._icrs_achsen(100.0 + 20 / 3600 / np.cos(np.radians(30)), 30.0)
+    r1, o1, n1 = physik.position._icrs_achsen(100.0, 30.0)
     kf = physik.KMS_PRO_AE_PRO_JAHR * 20.0 / 1000.0
     v = 20.0 * r1 + kf * 200.0 * o1 - kf * 100.0 * n1
     roh.loc[1, ["ra", "dec", "parallax", "pmra", "pmdec", "radial_velocity", "phot_g_mean_mag", "bp_rp"]] = \

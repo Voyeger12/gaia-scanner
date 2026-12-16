@@ -19,7 +19,7 @@ def tabelle():
 
 @pytest.fixture(scope="module")
 def milchstrasse():
-    physik._galpy_c_vorbereiten()
+    physik.galpy_c_vorbereiten()
     from galpy.potential import mwpotentials
     return mwpotentials.McMillan17
 

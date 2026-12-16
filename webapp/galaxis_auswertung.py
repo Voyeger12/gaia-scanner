@@ -30,7 +30,7 @@ DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w
                   "v_lsr_kms", "v_lsr_3d", "gaia_bahn", "begleiter_art", "begleiter_falsch", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
                   "p_infrarot", "p_fremd", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
                   "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt", *HINTERGRUND_SPALTEN,
-                  "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall",
+                  "hr_grund", "hr_erklaerung", "ks_abweichung_mag", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall",
                   "p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr",
                   "q_gesamt", "p_kombiniert", "anzahl_detektoren"]
 
@@ -103,7 +103,7 @@ class AuswertungMixin:
         if len(gesamt):
             werte = werte.merge(gesamt, on="source_id", how="left")
         ergebnis = flags.merge(werte, on="source_id", how="left")
-        for spalte in ("richtung", "kategorie", "ir_basis", "hr_grund", "begleiter_art"):
+        for spalte in ("richtung", "kategorie", "ir_basis", "hr_grund", "hr_erklaerung", "begleiter_art"):
             if spalte in ergebnis:
                 ergebnis[spalte] = ergebnis[spalte].astype("string")
         for spalte in ("auf_hauptreihe", "v_lsr_3d", "wise_verschmolzen", "photosphaere_bestaetigt", "gaia_bahn"):

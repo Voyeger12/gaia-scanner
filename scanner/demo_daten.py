@@ -116,10 +116,9 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
     w3[i_ir] -= 1.5                 # heller im Infrarot = Abwärme
     w4[i_ir] -= 3.0
     i_dunkel = frei[ANZAHL_IR_ANOMALIEN:ANZAHL_IR_ANOMALIEN + ANZAHL_VERDUNKELTE]
-    g[i_dunkel] += 3.0              # Sternlicht teilweise verdeckt
-    w1[i_dunkel] += 3.0
-    w2[i_dunkel] += 3.0
-    j[i_dunkel] += 3.0; h[i_dunkel] += 3.0; ks[i_dunkel] += 3.0
+    # Sternlicht teilweise verdeckt: 4 mag, damit auch der metallärmste erlaubte Stern nicht so dunkel wäre (bei 3 mag blieben teils nur 0,3 mag)
+    for helligkeit in (g, w1, w2, j, h, ks):
+        helligkeit[i_dunkel] += 4.0
     i_schnell = frei[-ANZAHL_SCHNELLE:]
     pmra[i_schnell] = 600.0 * parallax[i_schnell] / KMS_PRO_AE_PRO_JAHR
 

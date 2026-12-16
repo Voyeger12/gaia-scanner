@@ -40,9 +40,9 @@ def verdunkelung(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     1. Population aus der Bewegung (Bensby et al. 2014; ohne Radialgeschwindigkeit über die Querbewegung, siehe
        physik.populations_wahrscheinlichkeit_quer) -> kleinster plausibler Metallgehalt (Einstellungen
        min_metall_*); wo ein verlässliches Spektrum vorliegt, der gemessene Wert (metall_grenze). Ist Halo bzw. dicke Scheibe mit mehr als population_schwelle möglich, gilt deren Grenze.
-    2. Tiefste mögliche Hauptreihe bei dieser Farbe (PARSEC-Isochronen, 0,3–10 Mrd. Jahre; isochronen.py).
+    2. Tiefste mögliche Hauptreihe bei dieser Farbe (PARSEC-Isochronen, 30 Mio. bis 10 Mrd. Jahre; isochronen.py).
     3. Abstand darunter in Messfehlern: Parallaxe (2,17 · σϖ/ϖ) und Farbe (aus dem Signal/Rauschen von BP und RP,
-       mal Steigung der Hauptreihe).
+       mal Steigung der Hauptreihe), Staub und Ungenauigkeit der Modelle (modell_sigma_mag).
     Rückgabe je Stern: unter_hauptreihe_mag (> 0 = tiefer), verdunkelt_sigma, min_metall. NaN, wo nicht prüfbar
     (Farbe außerhalb der Modelle – z. B. Braune Zwerge –, Weiße Zwerge, fehlende Parallaxenfehler)."""
     n = len(df)
@@ -91,7 +91,7 @@ def verdunkelung(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
         if np.nan_to_num(sigma_e).any():
             a_je_e, e_je_e = koeffizienten(farbe, pd.to_numeric(df["staub_e"], errors="coerce").to_numpy(float) if "staub_e" in df.columns else 0.0)
             sigma_staub = np.abs(a_je_e - np.nan_to_num(steigung) * e_je_e) * np.nan_to_num(sigma_e)
-        sigma = np.sqrt(sigma_m ** 2 + (np.nan_to_num(steigung) * sigma_c) ** 2 + sigma_staub ** 2)
+        sigma = np.sqrt(sigma_m ** 2 + (np.nan_to_num(steigung) * sigma_c) ** 2 + sigma_staub ** 2 + float(konfig["modell_sigma_mag"]) ** 2)
         unter = hell - grenze
         z = unter / sigma
     wz = df["ist_weisser_zwerg"].to_numpy(bool) if "ist_weisser_zwerg" in df.columns else np.zeros(n, bool)

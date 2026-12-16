@@ -15,6 +15,9 @@ BEIDE_SICHTBAR = ("SB2", "SB2ScanAngleK1", "AstroSpectroSB2", "EclipsingSpectroS
 NUR_EINER_SICHTBAR = ("SB1", "SB1ScanAngleK1", "EclipsingSpectroSB1")
 
 
+RANGFOLGE = ("kompakt", "dunkel", "paar", "planet", "brauner_zwerg", "stern")
+
+
 def beide_sichtbar(df: pd.DataFrame) -> np.ndarray:
     return df["nss_typ"].isin(BEIDE_SICHTBAR).to_numpy(bool) if "nss_typ" in df.columns else np.zeros(len(df), bool)
 
@@ -90,11 +93,14 @@ def finde_unsichtbare_begleiter(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     kandidaten["wackel_ae"] = kandidaten["wackel_mas"] * kandidaten["distanz_pc"] / 1000.0
     spalten = ["source_id", "distanz_pc", "ruwe", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
                "gaia_bahn", "begleiter_art", "begleiter_falsch", "fdr_ruwe", "q_ruwe", "p_wert_ruwe", "phot_g_mean_mag", "bp_rp", "abs_g", "l", "b"]
-    tabelle = kandidaten[spalten].sort_values("ruwe", ascending=False)
+    # Das Seltene zuerst; die Masse der Treffer sind gewöhnliche Doppelsterne
+    rang = kandidaten["begleiter_art"].map({a: i for i, a in enumerate(RANGFOLGE)}).astype("Float64").fillna(len(RANGFOLGE)).to_numpy(float)
+    tabelle = kandidaten.assign(_rang=rang).sort_values(["_rang", "ruwe"], ascending=[True, False])[spalten]
     tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(tabelle["fdr_ruwe"]), 1)),
                                    "gespiegelt": fdr["gespiegelt"],
                                    "bewertet": int(np.sum(np.isfinite(df["ruwe"].to_numpy(float)))), "methode": "efron_lfdr",
                                    "gaia_bahnen": int(np.sum(bahn & ~sichtbar)),
+                                   "arten": {a: int((kandidaten["begleiter_art"] == a).sum()) for a in RANGFOLGE},
                                    "doppelbild_ausgeschlossen": int(np.sum(wackelt & ~sichtbar & doppelbild))}
     return tabelle
 

@@ -242,8 +242,8 @@ def test_detektoren_finden_eingebaute_anomalien(demo, konfig):
     assert set(verdunkelt) <= set(hr["source_id"])
     # So viele Sterne stehen bei glatter Verteilung zufällig allein (Vorhersage des Detektors, Poisson): höchstens 3 σ mehr
     erwartet = hr.attrs["fehlalarme"]["erwartet"]
-    assert (hr["hr_grund"] != "verdunkelt").sum() <= erwartet + 3 * np.sqrt(erwartet)
-    assert (hr["hr_grund"] != "selten").sum() - ANZAHL_VERDUNKELTE <= 0.001 * len(demo)      # zweites Kriterium: echt 0,03 %
+    assert hr["hr_grund"].isin(["selten", "beides"]).sum() - ANZAHL_VERDUNKELTE <= erwartet + 3 * np.sqrt(erwartet)
+    assert hr["hr_grund"].isin(["verdunkelt", "beides"]).sum() - ANZAHL_VERDUNKELTE <= 0.001 * len(demo)      # zweites Kriterium: echt 0,03 %
     assert (hr[hr["source_id"].isin(verdunkelt)]["richtung"] == "unter jeder Hauptreihe").all()
     assert (erg["schnelllaeufer"]["p_schnell"].isna() | (erg["schnelllaeufer"]["p_schnell"] > 0.99)).all()
     assert (erg["unsichtbare_begleiter"]["ruwe"] > konfig["ruwe"]["schwelle"]).all()

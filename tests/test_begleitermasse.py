@@ -199,3 +199,22 @@ def test_bekannter_weisser_zwerg_g_203_47():
     assert t["begleiter_art"].tolist() == ["dunkel"] and t["begleiter_falsch"][0] < 1e-50
     a = bm.bahnmass_gemessen(9.711723, 132.443391, 14.909774, 0.272915)
     assert 0.5 < bm.masse_ohne_licht([a], [0.272915])[0] < 0.6 and a > 1.9 * bm.groesstes_bahnmass([0.272915], [11.0858], 2)[0]
+
+
+def test_seltene_begleiter_stehen_oben():
+    from scanner.detektoren import finde_unsichtbare_begleiter
+    rng = np.random.default_rng(3)
+    n = 3000
+    farbe = rng.uniform(1.4, 2.2, n)
+    df = pd.DataFrame({"source_id": np.arange(n), "bp_rp": farbe, "abs_g": 3 + 2.8 * farbe, "phot_g_mean_mag": 13.0, "ruwe": rng.normal(1, 0.02, n), "distanz_pc": 125.0,
+                       "parallax": 8.0, "parallax_error": 0.01, "l": 0.0, "b": 0.0, "ist_weisser_zwerg": False, "astrometry_origin": "nss_two_body_orbit"})
+    df.loc[3:, "astrometry_origin"] = "all_source_astrometry"
+    df.loc[3, "ruwe"] = 9.0
+    for i, (m2, licht) in enumerate(((0.45, leuchtkraft(0.45)), (0.7, 0.0), (0.005, 0.0))):
+        z = doppelstern(0.6, m2, leuchtkraft(0.6), licht)
+        for s in ("nss_a0_mas", "nss_periode", "nss_signifikanz", "m1", "m1_lo", "m1_hi", "m2_lo", "m2_hi"):
+            df.loc[i, s] = z[s]
+        df.loc[i, ["abs_g", "bp_rp"]] = [z["abs_g"], (z["abs_g"] - 3) / 2.8]
+    t = finde_unsichtbare_begleiter(df, K)
+    assert t["source_id"].tolist() == [1, 2, 0, 3] and t["begleiter_art"].fillna("–").tolist() == ["dunkel", "planet", "stern", "–"]
+    assert t.attrs["fehlalarme"]["arten"] == {"kompakt": 0, "dunkel": 1, "paar": 0, "planet": 1, "brauner_zwerg": 0, "stern": 1}

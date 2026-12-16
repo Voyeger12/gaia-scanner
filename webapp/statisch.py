@@ -44,7 +44,7 @@ F4_SPALTEN = ["x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "
               # Doppelstern-Lösung und Massen (Gaia DR4)
               "nss_periode", "nss_exzentrizitaet", "nss_signifikanz", "nss_beschleunigung", "m1", "m1_lo", "m1_hi", "m2", "m2_lo", "m2_hi"]
 # Detektor-Zusatzwerte (Zahlen) aus flags.parquet
-KEINE_ZAHL = ("ir_basis", "richtung", "kategorie", "hr_grund", "begleiter_art", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
+KEINE_ZAHL = ("ir_basis", "richtung", "kategorie", "hr_grund", "hr_erklaerung", "begleiter_art", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
               "photosphaere_bestaetigt")
 F4_DETEKTOR = [s for s in DETEKTOR_WERTE if s not in KEINE_ZAHL]
 # Text- und Ja/Nein-Werte als Kennziffer (Liste der Werte im Kopf; 0 = leer)

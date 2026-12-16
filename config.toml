@@ -354,7 +354,13 @@ farbguete_sigma    = 3.0
 # (PARSEC-Isochronen, scanner/isochronen.py). Kleinster plausibler Metallgehalt je Population, nach der Bewegung
 # eingeordnet (Bensby et al. 2014) – großzügig gewählt: lieber ein echter Unterzwerg zu wenig als ein Fehlalarm.
 verdunkelung              = true
-verdunkelung_sigma        = 5.0    # so viele Messfehler (Parallaxe + Farbe) unter der tiefsten Hauptreihe
+verdunkelung_sigma        = 5.0    # so viele Messfehler (Parallaxe + Farbe + Modell) unter der tiefsten Hauptreihe
+# So genau sind die Sternmodelle selbst: Von 40 840 Sternen mit hochaufgelöstem Spektrum liegen 99 % höchstens 0,19 mag unter der tiefsten
+# Hauptreihe ihres GEMESSENEN Metallgehalts (16.12.2026); bei einer Normalverteilung sind das 2,33 · 0,085 mag
+modell_sigma_mag          = 0.085
+# Leuchtet ein zu dunkler Stern in Ks so viele Messfehler UND mag zu rot, steckt ein Paar aus Weißem und rotem Zwerg dahinter
+paar_ks_sigma             = 5.0
+paar_ks_min_mag           = 0.3
 population_schwelle       = 0.01   # ab dieser Wahrscheinlichkeit gilt die metallärmere Population
 min_metall_duenne_scheibe = -0.8   # [M/H]
 min_metall_dicke_scheibe  = -1.4

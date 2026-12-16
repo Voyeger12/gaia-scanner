@@ -194,7 +194,8 @@ def test_fehler_des_verdunkelungs_tests_durch_nachwuerfeln():
     """Wie stark streut der Abstand zur Hauptreihe wirklich, wenn man Parallaxe und BP-/RP-Fluss innerhalb ihrer Fehler würfelt?"""
     from scanner.detektoren.hr_sonderlinge import verdunkelung
     from scanner.konfiguration import lade_konfiguration
-    k = {**lade_konfiguration("config.toml")["hr_diagramm"], "sonne_pekuliar_kms": (11.1, 12.24, 7.25)}
+    k = {**lade_konfiguration("config.toml")["hr_diagramm"], "sonne_pekuliar_kms": (11.1, 12.24, 7.25),
+         "modell_sigma_mag": 0.0}                                                # gewürfelt werden nur die Messfehler
     rng, n = np.random.default_rng(2), 40_000
 
     def stern(plx, snr_bp, snr_rp, plx_fehler, wuerfeln):

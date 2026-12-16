@@ -344,33 +344,55 @@ def test_hr_findet_einsame_und_verdunkelte_sterne():
     a = t.attrs["fehlalarme"]
     t = t.set_index("source_id")
     assert set(t.index) == {0, 1, 2, 3} and t["nachbarn_im_diagramm"].to_dict() == {0: 0, 1: 0, 2: 1, 3: 1}
-    assert t["hr_grund"].to_dict() == {0: "selten", 1: "beides", 2: "selten", 3: "selten"}
+    assert t["hr_grund"].to_dict() == {0: "rand", 1: "beides", 2: "rand", 3: "rand"}
     assert t["richtung"].to_dict() == {0: "zu hell", 1: "unter jeder Hauptreihe", 2: "zu hell", 3: "zu hell"}
-    assert a["nicht_sauber"] == 1 and a["bewertet"] == len(df) - 1 and a["farbe_verfaelscht"] == 0 and a["sauber_uebersprungen"] == []
+    assert a["nicht_sauber"] == 1 and len(df) - 12 <= a["bewertet"] < len(df) - 4 and a["farbe_verfaelscht"] == 0 and a["sauber_uebersprungen"] == []
     assert a["verdunkelt_bewertet"] == len(df) - 1 and a["verdunkelt_erwartet"] == pytest.approx((len(df) - 1) * stats.norm.sf(5), abs=5e-4)
     assert (t["p_hr"] == 1.0).all()                                             # Entfernung auf 0,2 % genau: sicher allein
     ohne = detektoren.finde_hr_sonderlinge(df, {**HR_KLEIN, "verdunkelung": False}).set_index("source_id")
-    assert ohne.loc[1, "hr_grund"] == "selten" and ohne.loc[1, "richtung"] == "zu lichtschwach" and ohne["verdunkelt_sigma"].isna().all()
+    assert ohne.loc[1, "hr_grund"] == "rand" and np.isnan(ohne.loc[1, "p_wert_hr"]) and ohne.loc[1, "richtung"] == "zu lichtschwach" and ohne["verdunkelt_sigma"].isna().all()
     wz = detektoren.finde_hr_sonderlinge(df.assign(ist_weisser_zwerg=df.index == 1), HR_KLEIN).set_index("source_id")
     assert wz.loc[1, "richtung"] == "Weißer-Zwerg-Bereich" and np.isnan(wz.loc[1, "verdunkelt_sigma"])
 
 
 def test_hr_p_werte_der_beiden_kriterien():
-    """Nur verdunkelt: Φ(−z), verdoppelt wegen zweier Kriterien. Nur selten: die bedingte Wahrscheinlichkeit, ebenfalls verdoppelt."""
+    """Nur verdunkelt: Φ(−z), verdoppelt wegen zweier Kriterien. Lücke inmitten anderer Sterne: die bedingte Wahrscheinlichkeit, ebenfalls
+    verdoppelt. Am Rand des Diagramms, ohne genug Sterne ringsum: kein p-Wert."""
     from scanner import diagramm, isochronen
     df = hr_feld()
     grenze = isochronen.tiefste_hauptreihe([1.1], -0.8)[0]
-    df.loc[:9, "bp_rp"], df.loc[:9, "abs_g"] = 1.1, grenze + 0.30                # zehn gleiche Sterne knapp darunter: nicht selten, aber verdunkelt
-    df.loc[10, "abs_g"] = 1.0
-    df.loc[:9, "parallax_error"] = 0.10                                         # 1 % -> 0,0217 mag, dazu Farbfehler · Steigung
-    t = detektoren.finde_hr_sonderlinge(df, HR_KLEIN).set_index("source_id")
-    assert (t.loc[range(10), "hr_grund"] == "verdunkelt").all() and t.loc[10, "hr_grund"] == "selten"
+    df.loc[:9, "bp_rp"], df.loc[:9, "abs_g"] = 1.1, grenze + 0.80                # zehn gleiche Sterne darunter: nicht selten, aber verdunkelt
+    df.loc[:9, "parallax_error"] = 0.10                                         # 1 % -> 0,0217 mag, dazu Farbfehler · Steigung und Modellfehler
+    df.loc[10, ["bp_rp", "abs_g"]] = [1.1, 1.0]                                  # Mitte eines Rings aus zwölf Sternen im 1,2-fachen Abstand
+    w = np.linspace(0, 2 * np.pi, 12, endpoint=False)
+    df.loc[11:22, "bp_rp"], df.loc[11:22, "abs_g"] = 1.1 + 1.2 * 0.08 * np.cos(w), 1.0 + 1.2 * 0.30 * np.sin(w)
+    df.loc[23, ["bp_rp", "abs_g"]] = [1.1, -3.0]                                 # ganz allein
+    ergebnis = detektoren.finde_hr_sonderlinge(df, HR_KLEIN)
+    t = ergebnis.set_index("source_id")
+    assert (t.loc[range(10), "hr_grund"] == "verdunkelt").all() and t.loc[10, "hr_grund"] == "selten" and t.loc[23, "hr_grund"] == "rand"
     z = t.loc[0, "verdunkelt_sigma"]
     assert t.loc[0, "p_wert_hr"] == pytest.approx(2 * stats.norm.sf(z), rel=1e-6, abs=0) and t.loc[0, "p_hr"] == pytest.approx(stats.norm.cdf(z - 5.0))
     p = diagramm.p_zufaellig_allein(df["bp_rp"], df["abs_g"], 0.08, 0.30, 2)
-    assert t.loc[10, "p_wert_hr"] == pytest.approx(min(2 * p[10], 1.0))
-    e = detektoren.finde_hr_sonderlinge(df, HR_KLEIN).attrs["fehlalarme"]["erwartet"]
-    assert e == pytest.approx(p.sum(), abs=0.06)
+    assert t.loc[10, "p_wert_hr"] == pytest.approx(min(2 * p[10], 1.0)) and p[10] < 0.05 and np.isnan(t.loc[23, "p_wert_hr"])
+    a = ergebnis.attrs["fehlalarme"]
+    assert a["erwartet"] == pytest.approx(p[p < 1].sum(), abs=0.06) and a["bewertet"] == (p < 1).sum() and a["arten"]["rand"] >= 1 and a["arten"]["selten"] >= 1
+
+
+def test_weisser_und_roter_zwerg_statt_verdunkelung():
+    """Drei Sterne 2 mag unter der Hauptreihe: ein echtes Paar (Licht addiert), ein grau verdunkelter Stern, einer ohne Ks-Messung. Nur das
+    Paar leuchtet in Ks zu rot. Gemeldet werden alle, das Unerklärte zuerst."""
+    df = hr_feld()
+    df["ks_m"], df["ks_msigcom"], df["tmass_ph_qual"] = df["phot_g_mean_mag"] - (0.4 + 1.6 * df["bp_rp"]), 0.02, "AAA"
+    tief = 1.2 + 4.5 * 1.1 + 4.0
+    df.loc[[0, 1, 2], "bp_rp"], df.loc[[0, 1, 2], "abs_g"] = 1.1, tief
+    df.loc[0, "ks_m"] = 12.0 - (0.4 + 1.6 * 1.1) - 1.2                            # 1,2 mag mehr Ks-Licht als bei dieser Farbe üblich
+    df.loc[1, "ks_m"] = 12.0 - (0.4 + 1.6 * 1.1)
+    df.loc[2, "tmass_ph_qual"] = "AAU"
+    ergebnis = detektoren.finde_hr_sonderlinge(df, HR_KLEIN)
+    t = ergebnis.set_index("source_id")
+    assert t.loc[[0, 1, 2], "hr_erklaerung"].tolist() == ["zwergenpaar", "farbe_normal", "ohne_ks"]
+    assert t.loc[0, "ks_abweichung_mag"] == pytest.approx(1.2, abs=0.02) and abs(t.loc[1, "ks_abweichung_mag"]) < 0.02
+    assert ergebnis["source_id"].tolist()[:2] == [1, 2] and ergebnis.attrs["fehlalarme"]["arten"]["zwergenpaar"] == 1
 
 
 def test_hr_grenze_waechst_mit_der_zahl_der_sterne():
@@ -428,7 +450,7 @@ def test_verdunkelung_mit_staub_von_hand():
     steigung = np.diff(isochronen.tiefste_hauptreihe([1.08, 1.12], -0.8))[0] / 0.04
     a, r = (float(x[0]) for x in extinktion.koeffizienten([1.1], [0.2]))
     farbe = 2.5 / np.log(10) * np.hypot(0.01, 0.02) * steigung
-    soll = [1.0 / np.hypot(farbe, abs(a - steigung * r) * s) for s in (0.0, 0.1, 0.2)]
+    soll = [1.0 / np.linalg.norm([farbe, abs(a - steigung * r) * s, HR["modell_sigma_mag"]]) for s in (0.0, 0.1, 0.2)]
     assert t["verdunkelt_sigma"].to_numpy() == pytest.approx(soll, rel=1e-6) and t["unter_hauptreihe_mag"].to_numpy() == pytest.approx(np.ones(3))
     assert (t["min_metall"] == -0.8).all()
     df.loc[0, "staub_e_sigma"] = np.nan

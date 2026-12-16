@@ -29,7 +29,7 @@ import pandas as pd
 
 CMD_URL = "https://stev.oapd.inaf.it/cgi-bin/cmd_3.9"
 TABELLE = Path(__file__).with_name("isochronen_parsec.json")
-ALTER_LOG = (8.5, 9.0, 9.5, 10.0)              # 0,3 / 1 / 3 / 10 Milliarden Jahre
+ALTER_LOG = (7.5, 8.0, 8.5, 9.0, 9.5, 10.0)    # 30 / 100 / 300 Mio. / 1 / 3 / 10 Milliarden Jahre (heiße Sterne gibt es nur jung)
 METALL = tuple(round(-2.0 + 0.2 * i, 1) for i in range(12))     # [M/H] = −2,0 … +0,2 (metallreichere stehen höher – für die Untergrenze egal)
 METALL_REICH = (0.3, 0.4, 0.5)                 # nur für schwaechste_helligkeit: Bei gleicher MASSE sind metallreiche Sterne die schwächsten
 MASSEN = np.r_[np.arange(0.09, 0.3, 0.01), np.arange(0.3, 1.776, 0.025)].round(3)
@@ -43,7 +43,7 @@ FORMULAR = {
     "dust_sourceM": "dpmod60alox40", "dust_sourceC": "AMCSIC15", "kind_mag": "2", "kind_dust": "0",
     "extinction_av": "0.0", "extinction_coeff": "constant", "extinction_curve": "cardelli", "kind_LPV": "3",
     "imf_file": "tab_imf/imf_kroupa_orig.dat",
-    "isoc_isagelog": "1", "isoc_lagelow": "8.5", "isoc_lageupp": "10.0", "isoc_dlage": "0.5",
+    "isoc_isagelog": "1", "isoc_lagelow": "7.5", "isoc_lageupp": "10.0", "isoc_dlage": "0.5",
     "isoc_ismetlog": "1", "isoc_metlow": "-2.0", "isoc_metupp": "0.21", "isoc_dmet": "0.2",
     "output_kind": "0", "output_evstage": "1",
     "lf_maginf": "-15", "lf_magsup": "20", "lf_deltamag": "0.5", "sim_mtot": "1.0e4", "submit_form": "Submit",
@@ -101,7 +101,7 @@ def lade(pfad: str = str(TABELLE)) -> list[dict] | None:
 
 def tiefste_hauptreihe(farbe0, min_mh: float = -2.0, isochronen: list[dict] | None = None) -> np.ndarray:
     """Wie lichtschwach (größtes M_G) kann ein Hauptreihenstern dieser staubfreien Farbe höchstens sein, wenn
-    sein Metallgehalt ≥ min_mh ist und er zwischen 0,3 und 10 Mrd. Jahre alt ist? NaN außerhalb der Modelle
+    sein Metallgehalt ≥ min_mh ist und er zwischen 30 Mio. und 10 Mrd. Jahre alt ist? NaN außerhalb der Modelle
     (z. B. röter als die leichtesten Sterne, also Braune Zwerge)."""
     iso = isochronen or lade()
     if iso is None:
@@ -139,8 +139,8 @@ def main() -> None:
     reich = _frage_cmd(isoc_metlow=str(METALL_REICH[0]), isoc_metupp=str(METALL_REICH[-1] + 0.01), isoc_dmet="0.1")
     iso = hauptreihen(normal)
     for teil, soll in ((normal, METALL), (reich, METALL_REICH)):       # eine fehlende Stufe verschöbe die Grenzen unbemerkt
-        if sorted(teil["MH"].round(2).unique()) != sorted(soll):
-            raise RuntimeError(f"CMD-Dienst lieferte andere Metallgehalte als bestellt: {sorted(teil['MH'].unique())}")
+        if sorted(teil["MH"].round(2).unique()) != sorted(soll) or sorted(teil["logAge"].round(2).unique()) != sorted(ALTER_LOG):
+            raise RuntimeError(f"CMD-Dienst lieferte andere Metallgehalte oder Alter als bestellt: {sorted(teil['MH'].unique())}, {sorted(teil['logAge'].unique())}")
     TABELLE.write_text(json.dumps({
         "quelle": "PARSEC v1.2S (Bressan et al. 2012) über CMD 3.9, Gaia-DR4-Bänder (Vega)",
         "alter_log": list(ALTER_LOG), "metall": list(METALL), "isochronen": iso,

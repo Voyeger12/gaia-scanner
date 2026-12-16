@@ -142,7 +142,7 @@ export interface Auswertung {
   ohne_vertrauenswert?: number;    // Sterne, deren Qualitätswert noch fehlt
   treffer: Record<string, number>;
   /** je Detektor: wie viele Treffer schon durch Zufall/Messfehler zu erwarten sind */
-  fehlalarme?: Record<string, { erwartet: number | null; bewertet?: number; methode: string; hintergrund_erwartet?: number; hintergrund_ebene?: number; hintergrund_fehler?: number }>;
+  fehlalarme?: Record<string, { erwartet: number | null; bewertet?: number; methode: string; hintergrund_erwartet?: number; hintergrund_ebene?: number; hintergrund_fehler?: number; fremd_erwartet?: number; arten?: Record<string, number> }>;
   /** Detektoren, die mit einem Fehler abgebrochen sind (Name -> Fehlermeldung) */
   fehlgeschlagen?: Record<string, string>;
 }

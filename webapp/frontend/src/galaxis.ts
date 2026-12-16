@@ -11,6 +11,7 @@ import {
 import { PLANETEN_FARBE } from "./farben";
 import { dauerText, esc, ganz } from "./format";
 import { gebietsschema, t } from "./i18n";
+import type { Schluessel } from "./texte/de";
 import { infoKnopf } from "./info";
 import type { Sonnenlage } from "./bahnfeld";
 import type { SternKarte } from "./karte";
@@ -68,13 +69,24 @@ export function vertrauenZeile(a: Auswertung): string {
     + (a.ohne_vertrauenswert ? t("galaxis.ungeprueft", { n: ganz(a.ohne_vertrauenswert) }) : "") + "<br>";
 }
 
+const ARTEN: Record<string, Schluessel> = {
+  kompakt: "art.kompakt", dunkel: "art.dunkel", paar: "art.paar", planet: "art.planet", brauner_zwerg: "art.braunerZwerg", stern: "art.stern",
+  farbe_normal: "art.farbeNormal", ohne_ks: "art.ohneKs", selten: "art.selten", zwergenpaar: "art.zwergenpaar", rand: "art.rand",
+};
+/** Was sich hinter den Treffern eines Detektors verbirgt, das Seltene zuerst. */
+export function artenZeile(arten: Record<string, number> | undefined): string {
+  const teile = Object.entries(arten ?? {}).filter(([a, n]) => n > 0 && a in ARTEN).map(([a, n]) => `${ganz(n)} ${t(ARTEN[a])}`);
+  return teile.length ? `<br>↳ ${t("galaxis.darunter")} ${teile.join(" · ")}` : "";
+}
+
 /** Je Detektor: Treffer und wie viele davon durch Zufall/Messfehler zu erwarten sind (Server: detektoren.py). */
 export function fehlalarmZeilen(a: Auswertung, detektoren: Record<string, DetektorInfo>): string {
   const eintraege = Object.entries(a.fehlalarme ?? {}).filter(([, f]) => f && f.erwartet !== null && f.erwartet !== undefined);
   if (!eintraege.length) return "";
   return `<p class="kleingedruckt"><b>${t("galaxis.zufallErwartet")}</b><br>` + eintraege.map(([n, f]) =>
     t("galaxis.zufallZeile", { titel: esc(detektoren[n]?.titel ?? n), erwartet: ganz(f.erwartet ?? 0), treffer: ganz(a.treffer[n] ?? 0) })
-    + (typeof f.hintergrund_erwartet === "number"
+    + artenZeile(f.arten)
+    + (typeof f.fremd_erwartet === "number" ? `<br>${t("galaxis.fremdZeile", { erwartet: ganz(f.fremd_erwartet) })}` : typeof f.hintergrund_erwartet === "number"
       ? `<br>${t("galaxis.hintergrundZeile", { erwartet: ganz(f.hintergrund_erwartet), fehler: ganz(Math.max(1, f.hintergrund_fehler ?? 0)) })}` : ""))
     .join("<br>") + `</p>`;
 }

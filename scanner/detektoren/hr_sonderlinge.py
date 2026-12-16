@@ -6,8 +6,9 @@ import numpy as np
 import pandas as pd
 
 from ..diagramm import nachbarn_im_diagramm, p_zufaellig_allein
-from ..physik import entfernung_posterior, normal_verteilung, wahrscheinlichkeit_ueber_schwelle, ziehe_entfernungen
+from ..physik import entfernung_posterior, normal_verteilung, wahrscheinlichkeit_ueber_schwelle, z_werte_gleitend, ziehe_entfernungen
 from .hr_stichprobe import farbe_verfaelscht, hr_sauber
+from .infrarot_messung import tmass_ks_sauber
 from .verdunkelungstest import verdunkelung
 from .vorbereitung import parallaxenfehler
 
@@ -70,6 +71,22 @@ def finde_hr_sonderlinge(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     return _abstand_vom_normalwert(df, konfig)
 
 
+def infrarot_farbe(df: pd.DataFrame, konfig: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Wie viel roter ist G − Ks als bei normalen Sternen gleicher BP−RP-Farbe? (mag, in Messfehlern; NaN ohne gutes Ks.)
+
+    Ein Weißer und ein roter Zwerg, die als EIN Punkt erscheinen, stehen zwischen Hauptreihe und Weißen Zwergen und wirken dadurch wie ein
+    verdunkelter Stern. In Ks verrät sich der rote Zwerg. Ein Stern, dem wirklich Licht fehlt, hätte normale Farben."""
+    leer = np.full(len(df), np.nan)
+    if not {"ks_m", "tmass_ph_qual", "phot_g_mean_mag"} <= set(df.columns):
+        return leer, leer.copy()
+    gut = tmass_ks_sauber(df, ["A", "B"], 4.5)
+    farbe = (pd.to_numeric(df["phot_g_mean_mag"], errors="coerce") - pd.to_numeric(df["ks_m"], errors="coerce")).where(gut)
+    fehler = pd.to_numeric(df["ks_msigcom"], errors="coerce") if "ks_msigcom" in df.columns else None
+    sigma = pd.Series(np.nan, index=df.index, dtype=float)
+    z = z_werte_gleitend(_farbe_hell(df)[0], farbe, fehler, sigma_aus=sigma)
+    return (z * sigma).to_numpy(float), z.to_numpy(float)
+
+
 def _einsam_oder_verdunkelt(df: pd.DataFrame, konfig: dict, auswahl: dict) -> pd.DataFrame:
     """Zwei Kriterien: im Diagramm (fast) allein – dicht besetzte Gruppen wie Riesenast, Doppelstern-Band und Weiße Zwerge fallen dadurch
     NICHT auf – oder tiefer als jede Hauptreihe, die Metallgehalt und Alter erlauben (verdunkelungstest.py)."""
@@ -87,11 +104,19 @@ def _einsam_oder_verdunkelt(df: pd.DataFrame, konfig: dict, auswahl: dict) -> pd
     ergebnis["hr_grund"] = np.where(selten & dunkel, "beides", np.where(dunkel, "verdunkelt", "selten"))
     # Wie wahrscheinlich hat jeder Stern bei glatter Verteilung zufällig weniger als 'grenze' Nachbarn? (exakt, siehe diagramm.py)
     ergebnis["p_allein"] = p_zufaellig_allein(farbe, hell, fr, hr, int(np.ceil(grenze)))
+    # Auch in der weiteren Umgebung zu wenige Sterne (p = 1): Rand des Diagramms. Das ist ein seltener Sterntyp, aber keine prüfbare Lücke –
+    # weder ein Zufallstreffer noch ein Beweis
+    rand = (ergebnis["p_allein"] >= 1.0 - 1e-9).to_numpy()
+    ergebnis.loc[rand, "p_allein"] = np.nan
+    ergebnis.loc[rand & selten & ~dunkel, "hr_grund"] = "rand"
+    ergebnis["ks_abweichung_mag"], ks_z = infrarot_farbe(ergebnis, konfig)
+    paar = (ks_z > float(konfig["paar_ks_sigma"])) & (ergebnis["ks_abweichung_mag"].to_numpy(float) > float(konfig["paar_ks_min_mag"]))
+    ergebnis["hr_erklaerung"] = pd.array(np.where(~dunkel, None, np.where(paar, "zwergenpaar", np.where(np.isfinite(ks_z), "farbe_normal", "ohne_ks"))), dtype="string")
 
     kandidaten = ergebnis[selten | dunkel].copy()
     # Richtung: über oder unter dem Normalwert seiner Farbe (hr_z; Weiße Zwerge haben keinen -> "Weißer Zwerg")
     kandidaten["richtung"] = np.select(
-        [kandidaten["ist_weisser_zwerg"], kandidaten["hr_grund"] != "selten", kandidaten["hr_z"] > 0],
+        [kandidaten["ist_weisser_zwerg"], kandidaten["hr_grund"].isin(["beides", "verdunkelt"]), kandidaten["hr_z"] > 0],
         ["Weißer-Zwerg-Bereich", "unter jeder Hauptreihe", "zu lichtschwach"], "zu hell")
     nur_dunkel = (kandidaten["hr_grund"] == "verdunkelt").to_numpy()
     # Sicherheit: nur verdunkelt -> wie beim Infrarot Φ(z − Schwelle); sonst Anteil der möglichen Entfernungen, bei denen er allein steht
@@ -99,10 +124,15 @@ def _einsam_oder_verdunkelt(df: pd.DataFrame, konfig: dict, auswahl: dict) -> pd
                                   hr_wahrscheinlichkeit(kandidaten, farbe, hell, fr, hr, grenze))
     kandidaten["p_wert_hr"] = _p_wert_aus_beiden(kandidaten)
     spalten = ["source_id", "distanz_pc", "bp_rp", "abs_g", "hr_z", "nachbarn_im_diagramm", "richtung", "p_hr",
-               "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall", "p_wert_hr", "ruwe", "l", "b"]
-    tabelle = kandidaten[spalten].sort_values("nachbarn_im_diagramm")
+               "hr_grund", "hr_erklaerung", "ks_abweichung_mag", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall", "p_wert_hr", "ruwe", "l", "b"]
+    # Das Unerklärte zuerst: zu dunkel bei normaler Farbe, dann ungeprüft, dann echte Lücken, Zwergenpaare und seltene Typen am Rand
+    rang = np.select([kandidaten["hr_erklaerung"].eq("farbe_normal").fillna(False), kandidaten["hr_erklaerung"].eq("ohne_ks").fillna(False),
+                      kandidaten["hr_grund"].eq("selten"), kandidaten["hr_erklaerung"].eq("zwergenpaar").fillna(False)], [0, 1, 2, 3], 4)
+    tabelle = kandidaten.assign(_rang=rang).sort_values(["_rang", "verdunkelt_sigma", "nachbarn_im_diagramm"], ascending=[True, False, True])[spalten]
     verdunkelt_bewertet = int(np.isfinite(ergebnis["verdunkelt_sigma"]).sum())
-    tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(ergebnis["p_allein"]), 1)), "bewertet": int(bewertet.sum()), "methode": "bedingt_exakt",
+    tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(ergebnis["p_allein"]), 1)), "bewertet": int(ergebnis["p_allein"].notna().sum()), "methode": "bedingt_exakt",
+                                   "arten": {"farbe_normal": int((rang == 0).sum()), "ohne_ks": int((rang == 1).sum()), "selten": int((rang == 2).sum()),
+                                             "zwergenpaar": int((rang == 3).sum()), "rand": int((rang == 4).sum())},
                                    **auswahl, "verdunkelt_bewertet": verdunkelt_bewertet,
                                    # Verdunkelt: bei reinem Gauß-Rauschen erwartet (Systematik nicht enthalten)
                                    "verdunkelt_erwartet": round(float(verdunkelt_bewertet * normal_verteilung(-schwelle_v)), 3)}
@@ -110,11 +140,11 @@ def _einsam_oder_verdunkelt(df: pd.DataFrame, konfig: dict, auswahl: dict) -> pd
 
 
 def _p_wert_aus_beiden(kandidaten: pd.DataFrame) -> np.ndarray:
-    """p-Wert je Treffer: selten -> p_allein; verdunkelt -> Normalverteilung Φ(−z). Geprüft wurden immer beide Kriterien, darum das
+    """p-Wert je Treffer: selten -> p_allein; verdunkelt -> Normalverteilung Φ(−z); am Rand des Diagramms keiner. Geprüft wurden immer beide Kriterien, darum das
     kleinere mal 2 (Bonferroni)."""
     grund = kandidaten["hr_grund"]
-    p_selten = np.where(grund != "verdunkelt", kandidaten["p_allein"], np.nan)
-    p_dunkel = np.where(grund != "selten", normal_verteilung(-kandidaten["verdunkelt_sigma"].to_numpy(float)), np.nan)
+    p_selten = np.where(grund.isin(["selten", "beides"]), kandidaten["p_allein"], np.nan)
+    p_dunkel = np.where(grund.isin(["verdunkelt", "beides"]), normal_verteilung(-kandidaten["verdunkelt_sigma"].to_numpy(float)), np.nan)
     return np.minimum(2.0 * np.fmin(p_selten, p_dunkel), 1.0)
 
 

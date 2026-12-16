@@ -55,6 +55,9 @@ const BEGLEITER: Record<string, Schluessel> = {
   planet: "begleiter.planet", brauner_zwerg: "begleiter.brauner_zwerg", stern: "begleiter.stern", paar: "begleiter.paar", dunkel: "begleiter.dunkel", kompakt: "begleiter.kompakt",
 };
 
+/** Warum ein Stern zu dunkel wirkt (Server: detektoren.hr_sonderlinge) */
+const HR_ERKLAERUNG: Record<string, Schluessel> = { zwergenpaar: "treffer.hrPaar", farbe_normal: "treffer.hrFarbeNormal", ohne_ks: "treffer.hrOhneKs" };
+
 /** Gaias Doppelstern-Lösung aus dem geladenen Katalog (DR4): Umlauf oder Beschleunigung, Massen beider Sterne. */
 export function doppelsternAusKatalog(w: Record<string, unknown>): string {
   if (typeof w.nss_typ !== "string" || !w.nss_typ) return "";
@@ -97,6 +100,7 @@ function trefferDetails(tr: Treffer): string {
   if (tr.detektor === "infrarot_ueberschuss" && typeof ph === "number")
     teile.push(t(tr.werte.photosphaere_bestaetigt ? "treffer.photosphaereJa" : "treffer.photosphaereNein", { m: zahl(ph, 2) }));
   if (tr.detektor === "infrarot_ueberschuss") teile.push(hintergrundText(tr.werte));
+  if (tr.detektor === "infrarot_ueberschuss" && typeof tr.werte.p_fremd === "number") teile.push(t("treffer.fremd", { p: prozentZahl(tr.werte.p_fremd) }));
   // Fehlalarm-Wahrscheinlichkeit je Detektor eigene Spalte (Infrarot und RUWE werden getrennt bewertet)
   const fdr = tr.werte[FDR_SPALTE[tr.detektor] ?? ""], q = tr.werte[Q_SPALTE[tr.detektor] ?? ""];
   if (typeof fdr === "number")
@@ -145,6 +149,8 @@ function trefferDetailsOhneSicherheit(tr: Treffer): string {
     // Verdunkelungs-Test: tiefer als jede Hauptreihe, die Metallgehalt (nach der Bewegung) und Alter erlauben
     if ((w.hr_grund === "verdunkelt" || w.hr_grund === "beides") && typeof w.unter_hauptreihe_mag === "number")
       teile.push(t("treffer.hrVerdunkelt", { m: zahl(w.unter_hauptreihe_mag, 2), s: zahl(w.verdunkelt_sigma, 1), mh: zahl(w.min_metall, 1) }));
+    if (typeof w.hr_erklaerung === "string" && w.hr_erklaerung in HR_ERKLAERUNG) teile.push(t(HR_ERKLAERUNG[w.hr_erklaerung], { m: zahl(w.ks_abweichung_mag, 2) }));
+    if (w.hr_grund === "rand") teile.push(t("treffer.hrRand"));
     if (w.hr_grund !== "verdunkelt")
       teile.push(w.nachbarn_im_diagramm !== null && w.nachbarn_im_diagramm !== undefined
         ? t("treffer.hrDichte", { richtung: esc(wertText(w.richtung)), n: ganz(w.nachbarn_im_diagramm) })

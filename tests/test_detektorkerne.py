@@ -762,3 +762,11 @@ def test_q_grenze_der_zusammenfassung():
     t = pd.DataFrame({"source_id": [1, 2, 3], "p_wert_schnell": [0.0166, 0.0345, 0.9]})      # q: 0,0498 und 0,0518
     _, info = detektoren.gesamt_bewertung({"schnelllaeufer": t})
     assert info["schnelllaeufer"] == {"treffer": 3, "q_unter_5_prozent": 1} and info["_tests"] == 3
+
+
+def test_verdunkelung_in_portionen_ist_dieselbe(monkeypatch):
+    from scanner.detektoren import verdunkelungstest
+    df = hr_feld(2000)
+    ganz = detektoren.verdunkelung(df, HR_KLEIN)
+    monkeypatch.setattr(verdunkelungstest, "PORTION", 130)
+    pd.testing.assert_frame_equal(detektoren.verdunkelung(df, HR_KLEIN), ganz)

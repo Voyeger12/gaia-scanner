@@ -93,9 +93,11 @@ def _einsam_oder_verdunkelt(df: pd.DataFrame, konfig: dict, auswahl: dict) -> pd
     farbe, hell = _farbe_hell(df)
     fr, hr = float(konfig["dichte_farbe_mag"]), float(konfig["dichte_hell_mag"])
     schwelle_v = float(konfig["verdunkelung_sigma"])
-    nachbarn = nachbarn_im_diagramm(farbe, hell, fr, hr)
+    nachbarn = nachbarn_im_diagramm(farbe, hell, fr, hr, genau_bis=1000)
     bewertet = nachbarn >= 0
     grenze = max(float(konfig["min_nachbarn"]), float(konfig["max_anteil_nachbarn"]) * int(bewertet.sum()))     # relativ zur Stichprobe, mit Untergrenze
+    if grenze > 1000:
+        nachbarn = nachbarn_im_diagramm(farbe, hell, fr, hr)
     ergebnis = df.assign(nachbarn_im_diagramm=nachbarn).join(
         verdunkelung(df, konfig) if konfig.get("verdunkelung", True) else
         pd.DataFrame({s: np.nan for s in ("unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall")}, index=df.index))

@@ -252,6 +252,29 @@ def test_detektor_meldet_so_viele_gewuerfelte_galaxien_wie_vorhergesagt():
     assert uebrig < 0.25 * gemeldet, (uebrig, gemeldet)
 
 
+def test_summe_ueber_ein_feld_ist_die_summe_der_sterne():
+    rng = np.random.default_rng(3)
+    lo, b = rng.uniform(0, 360, 3000), np.degrees(np.arcsin(rng.uniform(-1, 1, 3000)))
+    mag = np.array([7.0, 10.3, 12.9])
+    for band in ("w3", "w4"):
+        soll = [hintergrund.zahl_je_stern(band, np.full(3000, m), lo, b).sum() for m in mag]
+        assert hintergrund.zahl_im_feld(band, mag, lo, b) == pytest.approx(soll, rel=1e-12)
+    assert hintergrund.zahl_im_feld("w3", mag, [], []).tolist() == [0.0, 0.0, 0.0]
+
+
+def test_verteilte_rechnung_behaelt_die_reihenfolge_und_meldet_fehler():
+    import time
+
+    from scanner.parallel import verteile
+
+    def langsam(i):                                                              # spätere Aufträge sind früher fertig
+        time.sleep(0.002 * (20 - i))
+        return i * i
+    assert verteile(langsam, range(20)) == [i * i for i in range(20)] and verteile(langsam, []) == []
+    with pytest.raises(ZeroDivisionError):
+        verteile(lambda i: 1 / i, [2, 1, 0])
+
+
 # ------------------------------------------------------------------ Auswertung der Zählung
 def test_zaehlung_je_stufe():
     zeilen = [(0, 9.5, 1e6, "0000"), (0, 10.5, 1e6, "0000"), (1, 10.0, 1e6, "0000"), (1, 10.7, 1e6, "00h0"), (1, 11.5, 5.0, "0000"),

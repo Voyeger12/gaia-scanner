@@ -7,16 +7,29 @@ from __future__ import annotations
 
 import numpy as np
 
+from .parallel import verteile
+
 WEITE = 1.5                  # Vergleichsgebiet: so viel mal größer als die Ellipse selbst (geprüft, siehe p_zufaellig_allein)
 _GITTER = 180                # Zellen je Einheit von u; 180 · (1/WEITE²) ist eine ganze Zahl
 _N_FALTUNG = 40              # bis zu so vielen Nachbarn wird gefaltet, darüber die Umkehrformel
 
 
-def nachbarn_im_diagramm(farbe, hell, farb_radius: float, hell_radius: float) -> np.ndarray:
+def _sicher_dicht(punkte: np.ndarray, anzahl: int) -> tuple[np.ndarray, np.ndarray]:
+    """(steht sicher mit mehr als 'anzahl' anderen im Abstand 1?, so viele sind es mindestens). Gitter mit Zellen der Seite 0,7: Zwei Punkte
+    derselben Zelle sind höchstens 0,99 auseinander, alle anderen in der Zelle sind also Nachbarn."""
+    zelle = np.floor(punkte / 0.7).astype(np.int64)
+    _, nummer, zahl = np.unique(zelle, axis=0, return_inverse=True, return_counts=True)
+    mindestens = zahl[nummer.ravel()] - 1
+    return mindestens > anzahl, mindestens
+
+
+def nachbarn_im_diagramm(farbe, hell, farb_radius: float, hell_radius: float, genau_bis: int | None = None) -> np.ndarray:
     """Wie viele ANDERE Sterne liegen im Diagramm in einer Ellipse um jeden Stern?
 
     Ellipse: (ΔFarbe/farb_radius)² + (ΔHelligkeit/hell_radius)² ≤ 1. Gezählt mit einem k-d-Baum
-    (scipy.spatial.cKDTree) – auch bei Millionen Sternen in Sekunden. Ohne Werte: −1.
+    (scipy.spatial.cKDTree). Ohne Werte: −1.
+    genau_bis: Stehen sicher mehr als so viele dort, genügt eine Untergrenze (> genau_bis) statt der genauen Zahl – das spart bei
+    Millionen Sternen den größten Teil der Zeit; alle kleineren Zahlen bleiben genau.
     """
     from scipy.spatial import cKDTree
     f, h = np.asarray(farbe, float), np.asarray(hell, float)
@@ -26,7 +39,10 @@ def nachbarn_im_diagramm(farbe, hell, farb_radius: float, hell_radius: float) ->
         return ergebnis
     punkte = np.column_stack([f[ok] / farb_radius, h[ok] / hell_radius])
     baum = cKDTree(punkte)
-    ergebnis[ok] = baum.query_ball_point(punkte, r=1.0, return_length=True, workers=-1) - 1     # sich selbst nicht zählen
+    dicht, zahl = _sicher_dicht(punkte, genau_bis) if genau_bis is not None else (np.zeros(len(punkte), bool), np.zeros(len(punkte), np.int64))
+    if not dicht.all():
+        zahl[~dicht] = baum.query_ball_point(punkte[~dicht], r=1.0, return_length=True, workers=-1) - 1     # sich selbst nicht zählen
+    ergebnis[ok] = zahl
     return ergebnis
 
 
@@ -114,15 +130,20 @@ def p_zufaellig_allein(farbe, hell, farb_radius: float, hell_radius: float, k: i
         return ergebnis
     punkte = np.column_stack([f[ok] / farb_radius, h[ok] / hell_radius])
     baum = cKDTree(punkte)
-    zahl = baum.query_ball_point(punkte, r=WEITE, return_length=True, workers=-1) - 1
+    dicht, zahl = _sicher_dicht(punkte, max_zahl)                 # mehr als max_zahl schon im kleinen Gebiet -> erst recht im großen
+    if not dicht.all():
+        zahl[~dicht] = baum.query_ball_point(punkte[~dicht], r=WEITE, return_length=True, workers=-1) - 1
     p = np.zeros(len(punkte))
     wenige = np.flatnonzero(zahl <= max_zahl)
-    for start in range(0, len(wenige), 5000):
-        teil = wenige[start:start + 5000]
-        nachbarn = baum.query_ball_point(punkte[teil], r=WEITE, workers=-1)
+
+    def rechne(teil: np.ndarray) -> np.ndarray:
+        nachbarn = baum.query_ball_point(punkte[teil], r=WEITE)
         stern = np.repeat(np.arange(len(teil)), [len(nb) for nb in nachbarn])
         abstand2 = ((punkte[np.concatenate(nachbarn).astype(np.int64)] - punkte[teil][stern]) ** 2).sum(axis=1)
         summe = np.bincount(stern, weights=abstand2, minlength=len(teil))
-        p[teil] = weniger_als_k_innen(zahl[teil], summe / WEITE ** 2, 1.0 / WEITE ** 2, k)
+        return weniger_als_k_innen(zahl[teil], summe / WEITE ** 2, 1.0 / WEITE ** 2, k)
+    teile = [wenige[start:start + 5000] for start in range(0, len(wenige), 5000)]
+    for teil, ergebnis_teil in zip(teile, verteile(rechne, teile)):
+        p[teil] = ergebnis_teil
     ergebnis[ok] = p
     return ergebnis

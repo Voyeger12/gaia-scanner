@@ -7,8 +7,12 @@ import pandas as pd
 
 from .. import isochronen
 from ..extinktion import koeffizienten
+from ..parallel import verteile
 from ..physik import geschwindigkeit_lsr, populations_wahrscheinlichkeit_quer
 from .vorbereitung import korrigierte_parallaxe, parallaxenfehler
+
+
+PORTION = 50_000
 
 
 def metall_grenze(df: pd.DataFrame, aus_bewegung: np.ndarray, konfig: dict) -> np.ndarray:
@@ -46,6 +50,8 @@ def verdunkelung(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     Rückgabe je Stern: unter_hauptreihe_mag (> 0 = tiefer), verdunkelt_sigma, min_metall. NaN, wo nicht prüfbar
     (Farbe außerhalb der Modelle – z. B. Braune Zwerge –, Weiße Zwerge, fehlende Parallaxenfehler)."""
     n = len(df)
+    if n > PORTION:                          # jeder Stern für sich: in Portionen auf alle Kerne
+        return pd.concat(verteile(lambda i: verdunkelung(df.iloc[i:i + PORTION], konfig), range(0, n, PORTION)))
     leer = pd.DataFrame({"unter_hauptreihe_mag": np.full(n, np.nan), "verdunkelt_sigma": np.full(n, np.nan),
                          "min_metall": np.full(n, np.nan)}, index=df.index)
     if n == 0 or isochronen.lade() is None or not {"parallax", "parallax_error", "vx", "x"} <= set(df.columns):

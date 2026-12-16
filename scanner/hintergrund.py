@@ -31,6 +31,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .parallel import verteile
+
 DATEI = Path(__file__).with_name("hintergrund_dichte.json")
 BILDPUNKT_FWHM = {"w3": 6.5, "w4": 12.0}       # Unschärfe in Bogensekunden (AllWISE Explanatory Supplement)
 EBENE_GRAD = 10.0                              # näher an der Milchstraßenebene gilt das örtliche Gitter
@@ -131,6 +133,21 @@ def zahl_je_stern(band: str, noetig_mag, l_grad, b_grad) -> np.ndarray:
     return np.where(np.isfinite(n), zahl, np.nan)
 
 
+def zahl_im_feld(band: str, mag, l_grad, b_grad) -> np.ndarray:
+    """Für jede Helligkeit in mag: Summe von zahl_je_stern über ALLE Orte. Abseits der Ebene hängt die Zahl nicht vom Ort ab, in der Ebene wird
+    der Ort nur einmal ausgewertet."""
+    lo, b = np.asarray(l_grad, float), np.asarray(b_grad, float)
+    ebene = np.abs(b) < EBENE_GRAD
+    stufen, log_zahl = _wirksam(band)
+    ort = _ebene_ort(band, lo[ebene], b[ebene]) if ebene.any() else None
+    frei = int((~ebene & np.isfinite(b)).sum())
+
+    def summe(m: float) -> float:
+        n = frei * 10.0 ** float(np.interp(m, stufen, log_zahl, left=-30.0))
+        return n + (float(_ebene_je_stern(band, m, *ort).sum()) if ort is not None else 0.0)
+    return np.array(verteile(summe, np.atleast_1d(np.asarray(mag, float))))
+
+
 def noetige_helligkeit(ohne_galaxie_mag, ueberschuss_mag) -> np.ndarray:
     """Helligkeit (mag) der Quelle, die einen Stern der Helligkeit 'ohne_galaxie_mag' um 'ueberschuss_mag' heller macht.
     Achtung: gemeint ist die ERWARTETE Helligkeit des Sterns, nicht die gemessene (sie enthält die Galaxie schon)."""
@@ -162,7 +179,7 @@ def _ortstabelle(band: str, l_grad, b_grad) -> tuple[np.ndarray, np.ndarray]:
     """Für Sterne in der Ebene: log10 der störenden Quellen je Stern auf einem Raster nötiger Helligkeiten, einmal gerechnet."""
     raster = np.arange(0.0, 18.01, 0.25)
     ort = _ebene_ort(band, np.asarray(l_grad, float), np.asarray(b_grad, float))             # einmal je Stern statt 1 752-mal
-    return raster, np.log10(np.stack([_ebene_je_stern(band, r, *ort) for r in raster], axis=1))
+    return raster, np.log10(np.stack(verteile(lambda r: _ebene_je_stern(band, r, *ort), raster), axis=1))
 
 
 def erwartete_faelle(band: str, ohne_galaxie_mag, sigma_mag, l_grad, b_grad, schwelle_sigma: float, ueberschuss_mag) -> np.ndarray:
@@ -194,8 +211,8 @@ def erwartete_faelle(band: str, ohne_galaxie_mag, sigma_mag, l_grad, b_grad, sch
                 wert = np.interp(noetig, stufen, log_zahl, left=-30.0)
             aus += float(np.nansum(-np.expm1(-10.0 ** wert) * gewicht))
         return aus
-    return np.array([sum(g * summe(x, n) for n, g in zip(_KNOTEN, _GEWICHTE)) if np.isfinite(x) else np.nan
-                     for x in np.atleast_1d(np.asarray(ueberschuss_mag, float))])
+    return np.array(verteile(lambda x: sum(g * summe(x, n) for n, g in zip(_KNOTEN, _GEWICHTE)) if np.isfinite(x) else np.nan,
+                             np.atleast_1d(np.asarray(ueberschuss_mag, float))))
 
 
 def unsicherheit(band: str = "w3") -> float:

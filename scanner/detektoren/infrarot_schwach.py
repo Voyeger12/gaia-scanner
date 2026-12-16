@@ -27,10 +27,7 @@ def zufallsanteil(band: str, fremdlicht_mag, l_grad, b_grad, alle_l, alle_b) -> 
             continue
         reihe = hier[np.argsort(m[hier], kind="stable")]                           # hellste zuerst
         stufen = np.unique(np.linspace(m[reihe[0]], m[reihe[-1]], 60))
-        if alle.any():
-            n = [float(np.nansum(hintergrund.zahl_je_stern(band, np.full(int(alle.sum()), x), alle_l[alle], alle_b[alle]))) for x in stufen]
-        else:
-            n = [0.0] * len(stufen)
+        n = hintergrund.zahl_im_feld(band, stufen, alle_l[alle], alle_b[alle])
         erwartet[reihe] = 10.0 ** np.interp(m[reihe], stufen, np.log10(np.maximum(n, 1e-12)))
         gefunden[reihe] = np.searchsorted(m[reihe], m[reihe], side="right")
         fdr = np.minimum(erwartet[reihe] / gefunden[reihe], 1.0)

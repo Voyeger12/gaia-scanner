@@ -56,11 +56,16 @@ def friere_ein() -> None:
                f"from read_parquet({dateien!r}, union_by_name=true) order by h) to '{STAND.as_posix()}' (format parquet)")
 
 
+def grundsterne(normal: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Welche Zeilen zu Sonderfällen werden: (Staub: gutes W3, alle übrigen: gutes Ks, W1 und W2)."""
+    guete = normal["ph_qual"].fillna("").astype(str)
+    return (np.flatnonzero(guete.str[2:3].isin(["A", "B"]))[:ANZAHL_FAELLE],
+            np.flatnonzero(normal["ks_m"].notna() & (guete.str[:2] == "AA"))[:ANZAHL_FAELLE])
+
+
 def sonderfaelle(normal: pd.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """Künstlich veränderte Sterne: Name -> (Merkmale, Messfehler)."""
-    guete = normal["ph_qual"].fillna("").astype(str)
-    w3 = normal[guete.str[2:3].isin(["A", "B"])].head(ANZAHL_FAELLE)
-    nah = normal[normal["ks_m"].notna() & (guete.str[:2] == "AA")].head(ANZAHL_FAELLE)
+    w3, nah = (normal.iloc[i] for i in grundsterne(normal))
     neu = {f"staub_{m}": heller(w3, ["w3mpro", "w4mpro"], m) for m in (0.5, 1.0, 2.0)}
     neu |= {f"wise_{m}": heller(nah, ["w1mpro", "w2mpro", "w3mpro", "w4mpro"], m) for m in (0.2, 0.5)}
     # Verdunkelt im sichtbaren Licht, Infrarot unverändert (so wirkte eine teilweise Hülle)

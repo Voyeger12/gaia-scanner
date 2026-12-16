@@ -2,12 +2,14 @@
 
 import json
 import sys
+from functools import lru_cache
 
+import duckdb
 import numpy as np
 
 from argus.merkmale import BEWERTET, FRAGEN, MERKMALE, PAARE
 from argus.messlatte import pruefdateien
-from argus.pruefaufgaben import ORDNER
+from argus.pruefaufgaben import LOSE, ORDNER, STAND, grundsterne
 
 FEHLALARM = 0.001   # je Frage ein Fehlalarm auf 1000 gewöhnliche Sterne
 NAH = 15.0          # Bogensekunden: so nah stört eine zweite Infrarotquelle das WISE-Bild (Schärfe bei W4: 12 Bogensekunden)
@@ -46,19 +48,31 @@ def seltenheit(werte: np.ndarray, eichung: np.ndarray) -> dict[str, np.ndarray]:
     return aus
 
 
+@lru_cache
+def unabhaengig(pruefung: str) -> dict[str, np.ndarray]:
+    """Je Prüfdatei die Sterne, die sich keine Infrarotquelle mit einem Lernstern teilen (argus/verwandte.py)."""
+    frei = {n: ~np.load(ORDNER / f"verwandt_{n}.npy") for n in ("eichen", pruefung)}
+    w3, nah = grundsterne(duckdb.sql(f"select ph_qual, ks_m from '{STAND.as_posix()}' where {LOSE[pruefung]} order by h").df())
+    for n in pruefdateien(pruefung)[2:]:
+        frei[n] = frei[pruefung][w3 if "_staub_" in n else nah]
+    return frei
+
+
 def entdeckt(verfahren: str, pruefung: str, quote: float = FEHLALARM) -> dict[str, dict[str, float]]:
     """Je Prüfdatei: Anteil der gemeldeten Sterne je Frage und insgesamt (Grenzen NUR aus den Eichsternen)."""
-    lade = lambda n: np.load(ORDNER / f"p_{verfahren}_{n}.npy")  # noqa: E731
+    frei = unabhaengig(pruefung)
+    lade = lambda n: np.load(ORDNER / f"p_{verfahren}_{n}.npy")[frei[n]]  # noqa: E731
+    # Seltenheit und Grenze aus ALLEN Eichsternen: an der Hälfte hinge die Grenze an nur 100 Sternen und schwankte stark.
+    # Die tatsächliche Fehlalarmquote wird unten an eigenen, gewöhnlichen Prüfsternen gemessen.
     e = lade("eichen")
-    rang, rest = e[::2], e[1::2]   # an der einen Hälfte die Seltenheit, an der anderen die Grenze
-    grenzen = {f: np.quantile(s, quote, method="lower") for f, s in seltenheit(rest, rang).items()}
+    grenzen = {f: np.quantile(s, quote, method="lower") for f, s in seltenheit(e, e).items()}
     aus = {}
     for n in pruefdateien(pruefung)[1:]:
-        ja = {f: s <= grenzen[f] for f, s in seltenheit(lade(n), rang).items()}
+        ja = {f: s <= grenzen[f] for f, s in seltenheit(lade(n), e).items()}
         ja["insgesamt"] = np.any(list(ja.values()), axis=0)
         aus[n] = {f: float(j.mean()) for f, j in ja.items()}
         if n == pruefung:
-            m = np.load(ORDNER / f"m_{pruefung}.npy")
+            m = np.load(ORDNER / f"m_{pruefung}.npy")[frei[n]]
             for name, stoerung in (("Nachbar < 15 Bogensek.", m[:, MERKMALE.index("nachbar")] < NAH), ("ausgedehnt", m[:, MERKMALE.index("ausgedehnt")] > 0)):
                 aus[f"davon {name}"] = {f: float(stoerung[j].mean()) for f, j in ja.items()}
     return aus

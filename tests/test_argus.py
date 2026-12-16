@@ -104,3 +104,16 @@ def test_pruefsterne_fuer_den_schluss_sind_nie_lern_oder_probesterne():
     from argus.pruefaufgaben import LOSE
     treffer = " + ".join(f"({b})::int" for b in LOSE.values())
     assert duckdb.sql(f"select min(n), max(n) from (select {treffer} as n from range(1000) t(los))").fetchall() == [(1, 1)]
+
+
+def test_verwandte_auch_ueber_dritte():
+    from argus.verwandte import MESSUNGEN, gruppen
+    spalten = [s for teil in MESSUNGEN.values() for s in teil]
+    rng = np.random.default_rng(5)
+    df = pd.DataFrame(rng.uniform(5, 15, size=(5, len(spalten))), columns=spalten)
+    df["ra"], df["dec"] = 100.0, [10.0, 10.0 + 1 / 3600, 10.0 + 2 / 3600, 10.0 + 3 / 3600, 40.0]
+    df.loc[1, MESSUNGEN["WISE"]] = df.loc[0, MESSUNGEN["WISE"]]      # Stern 0 und 1: eine WISE-Quelle
+    df.loc[2, MESSUNGEN["2MASS"]] = df.loc[1, MESSUNGEN["2MASS"]]    # Stern 1 und 2: eine 2MASS-Quelle
+    df.loc[4, MESSUNGEN["WISE"]] = df.loc[3, MESSUNGEN["WISE"]]      # gleiche Werte, aber 30 Grad entfernt: Zufall
+    g = gruppen(df)
+    assert g[0] == g[1] == g[2] and len({g[0], g[3], g[4]}) == 3

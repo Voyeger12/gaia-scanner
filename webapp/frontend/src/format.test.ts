@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dauerText } from "./format";
+import { prozentZahl, dauerText } from "./format";
 
 describe("Restzeit lesbar", () => {
   it("Minuten, Stunden, Tage", () => {
@@ -9,5 +9,13 @@ describe("Restzeit lesbar", () => {
     expect(dauerText(327_464)).toBe("3 Tage 18 h");           // früher: "noch ca. 5458 min"
     expect(dauerText(25 * 3600)).toBe("1 Tag 1 h");
     expect(dauerText(NaN)).toBe("–");
+  });
+});
+
+describe("prozentZahl", () => {
+  it("behauptet nie genau 0 oder 100 Prozent", () => {
+    const punkt = (s: string) => s.replace(",", ".");
+    expect([0, 0.0004, 0.5, 0.9995, 1].map((x) => punkt(prozentZahl(x)))).toEqual(["< 0.1", "< 0.1", "50.0", "> 99.9", "> 99.9"]);
+    expect(prozentZahl(NaN)).toBe("–");
   });
 });

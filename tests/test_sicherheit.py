@@ -172,8 +172,30 @@ def test_benjamini_hochberg_fisher_und_scheibenstern():
     assert physik.fisher_kombiniert([0.05, 0.05]) == pytest.approx(0.0175, abs=5e-4)
     assert np.isnan(physik.fisher_kombiniert([np.nan]))
     # Scheibenstern: 50 km/s ganz normal, 400 km/s praktisch nie (Halo)
-    p = physik.p_scheibenstern([50.0, 400.0, 400.0], [True, True, False])
+    p = physik.p_scheibenstern([50.0, 400.0, 400.0], [True, True, False], [[1.0, 0.0, 0.0]] * 3)
     assert p[0] > 0.3 and p[1] < 1e-4 and p[2] < 1e-4
+
+
+def test_p_scheibenstern_ist_exakt():
+    """Gegen unabhängig gezogene Sterne (2 Mio.) in drei Blickrichtungen, gegen Grenzfälle mit bekannter Lösung und weit draußen,
+    wo jede Ziehung versagt."""
+    rng = np.random.default_rng(3)
+    anteile = np.array([0.85, 0.09, 0.06]); anteile /= anteile.sum()
+    streuung, nachlauf = np.array([[35, 20, 16], [67, 38, 35], [26, 9, 17]], float), np.array([-15.0, -46.0, -48.0])
+    n = 2_000_000
+    w = rng.choice(3, n, p=anteile)
+    v = rng.normal(size=(n, 3)) * streuung[w]; v[:, 1] += nachlauf[w]
+    s = np.array([0.0, 40.0, 80.0, 120.0, 180.0])
+
+    def passt(p, tempo):
+        q = np.array([(tempo >= x).mean() for x in s])
+        assert np.all(np.abs(p - q) <= 4.5 * np.sqrt(np.maximum(q * (1 - q), 1e-12) / n) + 1e-9)
+    passt(physik.p_scheibenstern(s, [True] * 5, np.tile([1.0, 0, 0], (5, 1))), np.linalg.norm(v, axis=1))
+    for r in ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.48, -0.6, 0.64]):
+        passt(physik.p_scheibenstern(s, [False] * 5, np.tile(r, (5, 1))), np.linalg.norm(v - np.outer(v @ r, r), axis=1))
+    weit = physik.p_scheibenstern([300.0, 400.0, 500.0, 600.0], [True] * 4, np.tile([1.0, 0, 0], (4, 1)))
+    assert np.all(weit > 0) and np.all(weit[1:] / weit[:-1] < 0.05) and weit[0] < 1e-5      # fällt weiter, statt bei 2,5e-6 stehen zu bleiben
+    assert np.isnan(physik.p_scheibenstern([np.nan], [True], [[1.0, 0, 0]])[0])
 
 
 def test_gesamt_bewertung_ueber_alle_detektoren():

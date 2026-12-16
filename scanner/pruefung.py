@@ -16,6 +16,8 @@ Anzeigen die Sprache der Anfrage. So wechseln auch früher gespeicherte Prüfung
 
 from __future__ import annotations
 
+import math
+
 from . import sprache
 
 
@@ -243,7 +245,7 @@ def archiv_pruefungen(info: dict | None, simbad: dict | None, k: dict) -> list[d
     for band in ("w3", "w4"):
         fehler = info.get(f"{band}mpro_error")
         if fehler is not None and fehler > 0:
-            snr.append((band.upper(), 1.0857 / fehler))
+            snr.append((band.upper(), 2.5 / math.log(10.0) / fehler))
     if not snr:
         ergebnis.append(_check("wise_signal", "artefakt", "unbekannt", _z("Keine W3/W4-Messfehler verfügbar.", "No W3/W4 errors available.")))
     else:

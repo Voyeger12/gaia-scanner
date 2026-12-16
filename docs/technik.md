@@ -14,7 +14,7 @@
 | Reichweite der Staubkarte | 260 pc |
 | DR4-Sterne ohne DR3-Nummer | rund 5 %; ohne SIMBAD-Namen, Planeten und APOGEE/GALAH-Werte |
 | Milchstraßen-Potential | McMillan (2017), achsensymmetrisch |
-| Sternmassen im Bindungstest | aus M_G, ±15 % |
+| Sternmassen im Bindungstest | Gaia DR4 (Doppelsterne), Mann et al. 2019 aus M_Ks (rote Zwerge, 2,1–2,5 %), sonst Median der Gaia-Massen je M_G (Streuung 7–15 %) |
 | Abdeckung der Lichtkurven | 45–130 Messungen, 2014–2020 |
 | Hintergrundrechnung in der Milchstraßenebene | Punktquellen aus 468 Feldern, ohne flächigen Staub |
 
@@ -26,6 +26,10 @@
 | Spektroskopische Bahnen | SB1 ab Signifikanz 10 und Periode 1–200 Tage; APOGEE bestätigt 132 von 136. SB2 ausgeschlossen |
 | Lokale Fehlalarmrate | gespiegelte Verteilung, isotone Regression; Infrarot ohne verschmolzene WISE-Quellen |
 | Zufallszahl der HR-Sonderlinge | Poisson mit lokaler Dichte und Dichtegefälle (Loader 1996); gegen simulierte Stichproben geprüft |
+| p-Wert der Schnellläufer | Integral der Scheiben-Geschwindigkeiten (Bensby et al. 2014) außerhalb des gemessenen Tempos; ohne Radialgeschwindigkeit in der Blickrichtung des Sterns |
+| Himmelsposition zu anderer Epoche | gleichförmige Bewegung im Raum (Butkevich & Lindegren 2014); stimmt über 20,5 Jahre auf 0,1 mas mit astropy überein |
+| Zuordnung AllWISE und 2MASS | Aufnahmetag je Quelle, Suchradius 3″ + Eigenbewegung × 0,7 bzw. 2,2 Jahre |
+| Nullpunkt APOGEE und GALAH | Median je Helligkeitsgruppe, dazwischen linear; APOGEE +0,22 km/s bei G = 8–9, −0,04 km/s bei G = 10–11 |
 | Entfernungen aus Bailer-Jones | zweiseitige Normalverteilung mit den veröffentlichten 16-%- und 84-%-Grenzen |
 
 ## Technischer Deep Dive
@@ -72,7 +76,7 @@
 - **Dieselben Formeln auf drei Ebenen:** Python (Referenz + Tests), TypeScript (Bahnparameter beim Laden) und **GLSL** (Position je Stern und Bild im Vertex-Shader).
 - **Numerische Bahnintegration für einzelne Sterne** (`physik.integriere_bahn`): Die schnelle Epizykel-Näherung bewegt Millionen Sterne gleichzeitig; für die *genaue* Bahn eines Sterns integriert [galpy](https://www.galpy.org) (Bovy 2015) die Bewegungsgleichung im Massenmodell von McMillan (2017) – Scheiben, Bulge, Gas, dunkler Halo. Ergebnis in Kartenkoordinaten (Ruhesystem der Milchstraße, sonnenzentriert), geprüft gegen eine unabhängige astropy-Transformation (Abweichung bei t = 0: 10⁻¹² pc). Läuft im Hintergrund mit Zwischenspeicher, mit galpys C-Integrator (`dop853_c`); gegen den Python-Integrator `odeint` geprüft: über ±500 Mio. Jahre höchstens 0,02 pc Unterschied, Bahnkennzahlen gleich auf 5 Stellen.
 - **Kinematische Population** (Bensby et al. 2014): Wahrscheinlichkeit für dünne Scheibe, dicke Scheibe, Halo und Hercules-Strom aus der 3D-Geschwindigkeit gegen den lokalen Ruhestandard.
-- **Gravitativ gebunden?** (`physik.gebunden_pruefung`, nach El-Badry et al. 2021): gleiche Parallaxe (3σ), Tempo-Unterschied quer zur Blickrichtung bei *gemeinsamer* Entfernung kleiner als die Fluchtgeschwindigkeit √(2GM/s), Abstand innerhalb des Gezeitenradius (Jiang & Tremaine 2010). Die **Perspektive** wird herausgerechnet: Zwei Sterne mit identischer 3D-Bewegung zeigen 1° auseinander verschiedene Eigenbewegungen – naiv wären das 0,6 km/s, fast fünfmal die Fluchtgeschwindigkeit (Test). Massen grob aus M_G (Pecaut & Mamajek 2013).
+- **Gravitativ gebunden?** (`physik.gebunden_pruefung`, nach El-Badry et al. 2021): gleiche Parallaxe (3σ), Tempo-Unterschied quer zur Blickrichtung bei *gemeinsamer* Entfernung kleiner als die Fluchtgeschwindigkeit √(2GM/s), Abstand innerhalb des Gezeitenradius (Jiang & Tremaine 2010). Die **Perspektive** wird herausgerechnet: Zwei Sterne mit identischer 3D-Bewegung zeigen 1° auseinander verschiedene Eigenbewegungen – naiv wären das 0,6 km/s, fast fünfmal die Fluchtgeschwindigkeit (Test). Massen: siehe Kenndaten.
 - **Crossmatch mit Epochen-Korrektur (TESS).** Die TOI-Tabelle hat keine Gaia-ID. Die Gaia-Position (Epoche 2017,5) wird mit der Eigenbewegung auf J2000 zurückgerechnet (μα\* korrekt durch cos δ geteilt) und per Haversine-Abstand (numerisch stabil, mit Deklinations-Vorfilter) innerhalb 2″ zugeordnet. Ohne Korrektur läge ein Stern mit 1″/Jahr nach 17,5 Jahren 17,5″ daneben – als Test festgehalten.
 
 </details>

@@ -871,8 +871,48 @@ def test_perspektive_wird_herausgerechnet():
 
 def test_masse_aus_helligkeit():
     m = physik.masse_aus_helligkeit([4.6, 9.5, 13.0, np.nan], [0.8, 2.0, 0.2, 1.0], 3.0, 9.5)
-    assert m[0] == pytest.approx(1.0) and m[1] == pytest.approx(0.45)
+    assert m[0] == pytest.approx(1.0, abs=0.02) and m[1] == pytest.approx(0.449)
     assert m[2] == pytest.approx(physik.MASSE_WEISSER_ZWERG) and m[3] == 1.0
+    # Rangfolge: Gaias Masse vor Ks-Formel vor Tabelle; außerhalb ihres Bereichs gilt die Ks-Formel nicht
+    m = physik.masse_aus_helligkeit([11.0] * 4, [2.8] * 4, 3.0, 9.5, [8.0, 8.0, 3.0, np.nan], [0.5, np.nan, np.nan, np.nan])
+    assert m == pytest.approx(np.array([0.5, float(physik.masse_aus_ks(8.0)), 0.273, 0.273]))
+    # Sonnenähnlicher Stern mit der Ks-Messung eines schwachen Nachbarn: Die Ks-Formel (0,18) darf nicht greifen
+    assert physik.masse_aus_helligkeit([4.5], [0.8], 3.0, 9.5, [8.0])[0] == pytest.approx(1.015)
+
+
+def test_masse_aus_ks_an_bekannten_sternen():
+    """Die zwei Beispiele, die die Autoren mit ihrem eigenen Programm nennen (github.com/awmann/M_-M_K-), samt ihren Fehlern."""
+    def m(ks, distanz_pc):
+        return float(physik.masse_aus_ks(ks - 5 * np.log10(distanz_pc / 10)))
+    assert m(8.782, 14.55) == pytest.approx(0.1803, abs=0.0047)                    # GJ 1214
+    assert m(10.296, 1000 / 80.4512) == pytest.approx(0.0898, abs=0.0023)          # TRAPPIST-1
+    assert np.isnan(physik.masse_aus_ks([4.0, 11.5])).all()
+
+
+def test_position_zur_epoche_gegen_astropy():
+    """Barnards Stern, ein Stern nahe am Himmelspol und ein gewöhnlicher Stern über 20,5 Jahre (die längste Spanne im Programm:
+    Gaia 2017,5 -> 2MASS 1997): gleich mit astropys apply_space_motion auf 0,1 Millibogensekunden. Der Rest ist die Lichtlaufzeit,
+    die astropy mitrechnet. Die lineare Formel liegt bei beiden schnellen Sternen um ein Vielfaches davon daneben."""
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+    from astropy.time import Time
+    sterne = [(269.448, 4.739, -801.551, 10362.394, 546.976, -110.5), (40.0, 89.9, 900.0, -500.0, 50.0, 30.0), (200.0, -35.0, 80.0, 20.0, 10.0, 5.0)]
+    dt = -20.5
+    for ra, dec, pmra, pmdec, plx, rv in sterne:
+        c = SkyCoord(ra * u.deg, dec * u.deg, pm_ra_cosdec=pmra * u.mas / u.yr, pm_dec=pmdec * u.mas / u.yr, distance=(1000 / plx) * u.pc,
+                     radial_velocity=rv * u.km / u.s, obstime=Time(2017.5, format="jyear", scale="tcb")).apply_space_motion(dt=dt * u.yr)
+        r, d = physik.position_zur_epoche(ra, dec, pmra, pmdec, dt, plx, rv)
+        assert physik.winkelabstand_bogensek(r, d, c.ra.deg, c.dec.deg) < 1e-4
+        linear = (ra + pmra * dt / 3.6e6 / np.cos(np.radians(dec)), dec + pmdec * dt / 3.6e6)
+        assert pmdec == 20.0 or physik.winkelabstand_bogensek(*linear, c.ra.deg, c.dec.deg) > 0.1
+
+
+def test_umrechnungen_aus_definierten_werten():
+    import astropy.constants as k
+    import astropy.units as u
+    assert physik.KMS_PRO_AE_PRO_JAHR == pytest.approx((1 * u.AU / u.yr).to_value(u.km / u.s), rel=1e-12)
+    assert physik.PC_PRO_MYR_PRO_KMS == pytest.approx((1 * u.km / u.s).to_value(u.pc / u.Myr), rel=1e-12)
+    assert physik.G_PC_KMS2_PRO_MSONNE == pytest.approx(k.GM_sun.to_value(u.pc * (u.km / u.s) ** 2), rel=1e-7)
 
 
 # ---------------------------------------------------------------- Paket B: bessere Detektoren

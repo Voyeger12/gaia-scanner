@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .physik import MAD_ZU_SIGMA
+
 SPALTEN = ["transit_id", "g_n_obs", "g_obs_time", "g_flux", "g_flux_error", "g_mag", "bp_obs_time", "bp_flux", "bp_flux_error",
            "rp_obs_time", "rp_flux", "rp_flux_error", "transit_proc_flags"]
 # transit_proc_flags (DR4-Doku, epoch_photometry): Bit 14 = Problem beim Zentrieren, Bit 15 = Lage des Satelliten unklar
@@ -71,7 +73,7 @@ def _abweichung(fluss, fehler) -> tuple[np.ndarray, np.ndarray, float]:
         leer = np.full(len(f), np.nan)
         return leer, leer, float("nan")
     rel = f / median - 1.0
-    streuung = float(1.4826 * np.nanmedian(np.abs(rel)))
+    streuung = float(MAD_ZU_SIGMA * np.nanmedian(np.abs(rel)))
     sigma = np.fmax(e / median, streuung)
     with np.errstate(divide="ignore", invalid="ignore"):
         return rel, np.where(sigma > 0, -rel / sigma, np.nan), streuung

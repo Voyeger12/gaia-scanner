@@ -16,12 +16,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# Umrechnungsfaktor: 1 AE/Jahr = 4.74047 km/s
-KMS_PRO_AE_PRO_JAHR = 4.74047
+# Umrechnungen aus den festgelegten Werten (IAU 2012/2015): 1 AE = 149 597 870,7 km, 1 pc = 648 000/π AE, 1 Jahr = 365,25 Tage
+KM_PRO_AE = 149_597_870.7
+SEKUNDEN_PRO_JAHR = 365.25 * 86_400.0
+AE_PRO_PC = 648_000.0 / np.pi
+KMS_PRO_AE_PRO_JAHR = KM_PRO_AE / SEKUNDEN_PRO_JAHR                          # 4,740470463…
 
 # Faktor, der die MAD (median absolute deviation) in eine Standardabweichung
 # umrechnet, falls die Daten normalverteilt sind.
-MAD_ZU_SIGMA = 1.4826
+MAD_ZU_SIGMA = 1.482602218505602          # 1 / Φ⁻¹(0,75)
 
 
 def distanz_pc(parallaxe_mas):
@@ -408,36 +411,71 @@ def empirische_fdr(stat, spiegel, schwelle: float, bin_breite: float = 0.5) -> d
             "gespiegelt": gespiegelt}
 
 
-@functools.lru_cache(maxsize=1)
-def _scheiben_tempi(n: int = 400_000, seed: int = 7) -> tuple[np.ndarray, np.ndarray]:
-    """Gezogene Geschwindigkeiten (gegen den LSR) von Scheibensternen nach Bensby et al. (2014): dünne + dicke
-    Scheibe + Hercules-Strom (Halo ausgenommen – er ist ja die Alternative). Rückgabe: sortiertes 3D-Tempo und
-    sortierte QUER-Komponente bei zufälliger Blickrichtung (für Sterne ohne Radialgeschwindigkeit)."""
-    rng = np.random.default_rng(seed)
-    namen = [n_ for n_ in POPULATIONEN if n_ != "halo"]
-    anteile = np.array([POPULATIONEN[n_][0] for n_ in namen])
-    wahl = rng.choice(len(namen), n, p=anteile / anteile.sum())
-    v = np.empty((n, 3))
-    for i, name in enumerate(namen):
-        _, su, sv, sw, vasym = POPULATIONEN[name]
-        m = wahl == i
-        v[m] = rng.normal([0.0, vasym, 0.0], [su, sv, sw], (int(m.sum()), 3))
-    richtung = rng.normal(size=(n, 3)); richtung /= np.linalg.norm(richtung, axis=1, keepdims=True)
-    quer = np.linalg.norm(v - np.sum(v * richtung, axis=1, keepdims=True) * richtung, axis=1)
-    return np.sort(np.linalg.norm(v, axis=1)), np.sort(quer)
+def _gauss_ueber(x: np.ndarray) -> np.ndarray:
+    """Anteil einer Standard-Normalverteilung über x (genau auch weit draußen)."""
+    from scipy.special import ndtr
+    return ndtr(-x)
 
 
-def p_scheibenstern(tempo_lsr, voll_3d) -> np.ndarray:
-    """p-Wert: Wie wahrscheinlich ist ein Scheibenstern mindestens so schnell? (3D-Tempo mit Radialgeschwindigkeit,
-    sonst nur die Querbewegung – dann gegen die Querbewegung bei zufälliger Blickrichtung.) +1 im Zähler und
-    Nenner: nie genau 0 (die Ziehung ist endlich)."""
-    t3, tq = _scheiben_tempi()
-    v = np.asarray(tempo_lsr, float)
-    voll = np.asarray(voll_3d, bool)
-    p = np.full(v.shape, np.nan)
-    for maske, tabelle in ((voll, t3), (~voll, tq)):
-        n_ueber = len(tabelle) - np.searchsorted(tabelle, v[maske], side="left")
-        p[maske] = (n_ueber + 1.0) / (len(tabelle) + 1.0)
+def _scheiben_anteile() -> list[tuple[float, float, float, float, float]]:
+    """(Anteil, σU, σV, σW, Nachlauf) der Scheiben-Populationen, Anteile auf 1 gebracht. Ohne Halo – er ist ja die Alternative."""
+    p = [POPULATIONEN[n] for n in POPULATIONEN if n != "halo"]
+    summe = sum(x[0] for x in p)
+    return [(x[0] / summe, *x[1:]) for x in p]  # type: ignore[misc]
+
+
+def p_scheibenstern(tempo_lsr, voll_3d, richtung) -> np.ndarray:
+    """p-Wert: Wie wahrscheinlich ist ein Scheibenstern (Bensby et al. 2014) mindestens so schnell?
+
+    Mit Radialgeschwindigkeit zählt das 3D-Tempo, sonst nur das Tempo quer zur Blickrichtung DIESES Sterns (richtung: galaktischer
+    Einheitsvektor). Gerechnet wird das Integral der Gauß-Verteilungen außerhalb einer Kugel bzw. eines Kreises vom Radius s: über
+    den Abstand r geschlossen, über die Winkel numerisch (Gauß-Legendre bzw. Trapezregel, auf 10 Stellen genau).
+    Früher kam der Wert aus 400 000 gezogenen Sternen mit gemittelter Blickrichtung: nie unter 2,5 · 10⁻⁶, also für jeden Stern über
+    ~250 km/s gleich, und für die Querbewegung ohne Rücksicht darauf, dass die Scheibe je nach Richtung anders streut."""
+    s = np.atleast_1d(np.asarray(tempo_lsr, float))
+    voll = np.broadcast_to(np.asarray(voll_3d, bool), s.shape)
+    r = np.atleast_2d(np.asarray(richtung, float))
+    p = np.full(s.shape, np.nan)
+    wurzel = np.sqrt(2.0 * np.pi)
+    # 3D: wegen der Spiegelung in U und W genügt ein Viertel der Kugel; Polachse = V (dort liegt der Nachlauf)
+    i3 = np.flatnonzero(voll & np.isfinite(s))
+    if len(i3):
+        x, gx = np.polynomial.legendre.leggauss(64)                               # cos(Winkel zur V-Achse)
+        f, gf = np.polynomial.legendre.leggauss(24)
+        f, gf = (f + 1.0) * np.pi / 4.0, gf * np.pi / 4.0                          # 0 … π/2
+        sin = np.sqrt(1.0 - x ** 2)
+        eu, ev, ew = (sin[:, None] * np.cos(f)).ravel(), np.repeat(x, len(f)), (sin[:, None] * np.sin(f)).ravel()
+        gewicht = 4.0 * np.outer(gx, gf).ravel()
+        for teil in np.array_split(i3, max(1, len(i3) // 2000)):
+            summe = np.zeros(len(teil))
+            for anteil, su, sv, sw, v0 in _scheiben_anteile():
+                a = (eu / su) ** 2 + (ev / sv) ** 2 + (ew / sw) ** 2
+                m, tau = ev * v0 / sv ** 2 / a, 1.0 / np.sqrt(a)
+                z = (s[teil][:, None] - m) / tau
+                radial = tau * wurzel * (m ** 2 + tau ** 2) * _gauss_ueber(z) + tau ** 2 * (s[teil][:, None] + m) * np.exp(-0.5 * z ** 2)
+                summe += anteil * (np.exp(0.5 * (m ** 2 * a - (v0 / sv) ** 2)) * radial) @ gewicht / (wurzel ** 3 * su * sv * sw)
+            p[teil] = summe
+    # 2D: Verteilung auf die Himmelsebene des Sterns projiziert
+    i2 = np.flatnonzero(~voll & np.isfinite(s) & np.isfinite(r).all(axis=1))
+    winkel = np.linspace(0.0, 2.0 * np.pi, 128, endpoint=False)
+    c, sn = np.cos(winkel), np.sin(winkel)
+    for teil in np.array_split(i2, max(1, len(i2) // 5000)) if len(i2) else []:
+        e1, e2 = _himmelsebene(r[teil])
+        summe = np.zeros(len(teil))
+        for anteil, su, sv, sw, v0 in _scheiben_anteile():
+            var = np.array([su ** 2, sv ** 2, sw ** 2])
+            s11, s22, s12 = (e1 ** 2 @ var), (e2 ** 2 @ var), ((e1 * e2) @ var)
+            det = s11 * s22 - s12 ** 2
+            m1, m2 = e1[:, 1] * v0, e2[:, 1] * v0
+            i11, i22, i12 = s22 / det, s11 / det, -s12 / det                          # inverse Kovarianz
+            a = i11[:, None] * c ** 2 + i22[:, None] * sn ** 2 + 2.0 * i12[:, None] * c * sn
+            b = (i11 * m1 + i12 * m2)[:, None] * c + (i12 * m1 + i22 * m2)[:, None] * sn
+            rest = i11 * m1 ** 2 + i22 * m2 ** 2 + 2.0 * i12 * m1 * m2
+            m, tau = b / a, 1.0 / np.sqrt(a)
+            z = (s[teil][:, None] - m) / tau
+            radial = tau ** 2 * np.exp(-0.5 * z ** 2) + m * tau * wurzel * _gauss_ueber(z)
+            summe += anteil * np.sum(np.exp(0.5 * (m ** 2 * a - rest[:, None])) * radial, axis=1) * (2.0 * np.pi / len(winkel)) / (2.0 * np.pi * np.sqrt(det))
+        p[teil] = summe
     return p
 
 
@@ -615,7 +653,7 @@ def sektor_volumen(l_breite_grad: float, b_unten_grad: float, b_oben_grad: float
 # ÜBER der wahren Mittelebene, Sgr A* liegt ~7 pc unter b = 0. Die Mittelebene ist darum leicht
 # gekippt (~0,1°): sie geht durch Sgr A* und durch den Punkt 21 pc unter der Sonne.
 
-PC_PRO_MYR_PRO_KMS = 1.0227    # 1 km/s = 1,0227 pc pro Million Jahre
+PC_PRO_MYR_PRO_KMS = 1e6 * SEKUNDEN_PRO_JAHR / (KM_PRO_AE * AE_PRO_PC)      # 1 km/s = 1,022712165… pc pro Million Jahre
 
 
 def kreisgeschwindigkeit(R, v0_kms: float, r0_pc: float, steigung_kms_pro_pc: float = 0.0):
@@ -730,21 +768,25 @@ def epizykel_position(p: dict, t_myr: float, sgra) -> tuple:
 MAS_PRO_GRAD = 3.6e6
 
 
-def position_zur_epoche(ra_grad, dec_grad, pmra_mas, pmdec_mas, dt_jahre):
-    """Himmelsposition dt Jahre später (negativ = früher), geradlinig mit der Eigenbewegung.
+def position_zur_epoche(ra_grad, dec_grad, pmra_mas, pmdec_mas, dt_jahre, parallaxe_mas=0.0, radialgeschw_kms=0.0):
+    """Himmelsposition dt Jahre später (negativ = früher) bei gleichförmiger Bewegung im Raum.
 
-    pmra ist bei Gaia schon mit cos(dec) multipliziert (μα*) – darum hier wieder teilen.
-    Für Zeiträume von Jahrzehnten ist die geradlinige Näherung weit genauer als 0,1".
-    Fehlende Eigenbewegung (NaN) -> Position bleibt unverändert.
-    """
-    ra = np.asarray(ra_grad, float)
-    dec = np.asarray(dec_grad, float)
-    pmra = np.nan_to_num(np.asarray(pmra_mas, float))
-    pmdec = np.nan_to_num(np.asarray(pmdec_mas, float))
-    cos_dec = np.maximum(np.cos(np.radians(dec)), 1e-9)
-    neu_dec = dec + pmdec * dt_jahre / MAS_PRO_GRAD
-    neu_ra = (ra + pmra * dt_jahre / (MAS_PRO_GRAD * cos_dec)) % 360.0
-    return neu_ra, neu_dec
+    Exakt gerechnet (Butkevich & Lindegren 2014, A&A 570, A62; ohne Lichtlaufzeit): Der Stern läuft geradlinig im RAUM, sein Weg am
+    Himmel ist darum weder in α noch in δ gleichmäßig. u(t) = [r (1 + ζt) + (p μα* + q μδ) t] / |…| mit ζ = v_r ϖ / 4,74 (er kommt
+    näher, also wird die Eigenbewegung größer). Die frühere lineare Formel lag bei Barnards Stern nach 20 Jahren 0,26″ daneben.
+    pmra ist bei Gaia schon mit cos(dec) multipliziert (μα*). Fehlende Eigenbewegung: Position bleibt; fehlende Parallaxe oder
+    Radialgeschwindigkeit: ohne die Änderung durch die Annäherung."""
+    ra, dec = np.asarray(ra_grad, float), np.asarray(dec_grad, float)
+    a, d = np.radians(ra), np.radians(dec)
+    rad = np.radians(1.0 / MAS_PRO_GRAD)
+    dt = np.asarray(dt_jahre, float)
+    t_ost, t_nord = (np.nan_to_num(np.asarray(m, float)) * rad * dt for m in (pmra_mas, pmdec_mas))
+    naeher = 1.0 + np.nan_to_num(np.asarray(radialgeschw_kms, float) * np.asarray(parallaxe_mas, float)) / KMS_PRO_AE_PRO_JAHR * rad * dt
+    x = np.cos(d) * np.cos(a) * naeher - np.sin(a) * t_ost - np.sin(d) * np.cos(a) * t_nord
+    y = np.cos(d) * np.sin(a) * naeher + np.cos(a) * t_ost - np.sin(d) * np.sin(a) * t_nord
+    z = np.sin(d) * naeher + np.cos(d) * t_nord
+    ruht = (t_ost == 0) & (t_nord == 0)                                # ohne Bewegung: genau derselbe Wert, kein Rundungsfehler
+    return np.where(ruht, ra, np.degrees(np.arctan2(y, x)) % 360.0)[()], np.where(ruht, dec, np.degrees(np.arctan2(z, np.hypot(x, y))))[()]
 
 
 def winkelabstand_bogensek(ra1, dec1, ra2, dec2):
@@ -773,6 +815,15 @@ def partner_im_umkreis(ra, dec, kat_ra, kat_dec, radius_bogensek: float) -> tupl
 
 
 # ---------------------------------------------------------------- Mitbeweger
+def _himmelsebene(richtung: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Zwei Einheitsvektoren senkrecht zur Blickrichtung: e1 = z × r (normiert; am Pol x × r), e2 = r × e1."""
+    r = np.atleast_2d(np.asarray(richtung, float))
+    hilfs = np.where(np.abs(r[:, 2:3]) > 0.99, np.array([[1.0, 0.0, 0.0]]), np.array([[0.0, 0.0, 1.0]]))
+    e1 = np.cross(hilfs, r)
+    e1 /= np.linalg.norm(e1, axis=1, keepdims=True)
+    return e1, np.cross(r, e1)
+
+
 def _querkomponente(v: np.ndarray, richtung: np.ndarray) -> np.ndarray:
     """Anteil der Geschwindigkeit quer zur Blickrichtung (Radialanteil abziehen)."""
     return v - np.sum(v * richtung, axis=-1, keepdims=True) * richtung
@@ -1060,11 +1111,7 @@ def populations_wahrscheinlichkeit_quer(v_lsr, richtung, rv_bekannt) -> dict[str
     r = np.asarray(richtung, float)
     rv = np.asarray(rv_bekannt, bool)
     voll = populations_wahrscheinlichkeit(v[:, 0], v[:, 1], v[:, 2])
-    # Basis senkrecht zur Sichtlinie: e1 = z × r (normiert; am Pol x × r), e2 = r × e1
-    hilfs = np.where(np.abs(r[:, 2:3]) > 0.99, np.array([[1.0, 0.0, 0.0]]), np.array([[0.0, 0.0, 1.0]]))
-    e1 = np.cross(hilfs, r)
-    e1 /= np.linalg.norm(e1, axis=1, keepdims=True)
-    e2 = np.cross(r, e1)
+    e1, e2 = _himmelsebene(r)
     E = np.stack([e1, e2], axis=2)                                   # (n, 3, 2)
     y = np.einsum("nij,ni->nj", E, v)                                # gemessene Querbewegung (n, 2)
     dichte = {}
@@ -1082,22 +1129,46 @@ def populations_wahrscheinlichkeit_quer(v_lsr, richtung, rv_bekannt) -> dict[str
 
 
 # ---------------------------------------------------------------- Gravitativ gebunden? (weite Doppelsterne)
-G_PC_KMS2_PRO_MSONNE = 4.30091e-3          # Gravitationskonstante in pc · (km/s)² / Sonnenmasse
+# Gravitationskonstante in pc · (km/s)² / Sonnenmasse, aus GM der Sonne (IAU 2015 B3: 1,3271244 · 10¹¹ km³/s²)
+G_PC_KMS2_PRO_MSONNE = 1.3271244e11 / (KM_PRO_AE * AE_PRO_PC)                # 4,30091727… · 10⁻³
 
-# Masse auf der Hauptreihe aus der absoluten Helligkeit M_G (grob, nach der Tabelle von
-# Pecaut & Mamajek 2013, "A Modern Mean Dwarf Stellar Color and Effective Temperature Sequence").
-# Genauigkeit etwa ±15 % – für die Fluchtgeschwindigkeit (∝ √M) also ±7 %.
-HAUPTREIHE_M_G = np.array([0.5, 1.5, 2.5, 3.5, 4.6, 5.6, 6.8, 8.0, 9.5, 11.0, 12.5, 14.0])
-HAUPTREIHE_MASSE = np.array([2.5, 2.0, 1.6, 1.3, 1.0, 0.85, 0.72, 0.62, 0.45, 0.30, 0.18, 0.10])
+# Masse auf der Hauptreihe aus der absoluten Helligkeit M_G: Median von Gaias eigenen Hauptstern-Massen (nss_masses.m1) an 78 000
+# Hauptreihensternen in DR4 (gemessen 16.12.2026). Streuung 7 % (M_G = 5 bis 8) bis 15 % (M_G = 11). Die frühere Tabelle nach Pecaut &
+# Mamajek (2013) lag bei roten Zwergen (M_G = 10,5 bis 13) 10–17 % zu hoch.
+HAUPTREIHE_M_G = np.arange(0.0, 16.1, 0.5)
+HAUPTREIHE_MASSE = np.array([2.886, 2.402, 2.075, 1.859, 1.633, 1.453, 1.299, 1.163, 1.069, 1.015, 0.971, 0.906, 0.837, 0.780, 0.724, 0.678, 0.633,
+                             0.582, 0.519, 0.449, 0.382, 0.320, 0.273, 0.227, 0.184, 0.154, 0.131, 0.114, 0.107, 0.100, 0.093, 0.088, 0.083])
 MASSE_WEISSER_ZWERG = 0.6                  # typische Masse eines Weißen Zwergs
+# Mann et al. (2019, ApJ 871, 63, Tab. 6, n = 5; an Massen aus Doppelsternbahnen geeicht): log10 M = Σ aᵢ (M_Ks − 7,5)ⁱ, Fehler 2,1–2,5 %
+_MANN = (-0.642, -0.208, -8.43e-4, 7.87e-3, 1.42e-4, -2.13e-4)
+MANN_BEREICH = (4.5, 10.5)                 # M_Ks; von den Autoren empfohlen
+# Die Formel gilt nur für rote Zwerge. Am hellen Ende (M_Ks = 4,5) sind 99,9 % von ihnen schwächer als M_G = 6,4 (gemessen an 35 069
+# Sternen). Ist ein Stern heller oder blauer, gehört die Ks-Messung zu einem anderen Stern oder er ist zu metallarm für die Formel.
+ROTER_ZWERG_MIN_M_G, ROTER_ZWERG_MIN_BP_RP = 6.4, 1.3
 
 
-def masse_aus_helligkeit(abs_g, bp_rp, wd_steigung: float, wd_achsenabschnitt: float) -> np.ndarray:
-    """Grobe Sternmasse (Sonnenmassen): Hauptreihen-Tabelle, Weiße Zwerge 0,6. Unbekannt -> 1,0."""
+def masse_aus_ks(abs_ks) -> np.ndarray:
+    """Masse eines roten Zwergs (Sonnenmassen) aus der absoluten Ks-Helligkeit; außerhalb von MANN_BEREICH NaN."""
+    m = np.asarray(abs_ks, float)
+    x = m - 7.5
+    return np.where((m >= MANN_BEREICH[0]) & (m <= MANN_BEREICH[1]), 10.0 ** sum(a * x ** i for i, a in enumerate(_MANN)), np.nan)
+
+
+def masse_aus_helligkeit(abs_g, bp_rp, wd_steigung: float, wd_achsenabschnitt: float, abs_ks=None, gaia_masse=None) -> np.ndarray:
+    """Sternmasse (Sonnenmassen), die genaueste verfügbare: Gaias Masse (bei Doppelsternen die des ganzen Systems), rote Zwerge über
+    M_Ks (Mann et al. 2019), sonst Hauptreihen-Tabelle über M_G; Weiße Zwerge 0,6. Unbekannt -> 1,0."""
     g = np.asarray(abs_g, float)
     m = np.interp(g, HAUPTREIHE_M_G, HAUPTREIHE_MASSE)
+    if abs_ks is not None:
+        aus_ks = masse_aus_ks(abs_ks)
+        roter_zwerg = (g >= ROTER_ZWERG_MIN_M_G) & (np.asarray(bp_rp, float) >= ROTER_ZWERG_MIN_BP_RP)
+        m = np.where(np.isfinite(aus_ks) & roter_zwerg, aus_ks, m)
     weisser_zwerg = g > wd_steigung * np.asarray(bp_rp, float) + wd_achsenabschnitt
-    return np.where(~np.isfinite(g), 1.0, np.where(weisser_zwerg, MASSE_WEISSER_ZWERG, m))
+    m = np.where(~np.isfinite(g), 1.0, np.where(weisser_zwerg, MASSE_WEISSER_ZWERG, m))
+    if gaia_masse is not None:
+        gm = np.asarray(gaia_masse, float)
+        m = np.where(np.isfinite(gm) & (gm > 0), gm, m)
+    return m
 
 
 def _icrs_achsen(ra_grad, dec_grad):

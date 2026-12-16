@@ -14,7 +14,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GpuPicker, PICK_FRAGMENT } from "./picking";
 import { fuehreNach, winkelUm } from "./kamera";
-import { aufBahn, bahnParameter, bahnPunkt, type Bahnmodell as BahnDaten } from "./bahn";
+import { PC_PRO_MYR_PRO_KMS, aufBahn, bahnParameter, bahnPunkt, type Bahnmodell as BahnDaten } from "./bahn";
 import { bloomStaerke, fokusAnteil, korrigiere, mindestGroesse, NAEHE_MAX, NAEHE_MIN, naehere, sterneImKreis, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
@@ -22,8 +22,8 @@ import type { Objekt, Planet, SternFeld } from "./api";
 import { hexZuRgb, planetenFarbe } from "./farben";
 import { gebietsschema, t } from "./i18n";
 
-/** 1 km/s entspricht 1.0227e-6 Parsec pro Jahr (= 1,0227 pc pro Million Jahre). */
-const PC_PRO_JAHR_PRO_KMS = 1.0227e-6;
+/** km/s -> Parsec pro Jahr */
+const PC_PRO_JAHR_PRO_KMS = PC_PRO_MYR_PRO_KMS * 1e-6;
 
 /** Parameter des Bahnmodells (siehe bahn.ts); das Zentrum als three.js-Vektor. */
 export interface Bahnmodell extends BahnDaten { sgra: THREE.Vector3 }

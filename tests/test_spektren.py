@@ -40,14 +40,29 @@ def test_vereinheitliche_mit_qualitaetsschnitten():
 def test_nullpunkt_und_kombination():
     gaia = pd.DataFrame({"source_id": np.arange(100), "radial_velocity": np.linspace(-50, 50, 100)})
     a = pd.DataFrame({"source_id": np.arange(100), "rv": gaia["radial_velocity"] + 0.3, "rv_fehler": 0.5, "quelle": "a"})
-    versatz, n = spektren.nullpunkt(a, gaia, 30)
-    assert versatz == pytest.approx(0.3) and n == 100
-    assert spektren.nullpunkt(a.head(10), gaia, 30) == (0.0, 10)          # zu wenige Vergleichssterne
+    versatz = spektren.nullpunkt(a, gaia, 30)
+    assert versatz["versatz"] == pytest.approx(0.3) and versatz["paare"] == 100
+    wenig = spektren.nullpunkt(a.head(10), gaia, 30)
+    assert wenig["versatz"] == 0.0 and wenig["paare"] == 10                # zu wenige Vergleichssterne
     b = pd.DataFrame({"source_id": [5, 500], "rv": [99.0, 7.0], "rv_fehler": [0.1, 1.0], "quelle": "b"})
-    alle = spektren.kombiniere([a, b], {"a": 0.3, "b": 0.0}).set_index("source_id")
+    alle = spektren.kombiniere([a, b], {"a": versatz, "b": wenig}).set_index("source_id")
     assert alle.loc[5, "rv"] == 99.0 and alle.loc[5, "quelle"] == "b"      # der genauere gewinnt
     assert alle.loc[6, "rv"] == pytest.approx(gaia["radial_velocity"][6])  # Versatz abgezogen
     assert alle.loc[500, "rv"] == 7.0 and len(alle) == 101
+
+
+def test_versatz_haengt_von_der_helligkeit_ab():
+    """Künstliche Durchmusterung, deren Nullpunkt mit der Helligkeit wandert: Nach dem Abzug darf in keiner Gruppe etwas übrig bleiben."""
+    rng = np.random.default_rng(6)
+    n = 6000
+    g = rng.uniform(8, 14, n)
+    gaia = pd.DataFrame({"source_id": np.arange(n), "radial_velocity": rng.normal(0, 30, n), "phot_g_mean_mag": g})
+    t = pd.DataFrame({"source_id": np.arange(n), "rv": gaia["radial_velocity"] + 0.3 - 0.1 * (g - 8) + rng.normal(0, 0.2, n), "rv_fehler": 0.1, "quelle": "a"})
+    v = spektren.nullpunkt(t, gaia, 30)
+    assert len(v["g"]) == 12 and spektren.versatz_bei(v, [8.0, 11.0, np.nan]) == pytest.approx([0.275, 0.0, v["versatz"]], abs=0.04)
+    alle = spektren.kombiniere([t], {"a": v}, gaia.set_index("source_id")["phot_g_mean_mag"]).sort_values("source_id")
+    rest = pd.Series(alle["rv"].to_numpy() - gaia["radial_velocity"].to_numpy()).groupby(np.floor(g)).median()
+    assert rest.abs().max() < 0.04                                          # ein gemeinsamer Wert ließe bis 0,3 km/s übrig
 
 
 def test_katalog_sicht_nimmt_die_beste_radialgeschwindigkeit(tmp_path):

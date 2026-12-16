@@ -137,6 +137,9 @@ export class GalaxisModus {
     $$("[data-quelle]").forEach((x) => x.classList.toggle("aktiv", x.dataset.quelle === q));
   }
 
+  /** Datenquelle und Mittelpunkt für teilbare Links. */
+  get stand(): { quelle: Quelle; zentrum: "sonne" | "sgra" } { return { quelle: this.quelle, zentrum: this.zentrum }; }
+
   /** Für Links mit Parametern (?zentrum=sgra): Mittelpunkt setzen, bevor die Ansicht geladen wird. */
   setzeZentrum(z: "sonne" | "sgra"): void {
     if (z !== "sonne" && z !== "sgra") return;

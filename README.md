@@ -86,7 +86,7 @@ Gruppensuche um jeden Stern mit HDBSCAN und Konvergenzpunkt-Methode, abgeglichen
 Suche nach Namen (SIMBAD) und Gaia-Nummern<br>
 Lasso-Auswahl mit eigenem HR-Diagramm<br>
 Fokus-Lupe unter dem Mauszeiger<br>
-Teilbare Ansichten über die Adresse<br>
+Teilbare Ansichten per Link<br>
 Oberfläche und Server-Texte auf Deutsch und Englisch<br>
 Online-Demo ohne Installation<br>
 Künstliche Demo-Galaxis für den Betrieb ohne Archiv</td>
@@ -147,6 +147,7 @@ Kataloge, Prüfliste und Zugangsdaten liegen in `daten/` und `zugang_gaia.txt`. 
 | `F` | Fokus-Lupe |
 | `L` | Lasso |
 | `R` | Ansicht zurücksetzen |
+| `C` | Link zur Ansicht kopieren |
 | `Esc` | Auswahl aufheben |
 
 Adress-Parameter für teilbare Ansichten: `quelle`, `zentrum`, `suche`, `reiter`, `zeitmodus`, `zeit`, `drehen=0`, `panel=0`, `lang`.
@@ -329,7 +330,7 @@ GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12
 - **Qualität der Astrometrie:** Rybizki et al. 2022, MNRAS 510, 2597 (`fidelity_v2`).
 - **Methode Infrarot-Überschuss:** angelehnt an *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695. **Bahnmodell:** Binney & Tremaine, *Galactic Dynamics*.
 - **Bahnen:** galpy – Bovy 2015, ApJS 216, 29; Potential McMillan 2017, MNRAS 465, 76; Rotationskurve Eilers et al. 2019, ApJ 871, 120; Sonnenbewegung Schönrich et al. 2010, MNRAS 403, 1829 und Reid & Brunthaler 2020, ApJ 892, 39. **Populationen:** Bensby et al. 2014, A&A 562, A71.
-- **Weite Doppelsterne:** El-Badry et al. 2021, MNRAS 506, 2269; Gezeitenradius Jiang & Tremaine 2010, MNRAS 401, 977; Massen nach Pecaut & Mamajek 2013, ApJS 208, 9. **Gaia-Doppelsternbahnen:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
+- **Weite Doppelsterne:** El-Badry et al. 2021, MNRAS 506, 2269; Gezeitenradius Jiang & Tremaine 2010, MNRAS 401, 977; Massen nach Mann et al. 2019, ApJ 871, 63. **Positionen zu anderen Epochen:** Butkevich & Lindegren 2014, A&A 570, A62. **Gaia-Doppelsternbahnen:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
 - **Parallaxen-Nullpunkt:** Lindegren et al. 2021, A&A 649, A4 (Paket `gaiadr3-zeropoint`). **Staubwerte (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.
 - **3D-Staubkarte:** Edenhofer et al. 2024, A&A 685, A82; Umrechnung Casagrande & VandenBerg 2018, MNRAS 479, L102. **Farbgüte C\*:** Riello et al. 2021, A&A 649, A3. **RUWE-Wackeln:** Belokurov et al. 2020, MNRAS 496, 1922. **IPD-Werte:** Lindegren et al. 2021, A&A 649, A2.
 

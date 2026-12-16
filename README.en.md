@@ -86,7 +86,7 @@ Group search around any star with HDBSCAN and the convergent-point method, match
 Search by name (SIMBAD) and Gaia number<br>
 Lasso selection with its own HR diagram<br>
 Focus lens under the mouse pointer<br>
-Shareable views through the address<br>
+Shareable views by link<br>
 Interface and server texts in German and English<br>
 Online demo without installation<br>
 Synthetic demo galaxy for use without the archive</td>
@@ -147,6 +147,7 @@ Catalogues, review list and credentials are stored in `daten/` and `zugang_gaia.
 | `F` | Focus lens |
 | `L` | Lasso |
 | `R` | Reset view |
+| `C` | Copy link to this view |
 | `Esc` | Clear selection |
 
 Address parameters for shareable views: `quelle`, `zentrum`, `suche`, `reiter`, `zeitmodus`, `zeit`, `drehen=0`, `panel=0`, `lang`.
@@ -327,7 +328,7 @@ GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12
 - **Astrometric quality:** Rybizki et al. 2022, MNRAS 510, 2597 (`fidelity_v2`).
 - **Infrared-excess method:** inspired by *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695. **Orbit model:** Binney & Tremaine, *Galactic Dynamics*.
 - **Orbits:** galpy – Bovy 2015, ApJS 216, 29; potential McMillan 2017, MNRAS 465, 76; rotation curve Eilers et al. 2019, ApJ 871, 120; solar motion Schönrich et al. 2010, MNRAS 403, 1829 and Reid & Brunthaler 2020, ApJ 892, 39. **Populations:** Bensby et al. 2014, A&A 562, A71.
-- **Wide binaries:** El-Badry et al. 2021, MNRAS 506, 2269; tidal radius Jiang & Tremaine 2010, MNRAS 401, 977; masses after Pecaut & Mamajek 2013, ApJS 208, 9. **Gaia binary orbits:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
+- **Wide binaries:** El-Badry et al. 2021, MNRAS 506, 2269; tidal radius Jiang & Tremaine 2010, MNRAS 401, 977; masses after Mann et al. 2019, ApJ 871, 63. **Positions at other epochs:** Butkevich & Lindegren 2014, A&A 570, A62. **Gaia binary orbits:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
 - **Gaia DR4:** Gaia Collaboration 2026 (arXiv:2612.02808) and catalogue validation (arXiv:2612.02792); parallax zero point Lindegren et al. 2026 according to the DR4 documentation. **Light curves:** asymmetry M from Cody et al. 2014, AJ 147, 82.
 - **Infrared comparison:** Cotten & Song 2016, ApJS 225, 15; Ren et al. 2024 (radio sources next to the Hephaistos candidates); Zackrisson et al. 2026, arXiv:2607.09460 (JWST). **Distance prior:** Bailer-Jones 2015, PASP 127, 994. **Isochrones:** PARSEC, Bressan et al. 2012, MNRAS 427, 127. **Selection function:** Cantat-Gaudin et al. 2023, A&A 669, A55. **Proper-motion anomaly:** Kervella et al. 2022, A&A 657, A7.
 - **Parallax zero-point:** Lindegren et al. 2021, A&A 649, A4 (`gaiadr3-zeropoint` package). **Extinction (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.

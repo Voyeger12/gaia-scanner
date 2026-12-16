@@ -350,7 +350,7 @@ class Katalog:
         r = float(radius_pc)
         return self._df("""
             SELECT source_id, x, y, z, vx, vy, vz, flags, ra, dec, pmra, pmdec, parallax, parallax_error,
-                   abs_g, bp_rp,
+                   abs_g, bp_rp, ks_m, tmass_ph_qual, m1, m2,
                    -- für die Monte-Carlo-Rechnung (physik.ziehe_messwerte)
                    parallaxe_nullpunkt, pmra_error, pmdec_error, pmra_pmdec_corr, parallax_pmra_corr, parallax_pmdec_corr,
                    radial_velocity, rv_fehler, distanz_pc, distanz_lo, distanz_hi, distanz_quelle,

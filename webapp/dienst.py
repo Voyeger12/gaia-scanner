@@ -67,7 +67,7 @@ class TessKatalog:
             return []
         # Gaia-Position auf die TOI-Epoche zurückrechnen (Sterne bewegen sich!)
         ra0, dec0 = position_zur_epoche(ra, dec, werte.get("pmra"), werte.get("pmdec"),
-                                        float(self.k["epoche"]) - float(referenzepoche))
+                                        float(self.k["epoche"]) - float(referenzepoche), werte.get("parallax"), werte.get("radial_velocity"))
         t = tabelle
         idx, abstand = partner_im_umkreis(float(ra0), float(dec0), t["ra"], t["dec"], float(self.k["radius_bogensek"]))
         ergebnis = []

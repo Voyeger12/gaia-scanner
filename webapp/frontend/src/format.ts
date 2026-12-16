@@ -18,7 +18,15 @@ export function esc(v: unknown): string {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-export const LICHTJAHRE_PRO_PC = 3.26156;
+/** Geschätzter Anteil 0..1 als Prozentzahl (ohne Zeichen). Aus endlich vielen Sternen oder Ziehungen folgt nie genau 0 oder 100 %. */
+export function prozentZahl(x: number): string {
+  if (!Number.isFinite(x)) return "–";
+  if (x < 0.001) return `< ${zahl(0.1, 1)}`;
+  if (x > 0.999) return `> ${zahl(99.9, 1)}`;
+  return zahl(100 * x, 1);
+}
+
+export const LICHTJAHRE_PRO_PC = 648_000 / Math.PI * 149_597_870.7 / (299_792.458 * 365.25 * 86_400);      // 3,261563…
 
 /** Restzeit lesbar: "45 min", "3 h 20 min", "2 Tage 5 h". */
 export function dauerText(sekunden: number): string {

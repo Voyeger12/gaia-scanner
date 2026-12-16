@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import statistics
 import threading
 import time
 import zipfile
@@ -182,9 +183,12 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         d = self.downloads[release]
         for s in self.g["schichten"]:
             d.fertig[s["name"]] = len(self.kataloge[release].vorhandene_kacheln(s["name"]))
-        dauer = time.time() - d.gestartet if d.status == "laeuft" else 0
-        rest = sum(d.gesamt_kacheln - n for n in d.fertig.values())
-        eta = (dauer / d.kacheln_diese_sitzung * rest) if d.kacheln_diese_sitzung else None
+        # Restzeit der laufenden Schicht aus dem Median der letzten Kacheln. Die Schichten sind verschieden schnell, und eine einzelne
+        # hängende Kachel ließ die Anzeige sonst auf Tage springen
+        eta = None
+        if d.status == "laeuft" and d.dauern and d.schicht in d.fertig:
+            je_kachel = statistics.median(d.dauern[-15:])
+            eta = max(je_kachel * (d.gesamt_kacheln - d.fertig[d.schicht]) - min(time.time() - d.kachel_seit, je_kachel), 0.0)
         return {"status": d.status, "meldung": sprache.text(d.meldung) or "", "schicht": d.schicht, "fertig": d.fertig,
                 "stopp_angefordert": d.stopp and d.status in ("laeuft", "wartet"),
                 "kacheln_pro_schicht": d.gesamt_kacheln, "restzeit_s": eta,
@@ -355,18 +359,19 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         from scanner import spektren
         k, katalog = self.konfig["spektren"], self.katalog(quelle)
         try:
-            gaia = katalog._df("SELECT dr3_source_id AS source_id, rv_gaia AS radial_velocity FROM sterne "
-                               "WHERE rv_gaia IS NOT NULL AND NOT isnan(rv_gaia)")
-            ids = katalog._df("SELECT dr3_source_id AS source_id FROM sterne WHERE dr3_source_id <> 0")["source_id"]
+            sterne = katalog._df("SELECT dr3_source_id AS source_id, rv_gaia AS radial_velocity, phot_g_mean_mag FROM sterne "
+                                 "WHERE dr3_source_id <> 0").drop_duplicates("source_id")
+            gaia = sterne[sterne["radial_velocity"].notna()]
             versatz, info = {}, {}
             for t in tabellen:
                 name = str(t["quelle"].iloc[0]) if len(t) else "?"
-                versatz[name], paare = spektren.nullpunkt(t, gaia, int(k["min_vergleich"]))
+                versatz[name] = spektren.nullpunkt(t, gaia, int(k["min_vergleich"]))
                 eintrag: dict = next((e for e in k["kataloge"] if e["name"] == name), {})
                 info[name] = {"titel": eintrag.get("titel", name), "sterne": int(len(t)),
-                              "versatz_kms": round(versatz[name], 3), "vergleichssterne": paare}
-            alle = spektren.kombiniere(tabellen, versatz)
-            alle = alle[alle["source_id"].isin(ids)]
+                              "versatz_kms": round(versatz[name]["versatz"], 3), "vergleichssterne": versatz[name]["paare"],
+                              "versatz_je_g": [[round(g, 2), round(v, 3)] for g, v in zip(versatz[name]["g"], versatz[name]["je_g"])]}
+            alle = spektren.kombiniere([t[t["source_id"].isin(sterne["source_id"])] for t in tabellen], versatz,
+                                       sterne.set_index("source_id")["phot_g_mean_mag"])
             ohne_gaia = ~alle["source_id"].isin(gaia["source_id"])
             katalog.speichere_rv_spektro(alle.reset_index(drop=True), {
                 "erstellt_am": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kataloge": info,

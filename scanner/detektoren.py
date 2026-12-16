@@ -590,7 +590,8 @@ def finde_schnelllaeufer(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # Korrelationen), in denen der Stern über der Schwelle bleibt
     kandidaten["p_schnell"] = schnell_wahrscheinlichkeit(kandidaten, konfig)
     # p-Wert: so schnell wäre ein Scheibenstern (Bensby et al. 2014) nur mit dieser Wahrscheinlichkeit
-    kandidaten["p_wert_schnell"] = p_scheibenstern(kandidaten["v_lsr_kms"], kandidaten["v_lsr_3d"].astype(bool))
+    kandidaten["p_wert_schnell"] = p_scheibenstern(kandidaten["v_lsr_kms"], kandidaten["v_lsr_3d"].astype(bool),
+                                                   np.column_stack(galaktisch_kartesisch(kandidaten["l"], kandidaten["b"], 1.0)))
     spalten = ["source_id", "distanz_pc", "v_tan_kms", "v_lsr_kms", "v_lsr_3d", "radial_velocity", "kategorie",
                "p_schnell", "p_wert_schnell", "phot_g_mean_mag", "bp_rp", "l", "b"]
     tabelle = kandidaten[spalten].sort_values("v_lsr_kms", ascending=False)
@@ -601,9 +602,11 @@ def finde_schnelllaeufer(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     return tabelle
 
 
-def schnell_wahrscheinlichkeit(kandidaten: pd.DataFrame, konfig: dict, n: int = 200) -> np.ndarray:
+def schnell_wahrscheinlichkeit(kandidaten: pd.DataFrame, konfig: dict, n: int = 1000) -> np.ndarray:
     """Monte-Carlo je Kandidat: In welchem Anteil der Ziehungen liegt das Tempo gegen den LSR über der Schwelle?
-    Ohne Fehlerspalten (ältere Kacheln): NaN."""
+    Ohne Fehlerspalten (ältere Kacheln): NaN. Zählfehler bei n = 1000 Ziehungen höchstens ±1,6 Prozentpunkte."""
+    if len(kandidaten) > 2000:                       # in Portionen, sonst reicht der Speicher nicht
+        return np.concatenate([schnell_wahrscheinlichkeit(kandidaten.iloc[i:i + 2000], konfig, n) for i in range(0, len(kandidaten), 2000)])
     if not len(kandidaten) or "pmra_error" not in kandidaten.columns:
         return np.full(len(kandidaten), np.nan)
     w = {s: pd.to_numeric(kandidaten[s], errors="coerce").to_numpy(float) if s in kandidaten.columns
@@ -634,11 +637,12 @@ def schnell_wahrscheinlichkeit(kandidaten: pd.DataFrame, konfig: dict, n: int = 
 
 
 def hr_wahrscheinlichkeit(kandidaten: pd.DataFrame, farbe: pd.Series, hell: pd.Series, farb_radius: float,
-                          hell_radius: float, grenze: float, n: int = 100) -> np.ndarray:
+                          hell_radius: float, grenze: float, n: int = 200) -> np.ndarray:
     """Wie sicher steht ein Kandidat allein? Die absolute Helligkeit hängt an der Parallaxe; die wird n-mal
-    innerhalb ihres Fehlers gezogen, und jedes Mal werden die Nachbarn im Diagramm neu gezählt.
+    auf n gleich wahrscheinliche Werte ihrer Fehlerverteilung gesetzt (kein Würfeln, kein Zufallsfehler), und jedes Mal werden die Nachbarn im Diagramm neu gezählt.
     p = Anteil der Ziehungen mit weniger als 'grenze' Nachbarn. Ohne Parallaxenfehler: NaN."""
     from scipy.spatial import cKDTree
+    from scipy.special import ndtri
     if not len(kandidaten) or "parallax_error" not in kandidaten.columns:
         return np.full(len(kandidaten), np.nan)
     f_alle, h_alle = np.asarray(farbe, float), np.asarray(hell, float)
@@ -650,7 +654,7 @@ def hr_wahrscheinlichkeit(kandidaten: pd.DataFrame, farbe: pd.Series, hell: pd.S
     fehler = parallaxenfehler(kandidaten).to_numpy(float)
     f_k = (kandidaten["bp_rp0"] if "bp_rp0" in kandidaten.columns else kandidaten["bp_rp"]).to_numpy(float)
     h_k = (kandidaten["abs_g0"] if "abs_g0" in kandidaten.columns else kandidaten["abs_g"]).to_numpy(float)
-    gezogen = ziehe_entfernungen(plx, fehler, np.random.default_rng(0).standard_normal((len(plx), n)))
+    gezogen = ziehe_entfernungen(plx, fehler, np.tile(ndtri((np.arange(n) + 0.5) / n), (len(plx), 1)))
     mitte = entfernung_posterior(plx, fehler, (0.5,))
     with np.errstate(invalid="ignore", divide="ignore"):
         h_neu = h_k[:, None] - 5.0 * np.log10(gezogen / mitte)                 # weiter weg = in Wahrheit heller
@@ -786,12 +790,12 @@ def verdunkelung(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     # 3. Messfehler
     plx = korrigierte_parallaxe(df).to_numpy(float)
     with np.errstate(invalid="ignore", divide="ignore"):
-        sigma_m = 2.1715 * parallaxenfehler(df).to_numpy(float) / plx
+        sigma_m = 5.0 / np.log(10.0) * parallaxenfehler(df).to_numpy(float) / plx
         sigma_c = np.zeros(n)
         if {"phot_bp_mean_flux_over_error", "phot_rp_mean_flux_over_error"} <= set(df.columns):
             snr_bp = pd.to_numeric(df["phot_bp_mean_flux_over_error"], errors="coerce").to_numpy(float)
             snr_rp = pd.to_numeric(df["phot_rp_mean_flux_over_error"], errors="coerce").to_numpy(float)
-            sigma_c = np.nan_to_num(1.0857 * np.sqrt(1.0 / snr_bp ** 2 + 1.0 / snr_rp ** 2), nan=0.0)
+            sigma_c = np.nan_to_num(2.5 / np.log(10.0) * np.sqrt(1.0 / snr_bp ** 2 + 1.0 / snr_rp ** 2), nan=0.0)
         # Staub: verschiebt den Stern entlang der Rötungsrichtung (A_G nach unten, E(BP−RP) nach rechts). Relativ zur
         # Hauptreihe zählt A_G − Steigung · E(BP−RP), mal Unsicherheit von E (extinktion.py, obere Grenze der Karte)
         sigma_e = pd.to_numeric(df["staub_e_sigma"], errors="coerce").to_numpy(float) if "staub_e_sigma" in df.columns \

@@ -43,7 +43,8 @@ class DownloadZustand:
     fertig: dict = field(default_factory=dict)       # Schicht -> fertige Kacheln
     gesamt_kacheln: int = 0
     gestartet: float = 0.0
-    kacheln_diese_sitzung: int = 0
+    dauern: list = field(default_factory=list)       # Sekunden je geladener Kachel (laufende Schicht)
+    kachel_seit: float = 0.0
     stopp: bool = False
 
 
@@ -105,7 +106,7 @@ class DownloadMixin:
         d.status = "wartet" if any(x.status == "laeuft" for x in self.downloads.values()) else "laeuft"
         d.meldung = (_z("Wartet, bis der andere Download fertig ist …", "Waiting for the other download to finish …")
                      if d.status == "wartet" else _z("Starte …", "Starting …"))
-        d.kacheln_diese_sitzung = 0
+        d.dauern = []
         self._merke_wunsch(release, True)
         # Sprache der Anfrage mitgeben (z. B. für Archiv-Fehlermeldungen im Hintergrund-Thread)
         self._arbeiter.submit(contextvars.copy_context().run, self._lade_kacheln, release)
@@ -320,6 +321,8 @@ class DownloadMixin:
         if ende:
             return ende
         for schicht in [s for _ in range(self.DURCHGAENGE) for s in self.g["schichten"]]:
+            if d.schicht != schicht["name"]:
+                d.dauern = []                          # andere Schicht, anderes Tempo
             d.schicht = schicht["name"]
             self._trage_alte_nummern_nach(release, schicht)
             fertig = katalog.vorhandene_kacheln(schicht["name"]) - self._unvollstaendig(release, schicht)
@@ -329,6 +332,7 @@ class DownloadMixin:
                     continue                           # Fortsetzen: schon da -> überspringen
                 if d.stopp:
                     return "angehalten", _z("Angehalten – 'Fortsetzen' lädt den Rest.", "Stopped – 'Resume' loads the rest.")
+                d.kachel_seit = time.time()
                 titel = _titel(schicht)
                 d.meldung = _z(f"{titel['de']}: Kachel {geschafft + 1}/{anzahl_kacheln(stufe)}",
                                f"{titel['en']}: tile {geschafft + 1}/{anzahl_kacheln(stufe)}")
@@ -352,7 +356,7 @@ class DownloadMixin:
                 katalog.speichere_kachel(schicht["name"], kachel,
                                          bereite_kachel_auf(roh, schicht, float(self.g["r0_pc"]), self.nullpunkt(release),
                                                             self.nullpunkt_je_stern(release), self.fehler_faktor(release)))
-                d.kacheln_diese_sitzung += 1
+                d.dauern.append(time.time() - d.kachel_seit)
                 geschafft += 1
                 self._neu_seit_auswertung += 1
                 if self._neu_seit_auswertung >= alle_n:

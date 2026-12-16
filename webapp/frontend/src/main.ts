@@ -569,6 +569,24 @@ function schalteFokus(an: boolean): void {
   knopf.setAttribute("aria-pressed", String(an));
 }
 $("#fokus-knopf").addEventListener("click", () => schalteFokus(!fokusAn));
+/** Adresse, die genau diese Ansicht wiederherstellt (Gegenstück zu ansichtAusAdresse). */
+function ansichtsLink(): string {
+  const a = zustand.ansicht, s = galaxis.stand;
+  const p = new URLSearchParams({ lang: sprache, quelle: s.quelle, zentrum: s.zentrum });
+  if (a && zustand.auswahl >= 0) p.set("suche", a.feld.id[zustand.auswahl].toString());
+  if (zeitModus !== "nah") p.set("zeitmodus", zeitModus);
+  if (karte.zeitJahre) p.set("zeit", String(Math.round(karte.zeitJahre)));
+  const reiter = $$("[data-reiter]").find((b) => b.classList.contains("aktiv"))?.dataset.reiter;
+  if (reiter && reiter !== "g-daten") p.set("reiter", reiter);
+  if (!$<HTMLInputElement>("#s-rotation").checked) p.set("drehen", "0");
+  return `${location.origin}${location.pathname}?${p}`;
+}
+async function kopiereLink(): Promise<void> {
+  const url = ansichtsLink();
+  try { await navigator.clipboard.writeText(url); meldung(t("werkzeug.linkKopiert")); }
+  catch { meldung(t("werkzeug.linkFehler", { url })); }          // ohne Berechtigung für die Zwischenablage
+}
+$("#link-knopf").addEventListener("click", kopiereLink);
 const lasso = new Lasso($("#buehne"), $("#lasso-knopf"), (vieleck) => {
   const a = zustand.ansicht;
   if (!a) return;
@@ -736,6 +754,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key.toLowerCase() === "h") hilfe.classList.toggle("versteckt");
   else if (e.key.toLowerCase() === "l" && zustand.ansicht) lasso.schalte(!lasso.aktiv);
   else if (e.key.toLowerCase() === "f" && zustand.ansicht) schalteFokus(!fokusAn);
+  else if (e.key.toLowerCase() === "c" && !e.ctrlKey && !e.metaKey && zustand.ansicht) kopiereLink();
 });
 
 // ------------------------------------------------------------------ HUD über der Karte

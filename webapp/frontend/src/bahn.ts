@@ -2,8 +2,8 @@
 // Gleiche Formeln wie scanner/physik.py (epizykel_parameter / epizykel_position); dort ausführlich
 // erklärt und getestet. Der Vertex-Shader in karte.ts rechnet die Position genauso.
 
-/** 1 km/s = 1,0227 pc pro Million Jahre */
-export const PC_PRO_MYR_PRO_KMS = 1.0227;
+/** 1 km/s = 1,022712165… pc pro Million Jahre (1 AE = 149 597 870,7 km, 1 pc = 648 000/π AE) – wie scanner/physik.py */
+export const PC_PRO_MYR_PRO_KMS = (1e6 * 365.25 * 86_400) / ((149_597_870.7 * 648_000) / Math.PI);
 
 export interface Punkt3 { x: number; y: number; z: number }
 

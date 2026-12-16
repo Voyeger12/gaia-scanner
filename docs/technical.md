@@ -14,7 +14,7 @@
 | Range of the dust map | 260 pc |
 | DR4 stars without a DR3 number | about 5 %; no SIMBAD names, planets or APOGEE/GALAH values |
 | Milky Way potential | McMillan (2017), axisymmetric |
-| Stellar masses in the binding test | from M_G, ±15 % |
+| Stellar masses in the binding test | Gaia DR4 (binaries), Mann et al. 2019 from M_Ks (red dwarfs, 2.1–2.5 %), otherwise the median Gaia mass per M_G (scatter 7–15 %) |
 | Light-curve coverage | 45–130 measurements, 2014–2020 |
 | Background calculation in the Galactic plane | point sources from 468 fields, without extended dust |
 
@@ -26,6 +26,10 @@
 | Spectroscopic orbits | SB1 from significance 10 and period 1–200 days; APOGEE confirms 132 of 136. SB2 excluded |
 | Local false-discovery rate | mirrored distribution, isotonic regression; infrared without blended WISE sources |
 | Expected chance HR outliers | Poisson with local density and density gradient (Loader 1996); checked against simulated samples |
+| p-value of high-velocity stars | integral of the disc velocities (Bensby et al. 2014) beyond the measured speed; without radial velocity along the star's own line of sight |
+| Sky position at another epoch | uniform motion in space (Butkevich & Lindegren 2014); agrees with astropy to 0.1 mas over 20.5 years |
+| Matching AllWISE and 2MASS | observation date per source, search radius 3″ + proper motion × 0.7 or 2.2 years |
+| Zero-point of APOGEE and GALAH | median per magnitude group, linear in between; APOGEE +0.22 km/s at G = 8–9, −0.04 km/s at G = 10–11 |
 | Bailer-Jones distances | two-sided normal distribution with the published 16 % and 84 % limits |
 
 ## Technical deep dive

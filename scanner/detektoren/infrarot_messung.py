@@ -60,15 +60,21 @@ def infrarot_roetung(staub_e, konfig: dict, n: int) -> dict[str, np.ndarray]:
     return {f"{x}_{y}": av * (a[x] - a[y]) for x in ("w1", "ks") for y in ("w3", "w4")}
 
 
-def wise_verschmolzen(df: pd.DataFrame, konfig: dict) -> pd.Series:
-    """Liegt im WISE-Bildpunkt (6–12″) mehr als ein Gaia-Stern oder eine ausgedehnte Quelle? Dann kann das
-    Infrarot-Licht von einem Nachbarn oder einer Hintergrundgalaxie stammen.
-    wise_mates: weitere Gaia-Sterne an derselben WISE-Quelle; wise_abstand: Abstand der Zuordnung (″);
-    ext_flag > 0: in 2MASS/WISE ausgedehnt."""
+def stoerungen(df: pd.DataFrame, konfig: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Zwei Gründe, warum das Infrarot-Licht nicht (nur) vom Stern kommen könnte, je Stern:
+
+    nachbar  im WISE-Bildpunkt (6–12″) steht ein zweiter Stern, oder die WISE-Quelle liegt neben dem Stern (wise_mates: weitere Gaia-Sterne
+             an derselben WISE-Quelle; wise_abstand: Abstand der Zuordnung in ″; ir_nachbar_abstand: nächste andere 2MASS-Quelle)
+    bild     das Bild passt nicht zu einer Punktquelle (ext_flag > 0: in einem Band χ² > 3, oder in 2MASS ausgedehnt). Das KANN eine Galaxie
+             sein, kommt aber auch bei hellen, veränderlichen oder von Staub umgebenen Sternen vor"""
     def spalte(name):
         return pd.to_numeric(df[name], errors="coerce") if name in df.columns else pd.Series(np.nan, index=df.index)
-    max_abstand = float(konfig["wise_max_abstand_bogensek"])
-    # nächster anderer Stern im Nahinfrarot (2MASS) noch im WISE-Bildpunkt -> sein Licht ist mit drin
     grenze = np.where(spalte("ks_m") >= float(konfig["nachbar_schwach_ks_mag"]), float(konfig["nachbar_schwach_bogensek"]), float(konfig["nachbar_min_bogensek"]))
-    nachbar = spalte("ir_nachbar_abstand") < grenze
-    return (nachbar | (spalte("wise_mates") > 0) | (spalte("wise_abstand") > max_abstand) | (spalte("ext_flag") > 0)).fillna(False).astype(bool)
+    nachbar = (spalte("ir_nachbar_abstand") < grenze) | (spalte("wise_mates") > 0) | (spalte("wise_abstand") > float(konfig["wise_max_abstand_bogensek"]))
+    return nachbar.to_numpy(dtype=bool, na_value=False), (spalte("ext_flag") > 0).to_numpy(dtype=bool, na_value=False)
+
+
+def wise_verschmolzen(df: pd.DataFrame, konfig: dict) -> pd.Series:
+    """Irgendeine Störung? Solche Sterne sind weder Vergleichssterne noch belegte Treffer."""
+    nachbar, bild = stoerungen(df, konfig)
+    return pd.Series(nachbar | bild, index=df.index)

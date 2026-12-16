@@ -112,7 +112,10 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
     # Anomalie-Gruppen überschnitten sich (ein Stern wurde zweimal "verändert").
     frei = frei[np.argsort(d[frei])][:max(60, ANZAHL_IR_ANOMALIEN + ANZAHL_VERDUNKELTE + ANZAHL_SCHNELLE)]
     # (Bei winzigen Test-Datensätzen gibt es ggf. weniger Anomalien – das ist in Ordnung.)
-    i_ir = frei[:ANZAHL_IR_ANOMALIEN]
+    # Abwärme-Sterne: hell genug, dass WISE sie auch ohne Überschuss sähe (sonst bliebe die Herkunft des Lichts offen)
+    hell_genug = np.where(~wd & (np.arange(len(wd)) >= HAUFEN_GROESSE) & (bp_rp < 2.5) & (w1 > 8.5) & (w1 < 10.8))[0]
+    i_ir = hell_genug[np.argsort(d[hell_genug], kind="stable")][:ANZAHL_IR_ANOMALIEN]
+    frei = np.r_[i_ir, frei[~np.isin(frei, i_ir)]]
     w3[i_ir] -= 1.5                 # heller im Infrarot = Abwärme
     w4[i_ir] -= 3.0
     i_dunkel = frei[ANZAHL_IR_ANOMALIEN:ANZAHL_IR_ANOMALIEN + ANZAHL_VERDUNKELTE]

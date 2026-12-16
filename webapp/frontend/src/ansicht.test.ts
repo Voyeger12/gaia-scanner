@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MARKER_MEHRFACH, MARKER_PLANET, hrFarbe, markiere, type Anzeige } from "./ansicht";
+import { EBENEN_BITS, MARKER_MEHRFACH, MARKER_OFFEN, MARKER_PLANET, OFFEN_BIT, hrFarbe, markiere, type Anzeige } from "./ansicht";
 import { DETEKTOR_FARBEN } from "./farben";
 
 // Sterne: 0 unauffällig | 1 Infrarot | 2 RUWE | 3 Infrarot + Schnellläufer | 4 nur Planeten | 5 HR-Sonderling, unzuverlässig
@@ -16,6 +16,14 @@ describe("Ringe und Sichtbarkeit", () => {
   it("ausgeschaltete Ebenen zählen nicht mit – auch nicht für „mehrfach“", () => {
     expect([...markiere(FELD, anzeige({ ebenen: new Set(["schnelllaeufer"]) })).marker]).toEqual([-1, -1, -1, 2, -1, -1]);
     expect([...markiere(FELD, anzeige({ ebenen: new Set() })).marker]).toEqual(Array(6).fill(-1));
+  });
+
+  it("Infrarot mit offener Herkunft: eigener Ring, aber nie Teil von „mehrfach“ und nie vor einem belegten Treffer", () => {
+    const feld = { anzahl: 4, flags: Uint8Array.of(OFFEN_BIT, OFFEN_BIT | 4, OFFEN_BIT, 0), planeten: Uint8Array.of(0, 0, 1, 1) };
+    const mit = anzeige({ ebenen: new Set([...ALLES, "infrarot_offen"]) });
+    expect([...markiere(feld, mit).marker]).toEqual([MARKER_OFFEN, 2, MARKER_OFFEN, MARKER_PLANET]);
+    expect([...markiere(feld, anzeige()).marker]).toEqual([-1, 2, MARKER_PLANET, MARKER_PLANET]);
+    expect(EBENEN_BITS.map(([, b]) => b)).toEqual([1, 2, 4, 8, 32]);
   });
 
   it("nur markierte, hervorgehobene und unzuverlässige Sterne", () => {

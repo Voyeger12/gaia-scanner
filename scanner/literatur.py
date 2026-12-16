@@ -89,23 +89,24 @@ def ordne_zu(sterne: pd.DataFrame, liste: pd.DataFrame, epoche: float, max_bogen
     return np.where(abstand < np.radians(max_bogensek / 3600.0), hell[i], -1)
 
 
-def infrarot_bewertung(vorbereitet: pd.DataFrame, konfig_ir: dict) -> pd.DataFrame:
-    """z-Wert und Grund für JEDEN Stern (nicht nur Treffer), in der Reihenfolge der Eingabe. „gemeldet“ kommt vom echten Detektor mit den
-    echten Einstellungen; die übrigen Gründe sagen, woran es lag:
+# Gründe, aus denen die Herkunft eines klar gemessenen Überschusses offen bleibt (detektoren.infrarot.vorbehalte)
+OFFEN = {"nachbar": "offen: Nachbarstern", "bild": "offen: Bild passt nicht zu einem Punkt", "unter_nachweisgrenze": "offen: ohne Überschuss wäre der Stern für WISE unsichtbar",
+         "fremdes_licht": "offen: Umgebung leuchtet selbst"}
 
-    "WISE-Quelle verschmolzen" | "unter der Schwelle" | "eher fremdes Licht" (infrarot_umgebung.py) | "zu schwach für WISE" (gemessen, aber die
-    Sternoberfläche allein wäre nicht zu sehen, fremdes Licht also nicht auszuschließen) | "nicht bewertet" (keine saubere Messung)"""
+
+def infrarot_bewertung(vorbereitet: pd.DataFrame, konfig_ir: dict) -> pd.DataFrame:
+    """z-Wert und Grund für JEDEN Stern (nicht nur Treffer), in der Reihenfolge der Eingabe. Alles kommt vom echten Detektor mit den echten
+    Einstellungen: "belegt" | "offen: …" (Überschuss klar gemessen, Herkunft nicht gesichert) | "unter der Schwelle" | "nicht bewertet" (keine
+    saubere Messung, oder kein Überschuss und für WISE zu schwach)."""
     from .detektoren import infrarot
-    farben = infrarot.bewerte_infrarotfarben(vorbereitet, konfig_ir)
-    staerke = farben[infrarot.Z_SPALTEN].max(axis=1).to_numpy(float)
-    gemeldet = vorbereitet["source_id"].isin(detektoren.finde_infrarot_ueberschuss(vorbereitet, konfig_ir)["source_id"]).to_numpy()
-    verschmolzen = detektoren.wise_verschmolzen(vorbereitet, konfig_ir).to_numpy(bool) & bool(konfig_ir.get("verschmolzene_ausschliessen", False))
-    w3, w4 = (detektoren.wise_band_sauber(vorbereitet, b, list(konfig_ir["erlaubte_qualitaet"])).to_numpy(bool) for b in ("w3", "w4"))
-    gemessen = w3 | w4
-    bekannt = np.isfinite(staerke)
-    grund = np.select([gemeldet, gemessen & verschmolzen, bekannt & (staerke <= float(konfig_ir["sigma_schwelle"])), bekannt, gemessen],
-                      ["gemeldet", "WISE-Quelle verschmolzen", "unter der Schwelle", "eher fremdes Licht", "zu schwach für WISE"], "nicht bewertet")
-    return pd.DataFrame({"source_id": vorbereitet["source_id"].to_numpy(), "z": staerke, "grund": grund})
+    offen_liste: list[pd.DataFrame] = []
+    belegt = detektoren.finde_infrarot_ueberschuss(vorbereitet, konfig_ir, offen_aus=offen_liste)
+    offen = offen_liste[0].set_index("source_id")["ir_vorbehalt"]
+    staerke = infrarot.bewerte_infrarotfarben(vorbereitet, konfig_ir)[infrarot.Z_SPALTEN].max(axis=1).to_numpy(float)
+    nummer = vorbereitet["source_id"]
+    vorbehalt = nummer.map(offen[~offen.index.duplicated()]).map(OFFEN)
+    grund = np.select([nummer.isin(belegt["source_id"]), vorbehalt.notna(), np.isfinite(staerke)], ["belegt", vorbehalt.fillna(""), "unter der Schwelle"], "nicht bewertet")
+    return pd.DataFrame({"source_id": nummer.to_numpy(), "z": staerke, "grund": grund})
 
 
 def vergleiche_cotten_song(vorbereitet: pd.DataFrame, bewertung: pd.DataFrame, liste: pd.DataFrame, epoche: float) -> dict:
@@ -118,17 +119,20 @@ def vergleiche_cotten_song(vorbereitet: pd.DataFrame, bewertung: pd.DataFrame, l
         i = zeile[da & (liste["klasse"].to_numpy() == klasse)]
         g = pd.Series(grund[i]).value_counts()
         bewertet = int(len(i) - g.get("nicht bewertet", 0))
-        gefunden = int(g.get("gemeldet", 0))
+        gefunden = int(g.get("belegt", 0))
+        offen = int(sum(n for k, n in g.items() if str(k).startswith("offen")))
         zi = z[i][np.isfinite(z[i])]
         ergebnis["klassen"][klasse] = {
-            "im_katalog": int(len(i)), "bewertet": bewertet, "gefunden": gefunden,
+            "im_katalog": int(len(i)), "bewertet": bewertet, "gefunden": gefunden, "offen": offen,
+            # Höchstens findbar: Bei den übrigen misst WISE keinen Überschuss über der Schwelle (er liegt bei längeren Wellenlängen oder ist knapper)
+            "mit_ueberschuss": gefunden + offen, "ohne_ueberschuss_in_wise": int(g.get("unter der Schwelle", 0)),
             "quote_bewertet": round(gefunden / bewertet, 3) if bewertet else None,
             "gruende": {str(k): int(v) for k, v in g.items()},
             "median_z": round(float(np.median(zi)), 2) if len(zi) else None,
             "anteil_ueber_3_sigma": round(float(np.mean(zi > 3)), 3) if len(zi) else None}
     # Umgekehrt: nur im Helligkeitsbereich der Liste (Tycho-2 ist bis V ~ 11 weitgehend vollständig)
     hell = vorbereitet["phot_g_mean_mag"].to_numpy(float) < 11.0
-    unsere = np.flatnonzero(hell & (grund == "gemeldet"))
+    unsere = np.flatnonzero(hell & (grund == "belegt"))
     bekannt = np.isin(unsere, zeile[da])
     ergebnis["unsere_hellen_treffer"] = {"g_max": 11.0, "bewertet": int((hell & (grund != "nicht bewertet")).sum()),
                                          "treffer": int(len(unsere)), "in_der_liste": int(bekannt.sum()),

@@ -126,11 +126,11 @@ DETEKTOR_EINGANG = Vertrag(
 
 DETEKTOR_ERGEBNIS = Vertrag(
     "Detektor → Auswertung", {"source_id": Spalte("nummer", leer=False)},
-    {**{s: _ANTEIL for s in ("p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr", "p_infrarot", "p_schnell", "p_hr", "p_hintergrund",
+    {**{s: _ANTEIL for s in ("p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr", "p_infrarot", "p_schnell", "p_hr", "p_hintergrund", "p_fremd",
                              "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe", "rv_fehlmessung")}},
     eindeutig="source_id")
 
-ALLE_FLAGS = 31                        # vier Detektoren (1, 2, 4, 8) + „unzuverlässig“ (16)
+ALLE_FLAGS = 63                        # vier Detektoren (1, 2, 4, 8) + „unzuverlässig“ (16) + „Infrarot, Herkunft offen“ (32)
 FLAGS = Vertrag(
     "Auswertung → Katalog", {"source_id": Spalte("nummer", leer=False), "flags": Spalte("nummer", 0, ALLE_FLAGS, leer=False)},
     {"hr_z": Spalte(), "q_gesamt": _ANTEIL, "p_kombiniert": _ANTEIL, "anzahl_detektoren": Spalte(von=1, bis=4),

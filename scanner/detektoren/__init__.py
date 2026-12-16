@@ -28,7 +28,7 @@ from .vorbereitung import (
     ist_unzuverlaessig, korrigierte_parallaxe, parallaxenfehler, staub_aus_karte, staub_e_aus_karte, staub_sigma_aus_karte, staub_bereinigt,
     bereite_vor)
 from .infrarot_messung import (
-    WISE_BAND_INDEX, wise_band_sauber, tmass_ks_sauber, FEHLER_SPALTE, farb_fehler, infrarot_roetung, wise_verschmolzen)
+    WISE_BAND_INDEX, wise_band_sauber, tmass_ks_sauber, FEHLER_SPALTE, farb_fehler, infrarot_roetung, stoerungen, wise_verschmolzen)
 from .infrarot_hintergrund import HINTERGRUND_SPALTEN
 from .infrarot import finde_infrarot_ueberschuss
 from .begleitermasse import begleiter_art
@@ -39,15 +39,15 @@ from .schnelllaeufer import finde_schnelllaeufer, schnell_wahrscheinlichkeit
 from .hr_stichprobe import HR_SAUBER, farbe_verfaelscht, hr_sauber
 from .verdunkelungstest import metall_grenze, verdunkelung
 from .hr_sonderlinge import finde_hr_sonderlinge, hr_wahrscheinlichkeit
-from .auswertung import DETEKTOREN, P_SPALTE, gesamt_bewertung, einstellungen_fuer, fuehre_alle_aus, mehrfach_auffaellige
+from .auswertung import DETEKTOREN, Ergebnisse, P_SPALTE, gesamt_bewertung, einstellungen_fuer, fuehre_alle_aus, mehrfach_auffaellige
 
 __all__ = [
-    "BEIDE_SICHTBAR", "DETEKTOREN", "FEHLER_SPALTE", "HINTERGRUND_SPALTEN", "HR_SAUBER", "NUR_EINER_SICHTBAR", "P_SPALTE", "WISE_BAND_INDEX",
+    "BEIDE_SICHTBAR", "DETEKTOREN", "Ergebnisse", "FEHLER_SPALTE", "HINTERGRUND_SPALTEN", "HR_SAUBER", "NUR_EINER_SICHTBAR", "P_SPALTE", "WISE_BAND_INDEX",
     "auswertung", "begleiter", "begleiter_art", "begleitermasse", "beide_sichtbar", "bereite_vor", "einstellungen_fuer", "farb_fehler", "farbe_verfaelscht",
     "finde_hr_sonderlinge", "finde_infrarot_ueberschuss", "finde_schnelllaeufer", "finde_unsichtbare_begleiter", "fuehre_alle_aus",
     "gesamt_bewertung", "hr_sauber", "hr_sonderlinge", "hr_wahrscheinlichkeit", "infrarot", "infrarot_roetung", "ipd_harmonisch_grenze",
     "ist_unzuverlaessig", "korrigierte_parallaxe", "mehrfach_auffaellige", "metall_grenze", "parallaxenfehler", "ruwe_doppelbild",
     "schnell_wahrscheinlichkeit", "schnelllaeufer", "spektroskopische_bahn", "staub_aus_karte", "staub_bereinigt", "staub_e_aus_karte",
-    "staub_sigma_aus_karte", "tmass_ks_sauber", "verdunkelung", "vorbereitung", "wackel_amplitude_mas", "wackeln_mas", "wise_band_sauber",
+    "staub_sigma_aus_karte", "stoerungen", "tmass_ks_sauber", "verdunkelung", "vorbereitung", "wackel_amplitude_mas", "wackeln_mas", "wise_band_sauber",
     "wise_verschmolzen",
 ]

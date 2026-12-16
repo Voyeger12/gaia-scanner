@@ -1,5 +1,6 @@
 // Auswertung einer Stern-Auswahl (z. B. aus dem Lasso). Reine Rechnung, testbar.
 
+import { EBENEN_BITS } from "./ansicht";
 import type { SternFeld } from "./api";
 
 export type Punkt = [number, number];
@@ -26,13 +27,13 @@ export interface Kennzahlen {
   tempoMedian: number;
   mitRadialgeschwindigkeit: number;
   unzuverlaessig: number;
-  /** Treffer je Detektor-Bit (1, 2, 4, 8) */
+  /** Treffer je Ebene, Reihenfolge wie EBENEN_BITS */
   detektoren: number[];
 }
 
 export function kennzahlen(d: SternFeld, indizes: Iterable<number>, unzuverlaessigBit: number): Kennzahlen {
   const dist: number[] = [], tempo: number[] = [];
-  const detektoren = [0, 0, 0, 0];
+  const detektoren = EBENEN_BITS.map(() => 0);
   let anzahl = 0, rv = 0, schlecht = 0, min = Infinity, max = -Infinity;
   for (const i of indizes) {
     anzahl++;
@@ -41,7 +42,7 @@ export function kennzahlen(d: SternFeld, indizes: Iterable<number>, unzuverlaess
     if (Number.isFinite(d.vx[i])) tempo.push(Math.hypot(d.vx[i], d.vy[i] || 0, d.vz[i] || 0));
     if (d.rv_bekannt[i]) rv++;
     if (d.flags[i] & unzuverlaessigBit) schlecht++;
-    for (let k = 0; k < 4; k++) if (d.flags[i] & (1 << k)) detektoren[k]++;
+    EBENEN_BITS.forEach(([, bit], k) => { if (d.flags[i] & bit) detektoren[k]++; });
   }
   return {
     anzahl, distMedian: median(dist), distMin: dist.length ? min : NaN, distMax: dist.length ? max : NaN,

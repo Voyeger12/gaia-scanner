@@ -51,17 +51,17 @@ def oertliche_rate(band: str, fremd_mag, l_grad, b_grad, fuehler: pd.DataFrame) 
     return (leuchtend + himmel * w) / (NACHBARN + w)
 
 
-def fremd_wahrscheinlichkeit(band: str, treffer: pd.DataFrame, fuehler: pd.DataFrame, bewertet_b) -> np.ndarray:
+def fremd_wahrscheinlichkeit(band: str, treffer: pd.DataFrame, fuehler: pd.DataFrame, bewertet_b, massstab: pd.DataFrame | None = None) -> np.ndarray:
     """Je Treffer (Spalten l, b, fremd, ueberschuss in mag): Wahrscheinlichkeit, dass das Licht nicht vom Stern kommt. bewertet_b: galaktische
-    Breiten aller bewerteten Sterne."""
+    Breiten aller bewerteten Sterne. massstab: Treffer (b, ueberschuss), an denen die Rate echter Überschüsse gemessen wird – ohne Angabe treffer selbst."""
     lam = oertliche_rate(band, treffer["fremd"], treffer["l"], treffer["b"], fuehler)
     x = treffer["ueberschuss"].to_numpy(float)
     ruhig = np.abs(treffer["b"].to_numpy(float)) > RUHIGER_HIMMEL_GRAD
     n_ruhig = int((np.abs(np.asarray(bewertet_b, float)) > RUHIGER_HIMMEL_GRAD).sum())
-    if not n_ruhig or not ruhig.any():
+    m = treffer if massstab is None else massstab
+    staerke = np.sort(m["ueberschuss"].to_numpy(float)[np.abs(m["b"].to_numpy(float)) > RUHIGER_HIMMEL_GRAD])
+    if not n_ruhig or not len(staerke):
         return np.full(len(x), np.nan)                    # ohne ruhigen Himmel kein Maßstab
-    reihe = np.argsort(x[ruhig])
-    staerke = x[ruhig][reihe]
     ab_hier = len(staerke) - np.searchsorted(staerke, x, side="left")          # gefundene Treffer am ruhigen Himmel mindestens dieser Stärke
     # mindestens ein halber Fall: „nie gesehen“ heißt nicht „unmöglich“
     gefunden = np.maximum(ab_hier, 0.5) / n_ruhig

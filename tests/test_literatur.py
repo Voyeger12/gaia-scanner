@@ -32,9 +32,11 @@ def test_bewertung_stimmt_mit_dem_detektor_ueberein():
     konfig = lade_konfiguration("config.toml")
     d = detektoren.bereite_vor(erzeuge_demo_daten(), konfig["hr_diagramm"])
     b = literatur.infrarot_bewertung(d, konfig["infrarot"])
-    echt = detektoren.finde_infrarot_ueberschuss(d, konfig["infrarot"])
+    offen: list = []
+    echt = detektoren.finde_infrarot_ueberschuss(d, konfig["infrarot"], offen_aus=offen)
     assert len(b) == len(d) and len(echt) > 0
-    assert set(b.loc[b["grund"] == "gemeldet", "source_id"]) == set(echt["source_id"])
+    assert set(b.loc[b["grund"] == "belegt", "source_id"]) == set(echt["source_id"])
+    assert set(b.loc[b["grund"].str.startswith("offen"), "source_id"]) == set(offen[0]["source_id"])
     z = b.set_index("source_id")["z"]
     assert z.loc[echt["source_id"]].to_numpy() == pytest.approx(echt["staerke_sigma"].to_numpy())
 
@@ -45,15 +47,15 @@ def test_quoten_und_hephaistos():
                       "phot_g_mean_mag": 9.0, "distanz_pc": 100.0})
     d.loc[5, "source_id"] = literatur.HEPHAISTOS[0]["dr3"]
     b = pd.DataFrame({"source_id": d["source_id"], "z": [9.0, 1.0, np.nan, 8.0, 7.0, 6.0],
-                      "grund": ["gemeldet", "unter der Schwelle", "nicht bewertet", "gemeldet", "gemeldet", "gemeldet"]})
+                      "grund": ["belegt", "unter der Schwelle", "nicht bewertet", "belegt", "belegt", "offen: Nachbarstern"]})
     liste = pd.DataFrame({"klasse": ["prime"] * 3 + ["reserve"], "ra": [0.0, 10.0, 20.0, 333.0], "dec": 0.0})
     e = literatur.vergleiche_cotten_song(d, b, liste, 2017.5)
     p = e["klassen"]["prime"]
-    assert (p["im_katalog"], p["bewertet"], p["gefunden"], p["quote_bewertet"]) == (3, 2, 1, 0.5)
+    assert (p["im_katalog"], p["bewertet"], p["gefunden"], p["quote_bewertet"], p["offen"], p["mit_ueberschuss"], p["ohne_ueberschuss_in_wise"]) == (3, 2, 1, 0.5, 0, 1, 1)
     assert e["klassen"]["reserve"]["quote_bewertet"] is None
-    assert e["unsere_hellen_treffer"]["treffer"] == 4 and e["unsere_hellen_treffer"]["in_der_liste"] == 1
+    assert e["unsere_hellen_treffer"]["treffer"] == 3 and e["unsere_hellen_treffer"]["in_der_liste"] == 1
     h = literatur.bewerte_hephaistos(d, b)
-    assert h[0]["grund"] == "gemeldet" and h[0]["dr3"] == "3496509309189181184"
+    assert h[0]["grund"] == "offen: Nachbarstern" and h[0]["dr3"] == "3496509309189181184"
     assert all(k["grund"] == "nicht geladen" for k in h[1:])
 
 

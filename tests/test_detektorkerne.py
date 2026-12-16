@@ -185,9 +185,51 @@ def test_treffer_im_nebel_fallen_weg():
     df.loc[:19, "w3mpro"] -= 0.6
     f = pd.concat([infrarotfeld(9)] * 5, ignore_index=True).assign(source_id=lambda d: d.index + 100_000, l=lo, b=b, ks_m=14.5, w1mpro=14.4, w4mpro=np.nan,
                                                                      w3mpro=np.where(neben, 5.0, np.nan), ph_qual=np.where(neben, "AAAU", "AAUU"))
-    t = detektoren.finde_infrarot_ueberschuss(pd.concat([df, f], ignore_index=True), IR)
-    assert set(t["source_id"]) == set(range(20, 30)) and (t["p_fremd"] < 0.5).all() and t.attrs["fehlalarme"]["fremd_aussortiert"] >= 10
+    offen: list = []
+    t = detektoren.finde_infrarot_ueberschuss(pd.concat([df, f], ignore_index=True), IR, offen_aus=offen)
+    assert set(t["source_id"]) == set(range(20, 30)) and (t["p_fremd"] < 0.5).all() 
+    o = offen[0].set_index("source_id")                                          # nicht verworfen: gemessen, aber Herkunft offen
+    assert (o.loc[range(10, 20), "ir_vorbehalt"] == "fremdes_licht").all() and (o.loc[range(10, 20), "staerke_sigma"] > 5).all()
+    assert t.attrs["fehlalarme"]["offen"]["fremdes_licht"] == (o["ir_vorbehalt"] == "fremdes_licht").sum()
     assert t.attrs["fehlalarme"]["fremd_erwartet"] == pytest.approx(t["p_fremd"].sum(), abs=0.06)
+
+
+def test_kein_klarer_ueberschuss_geht_verloren():
+    """Jeder Grund einzeln: Der Überschuss ist gleich stark, nur die Herkunft ist unterschiedlich sicher. Nichts fällt unter den Tisch, nichts
+    steht in beiden Listen, und der Stern ohne Überschuss in keiner."""
+    df = infrarotfeld()
+    df["ecl_lat"] = 10.0
+    df.loc[[0, 1, 2, 3, 4], "w3mpro"] -= 1.0
+    df.loc[1, "wise_mates"], df.loc[2, "ir_nachbar_abstand"], df.loc[3, "ext_flag"], df.loc[4, "wise_abstand"] = 1, 4.0, 1, 2.0
+    df.loc[5, "ext_flag"] = 1                                                   # Vorbehalt, aber kein Überschuss
+    df.loc[3000:, "ks_m"] = 13.0; df.loc[3000:, ["w3mpro", "w4mpro"]] = np.nan; df.loc[3000:, "ph_qual"] = "AAUU"
+    df.loc[3000, ["w3mpro", "ph_qual"]] = [12.0, "AAAU"]
+    offen: list = []
+    t = detektoren.finde_infrarot_ueberschuss(df, IR, offen_aus=offen)
+    o = offen[0].set_index("source_id")
+    assert t["source_id"].tolist() == [10] and t["ir_vorbehalt"].isna().all()
+    assert o["ir_vorbehalt"].to_dict() == {11: "nachbar", 12: "nachbar", 13: "bild", 14: "nachbar", 3010: "unter_nachweisgrenze"}
+    assert (o["staerke_sigma"] > 5).all() and o.loc[11, "ueberschuss_mag"] == pytest.approx(1.0, abs=0.25)
+    assert t.attrs["fehlalarme"]["offen"] == {"nachbar": 3, "bild": 1, "unter_nachweisgrenze": 1}
+    ohne_liste = detektoren.finde_infrarot_ueberschuss(df, IR)
+    assert ohne_liste["source_id"].tolist() == [10]
+
+
+def test_ein_belegtes_band_genuegt():
+    """Bei 12 µm klar sichtbar und viel zu hell, bei 22 µm nur durch den Überschuss sichtbar: belegt über W3. Anlass: Die nicht beweiskräftige
+    W4-Messung hatte solche Sterne auf „offen“ gesetzt. Umgekehrt beweist W4 allein nichts."""
+    df = infrarotfeld()
+    df["ecl_lat"] = 10.0
+    schwach = df.index >= 2000
+    df.loc[schwach, "ks_m"] += 3.5; df.loc[schwach, "w1mpro"] += 3.5; df.loc[schwach, "w3mpro"] += 3.5      # Ks 8,5 bis 11: W3 sichtbar, W4 nicht
+    df.loc[schwach, "w4mpro"] = np.nan; df.loc[schwach, "ph_qual"] = "AAAU"
+    df.loc[[2000, 2001], "ks_m"], df.loc[[2000, 2001], "w3mpro"] = 10.0, 9.9
+    df.loc[[2000, 2001], ["w4mpro", "ph_qual"]] = [8.4, "AAAA"]
+    df.loc[2000, "w3mpro"] -= 1.0
+    offen: list = []
+    t = detektoren.finde_infrarot_ueberschuss(df, IR, offen_aus=offen).set_index("source_id")
+    assert list(t.index) == [2010] and t.loc[2010, "staerke_sigma"] == t.loc[2010, "z_ks_w3"] > 10 and np.isnan(t.loc[2010, "z_ks_w4"])
+    assert offen[0]["source_id"].tolist() == [2011] and offen[0]["ir_vorbehalt"].tolist() == ["unter_nachweisgrenze"]
 
 
 def test_sichtbarkeitsgrenze_von_hand():
@@ -524,7 +566,7 @@ def test_mehrfach_auffaellige_und_einstellungen():
 def test_ein_kaputter_detektor_stoppt_die_anderen_nicht(monkeypatch):
     df = begleiterfeld(300)
 
-    def kaputt(_df, _konfig):
+    def kaputt(_df, _konfig, offen_aus=None):
         raise ValueError("Testfehler")
 
     def heil(_df, _konfig):

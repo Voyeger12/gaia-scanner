@@ -61,6 +61,15 @@ DETEKTOR_INFO = {
                          "Usually a dust or debris disc, a young star or a background galaxy "
                          "in the same WISE pixel (WISE is blurry, 6–12″)."),
     },
+    "infrarot_offen": {
+        "titel": _z("Infrarot, Herkunft offen", "Infrared, origin open"),
+        "bedeutung": _z("Der Überschuss bei 12/22 µm ist klar gemessen. Offen ist, ob er vom Stern kommt oder von einer Quelle im selben "
+                        "unscharfen Bildpunkt. Entscheiden kann das nur ein schärferes Bild.",
+                        "The excess at 12/22 µm is clearly measured. It is open whether it comes from the star or from a source in the same "
+                        "blurry pixel. Only a sharper image can decide this."),
+        "natuerlich": _z("Meist eine Galaxie, ein Nebel oder ein Nachbarstern im selben WISE-Bildpunkt; ein Teil sind echte Staubscheiben.",
+                         "Usually a galaxy, a nebula or a neighbouring star in the same WISE pixel; some are real dust discs."),
+    },
     "unsichtbare_begleiter": {
         "titel": _z("Unsichtbarer Begleiter (RUWE)", "Invisible companion (RUWE)"),
         "bedeutung": _z("Die Position 'wackelt' stärker als bei einem Einzelstern (RUWE > Schwelle), der Stern ist aber "

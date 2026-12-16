@@ -66,7 +66,7 @@ describe("Lasso-Auswahl", () => {
     expect(k.anzahl).toBe(4);
     expect(k.distMedian).toBeCloseTo(12.5);
     expect([k.distMin, k.distMax]).toEqual([11, 14]);
-    expect(k.detektoren).toEqual([1, 1, 0, 1]);
+    expect(k.detektoren).toEqual([1, 1, 0, 1, 0]);             // zuletzt: Infrarot mit offener Herkunft
     expect(k.unzuverlaessig).toBe(1);
     expect(k.mitRadialgeschwindigkeit).toBe(2);
     expect(k.tempoMedian).toBeCloseTo(10);                // Stern ohne Bewegung zählt nicht

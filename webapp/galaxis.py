@@ -42,7 +42,7 @@ from scanner.konfiguration import fehler_faktor, lade_konfiguration
 from scanner.objekttypen import detektor_info
 
 from . import binaer
-from .dienst import (DETEKTOR_BITS, ZITIERHINWEIS, TessKatalog, json_wert, links, live_daten)
+from .dienst import (EBENEN_BITS, ZITIERHINWEIS, TessKatalog, json_wert, links, live_daten)
 
 log = logging.getLogger(__name__)
 
@@ -215,7 +215,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
             "haufen": {"radius_pc": self.konfig["haufen"]["radius_pc"], "max_radius_pc": self.konfig["haufen"]["max_radius_pc"]},
             "spektren": {**self.spektren_status, "kataloge": {q: self.kataloge[q].rv_spektro_info() for q in SICHTBAR}},
             "max_punkte": {"global": self.g["max_punkte_global"], "detail": self.g["max_punkte_detail"]},
-            "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in DETEKTOR_BITS.items()},
+            "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in EBENEN_BITS.items()},
         }
 
     # ---------------------------------------------------------------- Demo-Galaxis
@@ -312,7 +312,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         v = werte.get("fidelity")
         werte["unzuverlaessig"] = bool(v is not None and v < float(self.konfig["qualitaet"]["min_vertrauen"]))
         treffer = [{"detektor": n, **detektor_info(n), "werte": {**werte, **zusatz}}
-                   for n, bit in DETEKTOR_BITS.items() if int(werte.get("flags") or 0) & bit]
+                   for n, bit in EBENEN_BITS.items() if int(werte.get("flags") or 0) & bit]
         planeten = [p for p in self.planeten_im_katalog(quelle) if p["stern_id"] == str(source_id)]
         quelle = self._quelle(quelle)
         epoche = self.abfrage[self.release_von(quelle)]["referenzepoche"]

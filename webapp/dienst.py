@@ -93,6 +93,10 @@ DETEKTOR_BITS = {
     "hr_sonderlinge": 8,
 }
 
+# Infrarot-Überschuss klar gemessen, aber Herkunft offen (Spalte ir_vorbehalt). Kein eigener Detektor, aber eine eigene Ebene der Karte
+OFFEN_BIT = 32
+EBENEN_BITS = {**DETEKTOR_BITS, "infrarot_offen": OFFEN_BIT}
+
 # Kein Detektor, sondern eine Warnung: Der Messung dieses Sterns ist nicht zu trauen.
 QUALITAET_BIT = 16
 
@@ -196,6 +200,6 @@ def konfig_fuer_oberflaeche(konfig: dict) -> dict:
     """Was die Oberfläche beim Start braucht: Releases, Detektor-Beschreibungen, Zitierhinweis."""
     return {
         "releases": [r for r in konfig["webapp"]["releases"] if r != "dr3"],
-        "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in DETEKTOR_BITS.items()},
+        "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in EBENEN_BITS.items()},
         "zitierhinweis": ZITIERHINWEIS,
     }

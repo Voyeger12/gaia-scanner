@@ -3,8 +3,8 @@
 Solche Sterne haben meist gar keine Messung. Haben sie eine, leuchtet etwas mit: Staub am Stern – oder eine fremde Quelle dahinter. Ein
 Vergleich mit anderen gemessenen Sternen hilft hier nicht, denn die sind auf dieselbe Weise ausgewählt. Entschieden wird darum über die
 Zahl: Wie viele fremde Quellen MINDESTENS dieser Helligkeit liegen zufällig hinter ALLEN schwachen Sternen, auch den nicht gemessenen?
-Gemeldet wird nur, wo diese Zahl höchstens den Anteil schwach_max_zufall der gefundenen Fälle ausmacht. Sehr helle Überschüsse – etwa ein stark
-verdunkelter Stern mit viel Abwärme – bleiben so erhalten, die vielen knappen nicht."""
+Als belegt gilt ein Überschuss nur, wo diese Zahl höchstens den Anteil schwach_max_zufall der gefundenen Fälle ausmacht – etwa ein stark
+verdunkelter Stern mit viel Abwärme. Die übrigen haben einen echten Überschuss, aber ihre Herkunft bleibt offen."""
 
 from __future__ import annotations
 
@@ -36,9 +36,10 @@ def zufallsanteil(band: str, fremdlicht_mag, l_grad, b_grad, alle_l, alle_b) -> 
 
 
 def bewerte_schwache(farbe: pd.Series, wert: pd.Series, fehler: np.ndarray, gemessen_mag: pd.Series, vergleich: pd.DataFrame, gemessen: np.ndarray,
-                     ort: pd.DataFrame, band: str, schwelle: float, max_zufall: float) -> pd.DataFrame | None:
+                     ort: pd.DataFrame, band: str, schwelle: float) -> pd.DataFrame | None:
     """Alle Reihen für dieselben schwachen Sterne. vergleich: sichtbare Sterne mit Spalten farbe, erwartung, streuung (aus der normalen
-    Bewertung). Rückgabe: Tabelle der gemeldeten Sterne mit z, sigma, erwartet, gefunden – oder None."""
+    Bewertung). Rückgabe: Tabelle aller Sterne über der Schwelle mit z, sigma, anteil (so viele solcher
+    Fälle sind zufällig), erwartet, gefunden – oder None."""
     if not gemessen.any() or not len(vergleich):
         return None
     v = vergleich.sort_values("farbe", kind="stable")
@@ -52,8 +53,5 @@ def bewerte_schwache(farbe: pd.Series, wert: pd.Series, fehler: np.ndarray, geme
     fremd = m - 2.5 * np.log10(-np.expm1(-0.4 * np.log(10.0) * ueber, where=kandidat, out=np.full(len(m), -1.0)))       # Anteil des Überschusses am Licht
     lo, b = ort["l"].to_numpy(float), ort["b"].to_numpy(float)
     anteil, erwartet, gefunden = zufallsanteil(band, fremd[kandidat], lo[kandidat], b[kandidat], lo, b)
-    ok = anteil <= max_zufall
-    if not ok.any():
-        return None
-    i = np.flatnonzero(kandidat)[ok]
-    return pd.DataFrame({"z": ueber[i] / sigma[i], "sigma": sigma[i], "erwartet": erwartet[ok], "gefunden": gefunden[ok]}, index=farbe.index[i])
+    i = np.flatnonzero(kandidat)
+    return pd.DataFrame({"z": ueber[i] / sigma[i], "sigma": sigma[i], "anteil": anteil, "erwartet": erwartet, "gefunden": gefunden}, index=farbe.index[i])

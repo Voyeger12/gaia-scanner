@@ -45,7 +45,7 @@ F4_SPALTEN = ["x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "
               # Doppelstern-Lösung und Massen (Gaia DR4)
               "nss_periode", "nss_exzentrizitaet", "nss_signifikanz", "nss_beschleunigung", "m1", "m1_lo", "m1_hi", "m2", "m2_lo", "m2_hi"]
 # Detektor-Zusatzwerte (Zahlen) aus flags.parquet
-KEINE_ZAHL = ("ir_basis", "richtung", "kategorie", "hr_grund", "hr_erklaerung", "begleiter_art", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
+KEINE_ZAHL = ("ir_basis", "ir_vorbehalt", "richtung", "kategorie", "hr_grund", "hr_erklaerung", "begleiter_art", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
               "photosphaere_bestaetigt")
 F4_DETEKTOR = [s for s in DETEKTOR_WERTE if s not in KEINE_ZAHL]
 # Text- und Ja/Nein-Werte als Kennziffer (Liste der Werte im Kopf; 0 = leer)
@@ -65,15 +65,15 @@ def waehle_sterne(dienst: GalaxisDienst, quelle: str, anzahl: int) -> pd.DataFra
     spalten = ", ".join(sorted(set(F8_SPALTEN + F4_SPALTEN + ["source_id", "dr3_source_id", "flags", "zufall",
                                                                "distanz_quelle", "rv_quelle", "nss_typ"]) - {"ir_farbe"}))
     planeten = dienst._planeten_je_stern(quelle)
-    # Vollständig: die SELTENEN Treffer (Infrarot, Schnellläufer, HR = Bits 1, 4, 8). RUWE-Treffer (Bit 2) sind
+    # Vollständig: die SELTENEN Treffer (Infrarot belegt und offen, Schnellläufer, HR = Bits 1, 32, 4, 8). RUWE-Treffer (Bit 2) sind
     # so häufig (~9 % aller Sterne), dass sie die Auswahl überschwemmen würden – sie kommen anteilig über die Stichprobe.
-    wichtig = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE (flags & 13) <> 0")
+    wichtig = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE (flags & 45) <> 0")
     if planeten:
         mit_planet = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE dr3_source_id IN "
                                  f"(SELECT unnest(?::BIGINT[]))", [list(planeten)])
         wichtig = pd.concat([wichtig, mit_planet]).drop_duplicates("source_id")
     rest = max(0, int(anzahl) - len(wichtig))
-    stichprobe = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE (flags & 13) = 0 "
+    stichprobe = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE (flags & 45) = 0 "
                              f"ORDER BY zufall LIMIT ?", [rest])
     df = pd.concat([wichtig, stichprobe]).drop_duplicates("source_id").sort_values("zufall").reset_index(drop=True)
     # Detektor-Zusatzwerte (hr_z, Infrarot-Kennzahlen …) aus der Auswertung

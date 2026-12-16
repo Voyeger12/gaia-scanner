@@ -7,7 +7,7 @@
 import "./style.css";
 import * as THREE from "three";
 import { liesAdresse, schreibeAdresse, type Adresse } from "./adresse";
-import { DETEKTOR_REIHE, FARBE_UNZUVERLAESSIG, QUALITAET_BIT, hrFarbe, markiere, type Ansicht, type AnsichtOptionen } from "./ansicht";
+import { DETEKTOR_REIHE, EBENEN_BITS, FARBE_UNZUVERLAESSIG, QUALITAET_BIT, hrFarbe, markiere, type Ansicht, type AnsichtOptionen } from "./ansicht";
 import { api, kandidatenApi, type Kandidat, type Konfig, type Objekt, type Planet, type SternFeld } from "./api";
 import { richteStatischEin } from "./demohinweis";
 import { $, $$, meldung, reglerFuellung } from "./dom";
@@ -56,7 +56,7 @@ uebersetzeSeite();                                   // statische Texte (data-i1
 $("#sprache-knopf").addEventListener("click", () => setzeSprache(sprache === "de" ? "en" : "de"));
 
 const karte = new SternKarte($("#karte"));
-karte.setzeMarkerFarben([...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRFACH_FARBE, PLANETEN_FARBE]);
+karte.setzeMarkerFarben([...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRFACH_FARBE, PLANETEN_FARBE, DETEKTOR_FARBEN.infrarot_offen]);
 const zeit = new Zeitleiste(karte);
 const hr = new HrDiagramm($<HTMLCanvasElement>("#hr"));
 
@@ -356,8 +356,8 @@ function zeigeTooltip(html: string, x: number, y: number): void {
 karte.onHover = (i, x, y) => {
   const d = zustand.ansicht?.feld;
   if (i < 0 || !d) { tooltip.classList.add("versteckt"); return; }
-  const treffer = DETEKTOR_REIHE.filter((_, k) => d.flags[i] & (1 << k))
-    .map((n) => `<span style="color:${DETEKTOR_FARBEN[n]}">● ${esc(zustand.konfig!.detektoren[n].titel)}</span>`).join("<br>");
+  const treffer = EBENEN_BITS.filter(([, bit]) => d.flags[i] & bit)
+    .map(([n]) => `<span style="color:${DETEKTOR_FARBEN[n]}">● ${esc(zustand.konfig!.detektoren[n].titel)}</span>`).join("<br>");
   const dist = d.dist[i] >= 1000 ? `${zahl(d.dist[i] / 1000, 2)} kpc` : `${zahl(d.dist[i], 1)} pc`;
   zeigeTooltip(`<b>${esc(sternTitel(i))}</b><br>
     <span class="mono">${dist} · M<sub>G</sub> ${zahl(d.abs_g[i], 1)} · BP−RP ${zahl(d.bp_rp[i], 2)}</span>
@@ -462,7 +462,7 @@ const lasso = new Lasso($("#buehne"), $("#lasso-knopf"), (vieleck) => {
   hebeHervor(new Set(indizes));
   auswahlTafel(oeffnePanel(), a.feld, indizes, {
     unzuverlaessigBit: QUALITAET_BIT,
-    titelVon: (b) => ({ id: DETEKTOR_REIHE[b], titel: zustand.konfig?.detektoren[DETEKTOR_REIHE[b]]?.titel ?? DETEKTOR_REIHE[b] }),
+    titelVon: (b) => ({ id: EBENEN_BITS[b][0], titel: zustand.konfig?.detektoren[EBENEN_BITS[b][0]]?.titel ?? EBENEN_BITS[b][0] }),
     zurPruefliste: async (ids) => {
       try {
         const r = await kandidatenApi.hinzufuegen(ids, a.kandidatQuelle);

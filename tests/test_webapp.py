@@ -50,7 +50,7 @@ def client(tmp_path_factory):
 def test_konfig_fuer_die_oberflaeche(client):
     k = client.get("/api/konfig").json()
     assert k["releases"] == ["dr4"]                                   # DR3 ist nur Nachschlagewerk, nicht wählbar
-    assert set(k["detektoren"]) == set(DETEKTOR_BITS)
+    assert set(k["detektoren"]) == {*DETEKTOR_BITS, "infrarot_offen"}
     assert all(d["natuerlich"] for d in k["detektoren"].values())     # immer die natürliche Erklärung
     assert "Gaia" in k["zitierhinweis"]
 

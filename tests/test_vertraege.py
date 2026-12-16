@@ -107,7 +107,7 @@ def test_ohne_doppelte_bleibt_die_tabelle_dieselbe(roh):
     assert jeder_stern_einmal(roh) is roh
 
 
-@pytest.mark.parametrize("flags", [32, -1])
+@pytest.mark.parametrize("flags", [64, -1])
 def test_unbekannte_flags_werden_nicht_gespeichert(tmp_path, flags):
     k = Katalog(tmp_path, [SCHICHT])
     df = pd.DataFrame({"source_id": np.array([1, 2], "int64"), "flags": np.array([1, flags], "int64")})

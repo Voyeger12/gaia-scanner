@@ -55,6 +55,7 @@ export function skalenFarbe(wert: number): [number, number, number] {
 // Farben der Detektoren (überall gleich: Karte, Listen, HR-Diagramm)
 export const DETEKTOR_FARBEN: Record<string, string> = {
   infrarot_ueberschuss: "#ff5b5b",
+  infrarot_offen: "#e08a6a",     // blasser als belegt: gleiche Messung, offene Herkunft
   unsichtbare_begleiter: "#5e9bff",
   schnelllaeufer: "#4fd18b",
   hr_sonderlinge: "#d9c24a",     // gelb-oliv: unterscheidbar von der Signalfarbe Bernstein

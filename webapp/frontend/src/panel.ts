@@ -35,7 +35,7 @@ function kachel(k: string, v: string, einheit = ""): string {
 function trefferKennzahl(tr: Treffer): string {
   const w = tr.werte;
   switch (tr.detektor) {
-    case "infrarot_ueberschuss":
+    case "infrarot_ueberschuss": case "infrarot_offen":
       return `${zahl(w.staerke_sigma, 1)} σ`;
     case "unsichtbare_begleiter":
       return w.gaia_bahn && typeof w.ruwe !== "number" ? t("treffer.gaiaBahnKurz") : `RUWE ${zahl(w.ruwe, 2)}`;
@@ -74,9 +74,9 @@ export function doppelsternAusKatalog(w: Record<string, unknown>): string {
 }
 
 /** Sicherheit des Treffers (Wahrscheinlichkeit aus Messfehlern, Server: detektoren.py) und Zusatzangaben. */
-const P_SPALTE: Record<string, string> = { infrarot_ueberschuss: "p_infrarot", schnelllaeufer: "p_schnell", hr_sonderlinge: "p_hr" };
-const FDR_SPALTE: Record<string, string> = { infrarot_ueberschuss: "fdr_infrarot", unsichtbare_begleiter: "fdr_ruwe" };
-const Q_SPALTE: Record<string, string> = { infrarot_ueberschuss: "q_infrarot", unsichtbare_begleiter: "q_ruwe" };
+const P_SPALTE: Record<string, string> = { infrarot_ueberschuss: "p_infrarot", infrarot_offen: "p_infrarot", schnelllaeufer: "p_schnell", hr_sonderlinge: "p_hr" };
+const FDR_SPALTE: Record<string, string> = { infrarot_ueberschuss: "fdr_infrarot", infrarot_offen: "fdr_infrarot", unsichtbare_begleiter: "fdr_ruwe" };
+const Q_SPALTE: Record<string, string> = { infrarot_ueberschuss: "q_infrarot", infrarot_offen: "q_infrarot", unsichtbare_begleiter: "q_ruwe" };
 
 /** Kann eine Galaxie hinter dem Stern den Überschuss vortäuschen? (Server: scanner/hintergrund.py) */
 export function hintergrundText(w: Record<string, unknown>): string {
@@ -91,16 +91,22 @@ export function hintergrundText(w: Record<string, unknown>): string {
   return teile.join(" · ");
 }
 
+const istInfrarot = (tr: Treffer): boolean => tr.detektor === "infrarot_ueberschuss" || tr.detektor === "infrarot_offen";
+/** Warum die Herkunft eines Infrarot-Überschusses offen ist (Server: detektoren.infrarot.vorbehalte) */
+const VORBEHALT: Record<string, Schluessel> = {
+  nachbar: "vorbehalt.nachbar", bild: "vorbehalt.bild", unter_nachweisgrenze: "vorbehalt.nachweisgrenze", fremdes_licht: "vorbehalt.fremdesLicht",
+};
+
 function trefferDetails(tr: Treffer): string {
   const basis = trefferDetailsOhneSicherheit(tr);
   const p = tr.werte[P_SPALTE[tr.detektor] ?? ""];
   const teile = [basis];
   if (typeof p === "number") teile.push(t("treffer.sicherheit", { p: prozentZahl(p) }));
   const ph = tr.werte.ks_w3_ueber_photosphaere;
-  if (tr.detektor === "infrarot_ueberschuss" && typeof ph === "number")
+  if (istInfrarot(tr) && typeof ph === "number")
     teile.push(t(tr.werte.photosphaere_bestaetigt ? "treffer.photosphaereJa" : "treffer.photosphaereNein", { m: zahl(ph, 2) }));
-  if (tr.detektor === "infrarot_ueberschuss") teile.push(hintergrundText(tr.werte));
-  if (tr.detektor === "infrarot_ueberschuss" && typeof tr.werte.p_fremd === "number") teile.push(t("treffer.fremd", { p: prozentZahl(tr.werte.p_fremd) }));
+  if (istInfrarot(tr)) teile.push(hintergrundText(tr.werte));
+  if (istInfrarot(tr) && typeof tr.werte.p_fremd === "number") teile.push(t("treffer.fremd", { p: prozentZahl(tr.werte.p_fremd) }));
   // Fehlalarm-Wahrscheinlichkeit je Detektor eigene Spalte (Infrarot und RUWE werden getrennt bewertet)
   const fdr = tr.werte[FDR_SPALTE[tr.detektor] ?? ""], q = tr.werte[Q_SPALTE[tr.detektor] ?? ""];
   if (typeof fdr === "number")
@@ -125,8 +131,9 @@ function prozentText(x: number): string {
 
 function trefferDetailsOhneSicherheit(tr: Treffer): string {
   const w = tr.werte;
-  if (tr.detektor === "infrarot_ueberschuss") {
-    const teile = [];
+  if (istInfrarot(tr)) {
+    const teile: string[] = [];
+    if (typeof w.ir_vorbehalt === "string" && w.ir_vorbehalt in VORBEHALT) teile.push(t(VORBEHALT[w.ir_vorbehalt]));
     if (w.z_ks_w3 !== null && w.z_ks_w3 !== undefined) teile.push(`Ks−W3 = ${zahl(w.ks_w3)} mag (${zahl(w.z_ks_w3, 1)} σ)`);
     if (w.z_ks_w4 !== null && w.z_ks_w4 !== undefined) teile.push(`Ks−W4 = ${zahl(w.ks_w4)} mag (${zahl(w.z_ks_w4, 1)} σ)`);
     if (w.z_w1_w3 !== null && w.z_w1_w3 !== undefined) teile.push(`W1−W3 = ${zahl(w.w1_w3)} mag (${zahl(w.z_w1_w3, 1)} σ)`);

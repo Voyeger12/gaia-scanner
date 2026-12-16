@@ -2,11 +2,11 @@
 // Das Passwort wird nur an den eigenen lokalen Server geschickt (POST), der es beim
 // ESA-Archiv prüft und nur bei Erfolg lokal speichert.
 
+import { $ } from "./dom";
 import { anmeldeApi, type AnmeldeStatus } from "./api";
 import { esc } from "./format";
 import { t } from "./i18n";
 
-const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
 export function richteAnmeldungEin(beiAenderung: () => void, meldung: (t: string, fehler?: boolean) => void): void {
   const fenster = $("#anmeldung");

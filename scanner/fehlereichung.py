@@ -12,9 +12,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .physik import G_PC_KMS2_PRO_MSONNE, KMS_PRO_AE_PRO_JAHR, MAD_ZU_SIGMA
+from .physik import AE_PRO_PC, G_PC_KMS2_PRO_MSONNE, KMS_PRO_AE_PRO_JAHR, MAD_ZU_SIGMA
 
-AE_PRO_PC = 206_264.806
 MASSE_PAAR = 1.5                 # Sonnenmassen; nur für die Grenze der Fluchtgeschwindigkeit
 SPALTEN = ("ra", "dec", "pmra", "pmdec", "parallax", "parallax_error", "parallaxe_nullpunkt", "phot_g_mean_mag", "b")
 
@@ -56,7 +55,7 @@ def main() -> None:
     from .katalog import Katalog, release_ordner
     from .konfiguration import lade_konfiguration
     k = lade_konfiguration("config.toml")
-    kat = Katalog(release_ordner(k["galaxis"]["katalog_ordner"]), k["galaxis"]["schichten"])
+    kat = Katalog(release_ordner(k["galaxis"]["katalog_ordner"]), k["galaxis"]["schichten"], k["geschwindigkeit"]["rv_fehlmessung_grenze"])
     sterne = kat._df(f"SELECT {', '.join(SPALTEN)} FROM sterne WHERE ruwe < 1.2 AND nss_typ IS NULL AND ipd_frac_multi_peak <= 2")
     p = doppelstern_paare(sterne)
     f, e = faktor(p["z"])

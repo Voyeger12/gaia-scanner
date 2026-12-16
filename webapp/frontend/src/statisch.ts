@@ -51,7 +51,7 @@ export function sterneLaden(): Promise<Bestand> {
 
 // ------------------------------------------------------------------ Stern-Details im Browser bauen
 const ZAHL_SPALTEN = ["ra", "dec", "l", "b", "parallax", "parallax_over_error", "distanz_pc", "distanz_lo", "distanz_hi",
-  "v_tan_kms", "radial_velocity", "phot_g_mean_mag", "abs_g", "bp_rp", "ruwe", "fidelity", "w1mpro", "w2mpro", "w3mpro",
+  "v_tan_kms", "radial_velocity", "rv_gaia", "rv_fehlmessung", "phot_g_mean_mag", "abs_g", "bp_rp", "ruwe", "fidelity", "w1mpro", "w2mpro", "w3mpro",
   "w4mpro", "j_m", "h_m", "ks_m", "x", "y", "z", "vx", "vy", "vz"];
 
 type Werte = Record<string, number | string | boolean | null>;

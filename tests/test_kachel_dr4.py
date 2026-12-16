@@ -94,7 +94,7 @@ def test_ohne_doppelsterne_und_ohne_infrarot():
 def test_schneller_stern_wird_am_alten_ort_gesucht():
     """Ein Stern mit 1″/Jahr stand 2010 rund 7″ und 2000 rund 17″ woanders – ohne Rückrechnung fände man nichts."""
     s = sterne([1], pmra=0.0, pmdec=1000.0)
-    _, dec = infrarot_abgleich.ort_im_jahr(s["ra"], s["dec"], s["pmra"], s["pmdec"], infrarot_abgleich.WISE_EPOCHE, 2017.5)
+    _, dec = infrarot_abgleich.ort_im_jahr(s, infrarot_abgleich.WISE_EPOCHE, 2017.5)
     assert (5.0 - dec[0]) * 3600 == pytest.approx(6.941, abs=0.01)
     quelle = pd.DataFrame({"nr": [0], "designation": ["x"], "ra": [10.0], "dec": [dec[0]], "w3mpro": [5.0]})
     z = infrarot_abgleich.ordne_zu(s, quelle.reindex(columns=[*quelle.columns, *infrarot_abgleich.WISE_SPALTEN]).loc[:, lambda d: ~d.columns.duplicated()],
@@ -102,8 +102,23 @@ def test_schneller_stern_wird_am_alten_ort_gesucht():
     assert z["abstand"].iloc[0] < 0.01
     assert infrarot_abgleich.ordne_zu(s, quelle.assign(dec=5.0).reindex(columns=["nr", "designation", "ra", "dec", *infrarot_abgleich.WISE_SPALTEN]),
                                       "wise", 2017.5, 1.5).empty
-    ra, _ = infrarot_abgleich.ort_im_jahr([10.0], [60.0], [1000.0], [0.0], 2016.5, 2017.5)
+    ra, _ = infrarot_abgleich.ort_im_jahr(pd.DataFrame({"ra": [10.0], "dec": [60.0], "pmra": [1000.0], "pmdec": [0.0]}), 2016.5, 2017.5)
     assert (10.0 - ra[0]) * 3600 == pytest.approx(2.0)                                # pmra enthält cos(dec)
+
+
+def test_infrarotquelle_zaehlt_am_aufnahmetag():
+    """Stern mit 10″/Jahr: WISE hat ihn 0,4 Jahre vor der mittleren Epoche aufgenommen, 2MASS 2 Jahre vor der Suchmitte. Mit festen
+    Zeitpunkten lag die eigene Quelle 4″ daneben (verworfen) bzw. außerhalb des festen Suchradius von 3″ (nie gefunden)."""
+    s = sterne([1], pmra=0.0, pmdec=10_000.0)
+    for katalog, jahr, spalten in (("wise", 2010.16, infrarot_abgleich.WISE_SPALTEN), ("tmass", 1997.5, infrarot_abgleich.TMASS_SPALTEN)):
+        ra, dec = infrarot_abgleich.ort_im_jahr(s, jahr, 2017.5)
+        jd = 2451545.0 + (jahr - 2000.0) * 365.25
+        quelle = pd.DataFrame({"nr": [0], "designation": ["x"], "ra": ra, "dec": dec, **{x: [1.0] for x in spalten}, "jdate": [jd], "w1mjdmean": [jd - 2400000.5]})
+        z = infrarot_abgleich.ordne_zu(s, quelle, katalog, 2017.5, 1.5)
+        assert len(z) == 1 and z["abstand"].iloc[0] < 0.01
+        suche = infrarot_abgleich.suchliste(s, katalog, 2017.5)
+        assert abs(suche["dec_g"][0] - dec[0]) < suche["radius"][0]          # die Suche reicht bis dorthin
+        assert katalog == "wise" or abs(suche["dec_g"][0] - dec[0]) * 3600 > 15
 
 
 def test_alte_dr4_kacheln_werden_ersetzt_und_dr3_bleibt_beim_alten_weg(tmp_path):

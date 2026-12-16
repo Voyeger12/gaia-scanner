@@ -461,7 +461,7 @@ def api(tmp_path_factory):
     from webapp.server import erstelle_app
     tmp = tmp_path_factory.mktemp("galaxis_api")
     app = erstelle_app(str(konfig_mit_tmp(tmp)))
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://localhost")
     assert client.post("/api/galaxis/demo").status_code == 200
     warte(lambda: client.get("/api/galaxis/status").json()["demo_status"] != "laeuft", 180)
     assert client.get("/api/galaxis/status").json()["demo_status"] == "fertig"
@@ -620,6 +620,10 @@ def test_status_zeigt_nur_dr4_und_demo(api):
     assert set(s["downloads"]) == {"dr4"} and set(s["kataloge"]) == {"dr4", "demo"} == set(s["spektren"]["kataloge"])
     assert "DR3" not in json.dumps(s["downloads"]) + json.dumps(s["kataloge"])
     assert s["downloads"]["dr4"]["tabelle"] == "gaiadr4.gaia_source"
+    # kosmische Zeitachse und „Bahn berechnen“ müssen mit derselben Sonne rechnen
+    from tests.bahnreferenz import sonnenlage
+    hoehe, pekuliar = sonnenlage()
+    assert s["sonnenlage"] == {"hoehe_pc": hoehe, "pekuliar_kms": pekuliar}
     assert api.post("/api/galaxis/download", json={"aktion": "start", "release": "dr9"}).status_code == 422
 
 
@@ -721,7 +725,7 @@ def test_auswertung_fehler_stoppt_download_nicht(tmp_path, monkeypatch, release)
 def test_api_auswerten(tmp_path):
     from fastapi.testclient import TestClient
     from webapp.server import erstelle_app
-    client = TestClient(erstelle_app(str(konfig_mit_tmp(tmp_path))))
+    client = TestClient(erstelle_app(str(konfig_mit_tmp(tmp_path))), base_url="http://localhost")
     for quelle in ("dr4", "dr3", "demo"):
         assert client.post(f"/api/galaxis/auswerten?quelle={quelle}").status_code == 409, quelle     # leer
     assert client.post("/api/galaxis/auswerten?quelle=quatsch").status_code == 422
@@ -880,7 +884,7 @@ class HaengendesArchiv:
 @pytest.mark.parametrize("haengt_bei", ["phase", "ergebnis"])
 def test_anhalten_wirkt_auch_wenn_das_archiv_nicht_antwortet(monkeypatch, haengt_bei):
     ersatz = HaengendesArchiv(haengt_bei)
-    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: ersatz)
+    monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: ersatz)
     start = time.time()
     with pytest.raises(archiv.DownloadAbgebrochen):
         archiv.lade_kachel("SELECT 1", abbrechen=lambda: time.time() - start > 0.3, pruef_intervall_s=0.1)
@@ -890,7 +894,7 @@ def test_anhalten_wirkt_auch_wenn_das_archiv_nicht_antwortet(monkeypatch, haengt
 
 def test_zeitlimit_beendet_endloses_warten(monkeypatch):
     ersatz = HaengendesArchiv("phase")
-    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: ersatz)
+    monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: ersatz)
     start = time.time()
     with pytest.raises(RuntimeError, match="antwortet nicht"):
         archiv.lade_kachel("SELECT 1", pruef_intervall_s=0.1, zeitlimit_s=0.5)
@@ -1012,8 +1016,9 @@ def test_mitbeweger_findet_gruppe_und_nicht_den_zufall(tmp_path):
     df.loc[:gruppe - 1, ["vx", "vy", "vz"]] = np.array([25.0, -12.0, 4.0]) + rng.normal(0, 0.5, (gruppe, 3))
     df.loc[:gruppe - 1, ["x", "y", "z"]] = np.array([40.0, 0, 0]) + rng.uniform(-3, 3, (gruppe, 3))
     k_ = g.kataloge["dr3"]
+    d = np.linalg.norm(df[["x", "y", "z"]], axis=1)                       # Entfernung muss zum gesetzten Ort passen
     k_.speichere_kachel("nah", 0, bereite_kachel_auf(df.assign(l=0.0, b=0.0, ra=0.0, dec=0.0, parallax=25.0), k["galaxis"]["schichten"][0], 8178.0)
-                        .assign(x=df["x"].astype("float32"), y=df["y"].astype("float32"), z=df["z"].astype("float32"),
+                        .assign(distanz_pc=d, distanz_lo=0.99 * d, distanz_hi=1.01 * d, x=df["x"].astype("float32"), y=df["y"].astype("float32"), z=df["z"].astype("float32"),
                                 vx=df["vx"].astype("float32"), vy=df["vy"].astype("float32"), vz=df["vz"].astype("float32")))
     r = g.mitbeweger("dr3", 1, 12.0, 3.0)
     assert r["anzahl"] == gruppe - 1 and {int(t["source_id"]) for t in r["treffer"]} == set(range(2, gruppe + 1))
@@ -1248,8 +1253,8 @@ def test_gebundener_partner_auch_jenseits_der_tempo_grenze(tmp_path):
     roh.loc[0, ["ra", "dec", "parallax", "pmra", "pmdec", "radial_velocity", "phot_g_mean_mag", "bp_rp"]] = \
         [100.0, 30.0, 50.0, 200.0, -100.0, 20.0, 5.0, 0.8]
     # Partner 20" daneben (400 AE bei 20 pc), gleiche Entfernung, Bahnbewegung 2 km/s nach Osten
-    _, ost, nord = physik._icrs_achsen(100.0 + 20 / 3600 / np.cos(np.radians(30)), 30.0)
-    r1, o1, n1 = physik._icrs_achsen(100.0, 30.0)
+    _, ost, nord = physik.position._icrs_achsen(100.0 + 20 / 3600 / np.cos(np.radians(30)), 30.0)
+    r1, o1, n1 = physik.position._icrs_achsen(100.0, 30.0)
     kf = physik.KMS_PRO_AE_PRO_JAHR * 20.0 / 1000.0
     v = 20.0 * r1 + kf * 200.0 * o1 - kf * 100.0 * n1
     roh.loc[1, ["ra", "dec", "parallax", "pmra", "pmdec", "radial_velocity", "phot_g_mean_mag", "bp_rp"]] = \

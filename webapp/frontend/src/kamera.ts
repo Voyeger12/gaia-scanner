@@ -29,7 +29,7 @@ export function fuehreNach(ziel: THREE.Vector3, kamera: THREE.Vector3, alt: Anke
     };
     drehe(ziel); drehe(kamera); drehe(alt.pos);
   }
-  const delta = neuPos.clone().sub(alt.pos);     // was die Drehung nicht erklärt (Epizykel, Höhe)
+  const delta = neuPos.clone().sub(alt.pos);     // was die Drehung nicht erklärt (radiale Schwingung, Höhe)
   ziel.add(delta);
   kamera.add(delta);
 }

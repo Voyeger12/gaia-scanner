@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from scanner import sprache
+from scanner import sprache, vertraege
 from scanner.herkunft import ohne_persoenliches
 from scanner.katalog import werte_je_id
 from scanner.konfiguration import lade_konfiguration
@@ -39,7 +39,7 @@ log = logging.getLogger(__name__)
 # Spalten der Infotafel (zusätzlich zu den Kartenspalten wie in sterne_binaer)
 F8_SPALTEN = ["ra", "dec"]
 F4_SPALTEN = ["x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe", "ir_farbe", "fidelity",
-              "l", "b", "parallax", "parallax_over_error", "distanz_lo", "distanz_hi", "v_tan_kms", "radial_velocity",
+              "l", "b", "parallax", "parallax_over_error", "distanz_lo", "distanz_hi", "v_tan_kms", "radial_velocity", "rv_gaia", "rv_fehlmessung",
               "phot_g_mean_mag", "w1mpro", "w2mpro", "w3mpro", "w4mpro", "j_m", "h_m", "ks_m",
               # Doppelstern-Lösung und Massen (Gaia DR4)
               "nss_periode", "nss_exzentrizitaet", "nss_signifikanz", "nss_beschleunigung", "m1", "m1_lo", "m1_hi", "m2", "m2_lo", "m2_hi"]
@@ -103,7 +103,7 @@ def kodiere_sterne(df: pd.DataFrame, quelle: str, stand: dict, regeln: dict | No
             spalten[s] = ("u1", werte)
     meta = {"anzahl": int(len(df)), "gesamt": int(len(df)), "zufall_grenze": 1.0, "rest_vorhanden": False,
             "quelle": quelle, "detail": False, "statisch": True, "codes": codes, "stand": stand, "regeln": regeln or {}}
-    return binaer.kodiere(meta, spalten)
+    return binaer.kodiere(meta, vertraege.pruefe_sterne_binaer(spalten))
 
 
 def pruefe_ohne_persoenliches(ordner: Path, heim: Path | None = None) -> None:

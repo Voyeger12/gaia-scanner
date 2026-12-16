@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from .hintergrund import BILDPUNKT_FWHM, DATEI
+from .physik import winkelabstand_bogensek
 
 log = logging.getLogger(__name__)
 ORDNER = Path("daten/hintergrund")
@@ -244,7 +245,7 @@ def lade_paare(portion: int = 5000) -> tuple[pd.DataFrame, int]:
                                         range(0, len(liste), portion))), ignore_index=True)
     g = g[g["cc_flags"].str[2] == "0"]
     p = liste.iloc[g["nr"].to_numpy()]
-    aus = pd.DataFrame({"r": infrarot_abgleich.abstand_bogensek(p["ra_g"].to_numpy(), p["dec_g"].to_numpy(), g["ra"], g["dec"]), "sterne": len(s)})
+    aus = pd.DataFrame({"r": winkelabstand_bogensek(p["ra_g"].to_numpy(), p["dec_g"].to_numpy(), g["ra"], g["dec"]), "sterne": len(s)})
     aus.to_parquet(datei, index=False)
     return aus, len(s)
 

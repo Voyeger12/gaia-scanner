@@ -15,11 +15,6 @@ import * as THREE from "three";
 /** Größte darstellbare Nummer (24 Bit, 0 = "kein Stern"). */
 export const MAX_PICK_ID = 0xffffff;
 
-/** Nummer -> RGB-Bytes (so rechnet auch der Fragment-Shader). */
-export function kodiereId(id: number): [number, number, number] {
-  return [id & 0xff, (id >> 8) & 0xff, (id >> 16) & 0xff];
-}
-
 /** RGB-Bytes -> Nummer (0 = kein Stern). */
 export function dekodiereId(r: number, g: number, b: number): number {
   return r + g * 256 + b * 65536;

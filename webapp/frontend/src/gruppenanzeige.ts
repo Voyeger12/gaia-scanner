@@ -80,5 +80,9 @@ function zeigeGruppen(el: HTMLElement, feld: SternFeld, r: Haufensuche, k: Werkz
     k.zeigeOrt(g.mitte as [number, number, number], g.bekannt ?? t("gr.unbekannt"), Math.max(8 * g.r50_pc, 20));
   }));
   el.querySelector('[data-gr="alle"]')?.addEventListener("click", () => markiere(stellen.flat()));
-  if (gruppen.length) markiere(stellen.flat());
+  // Größte Gruppe gleich ins Bild holen – die Mitglieder lagen sonst meist außerhalb des Ausschnitts
+  if (gruppen.length) {
+    el.querySelector<HTMLElement>('[data-n="0"]')!.click();
+    markiere(stellen.flat());
+  }
 }

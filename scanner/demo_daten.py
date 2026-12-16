@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from .physik import KMS_PRO_AE_PRO_JAHR
+
 # Grobe Hauptreihe: Farbe BP-RP -> absolute Helligkeit M_G
 # Hauptreihe und Farbverteilung nach echten Gaia-DR4-Sternen (gemessen 16.12.2026): Median der absoluten Helligkeit je Farbe aus
 # der sauberen Stichprobe (752 000 Sterne näher als 250 pc), Häufigkeit der Farben aus 6 801 Sternen näher als 40 pc. Vorher waren rote
@@ -84,8 +86,8 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
 
     # Bewegung: Scheibensterne ~ 30 km/s Streuung pro Richtung
     v1, v2 = rng.normal(0, 30, n), rng.normal(0, 30, n)
-    pmra = v1 * parallax / 4.74047
-    pmdec = v2 * parallax / 4.74047
+    pmra = v1 * parallax / KMS_PRO_AE_PRO_JAHR
+    pmdec = v2 * parallax / KMS_PRO_AE_PRO_JAHR
 
     ruwe = rng.lognormal(0.0, 0.08, n)
     doppel = rng.random(n) < 0.08
@@ -119,7 +121,7 @@ def erzeuge_demo_daten(max_distanz_pc: float = 50.0, dichte_pro_pc3: float = 0.0
     w2[i_dunkel] += 3.0
     j[i_dunkel] += 3.0; h[i_dunkel] += 3.0; ks[i_dunkel] += 3.0
     i_schnell = frei[-ANZAHL_SCHNELLE:]
-    pmra[i_schnell] = 600.0 * parallax[i_schnell] / 4.74047
+    pmra[i_schnell] = 600.0 * parallax[i_schnell] / KMS_PRO_AE_PRO_JAHR
 
     ph_qual = np.char.add(np.char.add(_wise_qualitaet(w1, 14, 16), _wise_qualitaet(w2, 13.5, 15.5)),
                           np.char.add(_wise_qualitaet(w3, 10.5, 11.5), _wise_qualitaet(w4, 7.0, 8.0)))

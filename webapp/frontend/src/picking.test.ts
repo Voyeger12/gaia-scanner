@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import { korrigiere, mindestGroesse, MIN_HELLIGKEIT, naehere, stauche, STAUCHUNG, quantil, ringDarstellung, schaetzeBedeckung, zielHelligkeit } from "./belichtung";
 import { nachfrageAbstand } from "./nachfragen";
 import { fuehreNach, winkelUm } from "./kamera";
-import { dekodiereId, kodiereId, MAX_PICK_ID, naechsterTreffer } from "./picking";
+import { dekodiereId, MAX_PICK_ID, naechsterTreffer } from "./picking";
+
+/** Nummer -> RGB-Bytes, wie der Fragment-Shader rechnet (Gegenstück zu dekodiereId). */
+const kodiereId = (id: number): [number, number, number] => [id & 0xff, (id >> 8) & 0xff, (id >> 16) & 0xff];
 
 describe("Picking: Nummer <-> Farbe", () => {
   it("ist verlustfrei über den ganzen 24-Bit-Bereich", () => {

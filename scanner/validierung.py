@@ -92,7 +92,7 @@ def schleuse_ein(roh: pd.DataFrame, art: str, staerke: float, ziele: np.ndarray,
 
 
 def _treffer(roh: pd.DataFrame, art: str, konfig: dict, nullpunkt_mas: float) -> set[int]:
-    daten = detektoren.bereite_vor(roh, konfig["hr_diagramm"], nullpunkt_mas, fehler_faktor(konfig))
+    daten = detektoren.bereite_vor(roh, konfig["hr_diagramm"], nullpunkt_mas, fehler_faktor(konfig), konfig["geschwindigkeit"])
     funktion, _ = detektoren.DETEKTOREN[DETEKTOR_NAME[art]]
     return set(funktion(daten, detektoren.einstellungen_fuer(DETEKTOR_NAME[art], konfig))["source_id"].astype("int64"))
 
@@ -201,7 +201,7 @@ def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
         nicht_uebernommen = int((bahn_da & ~uebernommen).sum())
     else:
         nss_ids, nicht_uebernommen = archiv.lade_nss_bahnen(konfig["abfrage"], 1000.0 / 250.0)["source_id"], 0
-    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)), fehler_faktor(konfig))
+    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)), fehler_faktor(konfig), konfig["geschwindigkeit"])
     h = physik.hoehe_ueber_hauptreihe(d["bp_rp0"], d["abs_g0"], d["ist_weisser_zwerg"])
     hoehe = dict(zip(d["source_id"].astype("int64"), h))
     bahn = goldstandard.bahn_gegenprobe(pd.to_numeric(nss_ids).astype("int64"), ids,
@@ -384,7 +384,7 @@ def main() -> None:
     k = lade_konfiguration(a.konfig)
     archiv.setze_zugangsdaten(k["abfrage"].get("zugangsdaten_datei"))         # eigene Warteschlange, falls angemeldet
     release = "dr4" if k["abfrage"].get("nss_dr4") else "dr3"                 # config_dr3.toml misst die alten DR3-Kacheln
-    kat = Katalog(a.katalog or release_ordner(k["galaxis"]["katalog_ordner"], release), k["galaxis"]["schichten"])
+    kat = Katalog(a.katalog or release_ordner(k["galaxis"]["katalog_ordner"], release), k["galaxis"]["schichten"], k["geschwindigkeit"]["rv_fehlmessung_grenze"])
     stand = {"katalog": str(kat.ordner), "release": release, "kacheln": len(kat.vorhandene_kacheln("nah"))}
     if a.haufen_einschleusen:
         from .herkunft import herkunft

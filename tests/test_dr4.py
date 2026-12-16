@@ -301,7 +301,7 @@ def test_dr4_nummer_wartet_bei_voller_warteschlange(monkeypatch):
         if isinstance(a, Exception):
             raise a
         return a
-    monkeypatch.setattr(archiv, "mit_sitzungs_erneuerung", versuch)
+    monkeypatch.setattr(archiv.gaia_laden, "mit_sitzungs_erneuerung", versuch)
     assert archiv.finde_dr4_nummer(7, "t", pause_s=0) == 42
     antworten[:] = [RuntimeError("Syntaxfehler bei dr3_source_id = 2035035202510918")]   # „503“ nur in der Nummer
     with pytest.raises(RuntimeError, match="Syntax"):                       # andere Fehler: nicht wiederholen

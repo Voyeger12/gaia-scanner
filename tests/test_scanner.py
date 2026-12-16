@@ -12,7 +12,7 @@ import pytest
 PROJEKT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJEKT))
 
-from scanner import archiv, detektoren, physik, sektoren  # noqa: E402
+from scanner import diagramm, archiv, detektoren, physik, sektoren  # noqa: E402
 from scanner.demo_daten import (ANZAHL_IR_ANOMALIEN, ANZAHL_SCHNELLE,  # noqa: E402
                                 ANZAHL_VERDUNKELTE, erzeuge_demo_daten)
 from scanner.konfiguration import KonfigurationsFehler, lade_konfiguration  # noqa: E402
@@ -297,9 +297,9 @@ def test_kompletter_demo_lauf(tmp_path):
 def test_cache_wird_gelesen_ohne_internet(tmp_path, konfig, monkeypatch):
     df = erzeuge_demo_daten(20, seed=5)
     df.loc[:10, "ph_qual"] = None                      # fehlende WISE-Daten simulieren
-    monkeypatch.setattr(archiv, "_frage_archiv_ab", lambda k: archiv.normalisiere(df))
+    monkeypatch.setattr(archiv.gaia_laden, "_frage_archiv_ab", lambda k: archiv.normalisiere(df))
     archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)                 # schreibt den Cache
-    monkeypatch.setattr(archiv, "_frage_archiv_ab", lambda k: pytest.fail("Internet!"))
+    monkeypatch.setattr(archiv.gaia_laden, "_frage_archiv_ab", lambda k: pytest.fail("Internet!"))
     geladen, meta = archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)
     assert meta["aus_cache"] and len(geladen) == len(df)
     assert geladen["source_id"].dtype == "int64"       # IDs dürfen nicht zu Kommazahlen werden
@@ -342,7 +342,7 @@ def test_cache_je_abfrage(tmp_path, konfig, monkeypatch):
         aufrufe.append(k["max_distanz_pc"])
         return archiv.normalisiere(erzeuge_demo_daten(12, seed=1))
 
-    monkeypatch.setattr(archiv, "_frage_archiv_ab", falsches_archiv)
+    monkeypatch.setattr(archiv.gaia_laden, "_frage_archiv_ab", falsches_archiv)
     k = dict(konfig["abfrage"])
     df1, meta1 = archiv.lade_daten_gecacht(k, tmp_path)
     df2, meta2 = archiv.lade_daten_gecacht(k, tmp_path)          # gleiche Abfrage -> Cache
@@ -379,7 +379,7 @@ def test_dr3_nummern_mit_luecken_ueberleben_den_cache(tmp_path, konfig, monkeypa
     roh = erzeuge_demo_daten(12, seed=1)
     roh["dr3_source_id"] = pd.array([grosse_id] + [pd.NA] * (len(roh) - 1), dtype="Int64")
     roh["dr3_abstand"] = 0.1
-    monkeypatch.setattr(archiv, "_frage_archiv_ab", lambda k: archiv.normalisiere(roh))
+    monkeypatch.setattr(archiv.gaia_laden, "_frage_archiv_ab", lambda k: archiv.normalisiere(roh))
     archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)        # schreibt CSV
     aus_cache, _ = archiv.lade_daten_gecacht(dict(konfig["abfrage"]), tmp_path)
     assert aus_cache["dr3_source_id"].dropna().tolist() == [grosse_id]  # exakt gleich
@@ -436,7 +436,7 @@ class ErsatzGaia:
 def ersatz_archiv(monkeypatch):
     def einrichten(login_klappt=True):
         g = ErsatzGaia(login_klappt)
-        monkeypatch.setattr(archiv, "_gaia_klasse", lambda: g)
+        monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: g)
         return g
     yield einrichten
     archiv.setze_zugangsdaten(None)          # nachfolgende Tests wieder anonym
@@ -529,120 +529,6 @@ def test_zufallswert_schnell_fest_und_gleichverteilt():
     assert np.histogram(z, bins=10)[0].min() > 95_000
 
 
-# ---------------------------------------------------------------- Bahnmodell (kosmische Zeitachse)
-SGRA = (8178.0, -8.0, -6.6)
-SONNE_V = (11.1, 248.5, 7.25)
-V_KREIS, STEIGUNG, Z_SONNE = 236.3, -0.0017, 20.8      # wie in config.toml
-
-
-def bahn(x, y, z, vx, vy, vz, steigung=STEIGUNG, z_sonne=Z_SONNE):
-    return physik.epizykel_parameter(np.atleast_1d(x), np.atleast_1d(y), np.atleast_1d(z),
-                                     np.atleast_1d(vx), np.atleast_1d(vy), np.atleast_1d(vz),
-                                     SGRA, SONNE_V, V_KREIS, 0.074, 8178.0, 2600.0,
-                                     steigung_kms_pro_pc=steigung, z_sonne_pc=z_sonne)
-
-
-def test_bahnmodell_werte_passen_zur_konfiguration():
-    g = lade_konfiguration("config.toml")["galaxis"]
-    assert (g["v_kreis_kms"], tuple(g["sonne_geschw_kms"]), g["z_sonne_pc"]) == (V_KREIS, SONNE_V, Z_SONNE)
-    assert g["rotationskurve_steigung_kms_pro_kpc"] / 1000 == pytest.approx(STEIGUNG)
-    # Gesamttempo der Sonne = Kreisbahn + Eigenbewegung (Schönrich: 12,24 km/s) – sonst pendelt sie unnötig
-    assert SONNE_V[1] - V_KREIS == pytest.approx(12.2, abs=0.1)
-
-
-def test_fuehrungsradius_loest_drehimpuls():
-    for steigung in (0.0, STEIGUNG, 0.002):
-        rg = physik.fuehrungsradius(np.array([8000 * 240.0, 3000 * 200.0]), V_KREIS, 8178.0, steigung)
-        v = physik.kreisgeschwindigkeit(rg, V_KREIS, 8178.0, steigung)
-        assert np.allclose(rg * v, [8000 * 240.0, 3000 * 200.0], rtol=1e-9)
-
-
-def test_flache_kurve_wie_frueher():
-    # Ohne Steigung gilt die alte Formel: kappa = sqrt(2) * Omega, gamma = sqrt(2)
-    p = bahn(100.0, 50.0, 0.0, 10.0, 5.0, 0.0, steigung=0.0)
-    assert p["kappa"][0] == pytest.approx(np.sqrt(2) * abs(p["s_omega"][0]))
-    assert p["gamma"][0] == pytest.approx(np.sqrt(2))
-
-
-def test_fallende_kurve_aendert_epizykelfrequenz():
-    # kappa² = 2 Omega² (1 + dlnv/dlnR): bei fallender Kurve etwas kleiner als sqrt(2) Omega
-    p = bahn(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    beta = STEIGUNG * p["rg"][0] / physik.kreisgeschwindigkeit(p["rg"][0], V_KREIS, 8178.0, STEIGUNG)
-    assert p["kappa"][0] == pytest.approx(abs(p["s_omega"][0]) * np.sqrt(2 * (1 + beta)))
-    assert p["gamma"][0] > np.sqrt(2)
-
-
-def test_sonne_steht_ueber_der_mittelebene():
-    # Die Sonne liegt z_sonne über der Mittelebene -> schwingt bis knapp darunter durch die Ebene
-    p = bahn(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    assert p["z0"][0] == pytest.approx(Z_SONNE)
-    assert physik.mittelebene_z(SGRA[0], SGRA, Z_SONNE) == pytest.approx(SGRA[2])   # Ebene geht durch Sgr A*
-
-
-def test_bahn_heute_exakt():
-    # Bei t = 0 muss das Modell genau die gemessenen Positionen liefern
-    rng = np.random.default_rng(0)
-    x, y, z = rng.normal(0, 300, (3, 500))
-    v = rng.normal(0, 40, (3, 500))
-    p = bahn(x, y, z, *v)
-    px, py, pz = physik.epizykel_position(p, 0.0, SGRA)
-    assert np.allclose([px, py, pz], [x, y, z], atol=1e-6)
-
-
-def test_bahn_kreisbahn_bleibt_kreis():
-    # Stern genau auf der Kreisbahn (v = v_kreis, tangential) -> Radius bleibt konstant
-    X, Y = -6000.0, 0.0                                   # 6 kpc vom Zentrum, auf der Linie zur Sonne
-    x, y = X + SGRA[0], Y + SGRA[1]
-    # v_gc = (0, v_kreis(6 kpc)) km/s  (gleicher Drehsinn wie die Sonne) -> relativ zur Sonne:
-    v = float(physik.kreisgeschwindigkeit(6000.0, V_KREIS, 8178.0, STEIGUNG))
-    z = float(physik.mittelebene_z(x, SGRA, Z_SONNE))
-    p = bahn(x, y, z, 0 - SONNE_V[0], v - SONNE_V[1], 0 - SONNE_V[2])
-    for t in (10, 100, 500, 1000):
-        px, py, _ = physik.epizykel_position(p, t, SGRA)
-        assert np.hypot(px - SGRA[0], py - SGRA[1])[0] == pytest.approx(6000, rel=1e-6)
-
-
-def test_bahn_sonne_umlauf():
-    # Die Sonne (Position 0, Geschwindigkeit 0 relativ zu sich selbst) braucht ~2*pi*R/v
-    p = bahn(0, 0, 0, 0, 0, 0)
-    umlauf = 2 * np.pi / abs(p["s_omega"][0])
-    assert 200 < umlauf < 240                              # bekannt: ~220–230 Mio. Jahre
-    # Die Sonne ist etwas schneller als die Kreisgeschwindigkeit -> sie pendelt radial
-    # (Epizykel) zwischen Rg - A und Rg + A. Die Pendelperiode ist um den Faktor sqrt(2)
-    # kürzer als der Umlauf, darum steht sie nach einem Umlauf NICHT genau am Start.
-    A = np.hypot(p["a"][0], p["b"][0])
-    radien = []
-    for t in np.linspace(0, umlauf, 400):
-        x1, y1, _ = physik.epizykel_position(p, t, SGRA)
-        radien.append(np.hypot(x1[0] - SGRA[0], y1[0] - SGRA[1]))
-    assert min(radien) >= p["rg"][0] - A - 1 and max(radien) <= p["rg"][0] + A + 1
-    assert min(radien) == pytest.approx(p["rg"][0] - A, abs=5)     # Umkehrpunkte werden erreicht
-    # Exzentrizität der Sonnenbahn: in der Literatur ~0,06 (A ≈ 0,5 kpc). Mit den alten, nicht
-    # zueinander passenden Werten (230 / 245 km/s) waren es ~0,07.
-    assert 0.05 < A / p["rg"][0] < 0.066
-
-
-def test_bahn_kurzzeit_wie_geradeaus():
-    # Über kurze Zeit muss das Bahnmodell zur Geschwindigkeit passen (Bewegung im Ruhesystem der Galaxis)
-    p = bahn(20.0, -15.0, 5.0, 30.0, -20.0, 10.0)
-    dt = 0.01                                              # 10 000 Jahre
-    x1, y1, z1 = physik.epizykel_position(p, dt, SGRA)
-    erwartet = (np.array([30.0, -20.0, 10.0]) + SONNE_V) * physik.PC_PRO_MYR_PRO_KMS * dt
-    gemessen = np.array([x1[0] - 20.0, y1[0] + 15.0, z1[0] - 5.0])
-    assert np.allclose(gemessen, erwartet, rtol=0.02, atol=0.002)
-
-
-def test_bahn_vertikale_schwingung():
-    p = bahn(0, 0, 50.0, 0, 0, -SONNE_V[2])                # 50 pc über b = 0, vertikal in Ruhe
-    periode = 2 * np.pi / p["nu"][0]
-    assert 70 < periode < 100                              # ~85 Mio. Jahre in Sonnennähe
-    x_halb, _, z_halb = physik.epizykel_position(p, periode / 2, SGRA)
-    mitte = physik.mittelebene_z(x_halb[0], SGRA, Z_SONNE)
-    # 70,8 pc über der Mittelebene -> eine halbe Periode später 70,8 pc darunter
-    assert (z_halb[0] - mitte) == pytest.approx(-(50.0 + Z_SONNE), rel=0.01)
-
-
-
 def test_laufender_auftrag_wird_sofort_abgebrochen(monkeypatch):
     # Früher: "Anhalten" wirkte erst nach dem Ende der Kachel (bis zu 30 min).
     gesendet = []
@@ -663,7 +549,7 @@ def test_laufender_auftrag_wird_sofort_abgebrochen(monkeypatch):
             assert kw.get("background") is True      # im Hintergrund starten, nicht blockieren
             return LangerAuftrag()
 
-    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: Archiv())
+    monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: Archiv())
     archiv.setze_zugangsdaten(None)
     abfragen = {"n": 0}
 
@@ -751,7 +637,7 @@ def test_abgelaufene_sitzung_wird_genau_einmal_erneuert(monkeypatch):
         def logout(self):
             ErsatzGaia.abmeldungen += 1
 
-    monkeypatch.setattr(archiv, "_gaia_klasse", lambda: ErsatzGaia())
+    monkeypatch.setattr(archiv.anmeldung, "_gaia_klasse", lambda: ErsatzGaia())
     abgelaufen = RuntimeError("Error 401: HTTP Status 401 – Unauthorized. Message: Credentials expiration")
     versuche = []
 
@@ -830,10 +716,10 @@ def test_population_nach_bensby():
 def _paar(ra2, dec2, v_bahn_kms=(0.0, 0.0), plx2=20.0, rv_ref=25.0):
     """Bezugsstern bei 50 pc; Nachbar mit derselben 3D-Bewegung (+ kleiner Bahnbewegung quer)."""
     d = 50.0
-    r1, o1, n1 = physik._icrs_achsen(60.0, 20.0)
+    r1, o1, n1 = physik.position._icrs_achsen(60.0, 20.0)
     k = physik.KMS_PRO_AE_PRO_JAHR * d / 1000.0
     v = rv_ref * r1 + k * 120.0 * o1 + k * (-40.0) * n1
-    _, o2, n2 = physik._icrs_achsen(ra2, dec2)
+    _, o2, n2 = physik.position._icrs_achsen(ra2, dec2)
     pmra2 = (o2 @ v + v_bahn_kms[0]) / k
     pmdec2 = (n2 @ v + v_bahn_kms[1]) / k
     ref = {"ra": 60.0, "dec": 20.0, "pmra": 120.0, "pmdec": -40.0, "parallax": 20.0, "parallax_error": 0.02,
@@ -861,18 +747,58 @@ def test_perspektive_wird_herausgerechnet():
     assert b["dv_quer_kms"][0] == pytest.approx(0.0, abs=1e-9)
     # Gegenprobe: Einfach die Eigenbewegungen abziehen (ohne Perspektive) ergäbe einen falschen Unterschied,
     # viel größer als die Fluchtgeschwindigkeit dort – das Paar würde fälschlich als "nicht gebunden" gelten
-    r1, o1, n1 = physik._icrs_achsen(60.0, 20.0)
+    r1, o1, n1 = physik.position._icrs_achsen(60.0, 20.0)
     k = physik.KMS_PRO_AE_PRO_JAHR * 50.0 / 1000.0
     v = 25.0 * r1 + k * 120.0 * o1 - k * 40.0 * n1
-    _, o2, n2 = physik._icrs_achsen(61.0, 20.5)
+    _, o2, n2 = physik.position._icrs_achsen(61.0, 20.5)
     naiv = np.hypot(o2 @ v - k * 120.0, n2 @ v + k * 40.0)
     assert naiv > 4 * b["v_flucht_kms"][0]                  # ~0,6 km/s gegen 0,13 km/s Fluchtgeschwindigkeit
 
 
 def test_masse_aus_helligkeit():
     m = physik.masse_aus_helligkeit([4.6, 9.5, 13.0, np.nan], [0.8, 2.0, 0.2, 1.0], 3.0, 9.5)
-    assert m[0] == pytest.approx(1.0) and m[1] == pytest.approx(0.45)
+    assert m[0] == pytest.approx(1.0, abs=0.02) and m[1] == pytest.approx(0.449)
     assert m[2] == pytest.approx(physik.MASSE_WEISSER_ZWERG) and m[3] == 1.0
+    # Rangfolge: Gaias Masse vor Ks-Formel vor Tabelle; außerhalb ihres Bereichs gilt die Ks-Formel nicht
+    m = physik.masse_aus_helligkeit([11.0] * 4, [2.8] * 4, 3.0, 9.5, [8.0, 8.0, 3.0, np.nan], [0.5, np.nan, np.nan, np.nan])
+    assert m == pytest.approx(np.array([0.5, float(physik.masse_aus_ks(8.0)), 0.273, 0.273]))
+    # Sonnenähnlicher Stern mit der Ks-Messung eines schwachen Nachbarn: Die Ks-Formel (0,18) darf nicht greifen
+    assert physik.masse_aus_helligkeit([4.5], [0.8], 3.0, 9.5, [8.0])[0] == pytest.approx(1.015)
+
+
+def test_masse_aus_ks_an_bekannten_sternen():
+    """Die zwei Beispiele, die die Autoren mit ihrem eigenen Programm nennen (github.com/awmann/M_-M_K-), samt ihren Fehlern."""
+    def m(ks, distanz_pc):
+        return float(physik.masse_aus_ks(ks - 5 * np.log10(distanz_pc / 10)))
+    assert m(8.782, 14.55) == pytest.approx(0.1803, abs=0.0047)                    # GJ 1214
+    assert m(10.296, 1000 / 80.4512) == pytest.approx(0.0898, abs=0.0023)          # TRAPPIST-1
+    assert np.isnan(physik.masse_aus_ks([4.0, 11.5])).all()
+
+
+def test_position_zur_epoche_gegen_astropy():
+    """Barnards Stern, ein Stern nahe am Himmelspol und ein gewöhnlicher Stern über 20,5 Jahre (die längste Spanne im Programm:
+    Gaia 2017,5 -> 2MASS 1997): gleich mit astropys apply_space_motion auf 0,1 Millibogensekunden. Der Rest ist die Lichtlaufzeit,
+    die astropy mitrechnet. Die lineare Formel liegt bei beiden schnellen Sternen um ein Vielfaches davon daneben."""
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+    from astropy.time import Time
+    sterne = [(269.448, 4.739, -801.551, 10362.394, 546.976, -110.5), (40.0, 89.9, 900.0, -500.0, 50.0, 30.0), (200.0, -35.0, 80.0, 20.0, 10.0, 5.0)]
+    dt = -20.5
+    for ra, dec, pmra, pmdec, plx, rv in sterne:
+        c = SkyCoord(ra * u.deg, dec * u.deg, pm_ra_cosdec=pmra * u.mas / u.yr, pm_dec=pmdec * u.mas / u.yr, distance=(1000 / plx) * u.pc,
+                     radial_velocity=rv * u.km / u.s, obstime=Time(2017.5, format="jyear", scale="tcb")).apply_space_motion(dt=dt * u.yr)
+        r, d = physik.position_zur_epoche(ra, dec, pmra, pmdec, dt, plx, rv)
+        assert physik.winkelabstand_bogensek(r, d, c.ra.deg, c.dec.deg) < 1e-4
+        linear = (ra + pmra * dt / 3.6e6 / np.cos(np.radians(dec)), dec + pmdec * dt / 3.6e6)
+        assert pmdec == 20.0 or physik.winkelabstand_bogensek(*linear, c.ra.deg, c.dec.deg) > 0.1
+
+
+def test_umrechnungen_aus_definierten_werten():
+    import astropy.constants as k
+    import astropy.units as u
+    assert physik.KMS_PRO_AE_PRO_JAHR == pytest.approx((1 * u.AU / u.yr).to_value(u.km / u.s), rel=1e-12)
+    assert physik.PC_PRO_MYR_PRO_KMS == pytest.approx((1 * u.km / u.s).to_value(u.pc / u.Myr), rel=1e-12)
+    assert physik.G_PC_KMS2_PRO_MSONNE == pytest.approx(k.GM_sun.to_value(u.pc * (u.km / u.s) ** 2), rel=1e-7)
 
 
 # ---------------------------------------------------------------- Paket B: bessere Detektoren
@@ -880,7 +806,7 @@ def test_nachbarn_im_diagramm():
     rng = np.random.default_rng(1)
     farbe = np.concatenate([rng.normal(1.0, 0.02, 500), [3.0, np.nan]])      # dichte Gruppe + Einzelgänger + ohne Wert
     hell = np.concatenate([rng.normal(6.0, 0.05, 500), [2.0, 5.0]])
-    n = physik.nachbarn_im_diagramm(farbe, hell, 0.08, 0.3)
+    n = diagramm.nachbarn_im_diagramm(farbe, hell, 0.08, 0.3)
     assert (n[:500] > 100).all() and n[500] == 0 and n[501] == -1
 
 
@@ -914,14 +840,6 @@ def test_infrarot_vergleicht_ueber_ks(konfig):
                                         ["A", "B"], 4.5)
     assert sauber.tolist() == [True, False, False, False]          # gut | überbelichtet | schlechte Qualität | fehlt
 
-
-def test_grenzen_der_bahn_naeherung():
-    # gleiche Fälle wie in bahn.test.ts: Python und Oberfläche müssen übereinstimmen
-    p = physik.epizykel_parameter(np.array([0, 120, 50, 50.0]), np.array([0, -80, 20, 20.0]), np.array([0, 35, 10, 10.0]),
-                                  np.array([0, 25, -40, 20.0]), np.array([0, -12, -480, -30.0]), np.array([0, 8, 30, 150.0]),
-                                  SGRA, SONNE_V, V_KREIS, 0.074, 8178.0, 2600.0, STEIGUNG, Z_SONNE, max_hoehe_pc=1000.0)
-    assert p["darstellbar"].tolist() == [True, True, True, False]      # rückläufig + fast kreisförmig: darstellbar
-    assert p["gueltig"][3]                         # radial in Ordnung – nur die senkrechte Schwingung ist zu groß
 
 def test_demo_hauptreihe_wie_bei_echten_sternen(konfig):
     """Die künstlichen Sterne müssen so liegen wie echte: höchstens vereinzelt „unter jeder Hauptreihe“ (echt: 2 von 10 000) –

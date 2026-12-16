@@ -1,12 +1,12 @@
 // Kandidaten-Prüfung in der Oberfläche: Prüfliste (Reiter "Prüfung") + Abschnitt in der Infotafel.
 // Die automatische Einschätzung kommt vom Server; die ENTSCHEIDUNG (Status) trifft der Mensch.
 
+import { $ } from "./dom";
 import { kandidatenApi, type Kandidat, type KandidatQuelle, type PruefZustand } from "./api";
 import { DETEKTOR_FARBEN } from "./farben";
 import { esc, ganz, zahl } from "./format";
 import { gebietsschema, t } from "./i18n";
 
-const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
 // Farbe je automatischer Einschätzung (feste Bedeutung wie im ganzen Design)
 const URTEIL_FARBE: Record<string, string> = {

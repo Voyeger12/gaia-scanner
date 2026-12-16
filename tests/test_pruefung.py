@@ -194,7 +194,7 @@ def test_kandidaten_api_mit_demo_galaxis(tmp_path):
     text = datei.read_text(encoding="utf-8").replace(
         'datenbank             = "daten/pruefliste.sqlite"', f'datenbank = "{(tmp_path / "p.sqlite").as_posix()}"')
     datei.write_text(text, encoding="utf-8")
-    client = TestClient(erstelle_app(str(datei)))
+    client = TestClient(erstelle_app(str(datei)), base_url="http://localhost")
     client.post("/api/galaxis/demo")
     warte(lambda: client.get("/api/galaxis/status").json()["demo_status"] != "laeuft", 180)
     _, s = hole_sterne(client, {"flags_maske": 1})                # Infrarot-Treffer der Demo-Galaxis

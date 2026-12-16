@@ -35,3 +35,20 @@ export function dekodiere(puffer: ArrayBuffer): { kopf: BinaerKopf; spalten: Rec
   }
   return { kopf, spalten };
 }
+
+/** Vertrag "Katalog → Oberfläche": Name und Datentyp je Stern-Spalte. Dieselbe Liste steht in scanner/vertraege.py (STERNE_BINAER). */
+export const STERN_SPALTEN = {
+  id: "i8", x: "f4", y: "f4", z: "f4", vx: "f4", vy: "f4", vz: "f4", bp_rp: "f4", abs_g: "f4", distanz_pc: "f4", ruwe: "f4",
+  ir_farbe: "f4", fidelity: "f4", flags: "u1", rv_bekannt: "u1", planeten: "u1",
+} as const;
+
+type Feld<K extends Kuerzel> = K extends "f4" ? Float32Array : K extends "u1" ? Uint8Array : K extends "i8" ? BigInt64Array : never;
+export type SternSpalten = { [N in keyof typeof STERN_SPALTEN]: Feld<(typeof STERN_SPALTEN)[N]> };
+
+/** Prüft den Vertrag beim Empfang: alle Spalten da, richtiger Typ, richtige Länge. Sonst zeigte die Karte still falsche Sterne. */
+export function pruefeSterne(kopf: BinaerKopf, spalten: Record<string, Spalte>): SternSpalten {
+  const typ = new Map(kopf.spalten.map((s) => [s.name, s.typ]));
+  const falsch = Object.entries(STERN_SPALTEN).filter(([n, t]) => typ.get(n) !== t || spalten[n]?.length !== kopf.anzahl).map(([n]) => n);
+  if (falsch.length) throw new Error(`Sterndaten unvollständig: ${falsch.join(", ")}`);
+  return spalten as unknown as SternSpalten;
+}

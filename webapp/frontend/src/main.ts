@@ -6,67 +6,36 @@
 
 import "./style.css";
 import * as THREE from "three";
-import {
-  api, type Kandidat, type KandidatQuelle, type Konfig, type LiveDaten, type Objekt, type Planet,
-  galaxisApi, kandidatenApi, type Bahn, Lichtkurve, type Haufensuche, type Mitbeweger, type SternDetails, type SternFeld,
-} from "./api";
-import { gueteHtml } from "./guete";
-import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe, sternFarbe } from "./farben";
-import { esc, ganz, jahrText, zahl } from "./format";
+import { liesAdresse, schreibeAdresse, type Adresse } from "./adresse";
+import { DETEKTOR_REIHE, FARBE_UNZUVERLAESSIG, QUALITAET_BIT, hrFarbe, markiere, type Ansicht, type AnsichtOptionen } from "./ansicht";
+import { api, kandidatenApi, type Kandidat, type Konfig, type Objekt, type Planet, type SternFeld } from "./api";
+import { richteStatischEin } from "./demohinweis";
+import { $, $$, meldung, reglerFuellung } from "./dom";
+import { baueEbenen, richteInfoKnoepfeEin, zeigeLegende } from "./ebenenreiter";
+import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, sternFarbe } from "./farben";
+import { esc, ganz, zahl } from "./format";
 import { setzeSprache, sprache, t, uebersetzeSeite } from "./i18n";
 import { richteAnmeldungEin } from "./anmeldung";
+import { liesKraftfeld } from "./bahnfeld";
+import KRAFTFELD_URL from "./tabellen/kraftfeld.bin?url";
 import { GalaxisModus } from "./galaxis";
 import { punktInVieleck } from "./auswahl";
-import { EIGENSCHAFTEN, eigenschaft, farbenFuer, groessenFuer, type Bereich } from "./eigenschaften";
+import { EIGENSCHAFTEN, farbenFuer, groessenFuer } from "./eigenschaften";
 import { Lasso } from "./lasso";
 import { auswahlTafel, mitbewegerAbschnitt, type WerkzeugKontext } from "./werkzeuge";
 import { bahnAbschnitt } from "./bahnanzeige";
 import { lichtkurveAbschnitt } from "./lichtkurve";
-import { STATISCH, sterneLaden } from "./statisch";
+import { STATISCH } from "./statisch";
+import { starteHud } from "./hud";
+import { Zeitleiste } from "./zeitleiste";
 import { gruppenAbschnitt } from "./gruppenanzeige";
 import { HrDiagramm } from "./hr";
-import { infoKnopf } from "./info";
-import { SternKarte, type KameraAnker } from "./karte";
+import { SternKarte } from "./karte";
 import { OBJEKT_TITEL, zeigeObjekt, zeigePlanet, zeigeStern } from "./panel";
 import { PruefUI } from "./pruefung";
 
-// ------------------------------------------------------------------ Kurzwahl für DOM-Elemente
-const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
-const $$ = <T extends HTMLElement = HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
-
-// Reihenfolge = Index der Ringfarbe im Shader
-export const DETEKTOR_REIHE = ["infrarot_ueberschuss", "unsichtbare_begleiter", "schnelllaeufer", "hr_sonderlinge"];
-const MARKER_MEHRFACH = 4, MARKER_PLANET = 5;
-/** Bit im Flag-Byte: Messung unzuverlässig (kein Detektor, wie QUALITAET_BIT auf dem Server). */
-export const QUALITAET_BIT = 16;
-const DETEKTOR_MASKE = 15;
-const FARBE_UNZUVERLAESSIG: [number, number, number] = [0.36, 0.34, 0.33];
-const SPEICHER_GESTARTET = "gaia-scanner:gestartet";   // Startbildschirm nur beim ersten Besuch
-
-export interface Ansicht {
-  art: "galaxis";
-  feld: SternFeld;
-  planeten: Planet[];
-  radius: number;               // Ausdehnung in pc (für Farbskalen)
-  demo: boolean;
-  release: string;
-  stern: (id: string) => Promise<SternDetails>;
-  live: (id: string) => Promise<LiveDaten>;
-  kandidatQuelle: KandidatQuelle;   // damit die Prüfliste den Stern auf dem Server findet
-  mitbeweger: { standard: { radius_pc: number; max_dv_kms: number }; suche: (id: string, radius: number, dv: number) => Promise<Mitbeweger> };
-  bahn: (id: string) => Promise<Bahn>;
-  lichtkurve: (id: string) => Promise<Lichtkurve>;
-  gruppen: { standard: { radius_pc: number; max_radius_pc: number }; suche: (id: string, radius: number) => Promise<Haufensuche> };
-}
-
-export interface AnsichtOptionen {
-  kamera: boolean;              // true = Kamera + Raster neu setzen, false = Ansicht behalten (Nachladen)
-  zentrum?: THREE.Vector3;
-  rasterRadius?: number;
-  mitRichtungen?: boolean;
-}
-
 // ------------------------------------------------------------------ Zustand
+const SPEICHER_GESTARTET = "gaia-scanner:gestartet";   // Startbildschirm nur beim ersten Besuch
 const zustand = {
   konfig: null as Konfig | null,
   ansicht: null as Ansicht | null,
@@ -81,7 +50,6 @@ const zustand = {
   groessenmodus: "helligkeit",
   auswahl: -1,
   auswahlToken: 0,
-  zeitSpielt: false,
 };
 
 uebersetzeSeite();                                   // statische Texte (data-i18n) in der gewählten Sprache
@@ -89,27 +57,14 @@ $("#sprache-knopf").addEventListener("click", () => setzeSprache(sprache === "de
 
 const karte = new SternKarte($("#karte"));
 karte.setzeMarkerFarben([...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRFACH_FARBE, PLANETEN_FARBE]);
+const zeit = new Zeitleiste(karte);
 const hr = new HrDiagramm($<HTMLCanvasElement>("#hr"));
 
-// ------------------------------------------------------------------ Meldungen
-function meldung(text: string, fehler = false, dauerMs = fehler ? 7000 : 4000): void {
-  const div = document.createElement("div");
-  div.className = `toast${fehler ? " fehler" : ""}`;
-  div.textContent = text;
-  $("#toasts").appendChild(div);
-  div.addEventListener("click", () => div.remove());       // wegklickbar
-  setTimeout(() => div.remove(), dauerMs);
-}
-
-// Schieberegler: gefüllten Anteil einfärben (CSS-Variable --p)
-function reglerFuellung(el: HTMLInputElement): void {
-  const p = ((Number(el.value) - Number(el.min)) / (Number(el.max) - Number(el.min))) * 100;
-  el.style.setProperty("--p", `${p}%`);
-}
 $$<HTMLInputElement>('input[type="range"]').forEach((el) => {
   reglerFuellung(el);
   el.addEventListener("input", () => reglerFuellung(el));
 });
+richteInfoKnoepfeEin();
 
 // ------------------------------------------------------------------ Reiter
 $$("[data-reiter]").forEach((knopf) => knopf.addEventListener("click", () => zeigeReiter(knopf.dataset.reiter!)));
@@ -152,7 +107,7 @@ function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   if (opt.kamera) {
     karte.setzeZentrum(opt.zentrum ?? new THREE.Vector3(), opt.rasterRadius ?? a.radius, opt.mitRichtungen ?? true);
     schliessePanel();
-    setzeZeit(0);
+    zeit.setzeZeit(0);
   } else {
     zustand.auswahl = -1;
     const neu = altId ? indexVon(altId) : undefined;
@@ -171,9 +126,8 @@ function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   $<HTMLInputElement>("#suchfeld").disabled = false;
   let ohneRv = 0;
   for (let i = 0; i < d.anzahl; i++) if (!d.rv_bekannt[i]) ohneRv++;
-  zeitHinweisNah = t("zeit.hinweisNah", { p: Math.round((ohneRv / Math.max(1, d.anzahl)) * 100) });
-  zeigeZeitHinweis();
-  baueEbenen();
+  zeit.setzeOhneRv(Math.round((ohneRv / Math.max(1, d.anzahl)) * 100));
+  baueEbenen(zustand.konfig!, d, zustand.planetenJeStern.size, zustand.ebenen, aktualisiereMarker);
 }
 
 // ------------------------------------------------------------------ Galaxis
@@ -220,7 +174,7 @@ const pruef = new PruefUI({
 function starteGalaxis(): Promise<void> {
   try { localStorage.setItem(SPEICHER_GESTARTET, "1"); } catch { /* privates Fenster */ }
   $("#willkommen").classList.add("versteckt");
-  spielen(false);
+  zeit.spiele(false);
   schliessePanel();
   zeigeReiter("g-daten");
   karte.zeigeSgrA(true, galaxis.sgraPosition);
@@ -252,101 +206,14 @@ function berechneFarben(): Float32Array {
   const d = zustand.ansicht!.feld;
   const { farben, bereich } = farbenFuer(d, zustand.farbmodus);
   for (let i = 0; i < d.anzahl; i++) if (d.flags[i] & QUALITAET_BIT) farben.set(FARBE_UNZUVERLAESSIG, i * 3);   // grau
-  zeigeLegende(bereich);
+  zeigeLegende(zustand.farbmodus, bereich);
   return farben;
 }
 
-function hrFarbe(bpRp: number, flags: number): string {
-  if (flags & QUALITAET_BIT) return "rgb(105,100,96)";
-  // RUWE (k = 1) bekommt keine eigene Farbe – zu häufig, würde das Diagramm einfärben
-  for (let k = 0; k < DETEKTOR_REIHE.length; k++) {
-    if (k !== 1 && flags & (1 << k)) return DETEKTOR_FARBEN[DETEKTOR_REIHE[k]];
-  }
-  const [r, g, b] = sternFarbe(bpRp);
-  return `rgb(${Math.round(r * 220)},${Math.round(g * 220)},${Math.round(b * 235)})`;
-}
-
-function zeigeLegende(bereich: Bereich | null): void {
-  const el = $("#legende"), e = eigenschaft(zustand.farbmodus);
-  if (!e || !bereich) {
-    el.innerHTML = `<div class="balken" style="background:linear-gradient(90deg,#9bb0ff,#fff,#ffd27a,#ff8a3c,#ff5a3a)"></div><div class="achse"><span>${t("legende.heiss")}</span><span>${t("legende.kuehl")}</span></div>`;
-    return;
-  }
-  const stops = Array.from({ length: 6 }, (_, i) => { const [r, g, b] = skalenFarbe(i / 5); return `rgb(${r * 255},${g * 255},${b * 255})`; });
-  const stellen = Math.abs(bereich.bis) >= 100 ? 0 : 2;
-  el.innerHTML = `<div class="balken" style="background:linear-gradient(90deg,${stops.join(",")})"></div>
-    <div class="achse"><span>${zahl(bereich.von, stellen)} ${e.einheit}</span><span>${e.log ? t("legende.log") : ""}</span><span>${zahl(bereich.bis, stellen)} ${e.einheit}</span></div>
-    <p class="kleingedruckt">${esc(e.titel)} · ${t("legende.unbekannt")}</p>`;
-}
-
-/** Ringe (welcher Detektor) und Sichtbarkeit (Filter) für jeden Stern berechnen. */
 function aktualisiereMarker(): void {
-  const d = zustand.ansicht?.feld;
-  if (!d) return;
-  const marker = new Float32Array(d.anzahl);
-  const sicht = new Float32Array(d.anzahl);
-  const aktiveBits = DETEKTOR_REIHE.reduce((s, n, k) => (zustand.ebenen.has(n) ? s | (1 << k) : s), 0);
-  for (let i = 0; i < d.anzahl; i++) {
-    const f = d.flags[i] & aktiveBits;
-    let m = -1;
-    if (f) m = (f & (f - 1)) ? MARKER_MEHRFACH : Math.log2(f);   // mehr als ein Bit -> "mehrfach"
-    else if (zustand.ebenen.has("planeten") && d.planeten[i] > 0) m = MARKER_PLANET;
-    marker[i] = m;
-    let s = 1;
-    if (zustand.hervorgehoben) s = zustand.hervorgehoben.has(i) ? 1 : 0.1;
-    else if (zustand.nurMarkierte) s = m >= 0 ? 1 : 0.1;
-    if (zustand.unzuverlaessigAus && d.flags[i] & QUALITAET_BIT) s = 0;
-    sicht[i] = s;
-  }
+  if (!zustand.ansicht) return;
+  const { marker, sicht } = markiere(zustand.ansicht.feld, zustand);
   karte.setzeMarker(marker, sicht);
-}
-
-// ------------------------------------------------------------------ Erklärungen auf Wunsch (ⓘ)
-document.addEventListener("click", (ev) => {
-  const knopf = (ev.target as HTMLElement).closest<HTMLElement>(".info-knopf");
-  if (!knopf) return;
-  ev.preventDefault();
-  ev.stopPropagation();                    // vor dem Klick auf die Zeile abfangen – sonst schaltet ⓘ die Ebene um
-  const ziel = knopf.dataset.infoZiel ? document.getElementById(knopf.dataset.infoZiel) : null;
-  const auf = ziel ? (ziel.hidden = !ziel.hidden, !ziel.hidden) : knopf.closest(".ebene")!.classList.toggle("info-auf");
-  knopf.setAttribute("aria-expanded", String(auf));
-}, true);
-
-// ------------------------------------------------------------------ Ebenen-Reiter
-function baueEbenen(): void {
-  const k = zustand.konfig, d = zustand.ansicht?.feld;
-  if (!k || !d) return;
-  const anzahl = (bit: number) => { let n = 0; for (let i = 0; i < d.anzahl; i++) if (d.flags[i] & bit) n++; return n; };
-  const mehrfach = (() => { let n = 0; for (let i = 0; i < d.anzahl; i++) { const f = d.flags[i] & DETEKTOR_MASKE; if (f & (f - 1)) n++; } return n; })();
-  const eintraege = [
-    ...DETEKTOR_REIHE.map((n, b) => ({ id: n, titel: k.detektoren[n].titel, farbe: DETEKTOR_FARBEN[n], anzahl: anzahl(1 << b), info: k.detektoren[n].natuerlich })),
-    { id: "planeten", titel: t("ebenen.planeten"), farbe: PLANETEN_FARBE, anzahl: zustand.planetenJeStern.size, info: t("ebenen.planetenInfo") },
-  ];
-  $("#ebenen-liste").innerHTML = eintraege.map((e) => `
-    <div class="ebene ${zustand.ebenen.has(e.id) ? "" : "aus"}" data-ebene="${e.id}">
-      <span class="farbpunkt" style="color:${e.farbe}"></span><span>${esc(e.titel)}</span>
-      <span class="anzahl">${ganz(e.anzahl)}</span>${infoKnopf()}
-      <label class="schalter"><input type="checkbox" ${zustand.ebenen.has(e.id) ? "checked" : ""}/><span></span></label>
-      <div class="ebene-info">${t("ebenen.natuerlichMeist")} ${esc(e.info)}</div>
-    </div>`).join("")
-    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:${MEHRFACH_FARBE}"></span><span>${t("ebenen.mehrfach")}</span><span class="anzahl">${ganz(mehrfach)}</span>${infoKnopf()}<span></span>
-       <div class="ebene-info">${t("ebenen.mehrfachInfo")}</div></div>`
-    + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:#8f8780"></span><span>${t("ebenen.unzuverlaessig")}</span><span class="anzahl">${ganz(anzahl(QUALITAET_BIT))}</span>${infoKnopf()}<span></span>
-       <div class="ebene-info">${t("ebenen.unzuverlaessigInfo")}</div></div>`
-    + `<div id="ebenen-guete"></div>`;
-  galaxisApi.validierung()
-    .then((v) => { const el = document.querySelector("#ebenen-guete"); const html = gueteHtml(v, (n) => k.detektoren[n]?.titel ?? n);
-      // Messergebnisse eingeklappt: wichtig, aber nichts für den ersten Blick
-      if (el && html) el.innerHTML = `<details class="erweitert"><summary>${t("guete.titel")}</summary>${html}</details>`; })
-    .catch(() => { /* ohne Messung kein Abschnitt */ });
-  $$("[data-ebene]").forEach((el) => el.addEventListener("click", (ev) => {
-    ev.preventDefault();
-    const id = el.dataset.ebene!;
-    if (zustand.ebenen.has(id)) zustand.ebenen.delete(id); else zustand.ebenen.add(id);
-    el.classList.toggle("aus", !zustand.ebenen.has(id));
-    el.querySelector<HTMLInputElement>("input")!.checked = zustand.ebenen.has(id);
-    aktualisiereMarker();
-  }));
 }
 
 // ------------------------------------------------------------------ Auswahl & Details
@@ -553,7 +420,7 @@ $<HTMLSelectElement>("#groessenmodus").innerHTML = `<option value="helligkeit">$
   + EIGENSCHAFTEN.filter((e) => e.id !== "leuchtkraft").map((e) => `<option value="${e.id}">${esc(e.titel)}</option>`).join("");
 $<HTMLSelectElement>("#farbmodus").addEventListener("change", (e) => {
   zustand.farbmodus = (e.target as HTMLSelectElement).value;
-  if (zustand.ansicht) karte.setzeFarben(berechneFarben()); else zeigeLegende(null);
+  if (zustand.ansicht) karte.setzeFarben(berechneFarben()); else zeigeLegende(zustand.farbmodus, null);
 });
 $<HTMLSelectElement>("#groessenmodus").addEventListener("change", (e) => {
   zustand.groessenmodus = (e.target as HTMLSelectElement).value;
@@ -569,6 +436,23 @@ function schalteFokus(an: boolean): void {
   knopf.setAttribute("aria-pressed", String(an));
 }
 $("#fokus-knopf").addEventListener("click", () => schalteFokus(!fokusAn));
+/** Adresse, die genau diese Ansicht wiederherstellt. */
+function ansichtsLink(): string {
+  const { quelle, zentrum } = galaxis.stand;
+  return `${location.origin}${location.pathname}?${schreibeAdresse({
+    quelle, zentrum, sprache,
+    suche: zustand.ansicht && zustand.auswahl >= 0 ? zustand.ansicht.feld.id[zustand.auswahl] : null,
+    zeitmodus: zeit.modus, zeit: karte.zeitJahre,
+    reiter: $$("[data-reiter]").find((b) => b.classList.contains("aktiv"))?.dataset.reiter ?? null,
+    drehen: $<HTMLInputElement>("#s-rotation").checked,
+  })}`;
+}
+async function kopiereLink(): Promise<void> {
+  const url = ansichtsLink();
+  try { await navigator.clipboard.writeText(url); meldung(t("werkzeug.linkKopiert")); }
+  catch { meldung(t("werkzeug.linkFehler", { url })); }          // ohne Berechtigung für die Zwischenablage
+}
+$("#link-knopf").addEventListener("click", kopiereLink);
 const lasso = new Lasso($("#buehne"), $("#lasso-knopf"), (vieleck) => {
   const a = zustand.ansicht;
   if (!a) return;
@@ -597,97 +481,7 @@ $<HTMLInputElement>("#s-raster").addEventListener("change", (e) => karte.setzeRa
 $<HTMLInputElement>("#s-rotation").addEventListener("change", (e) => karte.setzeAutoRotation((e.target as HTMLInputElement).checked));
 karte.setzeGroesse(1.1);
 karte.setzeAutoRotation(true);
-zeigeLegende(null);
-
-// ------------------------------------------------------------------ Zeitachse
-// Zwei Modi:
-//   "nah"      ±300 000 Jahre, jeder Stern geradlinig (genau; Ruhesystem der Sonne)
-//   "kosmisch" ±1 Mrd. Jahre, Bahnen um das galaktische Zentrum (Epizykel-Modell, siehe physik.py)
-// Beide Regler sind LINEAR: gleiche Strecke = gleiche Zeit. (Früher war der kosmische Regler
-// logarithmisch – beim Abspielen sprang der Knopf in der ersten Sekunde auf die halbe Strecke
-// und kroch dann; das sah nach "viel zu schnell vorspulen" aus, obwohl die Zeit gleichmäßig lief.)
-// Kosmisch: Reglerwert = Millionen Jahre (−1000 … +1000). Kurze Zeiten deckt der Modus "nah" ab.
-const ZEIT_MODI = {
-  nah: {
-    max: 3e5, standard: 1e4,
-    tempi: [[2e3, t("zeit.tempoNah", { n: ganz(2000) })], [1e4, t("zeit.tempoNah", { n: ganz(10000) })], [4e4, t("zeit.tempoNah", { n: ganz(40000) })]] as [number, string][],
-    skala: [`−${ganz(300000)}`, `−${ganz(150000)}`, "0", `+${ganz(150000)}`, `+${ganz(300000)}`],
-    bezug: t("zeit.bezugNah"),
-  },
-  kosmisch: {
-    max: 1e9, standard: 1e7,
-    tempi: [[1e6, t("zeit.tempoMio", { n: 1 })], [1e7, t("zeit.tempoMio", { n: 10 })], [5e7, t("zeit.tempoMio", { n: 50 })]] as [number, string][],
-    skala: [t("zeit.skalaMrd", { v: "−1" }), t("zeit.skalaMio", { v: "−500" }), "0", t("zeit.skalaMio", { v: "+500" }), t("zeit.skalaMrd", { v: "+1" })],
-    bezug: t("zeit.bezugKosmisch"),
-  },
-};
-let zeitModus: "nah" | "kosmisch" = "nah";
-const zeitRegler = $<HTMLInputElement>("#zeit");
-const JAHRE_PRO_SCHRITT = { nah: 1, kosmisch: 1e6 };   // Regler "kosmisch" zählt in Mio. Jahren
-
-function jahreAusRegler(s: number): number { return s * JAHRE_PRO_SCHRITT[zeitModus]; }
-function reglerAusJahre(j: number): number { return j / JAHRE_PRO_SCHRITT[zeitModus]; }
-
-function setzeZeit(jahre: number): void {
-  const max = ZEIT_MODI[zeitModus].max;
-  jahre = Math.max(-max, Math.min(max, jahre));
-  karte.setzeZeit(jahre);
-  zeitRegler.value = String(reglerAusJahre(jahre));
-  reglerFuellung(zeitRegler);
-  $("#zeit-wert").textContent = jahrText(jahre);
-}
-zeitRegler.addEventListener("input", () => setzeZeit(jahreAusRegler(Number(zeitRegler.value))));
-
-function setzeZeitModus(modus: "nah" | "kosmisch"): void {
-  zeitModus = modus;
-  const m = ZEIT_MODI[modus];
-  karte.setzeZeitModus(modus);
-  $$("[data-zeitmodus]").forEach((b) => b.classList.toggle("aktiv", b.dataset.zeitmodus === modus));
-  $("#zeitleiste").classList.toggle("kosmisch", modus === "kosmisch");
-  if (modus === "nah") { zeitRegler.min = "-300000"; zeitRegler.max = "300000"; zeitRegler.step = "500"; }
-  else { zeitRegler.min = "-1000"; zeitRegler.max = "1000"; zeitRegler.step = "1"; }
-  $("#zeit-tempo").innerHTML = m.tempi.map(([w, t]) => `<option value="${w}" ${w === m.standard ? "selected" : ""}>${t}</option>`).join("");
-  $("#zeit-skala").innerHTML = m.skala.map((s) => `<span>${s}</span>`).join("");
-  $("#zeit-bezug").textContent = m.bezug;
-  spielen(false);
-  setzeZeit(0);
-  zeigeZeitHinweis();
-}
-
-let zeitHinweisNah = "";
-function zeigeZeitHinweis(): void {
-  // Kurz in der Leiste, vollständig beim Überfahren bzw. nach Antippen (als Meldung)
-  const kosmisch = zeitModus === "kosmisch";
-  const el = $("#zeit-hinweis");
-  el.textContent = kosmisch ? t("zeit.hinweisKosmischKurz") : zeitHinweisNah;
-  el.title = kosmisch ? t("zeit.hinweisKosmisch") : zeitHinweisNah;
-}
-$("#zeit-hinweis").addEventListener("click", () => { if (zeitModus === "kosmisch") meldung(t("zeit.hinweisKosmisch"), false, 14000); });
-$$("[data-zeitmodus]").forEach((b) => b.addEventListener("click", () => setzeZeitModus(b.dataset.zeitmodus as "nah" | "kosmisch")));
-setzeZeitModus("nah");
-function spielen(an: boolean): void {
-  zustand.zeitSpielt = an;
-  $("#zeit-play").classList.toggle("spielt", an);
-}
-$("#zeit-play").addEventListener("click", () => spielen(!zustand.zeitSpielt));
-$("#zeit-null").addEventListener("click", () => { spielen(false); setzeZeit(0); });
-$<HTMLSelectElement>("#zeit-kamera").addEventListener("change", (e) =>
-  karte.setzeKameraAnker((e.target as HTMLSelectElement).value as KameraAnker));
-let letzteZeit = performance.now();
-function zeitSchleife(t: number): void {
-  // höchstens 0,5 s pro Bild: schützt vor Sprüngen (z. B. nach einem Tab-Wechsel), lässt die
-  // Zeit aber auch bei langsamen Grafikkarten (unter 10 Bildern/s) im gewählten Tempo laufen
-  const dt = Math.min((t - letzteZeit) / 1000, 0.5);
-  letzteZeit = t;
-  if (zustand.zeitSpielt) {
-    const tempo = Number($<HTMLSelectElement>("#zeit-tempo").value);
-    const neu = karte.zeitJahre + tempo * dt;
-    if (Math.abs(neu) >= ZEIT_MODI[zeitModus].max) spielen(false);
-    setzeZeit(neu);
-  }
-  requestAnimationFrame(zeitSchleife);
-}
-requestAnimationFrame(zeitSchleife);
+zeigeLegende(zustand.farbmodus, null);
 
 // ------------------------------------------------------------------ Suche
 $<HTMLInputElement>("#suchfeld").addEventListener("keydown", async (e) => {
@@ -731,93 +525,29 @@ document.addEventListener("keydown", (e) => {
   }
   if (imFeld) return;
   if (e.key === "/") { e.preventDefault(); $<HTMLInputElement>("#suchfeld").focus(); }
-  else if (e.key === " " && zustand.ansicht) { e.preventDefault(); spielen(!zustand.zeitSpielt); }
+  else if (e.key === " " && zustand.ansicht) { e.preventDefault(); zeit.schalteUm(); }
   else if (e.key.toLowerCase() === "r" && zustand.ansicht) galaxis.startansicht();
   else if (e.key.toLowerCase() === "h") hilfe.classList.toggle("versteckt");
   else if (e.key.toLowerCase() === "l" && zustand.ansicht) lasso.schalte(!lasso.aktiv);
   else if (e.key.toLowerCase() === "f" && zustand.ansicht) schalteFokus(!fokusAn);
+  else if (e.key.toLowerCase() === "c" && !e.ctrlKey && !e.metaKey && zustand.ansicht) kopiereLink();
 });
 
-// ------------------------------------------------------------------ HUD über der Karte
-// Zeigt wie ein Messinstrument: Zielpunkt, Abstand, Blickrichtung und einen Maßstab.
-function entfernungText(pc: number): string {
-  const stellen = (v: number) => (Number.isInteger(Math.round(v * 100) / 100) ? 0 : v >= 10 ? 1 : 2);
-  if (pc >= 1000) return `${zahl(pc / 1000, stellen(pc / 1000))} kpc`;
-  if (pc >= 1) return `${zahl(pc, pc >= 100 ? 0 : stellen(pc))} pc`;
-  return `${ganz(pc * 206265)} ${t("einheit.ae")}`;          // 1 pc = 206 265 Astronomische Einheiten
-}
-function richtungLB(v: THREE.Vector3): [number, number] {
-  const r = v.length() || 1;
-  return [((Math.atan2(v.y, v.x) * 180) / Math.PI + 360) % 360, (Math.asin(v.z / r) * 180) / Math.PI];
-}
-const hud = {
-  ziel: $("#hud-ziel"), abstand: $("#hud-abstand"), l: $("#hud-l"), b: $("#hud-b"),
-  balken: $("#hud-massstab-balken"), text: $("#hud-massstab-text"),
-};
-let hudZaehler = 0;
-function hudSchleife(): void {
-  requestAnimationFrame(hudSchleife);
-  if (++hudZaehler % 6 || document.body.classList.contains("ohne-daten")) return;   // ~10× pro Sekunde reicht
-  const ziel = karte.ziel, abstand = karte.kameraAbstand;
-  const d = ziel.length();
-  const sgra = galaxis.sgraPosition;
-  if (d < 1e-3) hud.ziel.textContent = t("hud.sonne");
-  else if (ziel.distanceTo(sgra) < 1) hud.ziel.textContent = "SGR A*";
-  else { const [l, b] = richtungLB(ziel); hud.ziel.textContent = `l ${zahl(l, 2)}° b ${zahl(b, 2)}° · ${entfernungText(d)}`; }
-  hud.abstand.textContent = entfernungText(abstand);
-  const [bl, bb] = richtungLB(ziel.clone().sub(karte.kamera.position));
-  hud.l.textContent = `${zahl(bl, 1)}°`;
-  hud.b.textContent = `${zahl(bb, 1)}°`;
-  // Maßstab: wie viele Parsec entspricht ein Pixel in der Zielentfernung?
-  const hoehe = $("#buehne").clientHeight || 1;
-  const pcProPixel = (2 * abstand * Math.tan(((karte.kamera.fov / 2) * Math.PI) / 180)) / hoehe;
-  const roh = pcProPixel * 110;
-  const p10 = Math.pow(10, Math.floor(Math.log10(roh)));
-  const schoen = [5, 2, 1].map((f) => f * p10).find((v) => v <= roh) ?? p10;
-  hud.balken.style.width = `${Math.round(schoen / pcProPixel)}px`;
-  hud.text.textContent = entfernungText(schoen);
-}
-requestAnimationFrame(hudSchleife);
+starteHud(karte, () => galaxis.sgraPosition);
 
-// Uhr (UTC) und Epoche in der Kopfleiste
-setInterval(() => {
-  $("#st-utc").textContent = new Date().toISOString().slice(11, 19);
-  const jahre = karte.zeitJahre;
-  // Jahreszahl ohne Tausenderpunkt (J2017.5 = Bezugszeitpunkt von Gaia DR4); große Zeiträume als Abstand dazu
-  $("#st-epoche").textContent = jahre === 0 ? "J2017.5" : Math.abs(jahre) < 1e5 ? `J${Math.round(2017.5 + jahre)}` : `J2017.5 ${jahrText(jahre, true)}`;
-}, 250);
-
-// ------------------------------------------------------------------ Online-Demo (ohne Server)
-/** Alles ausblenden, was den Python-Server braucht (Klasse "nur-lokal"); kurzer, schließbarer Hinweis in der Karte
- *  und eine dauerhafte Infokarte im Reiter „Daten“. */
-const DEMO_HINWEIS_ZU = "gaia-scanner:demo-hinweis-zu";
-function richteStatischEin(): void {
-  document.body.classList.add("statisch");
-  const quelle = "https://github.com/Voyeger12/gaia-scanner#readme";
-  sterneLaden().then(({ kopf }) => {
-    const stand = kopf.stand as { erstellt_am: string };
-    const werte = { n: ganz(kopf.anzahl), datum: new Date(stand.erstellt_am).toLocaleDateString(sprache === "en" ? "en-GB" : "de-DE") };
-    const karte = document.createElement("div");
-    karte.className = "demo-karte";
-    karte.innerHTML = `<b>${esc(t("statisch.titel"))}</b> · ${esc(t("statisch.karte", werte))}
-      <a href="${quelle}" target="_blank" rel="noopener">${esc(t("statisch.lokal"))} ↗</a>`;
-    $('[data-inhalt="g-daten"]').prepend(karte);
-    let zu = false;
-    try { zu = localStorage.getItem(DEMO_HINWEIS_ZU) === "1"; } catch { /* privater Modus: Hinweis einfach zeigen */ }
-    if (zu) return;
-    const hinweis = document.createElement("div");
-    hinweis.className = "statisch-hinweis";
-    hinweis.setAttribute("role", "status");
-    hinweis.innerHTML = `<span><b>${esc(t("statisch.titel"))}</b> · ${esc(t("statisch.hinweis", werte))}</span>
-      <button type="button" aria-label="${esc(t("statisch.schliessen"))}" title="${esc(t("statisch.schliessen"))}">×</button>`;
-    const weg = (): void => { hinweis.classList.add("weg"); setTimeout(() => hinweis.remove(), 450); };
-    hinweis.querySelector("button")!.addEventListener("click", () => {
-      try { localStorage.setItem(DEMO_HINWEIS_ZU, "1"); } catch { /* dann erscheint er beim nächsten Besuch wieder */ }
-      weg();
-    });
-    $("#buehne").appendChild(hinweis);
-    setTimeout(weg, 9000);
-  }).catch((e) => meldung((e as Error).message, true));
+/** Kraftfeld der Milchstraße laden und die kosmische Zeitachse freischalten; sonst Knopf sperren und den Grund zeigen. */
+async function ladeZeitachse(): Promise<void> {
+  const knopf = $('[data-zeitmodus="kosmisch"]');
+  try {
+    const antwort = await fetch(KRAFTFELD_URL);
+    if (!antwort.ok) throw new Error(`HTTP ${antwort.status}`);
+    const lage = galaxis.sonnenlage;
+    if (lage && karte.setzeKraftfeld(liesKraftfeld(await antwort.arrayBuffer()), lage)) return;
+    knopf.title = t("zeit.grafikFehlt");
+  } catch (e) {
+    knopf.title = t("zeit.feldFehlt", { fehler: (e as Error).message });
+  }
+  knopf.setAttribute("disabled", "");
 }
 
 // ------------------------------------------------------------------ Start
@@ -835,9 +565,7 @@ if (STATISCH) document.body.classList.add("statisch");      // Server-Knöpfe so
   }
   $("#zitierhinweis").textContent = zustand.konfig.zitierhinweis;
   await galaxis.init(zustand.konfig.detektoren);
-  const bahnmodell = galaxis.bahnmodell;
-  if (bahnmodell) karte.setzeBahnmodell(bahnmodell);
-  else $('[data-zeitmodus="kosmisch"]').setAttribute("disabled", "");
+  await ladeZeitachse();
   if (STATISCH) {
     richteStatischEin();
   } else {
@@ -847,32 +575,22 @@ if (STATISCH) document.body.classList.add("statisch");      // Server-Knöpfe so
     await pruef.init();
   }
 
-  // Teilbare Ansicht über die Adresse, z. B.  ?quelle=demo&zentrum=sgra&suche=Hyades
-  const url = new URLSearchParams(location.search);
-  if (["modus", "quelle", "zentrum", "suche", "reiter", "zeit", "zeitmodus", "demo"].some((n) => url.has(n))) {
-    await ansichtAusAdresse(url);
-    return;
-  }
+  const adresse = liesAdresse(location.search);      // teilbare Ansicht, z. B.  ?quelle=demo&zentrum=sgra&suche=Hyades
+  if (adresse) { await ansichtAusAdresse(adresse); return; }
   let gestartet: string | null = null;
   try { gestartet = localStorage.getItem(SPEICHER_GESTARTET); } catch { /* egal */ }
   if (gestartet) starteGalaxis();          // Startbildschirm nur beim allerersten Besuch
 })();
 
-/**
- * Stellt eine Ansicht aus Adress-Parametern her (für Links und Screenshots).
- *   quelle=dr4|demo   zentrum=sonne|sgra   demo=1 (= quelle=demo)
- *   suche=TEXT   reiter=NAME   zeitmodus=nah|kosmisch   zeit=JAHRE   panel=0 (Infotafel schließen)
- *   (modus=… aus älteren Links wird ignoriert – es gibt nur noch die Galaxis)
- */
-async function ansichtAusAdresse(url: URLSearchParams): Promise<void> {
-  const quelle = url.get("demo") === "1" ? "demo" : url.get("quelle");
-  if (quelle) galaxis.setzeQuelle(quelle as "dr4" | "demo");
-  if (url.get("zentrum")) galaxis.setzeZentrum(url.get("zentrum") as "sonne" | "sgra");
+/** Stellt die Ansicht aus der Adresse her (für Links und Screenshots), siehe adresse.ts. */
+async function ansichtAusAdresse(a: Adresse): Promise<void> {
+  if (a.quelle) galaxis.setzeQuelle(a.quelle);
+  if (a.zentrum) galaxis.setzeZentrum(a.zentrum);
   await starteGalaxis();
-  if (url.get("zeitmodus") === "kosmisch" || url.get("zeitmodus") === "nah") setzeZeitModus(url.get("zeitmodus") as "nah" | "kosmisch");
-  if (url.get("zeit")) setzeZeit(Number(url.get("zeit")));
-  if (url.get("suche") && zustand.ansicht) await suche(url.get("suche")!);
-  if (url.get("panel") === "0") schliessePanel();
-  if (url.get("reiter")) zeigeReiter(url.get("reiter")!);
-  if (url.get("drehen") === "0") { $<HTMLInputElement>("#s-rotation").checked = false; karte.setzeAutoRotation(false); }
+  if (a.zeitmodus) zeit.setzeModus(a.zeitmodus);
+  if (a.zeit) zeit.setzeZeit(a.zeit);
+  if (a.suche && zustand.ansicht) await suche(a.suche);
+  if (a.ohnePanel) schliessePanel();
+  if (a.reiter) zeigeReiter(a.reiter);
+  if (a.drehen === false) { $<HTMLInputElement>("#s-rotation").checked = false; karte.setzeAutoRotation(false); }
 }

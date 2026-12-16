@@ -69,9 +69,9 @@ def test_detektoren_nehmen_die_staubkarte(monkeypatch, tmp_path):
     konfig = {**KONFIG["hr_diagramm"], "staub_quelle": "karte", "staubkarte": str(tmp_path / "x.npz")}
     farbe, hell = detektoren.staub_bereinigt(df, True, konfig)
     e = physik.staub_entlang(karte, [45.0], [40.0], [150.0])[0]
-    _, e_start = extinktion.koeffizienten([1.0 - 1.2 * e])               # farbabhängig (Zhang, Green & Rix 2023):
-    a_je_e, e_je_e = extinktion.koeffizienten([1.0 - e_start[0] * e])     # entröten, dann nachschlagen
-    assert hell[0] == pytest.approx(5.0 - a_je_e[0] * e, rel=1e-3) and farbe[0] == pytest.approx(1.0 - e_je_e[0] * e, rel=1e-3)
+    a_je_e, e_je_e = extinktion.koeffizienten(farbe.to_numpy(), e)          # Koeffizienten bei der STAUBFREIEN Farbe:
+    assert farbe[0] + e_je_e[0] * e == pytest.approx(1.0, abs=1e-5)         # wieder verrötet muss die gemessene Farbe herauskommen
+    assert hell[0] == pytest.approx(5.0 - a_je_e[0] * e, abs=1e-5)
     farbe, hell = detektoren.staub_bereinigt(df, True, {**konfig, "karte_umrechnung": "fest"})
     assert hell[0] == pytest.approx(5.0 - 2.740 * e) and farbe[0] == pytest.approx(1.0 - 1.339 * e)
     farbe, hell = detektoren.staub_bereinigt(df, True, {**konfig, "staub_quelle": "gspphot"})
@@ -79,10 +79,16 @@ def test_detektoren_nehmen_die_staubkarte(monkeypatch, tmp_path):
 
 
 def test_extinktion_aus_der_kurve():
-    # Tabelle liegt im Repository (python -m scanner.extinktion); rote Sterne verlieren in G weniger Licht
-    a1, e1 = extinktion.koeffizienten([0.5])
-    a2, e2 = extinktion.koeffizienten([2.5])
-    assert a2[0] < a1[0] and e2[0] < e1[0]
+    # Tabelle liegt im Repository (python -m scanner.extinktion); rote Sterne verlieren in G weniger Licht, und viel Staub
+    # schwächt je Einheit weniger als wenig Staub (übrig bleibt rotes Licht)
+    a1, _ = extinktion.koeffizienten([0.5])
+    a2, _ = extinktion.koeffizienten([2.5])
+    viel, _ = extinktion.koeffizienten([0.5], 1.0)
+    assert a2[0] < a1[0] and viel[0] < a1[0]
+    # Gemessen an unseren DR4-Sternen (16.12.2026): Rote Zwerge gleicher M_Ks werden je Staubeinheit um 1,24 ± 0,01 (BP−RP = 2,0)
+    # bzw. 1,25 ± 0,01 (2,3) röter; die Karte selbst ist auf rund 10 % genau. Ein Wärmestrahler ergäbe 1,03 bzw. 1,01 und fiele durch.
+    _, r = extinktion.koeffizienten([2.01, 2.33], 0.15)
+    assert r == pytest.approx([1.24, 1.25], rel=0.10)
     # Gegenprobe mit Gaias eigenem Gesetz (Babusiaux et al. 2018, Gl. 1 + Tab. 1, für A0 -> 0) bei BP−RP = 1:
     # k_G = 0,815, k_BP − k_RP = 0,460 je A0; A0 ≈ A_V ≈ 2,8 E (Edenhofer et al. 2024). Andere Kurve
     # (Fitzpatrick 1999) -> Übereinstimmung auf ~10 % erwartet, nicht exakt
@@ -92,15 +98,32 @@ def test_extinktion_aus_der_kurve():
     lam = np.linspace(300, 1100, 400)
     grau = np.column_stack([lam, np.full_like(lam, 2.0)])
     durchlass = np.exp(-0.5 * ((lam - 650) / 80) ** 2)
-    assert extinktion.band_koeffizient(lam, durchlass, grau, 5000.0) == pytest.approx(2.0, rel=1e-6)
+    assert extinktion.band_koeffizient(lam, durchlass, grau, extinktion.planck(lam, 5000.0)) == pytest.approx(2.0, rel=1e-6)
+
+
+def test_entroeten_ist_die_umkehrung_des_verroetens():
+    f0 = np.array([-0.1, 0.8, 1.45, 2.4, 3.3, np.nan])
+    for e in (0.0, 0.05, 0.4, 1.5):
+        _, r = extinktion.koeffizienten(f0, e)
+        a_g, roetung = extinktion.entroete(f0 + e * r, np.full(6, e))
+        assert roetung[:5] == pytest.approx(e * r[:5], abs=1e-5) and np.isfinite(a_g[:5]).all()
+    a_g, roetung = extinktion.entroete([1.0], [np.nan])
+    assert np.isnan(a_g[0]) and np.isnan(roetung[0])
+
+
+def test_koeffizienten_zwischen_den_stuetzstellen():
+    tab = {"farbe_bp_rp0": [0.0, 2.0], "staub_e": [0.0, 1.0], "a_g_je_e": [[2.0, 1.0], [4.0, 3.0]], "a_bp_je_e": [[3.0, 3.0], [3.0, 3.0]],
+           "a_rp_je_e": [[1.0, 1.0], [2.0, 2.0]]}
+    a, r = extinktion.koeffizienten([0.5, 0.0, 9.0], [0.25, 1.0, -1.0], tab)
+    assert a == pytest.approx([2.25, 1.0, 4.0]) and r == pytest.approx([1.75, 2.0, 1.0])        # bilinear; außerhalb der Randwert
 
 
 def test_fits_kopf_lesen():
     zeilen = ["SIMPLE  =                    T", "NAXIS1  =               786432", "NSIDE   =                  256 / Aufloesung",   # FITS-Köpfe sind reines ASCII
               "EXTNAME = 'MEAN    '           / Name", "END"]
     kopf = "".join(z.ljust(80) for z in zeilen).encode().ljust(2880, b" ")
-    assert archiv._fits_wert(kopf, "NAXIS1") == "786432" and archiv._fits_wert(kopf, "NSIDE") == "256"
-    assert archiv._fits_wert(kopf, "EXTNAME") == "MEAN" and archiv._fits_kopf_ende(kopf, 0) == 2880
+    assert archiv.staubkarte._fits_wert(kopf, "NAXIS1") == "786432" and archiv.staubkarte._fits_wert(kopf, "NSIDE") == "256"
+    assert archiv.staubkarte._fits_wert(kopf, "EXTNAME") == "MEAN" and archiv.staubkarte._fits_kopf_ende(kopf, 0) == 2880
 
 
 # ---------------------------------------------------------------- B3 Goldstandard

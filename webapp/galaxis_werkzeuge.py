@@ -102,9 +102,9 @@ class WerkzeugMixin:
             if mit_fehlern:
                 w_r1 = {s: v[0] for s, v in w_r.items()}
                 p = physik.mitbewegung_wahrscheinlichkeit(w_r1, w_n, dv, n_mc)
-                masse_ref = float(self._masse(ref["abs_g"], ref["bp_rp"]))
+                masse_ref = float(self._masse(ref)[0])
                 p_bindung = physik.bindung_wahrscheinlichkeit(
-                    w_r1, w_n, masse_ref, self._masse(auswahl["abs_g"].to_numpy(float), auswahl["bp_rp"].to_numpy(float)), n_mc)
+                    w_r1, w_n, masse_ref, self._masse(auswahl), n_mc)
                 for t, pw, pb, fehler_da in zip(treffer, p, p_bindung, w_n["fehler_bekannt"]):
                     if fehler_da:
                         t["wahrscheinlichkeit"] = round(float(pw), 3)
@@ -118,7 +118,7 @@ class WerkzeugMixin:
                                       "The selected star has no radial velocity – all hits are only candidates."))
         return {"anzahl": int(len(passt)), "geprueft": int(len(nah)), "zufall_erwartet": round(zufall, 1),
                 "gebunden": int(bindung["gebunden"].sum()) if bindung else 0,
-                "masse_sonnen": round(float(self._masse(ref["abs_g"], ref["bp_rp"])), 2),
+                "masse_sonnen": round(float(self._masse(ref)[0]), 2),
                 "radius_pc": radius, "max_dv_kms": dv, "treffer": treffer, "hinweis": hinweis,
                 "monte_carlo": n_mc if mit_fehlern else 0,
                 "wahrscheinlich": sum(1 for t in treffer if float(t.get("wahrscheinlichkeit") or 0) >= 0.9)}  # type: ignore[arg-type,misc]
@@ -345,9 +345,18 @@ class WerkzeugMixin:
         return {"wahrscheinlichkeit": {n: round(float(v), 4) for n, v in p.items()},
                 "v_lsr_kms": [round(float(u_), 1), round(float(v_), 1), round(float(w_), 1)]}
 
-    def _masse(self, abs_g, bp_rp):
+    def _masse(self, sterne: dict | pd.DataFrame) -> np.ndarray:
+        """Masse je Stern (Sonnenmassen). Doppelsterne: Gaias Massen beider Partner zusammen; rote Zwerge: aus 2MASS-Ks."""
         hr = self.konfig["hr_diagramm"]
-        return physik.masse_aus_helligkeit(abs_g, bp_rp, hr["wd_steigung"], hr["wd_achsenabschnitt"])
+        df = pd.DataFrame([sterne]) if isinstance(sterne, dict) else sterne
+
+        def spalte(name):
+            return pd.to_numeric(df[name], errors="coerce").to_numpy(float) if name in df else np.full(len(df), np.nan)
+        ks_gut = np.array([isinstance(c, str) and len(c) == 3 and c[2] == "A" for c in df["tmass_ph_qual"]], bool) if "tmass_ph_qual" in df else np.zeros(len(df), bool)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            abs_ks = np.where(ks_gut, spalte("ks_m") - 5.0 * np.log10(spalte("distanz_pc") / 10.0), np.nan)
+        return physik.masse_aus_helligkeit(spalte("abs_g"), spalte("bp_rp"), hr["wd_steigung"], hr["wd_achsenabschnitt"], abs_ks,
+                                           spalte("m1") + np.nan_to_num(spalte("m2")))
 
     def _bindung(self, ref: dict, nachbarn: pd.DataFrame) -> dict | None:
         """Gravitativ gebunden? (physik.gebunden_pruefung) – None, wenn Messwerte fehlen."""
@@ -355,5 +364,4 @@ class WerkzeugMixin:
         if any(ref.get(s) is None or pd.isna(ref.get(s)) for s in noetig):
             return None
         spalten = {s: nachbarn[s].to_numpy(float) for s in ("ra", "dec", "pmra", "pmdec", "parallax", "parallax_error")}
-        return physik.gebunden_pruefung(ref, spalten, float(self._masse(ref.get("abs_g"), ref.get("bp_rp"))),
-                                        self._masse(nachbarn["abs_g"].to_numpy(float), nachbarn["bp_rp"].to_numpy(float)))
+        return physik.gebunden_pruefung(ref, spalten, float(self._masse(ref)[0]), self._masse(nachbarn))

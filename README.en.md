@@ -57,7 +57,7 @@ Numerical orbit over ±500 million years in the McMillan (2017) potential, compu
 
 ![Milky Way after 120 million years](docs/bilder/08_zeitachse.webp)
 
-±300,000 years in straight lines or ±1 billion years in the orbit model. The vertex shader computes the orbit of every star.
+±300,000 years in straight lines or ±1 billion years around the centre of the Milky Way. The graphics card solves the equation of motion for every star in the mass model of McMillan (2017).
 
 ### Planetary systems
 
@@ -86,7 +86,7 @@ Group search around any star with HDBSCAN and the convergent-point method, match
 Search by name (SIMBAD) and Gaia number<br>
 Lasso selection with its own HR diagram<br>
 Focus lens under the mouse pointer<br>
-Shareable views through the address<br>
+Shareable views by link<br>
 Interface and server texts in German and English<br>
 Online demo without installation<br>
 Synthetic demo galaxy for use without the archive</td>
@@ -147,6 +147,7 @@ Catalogues, review list and credentials are stored in `daten/` and `zugang_gaia.
 | `F` | Focus lens |
 | `L` | Lasso |
 | `R` | Reset view |
+| `C` | Copy link to this view |
 | `Esc` | Clear selection |
 
 Address parameters for shareable views: `quelle`, `zentrum`, `suche`, `reiter`, `zeitmodus`, `zeit`, `drehen=0`, `panel=0`, `lang`.
@@ -185,16 +186,18 @@ The solar neighbourhood contains all stars within 250 pc with parallax/error abo
 
 ### Results
 
-As of 16 December 2026: 1,687,827 stars from 89 of 192 tiles.
+As of 16 December 2026: 2,165,793 stars from 114 of 192 tiles.
 
 | Detector | Hits | Expected false alarms |
 |---|---:|---:|
-| Infrared excess | 7,672 | 189 from noise, 446 ± 78 from background galaxies |
-| Invisible companion | 72,783 | 3 |
-| High-velocity star | 8,208 | 96 |
-| HR outlier | 553 | 446 |
+| Infrared excess | 10,019 | 224 from noise, 552 ± 84 from background galaxies |
+| Invisible companion | 93,023 | 4 |
+| High-velocity star | 6,213 | 124 |
+| HR outlier | 630 | 376 |
 
-62,212 of the companion hits have an orbit or acceleration solution from Gaia DR4. These include 293 planets, 794 brown dwarfs and 930 dark, massive companions.
+79,532 of the companion hits have an orbit or acceleration solution from Gaia DR4. These include 386 planets, 998 brown dwarfs and 1,155 dark, massive companions.
+
+5,518 Gaia radial velocities are treated as mismeasured and ignored. Without this check, four out of ten high-velocity stars would be false.
 
 ### Sensitivity
 
@@ -202,12 +205,12 @@ Synthetic anomalies of known strength in 400,000 real stars, 1,000 test cases pe
 
 | Detector | 50 % recovered from | Base rate |
 |---|---|---:|
-| High-velocity star | +193 ± 1 km/s transverse motion | 0.49 % |
-| Invisible companion | RUWE between 1.4 and 1.6 | 4.21 % |
-| Infrared excess | 0.90 ± 0.04 mag | 0.37 % |
-| HR outlier | 2.39 ± 0.03 mag below normal | 0.05 % |
+| High-velocity star | +195 ± 2 km/s transverse motion | 0.28 % |
+| Invisible companion | RUWE between 1.4 and 1.6 | 4.30 % |
+| Infrared excess | 0.94 ± 0.05 mag | 0.47 % |
+| HR outlier | 2.35 ± 0.03 mag below normal | 0.05 % |
 
-Measured on 15 December 2026 with 27 tiles. The app shows a map by distance and star colour under **Layers → How good are the detectors?**
+Measured on 16 December 2026 with 89 tiles. The app shows a map by distance and star colour under **Layers → How good are the detectors?**
 
 ### Comparison with the literature
 
@@ -232,12 +235,12 @@ flowchart LR
     VZ["VizieR, SIMBAD, NASA"]
   end
   subgraph Domain["scanner/"]
-    AR["archiv.py<br/>network"]
+    AR["archiv/<br/>network"]
     KA["katalog.py<br/>Parquet, DuckDB"]
-    DE["detektoren.py, physik.py<br/>analysis"]
+    DE["detektoren/, physik/<br/>analysis"]
   end
   subgraph Web["webapp/"]
-    GD["galaxis.py<br/>FastAPI"]
+    GD["galaxis*.py, server.py<br/>FastAPI"]
     BI["binaer.py<br/>binary format"]
   end
   GL["Browser<br/>TypeScript, GLSL"]
@@ -281,7 +284,7 @@ All thresholds, table names and paths are in `config.toml`.
 | `[abfrage]` | Gaia tables, quality conditions, parallax zero-point and error factor |
 | `[infrarot]`, `[ruwe]`, `[geschwindigkeit]`, `[hr_diagramm]` | Detector thresholds |
 | `[haufen]`, `[mitbeweger]`, `[bahnen]` | Group search, neighbours, orbit integration |
-| `[galaxis]` | Sky layers, download, orbit model, object catalogues |
+| `[galaxis]` | Sky layers, download, position of the Sun, object catalogues |
 | `[pruefung]`, `[lichtkurve]` | Candidate vetting, dip search |
 
 ---
@@ -290,12 +293,13 @@ All thresholds, table names and paths are in `config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest          # 364 tests, offline
+python -m pytest          # 455 tests, offline
 python -m mypy
+python -m tests.mutationspruefung   # checks the tests with planted faults (~25 min)
 
 cd webapp/frontend        # Node.js 22
 npm ci
-npm test                  # 50 tests
+npm test                  # 86 tests
 npm run dev               # development server, plus python -m webapp
 npm run build             # to webapp/static/
 npm run build:demo        # online demo, run python -m webapp.statisch first
@@ -325,13 +329,13 @@ GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12
 - **Star clusters:** Hunt & Reffert 2023, A&A 673, A114. **Globular clusters:** Harris 1996 (2010 edition). **Masers:** Reid et al. 2019, ApJ 885, 131. **Pulsars:** ATNF, Manchester et al. 2005, AJ 129, 1993.
 - **Exoplanets:** NASA Exoplanet Archive (Caltech/IPAC). **Object names:** SIMBAD and Sesame, CDS Strasbourg.
 - **Astrometric quality:** Rybizki et al. 2022, MNRAS 510, 2597 (`fidelity_v2`).
-- **Infrared-excess method:** inspired by *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695. **Orbit model:** Binney & Tremaine, *Galactic Dynamics*.
-- **Orbits:** galpy – Bovy 2015, ApJS 216, 29; potential McMillan 2017, MNRAS 465, 76; rotation curve Eilers et al. 2019, ApJ 871, 120; solar motion Schönrich et al. 2010, MNRAS 403, 1829 and Reid & Brunthaler 2020, ApJ 892, 39. **Populations:** Bensby et al. 2014, A&A 562, A71.
-- **Wide binaries:** El-Badry et al. 2021, MNRAS 506, 2269; tidal radius Jiang & Tremaine 2010, MNRAS 401, 977; masses after Pecaut & Mamajek 2013, ApJS 208, 9. **Gaia binary orbits:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
+- **Infrared-excess method:** inspired by *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695.
+- **Orbits:** galpy – Bovy 2015, ApJS 216, 29; potential McMillan 2017, MNRAS 465, 76; integration scheme Omelyan, Mryglod & Folk 2002, Comput. Phys. Commun. 146, 188; solar motion Schönrich et al. 2010, MNRAS 403, 1829. **Populations:** Bensby et al. 2014, A&A 562, A71.
+- **Wide binaries:** El-Badry et al. 2021, MNRAS 506, 2269; tidal radius Jiang & Tremaine 2010, MNRAS 401, 977; masses after Mann et al. 2019, ApJ 871, 63. **Positions at other epochs:** Butkevich & Lindegren 2014, A&A 570, A62. **Gaia binary orbits:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
 - **Gaia DR4:** Gaia Collaboration 2026 (arXiv:2612.02808) and catalogue validation (arXiv:2612.02792); parallax zero point Lindegren et al. 2026 according to the DR4 documentation. **Light curves:** asymmetry M from Cody et al. 2014, AJ 147, 82.
 - **Infrared comparison:** Cotten & Song 2016, ApJS 225, 15; Ren et al. 2024 (radio sources next to the Hephaistos candidates); Zackrisson et al. 2026, arXiv:2607.09460 (JWST). **Distance prior:** Bailer-Jones 2015, PASP 127, 994. **Isochrones:** PARSEC, Bressan et al. 2012, MNRAS 427, 127. **Selection function:** Cantat-Gaudin et al. 2023, A&A 669, A55. **Proper-motion anomaly:** Kervella et al. 2022, A&A 657, A7.
 - **Parallax zero-point:** Lindegren et al. 2021, A&A 649, A4 (`gaiadr3-zeropoint` package). **Extinction (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.
-- **3D dust map:** Edenhofer et al. 2024, A&A 685, A82; conversion Casagrande & VandenBerg 2018, MNRAS 479, L102. **Colour quality C\*:** Riello et al. 2021, A&A 649, A3. **RUWE wobble:** Belokurov et al. 2020, MNRAS 496, 1922. **IPD values:** Lindegren et al. 2021, A&A 649, A2.
+- **3D dust map:** Edenhofer et al. 2024, A&A 685, A82; extinction curve Zhang, Green & Rix 2023, MNRAS 524, 1855; model spectra BT-Settl, Allard et al. 2012. **Colour quality C\*:** Riello et al. 2021, A&A 649, A3. **RUWE wobble:** Belokurov et al. 2020, MNRAS 496, 1922. **IPD values:** Lindegren et al. 2021, A&A 649, A2.
 
 <div align="center">
 

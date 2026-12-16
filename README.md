@@ -57,7 +57,7 @@ Numerische Bahn über ±500 Millionen Jahre im Potential von McMillan (2017), be
 
 ![Milchstraße nach 120 Millionen Jahren](docs/bilder/08_zeitachse.webp)
 
-±300 000 Jahre geradlinig oder ±1 Milliarde Jahre im Bahnmodell. Der Vertex-Shader rechnet die Bahn jedes Sterns.
+±300 000 Jahre geradlinig oder ±1 Milliarde Jahre um das Zentrum der Milchstraße. Die Grafikkarte löst für jeden Stern die Bewegungsgleichung im Massenmodell von McMillan (2017).
 
 ### Planetensysteme
 
@@ -86,7 +86,7 @@ Gruppensuche um jeden Stern mit HDBSCAN und Konvergenzpunkt-Methode, abgeglichen
 Suche nach Namen (SIMBAD) und Gaia-Nummern<br>
 Lasso-Auswahl mit eigenem HR-Diagramm<br>
 Fokus-Lupe unter dem Mauszeiger<br>
-Teilbare Ansichten über die Adresse<br>
+Teilbare Ansichten per Link<br>
 Oberfläche und Server-Texte auf Deutsch und Englisch<br>
 Online-Demo ohne Installation<br>
 Künstliche Demo-Galaxis für den Betrieb ohne Archiv</td>
@@ -147,6 +147,7 @@ Kataloge, Prüfliste und Zugangsdaten liegen in `daten/` und `zugang_gaia.txt`. 
 | `F` | Fokus-Lupe |
 | `L` | Lasso |
 | `R` | Ansicht zurücksetzen |
+| `C` | Link zur Ansicht kopieren |
 | `Esc` | Auswahl aufheben |
 
 Adress-Parameter für teilbare Ansichten: `quelle`, `zentrum`, `suche`, `reiter`, `zeitmodus`, `zeit`, `drehen=0`, `panel=0`, `lang`.
@@ -185,16 +186,18 @@ Die Sonnenumgebung umfasst alle Sterne bis 250 pc mit Parallaxe/Fehler über 10.
 
 ### Auswertung
 
-Stand 16.12.2026: 1 687 827 Sterne aus 89 von 192 Kacheln.
+Stand 16.12.2026: 2 165 793 Sterne aus 114 von 192 Kacheln.
 
 | Detektor | Treffer | Erwartete Fehlalarme |
 |---|---:|---:|
-| Infrarot-Überschuss | 7 672 | 189 durch Rauschen, 446 ± 78 durch Hintergrundgalaxien |
-| Unsichtbarer Begleiter | 72 783 | 3 |
-| Schnellläufer | 8 208 | 96 |
-| HR-Sonderling | 553 | 446 |
+| Infrarot-Überschuss | 10 019 | 224 durch Rauschen, 552 ± 84 durch Hintergrundgalaxien |
+| Unsichtbarer Begleiter | 93 023 | 4 |
+| Schnellläufer | 6 213 | 124 |
+| HR-Sonderling | 630 | 376 |
 
-62 212 der Begleiter-Treffer haben eine Bahn- oder Beschleunigungslösung aus Gaia DR4. Darunter sind 293 Planeten, 794 Braune Zwerge und 930 dunkle, schwere Begleiter.
+79 532 der Begleiter-Treffer haben eine Bahn- oder Beschleunigungslösung aus Gaia DR4. Darunter sind 386 Planeten, 998 Braune Zwerge und 1 155 dunkle, schwere Begleiter.
+
+5 518 Radialgeschwindigkeiten aus Gaia gelten als Fehlmessung und zählen nicht mit. Ohne diese Prüfung wären vier von zehn Schnellläufern falsch.
 
 ### Empfindlichkeit
 
@@ -202,12 +205,12 @@ Künstliche Auffälligkeiten bekannter Stärke in 400 000 echten Sternen, 1 000 
 
 | Detektor | 50 % gefunden ab | Grundrate |
 |---|---|---:|
-| Schnellläufer | +193 ± 1 km/s Querbewegung | 0,49 % |
-| Unsichtbarer Begleiter | RUWE zwischen 1,4 und 1,6 | 4,21 % |
-| Infrarot-Überschuss | 0,90 ± 0,04 mag | 0,37 % |
-| HR-Sonderling | 2,39 ± 0,03 mag unter Normal | 0,05 % |
+| Schnellläufer | +195 ± 2 km/s Querbewegung | 0,28 % |
+| Unsichtbarer Begleiter | RUWE zwischen 1,4 und 1,6 | 4,30 % |
+| Infrarot-Überschuss | 0,94 ± 0,05 mag | 0,47 % |
+| HR-Sonderling | 2,35 ± 0,03 mag unter Normal | 0,05 % |
 
-Gemessen am 15.12.2026 auf 27 Kacheln. Eine Karte nach Entfernung und Sternfarbe zeigt die App unter **Ebenen → Wie gut sind die Detektoren?**
+Gemessen am 16.12.2026 auf 89 Kacheln. Eine Karte nach Entfernung und Sternfarbe zeigt die App unter **Ebenen → Wie gut sind die Detektoren?**
 
 ### Vergleich mit der Literatur
 
@@ -232,12 +235,12 @@ flowchart LR
     VZ["VizieR, SIMBAD, NASA"]
   end
   subgraph Domaene["scanner/"]
-    AR["archiv.py<br/>Netzwerk"]
+    AR["archiv/<br/>Netzwerk"]
     KA["katalog.py<br/>Parquet, DuckDB"]
-    DE["detektoren.py, physik.py<br/>Auswertung"]
+    DE["detektoren/, physik/<br/>Auswertung"]
   end
   subgraph Web["webapp/"]
-    GD["galaxis.py<br/>FastAPI"]
+    GD["galaxis*.py, server.py<br/>FastAPI"]
     BI["binaer.py<br/>Binärformat"]
   end
   GL["Browser<br/>TypeScript, GLSL"]
@@ -265,6 +268,7 @@ flowchart LR
 | `python main.py --demo` | Bericht mit künstlichen Daten |
 | `python -m scanner.lichtkurve <Nummer>` | Lichtkurve eines Sterns auswerten |
 | `python -m scanner.staubkarte` | 3D-Staubkarte erzeugen (~165 MB) |
+| `python -m scanner.kraftfeld` | Kraftfeld der Milchstraße für die Zeitachse neu berechnen (~4 Minuten) |
 | `python -m scanner.validierung --karte` | Empfindlichkeit messen; auch `--goldstandard`, `--literatur`, `--gruppen` |
 | `python -m scanner.fehlereichung` | Parallaxenfehler an weiten Doppelsternen eichen |
 | `python -m scanner.hintergrund_zaehlung` | Hintergrundgalaxien in AllWISE zählen |
@@ -281,7 +285,7 @@ Alle Schwellen, Tabellennamen und Pfade stehen in `config.toml`.
 | `[abfrage]` | Gaia-Tabellen, Qualitätsbedingungen, Nullpunkt und Fehlerfaktor der Parallaxen |
 | `[infrarot]`, `[ruwe]`, `[geschwindigkeit]`, `[hr_diagramm]` | Schwellen der Detektoren |
 | `[haufen]`, `[mitbeweger]`, `[bahnen]` | Gruppensuche, Nachbarn, Bahnintegration |
-| `[galaxis]` | Himmelsschichten, Download, Bahnmodell, Objektkataloge |
+| `[galaxis]` | Himmelsschichten, Download, Lage der Sonne, Objektkataloge |
 | `[pruefung]`, `[lichtkurve]` | Kandidaten-Prüfung, Suche nach Einbrüchen |
 
 ---
@@ -290,12 +294,13 @@ Alle Schwellen, Tabellennamen und Pfade stehen in `config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest          # 364 Tests, ohne Internet
+python -m pytest          # 455 Tests, ohne Internet
 python -m mypy
+python -m tests.mutationspruefung   # prüft die Tests mit eingebauten Fehlern (~25 min)
 
 cd webapp/frontend        # Node.js 22
 npm ci
-npm test                  # 50 Tests
+npm test                  # 86 Tests
 npm run dev               # Entwicklungsserver, dazu python -m webapp
 npm run build             # nach webapp/static/
 npm run build:demo        # Online-Demo, vorher python -m webapp.statisch
@@ -327,11 +332,11 @@ GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12
 - **Infrarot-Vergleich:** Cotten & Song 2016, ApJS 225, 15; Ren et al. 2024 (Radioquellen neben den Hephaistos-Kandidaten); Zackrisson et al. 2026, arXiv:2607.09460 (JWST). **Entfernungs-Vorwissen:** Bailer-Jones 2015, PASP 127, 994. **Isochronen:** PARSEC, Bressan et al. 2012, MNRAS 427, 127. **Auswahlfunktion:** Cantat-Gaudin et al. 2023, A&A 669, A55. **Bewegungsanomalie:** Kervella et al. 2022, A&A 657, A7.
 - **Exoplaneten:** NASA Exoplanet Archive (Caltech/IPAC). **Objektnamen:** SIMBAD und Sesame, CDS Strasbourg.
 - **Qualität der Astrometrie:** Rybizki et al. 2022, MNRAS 510, 2597 (`fidelity_v2`).
-- **Methode Infrarot-Überschuss:** angelehnt an *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695. **Bahnmodell:** Binney & Tremaine, *Galactic Dynamics*.
-- **Bahnen:** galpy – Bovy 2015, ApJS 216, 29; Potential McMillan 2017, MNRAS 465, 76; Rotationskurve Eilers et al. 2019, ApJ 871, 120; Sonnenbewegung Schönrich et al. 2010, MNRAS 403, 1829 und Reid & Brunthaler 2020, ApJ 892, 39. **Populationen:** Bensby et al. 2014, A&A 562, A71.
-- **Weite Doppelsterne:** El-Badry et al. 2021, MNRAS 506, 2269; Gezeitenradius Jiang & Tremaine 2010, MNRAS 401, 977; Massen nach Pecaut & Mamajek 2013, ApJS 208, 9. **Gaia-Doppelsternbahnen:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
+- **Methode Infrarot-Überschuss:** angelehnt an *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695.
+- **Bahnen:** galpy – Bovy 2015, ApJS 216, 29; Potential McMillan 2017, MNRAS 465, 76; Rechenverfahren Omelyan, Mryglod & Folk 2002, Comput. Phys. Commun. 146, 188; Sonnenbewegung Schönrich et al. 2010, MNRAS 403, 1829. **Populationen:** Bensby et al. 2014, A&A 562, A71.
+- **Weite Doppelsterne:** El-Badry et al. 2021, MNRAS 506, 2269; Gezeitenradius Jiang & Tremaine 2010, MNRAS 401, 977; Massen nach Mann et al. 2019, ApJ 871, 63. **Positionen zu anderen Epochen:** Butkevich & Lindegren 2014, A&A 570, A62. **Gaia-Doppelsternbahnen:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
 - **Parallaxen-Nullpunkt:** Lindegren et al. 2021, A&A 649, A4 (Paket `gaiadr3-zeropoint`). **Staubwerte (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.
-- **3D-Staubkarte:** Edenhofer et al. 2024, A&A 685, A82; Umrechnung Casagrande & VandenBerg 2018, MNRAS 479, L102. **Farbgüte C\*:** Riello et al. 2021, A&A 649, A3. **RUWE-Wackeln:** Belokurov et al. 2020, MNRAS 496, 1922. **IPD-Werte:** Lindegren et al. 2021, A&A 649, A2.
+- **3D-Staubkarte:** Edenhofer et al. 2024, A&A 685, A82; Extinktionskurve Zhang, Green & Rix 2023, MNRAS 524, 1855; Sternspektren BT-Settl, Allard et al. 2012. **Farbgüte C\*:** Riello et al. 2021, A&A 649, A3. **RUWE-Wackeln:** Belokurov et al. 2020, MNRAS 496, 1922. **IPD-Werte:** Lindegren et al. 2021, A&A 649, A2.
 
 ---
 

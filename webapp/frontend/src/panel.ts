@@ -2,7 +2,7 @@
 
 import type { DoppelsternBahn, LiveDaten, Planet, SternDetails, Treffer } from "./api";
 import { DETEKTOR_FARBEN, PLANETEN_FARBE, planetenFarbe } from "./farben";
-import { esc, ganz, LICHTJAHRE_PRO_PC, zahl } from "./format";
+import { prozentZahl, esc, ganz, LICHTJAHRE_PRO_PC, zahl } from "./format";
 import { t, type Schluessel } from "./i18n";
 
 /** Feste Werte vom Server (Detektor-Ergebnisse) in der gewählten Sprache; Unbekanntes bleibt wie es ist. */
@@ -92,7 +92,7 @@ function trefferDetails(tr: Treffer): string {
   const basis = trefferDetailsOhneSicherheit(tr);
   const p = tr.werte[P_SPALTE[tr.detektor] ?? ""];
   const teile = [basis];
-  if (typeof p === "number") teile.push(t("treffer.sicherheit", { p: ganz(100 * p) }));
+  if (typeof p === "number") teile.push(t("treffer.sicherheit", { p: prozentZahl(p) }));
   const ph = tr.werte.ks_w3_ueber_photosphaere;
   if (tr.detektor === "infrarot_ueberschuss" && typeof ph === "number")
     teile.push(t(tr.werte.photosphaere_bestaetigt ? "treffer.photosphaereJa" : "treffer.photosphaereNein", { m: zahl(ph, 2) }));
@@ -100,7 +100,7 @@ function trefferDetails(tr: Treffer): string {
   // Fehlalarm-Wahrscheinlichkeit je Detektor eigene Spalte (Infrarot und RUWE werden getrennt bewertet)
   const fdr = tr.werte[FDR_SPALTE[tr.detektor] ?? ""], q = tr.werte[Q_SPALTE[tr.detektor] ?? ""];
   if (typeof fdr === "number")
-    teile.push(t("treffer.fehlalarm", { p: ganz(100 * fdr), q: ganz(100 * (typeof q === "number" ? q : fdr)) }));
+    teile.push(t("treffer.fehlalarm", { p: prozentZahl(fdr), q: prozentZahl(typeof q === "number" ? q : fdr) }));
   if (tr.detektor === "unsichtbare_begleiter" && typeof tr.werte.wackel_ae === "number")
     teile.push(t("treffer.wackeln", { mas: zahl(tr.werte.wackel_mas, 2), ae: zahl(tr.werte.wackel_ae, 2) }));
   // Zweiter, unabhängiger Nachweis (helle Sterne): Hipparcos–Gaia-Eigenbewegungsanomalie, Kervella et al. 2022
@@ -235,7 +235,9 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
         ${kachel(t("panel.lb"), `${zahl(w.l, 2)}° / ${zahl(w.b, 2)}°`)}
         ${kachel("RA / Dec", `${zahl(w.ra, 4)}° / ${zahl(w.dec, 4)}°`)}
         ${kachel(t("panel.vQuer"), zahl(w.v_tan_kms, 1), "km/s")}
-        ${kachel(t("panel.vRadial"), vRad === null ? t("panel.unbekannt") : zahl(vRad, 1), vRad === null ? "" : `km/s${rvHerkunft(w.rv_quelle as string | null)}`)}
+        ${w.rv_quelle === "gaia_verworfen"
+          ? kachel(t("panel.vRadial"), t("panel.rvVerworfen"), t("panel.rvVerworfenWert", { v: zahl(w.rv_gaia, 0), p: prozentZahl(Number(w.rv_fehlmessung)) }))
+          : kachel(t("panel.vRadial"), vRad === null ? t("panel.unbekannt") : zahl(vRad, 1), vRad === null ? "" : `km/s${rvHerkunft(w.rv_quelle as string | null)}`)}
         ${kachel("RUWE", zahl(w.ruwe, 2), typeof w.ruwe !== "number" ? (w.nss_typ ? t("panel.ruweDoppelstern") : "") : w.ruwe > 1.4 ? t("panel.auffaellig") : t("panel.normal"))}
         ${typeof w.fidelity !== "number" ? "" : kachel(t("panel.vertrauen"), zahl(w.fidelity, 2), w.unzuverlaessig ? t("panel.unzuverlaessigKurz") : t("panel.solide"))}
         ${kachel(t("panel.hrAbweichung"), w.hr_z === null ? "–" : zahl(w.hr_z, 1), w.hr_z === null ? "" : "σ")}

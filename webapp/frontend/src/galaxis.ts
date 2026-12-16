@@ -1,6 +1,7 @@
 // Galaxis-Modus: Katalog laden (echt/Demo), Filter, Objekt-Ebenen, Mittelpunkt,
 // Nachladen beim Hineinzoomen ("Level of Detail"), Suche und Export.
 
+import { $, $$ } from "./dom";
 import { nachfrageAbstand } from "./nachfragen";
 import * as THREE from "three";
 import {
@@ -11,13 +12,12 @@ import { PLANETEN_FARBE } from "./farben";
 import { dauerText, esc, ganz } from "./format";
 import { gebietsschema, t } from "./i18n";
 import { infoKnopf } from "./info";
-import type { Bahnmodell, SternKarte } from "./karte";
-import type { Ansicht, AnsichtOptionen } from "./main";
+import type { Sonnenlage } from "./bahnfeld";
+import type { SternKarte } from "./karte";
+import type { Ansicht, AnsichtOptionen } from "./ansicht";
 import { OBJEKT_TITEL } from "./panel";
 import { STATISCH } from "./statisch";
 
-const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
-const $$ = <T extends HTMLElement = HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
 
 export interface GalaxisKontext {
   karte: SternKarte;
@@ -119,14 +119,10 @@ export class GalaxisModus {
   }
   get r0(): number { return this.status?.r0_pc ?? 8178; }
 
-  /** Parameter für die kosmische Zeitachse (null, solange der Server nicht geantwortet hat). */
-  get bahnmodell(): Bahnmodell | null {
-    const b = this.status?.bahnmodell;
-    if (!b) return null;
-    return { sgra: this.sgraPosition, vSonne: b.sonne_geschw_kms, vKreis: b.v_kreis_kms,
-      steigung: b.steigung_kms_pro_pc ?? 0, zSonne: b.z_sonne_pc ?? 20.8,
-      maxHoehe: b.max_hoehe_pc ?? 1000, ausblenden: b.ausblenden_myr ?? [2, 8],
-      nuSonne: b.nu_sonne_pro_myr, r0: this.r0, skalenlaenge: b.skalenlaenge_pc };
+  /** Lage und Bewegung der Sonne für die kosmische Zeitachse (null, solange der Server nicht geantwortet hat). */
+  get sonnenlage(): Sonnenlage | null {
+    const s = this.status?.sonnenlage;
+    return s ? { hoehePc: s.hoehe_pc, pekuliarKms: s.pekuliar_kms } : null;
   }
 
   /** Für Links mit Parametern (?quelle=…): Datenquelle setzen, bevor die Ansicht geladen wird. */
@@ -136,6 +132,9 @@ export class GalaxisModus {
     this.geladenFuer = "";
     $$("[data-quelle]").forEach((x) => x.classList.toggle("aktiv", x.dataset.quelle === q));
   }
+
+  /** Datenquelle und Mittelpunkt für teilbare Links. */
+  get stand(): { quelle: Quelle; zentrum: "sonne" | "sgra" } { return { quelle: this.quelle, zentrum: this.zentrum }; }
 
   /** Für Links mit Parametern (?zentrum=sgra): Mittelpunkt setzen, bevor die Ansicht geladen wird. */
   setzeZentrum(z: "sonne" | "sgra"): void {

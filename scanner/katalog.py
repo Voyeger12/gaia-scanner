@@ -20,6 +20,7 @@ import time
 import numpy as np
 import pandas as pd
 
+from . import vertraege
 from .physik import (absolute_helligkeit, entfernung_posterior, galaktisch_kartesisch, galaktozentrischer_radius, nullpunkt_je_stern,
                      raumgeschwindigkeit_galaktisch, tangentialgeschwindigkeit)
 
@@ -126,6 +127,23 @@ def zufallswert(source_ids) -> np.ndarray:
     return (x >> np.uint64(11)).astype(np.float64) / float(2 ** 53)
 
 
+def jeder_stern_einmal(df: pd.DataFrame) -> pd.DataFrame:
+    """Doppelte Sterne zusammenfassen. Werte, in denen sich die Zeilen widersprechen, sind danach leer statt geraten.
+
+    Anlass: Passen zwei 2MASS-Quellen gleich gut zu einem Stern, liefert das DR3-Archiv ihn zweimal (5 Fälle in 192 Kacheln)."""
+    doppelt = df["source_id"].duplicated(keep=False)
+    if not doppelt.any():
+        return df
+    gruppen = df[doppelt].groupby("source_id")
+    einzeln = df.drop_duplicates("source_id").copy()
+    for spalte in df.columns.drop("source_id"):
+        uneinig = gruppen[spalte].nunique(dropna=False)
+        uneinig = uneinig.index[uneinig > 1]
+        if len(uneinig):
+            einzeln[spalte] = einzeln[spalte].mask(einzeln["source_id"].isin(uneinig))
+    return einzeln
+
+
 def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt_mas: float = 0.0,
                       je_stern: bool = False, fehler_faktor: float = 1.0) -> pd.DataFrame:
     """Rohdaten einer Archiv-Kachel -> einheitliche Katalog-Tabelle mit 3D-Größen.
@@ -142,6 +160,7 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt
     if "dr3_abstand" in df.columns:
         # DR4: ein Stern kann mehrere DR3-Partner haben -> den nächsten behalten
         df = df.sort_values("dr3_abstand", na_position="last", kind="stable").drop_duplicates("source_id")
+    df = jeder_stern_einmal(df)
     if "dr3_source_id" in df.columns:
         from .archiv import als_ganzzahl
         df["dr3_source_id"] = als_ganzzahl(df["dr3_source_id"])
@@ -167,9 +186,9 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt
         df[["distanz_pc", "distanz_lo", "distanz_hi"]] = entfernung_posterior(p, e)
         df["distanz_quelle"] = "parallaxe"
     else:
-        df["distanz_pc"] = roh["r_med_geo"].astype(float)
-        df["distanz_lo"] = roh["r_lo_geo"].astype(float)
-        df["distanz_hi"] = roh["r_hi_geo"].astype(float)
+        df["distanz_pc"] = df["r_med_geo"].astype(float)
+        df["distanz_lo"] = df["r_lo_geo"].astype(float)
+        df["distanz_hi"] = df["r_hi_geo"].astype(float)
         df["distanz_quelle"] = "bailer_jones"
         df["parallaxe_nullpunkt"] = 0.0          # Bailer-Jones haben den Nullpunkt schon berücksichtigt
 
@@ -187,11 +206,11 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt
     return df[list(KATALOG_SPALTEN)].astype(KATALOG_SPALTEN)
 
 
-
 def sql_pfad(pfad) -> str:
     """Dateipfad als SQL-Text für DuckDB ('…'), mit verdoppeltem Hochkomma – ein Ordnername wie O'Brien
     würde die Abfrage sonst zerbrechen. Platzhalter (*) bleiben erhalten."""
     return "'" + Path(pfad).as_posix().replace("'", "''") + "'"
+
 
 def release_ordner(grundname: str | Path, quelle: str = "dr4") -> Path:
     """Datenordner einer Quelle: daten/katalog -> daten/katalog_dr4 bzw. _demo; DR3-Kacheln liegen im Grundordner selbst."""
@@ -202,7 +221,8 @@ def release_ordner(grundname: str | Path, quelle: str = "dr4") -> Path:
 class Katalog:
     """Verwaltet die Kachel-Dateien und beantwortet Filter-Abfragen mit DuckDB."""
 
-    def __init__(self, ordner: str | Path, schichten: list[dict]):
+    def __init__(self, ordner: str | Path, schichten: list[dict], rv_fehlmessung_grenze: float = 0.5):
+        self.rv_fehlmessung_grenze = float(rv_fehlmessung_grenze)
         self.ordner = Path(ordner)
         self.schichten = schichten
         # DR3-Kacheln und Demo: Fehlt die Spalte dr3_source_id, ist die eigene Nummer die DR3-Nummer. In DR4 gilt das NICHT:
@@ -249,6 +269,8 @@ class Katalog:
         tmp.replace(ziel)
 
     def speichere_kachel(self, schicht: str, kachel: int, df: pd.DataFrame) -> None:
+        """Wirft VertragsFehler, wenn die Tabelle keine gültige Kachel ist – dann bleibt die Datei, wie sie war."""
+        vertraege.KACHEL.pruefe(df)
         self._schreibe_sicher(df, self.kachel_datei(schicht, kachel))
 
     def kacheln_ohne_spalte(self, schicht: str, spalte: str) -> list[int]:
@@ -282,7 +304,7 @@ class Katalog:
 
     def trage_nach(self, schicht: str, kachel: int, werte: pd.DataFrame, spalten: str | list[str]) -> None:
         """Spalten in eine vorhandene Kachel ergänzen (Zuordnung über die exakte source_id)."""
-        df = pd.read_parquet(self.kachel_datei(schicht, kachel))
+        df = jeder_stern_einmal(pd.read_parquet(self.kachel_datei(schicht, kachel)))
         ziel = pd.Index(df["source_id"].to_numpy(dtype=np.int64))
         for spalte in [spalten] if isinstance(spalten, str) else spalten:
             if KATALOG_SPALTEN.get(spalte) == "Int64":                       # 19-stellige Nummern: nie über Kommazahlen
@@ -292,8 +314,8 @@ class Katalog:
                 continue
             text = KATALOG_SPALTEN.get(spalte) == "string"                   # z. B. 2MASS-Güte "AAA"
             if text:
-                from .archiv import _bytes_zu_text
-                inhalt = _bytes_zu_text(werte[spalte]).to_numpy(dtype=object)
+                from .archiv import bytes_zu_text
+                inhalt = bytes_zu_text(werte[spalte]).to_numpy(dtype=object)
             else:
                 inhalt = pd.to_numeric(werte[spalte], errors="coerce").to_numpy(dtype=float)
             neu = pd.Series(inhalt, index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))
@@ -350,7 +372,7 @@ class Katalog:
         r = float(radius_pc)
         return self._df("""
             SELECT source_id, x, y, z, vx, vy, vz, flags, ra, dec, pmra, pmdec, parallax, parallax_error,
-                   abs_g, bp_rp,
+                   abs_g, bp_rp, ks_m, tmass_ph_qual, m1, m2,
                    -- für die Monte-Carlo-Rechnung (physik.ziehe_messwerte)
                    parallaxe_nullpunkt, pmra_error, pmdec_error, pmra_pmdec_corr, parallax_pmra_corr, parallax_pmdec_corr,
                    radial_velocity, rv_fehler, distanz_pc, distanz_lo, distanz_hi, distanz_quelle,
@@ -446,13 +468,23 @@ class Katalog:
             leer = ", ".join(f"NULL::{_SQL_TYP[KATALOG_SPALTEN[s]]} AS {s}" for s in fehlend)
             quelle = f"SELECT *, {leer} FROM ({quelle})"
         rv_join, rv_spalten = self._rv_sicht()
+        import pyarrow.parquet as pq
+        fehlmessung = "f.rv_fehlmessung" if flags.is_file() and "rv_fehlmessung" in pq.read_schema(flags).names else "NULL::DOUBLE"
         con.execute(f"""
-            CREATE VIEW sterne AS
-            SELECT k.* {rv_spalten}, {flags_spalte}::INTEGER AS flags
+            CREATE VIEW sterne_gemessen AS
+            SELECT k.* {rv_spalten}, {flags_spalte}::INTEGER AS flags, {fehlmessung} AS rv_fehlmessung
             FROM (
               {quelle}
               QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY CASE schicht {fall} ELSE 99 END) = 1
             ) AS k {flags_join} {rv_join}""")
+        # Radialgeschwindigkeiten, die laut letzter Auswertung wahrscheinlich Fehlmessungen sind (rv_pruefung.py), gelten als unbekannt.
+        # Ihr Anteil zeigt genau in Richtung des Sterns und lässt sich deshalb aus der Raumbewegung wieder abziehen (wie in _rv_sicht).
+        falsch = f"(rv_quelle = 'gaia' AND rv_fehlmessung > {self.rv_fehlmessung_grenze:.6f})"
+        ohne_rv = ", ".join(f"CASE WHEN {falsch} THEN v{a} - radial_velocity * {a} / distanz_pc ELSE v{a} END AS v{a}" for a in "xyz")
+        con.execute(f"""
+            CREATE VIEW sterne AS SELECT * REPLACE ({ohne_rv},
+              CASE WHEN {falsch} THEN NULL ELSE radial_velocity END AS radial_velocity, CASE WHEN {falsch} THEN NULL ELSE rv_fehler END AS rv_fehler,
+              CASE WHEN {falsch} THEN 'gaia_verworfen' ELSE rv_quelle END AS rv_quelle) FROM sterne_gemessen""")
         return con.execute(abfrage, parameter or [])
 
     def _rv_sicht(self) -> tuple[str, str]:
@@ -623,7 +655,7 @@ class Katalog:
         if not namen or not self.hat_daten():
             return pd.DataFrame()
         platz = ", ".join("?" for _ in namen)
-        return self._df(f"SELECT * EXCLUDE (flags) FROM sterne WHERE schicht IN ({platz})", namen)
+        return self._df(f"SELECT * EXCLUDE (flags, rv_fehlmessung) FROM sterne_gemessen WHERE schicht IN ({platz})", namen)
 
     def auswertung(self) -> dict | None:
         """Wann und mit welchem Ergebnis die Detektoren zuletzt liefen (None = noch nie)."""
@@ -636,6 +668,7 @@ class Katalog:
             return None
 
     def speichere_flags(self, flags: pd.DataFrame, meta: dict) -> None:
+        vertraege.FLAGS.pruefe(flags)
         self.ordner.mkdir(parents=True, exist_ok=True)
         self._schreibe_sicher(flags, self.ordner / "flags.parquet")
         self._schreibe_json_sicher(meta, self.ordner / "flags.json")

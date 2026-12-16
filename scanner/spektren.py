@@ -57,18 +57,45 @@ def vereinheitliche(roh: pd.DataFrame, k: dict) -> pd.DataFrame:
     return df.astype({"source_id": "int64"})[SPALTEN].reset_index(drop=True)
 
 
-def nullpunkt(spektro: pd.DataFrame, gaia: pd.DataFrame, min_paare: int = 30) -> tuple[float, int]:
-    """(Versatz Durchmusterung − Gaia in km/s, Zahl der Vergleichssterne). Median: robust gegen
-    Doppelsterne und Ausreißer. Zu wenige gemeinsame Sterne -> Versatz 0."""
-    paare = spektro.merge(gaia[["source_id", "radial_velocity"]].dropna(), on="source_id")
+def nullpunkt(spektro: pd.DataFrame, gaia: pd.DataFrame, min_paare: int = 30) -> dict:
+    """Versatz Durchmusterung − Gaia (km/s) an den gemeinsamen Sternen, Median (robust gegen Doppelsterne und Ausreißer).
+
+    Er hängt von der Helligkeit ab: APOGEE liegt bei G = 8–9 um +0,22 ± 0,01, bei G = 10–11 um −0,04 ± 0,01 km/s neben Gaia (gemessen
+    16.12.2026 an 23 800 Sternen). Darum je Helligkeitsgruppe ein eigener Median (mindestens 100 Paare), dazwischen linear, außerhalb
+    der letzte Wert. gaia: source_id, radial_velocity und (wenn vorhanden) phot_g_mean_mag.
+    Rückgabe: {"versatz": Median aller Paare, "paare": Zahl, "g": [...], "je_g": [...]}. Zu wenige Paare -> Versatz 0."""
+    spalten = ["source_id", "radial_velocity"] + (["phot_g_mean_mag"] if "phot_g_mean_mag" in gaia.columns else [])
+    paare = spektro.merge(gaia[spalten].dropna(), on="source_id")
+    ergebnis: dict = {"versatz": 0.0, "paare": int(len(paare)), "g": [], "je_g": []}
     if len(paare) < min_paare:
-        return 0.0, int(len(paare))
-    return float(np.median(paare["rv"] - paare["radial_velocity"])), int(len(paare))
+        return ergebnis
+    dv = paare["rv"] - paare["radial_velocity"]
+    ergebnis["versatz"] = float(np.median(dv))
+    gruppen = min(12, len(paare) // 100)
+    if "phot_g_mean_mag" in paare and gruppen >= 2:
+        nr = pd.qcut(paare["phot_g_mean_mag"], gruppen, labels=False, duplicates="drop")
+        je = pd.DataFrame({"g": paare["phot_g_mean_mag"], "dv": dv}).groupby(nr).median()
+        ergebnis["g"], ergebnis["je_g"] = [float(x) for x in je["g"]], [float(x) for x in je["dv"]]
+    return ergebnis
 
 
-def kombiniere(tabellen: list[pd.DataFrame], versatz: dict[str, float]) -> pd.DataFrame:
-    """Alle Durchmusterungen zusammen, Versatz abgezogen, je Stern der genaueste Wert."""
-    teile = [t.assign(rv=t["rv"] - versatz.get(t["quelle"].iloc[0], 0.0)) for t in tabellen if len(t)]
+def versatz_bei(versatz: dict, g_mag) -> np.ndarray:
+    """Versatz für Sterne der Helligkeit g_mag; ohne Helligkeit oder ohne Gruppen der gemeinsame Median."""
+    g = np.asarray(g_mag, float)
+    if not versatz.get("g"):
+        return np.full(g.shape, float(versatz["versatz"]))
+    return np.where(np.isfinite(g), np.interp(np.nan_to_num(g), versatz["g"], versatz["je_g"]), float(versatz["versatz"]))
+
+
+def kombiniere(tabellen: list[pd.DataFrame], versatz: dict[str, dict], helligkeit: pd.Series | None = None) -> pd.DataFrame:
+    """Alle Durchmusterungen zusammen, Versatz abgezogen, je Stern der genaueste Wert. helligkeit: G je source_id (Index)."""
+    teile = []
+    for t in tabellen:
+        if not len(t):
+            continue
+        v = versatz.get(t["quelle"].iloc[0], {"versatz": 0.0})
+        g = t["source_id"].map(helligkeit) if helligkeit is not None else pd.Series(np.nan, index=t.index)
+        teile.append(t.assign(rv=t["rv"] - versatz_bei(v, g)))
     if not teile:
         return pd.DataFrame(columns=SPALTEN)
     alle = pd.concat(teile, ignore_index=True).sort_values("rv_fehler", kind="stable")

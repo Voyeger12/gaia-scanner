@@ -79,6 +79,8 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         self._objekte_zeit = 0.0      # wann zuletzt (ggf. unvollständig) geladen
         self._planeten: pd.DataFrame | None = None
         self.tess = TessKatalog(konfig, konfig["webapp"]["cache_ordner"])
+        self._sterne_fertig: tuple[tuple | None, bytes] = (None, b"")      # letzte Antwort von sterne_binaer
+        self._sterne_sperre = threading.Lock()
         self._sperre = threading.Lock()
         self._auswerte_sperre = threading.Lock()   # nie zwei Auswertungen gleichzeitig
         self._arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="galaxis")
@@ -254,6 +256,19 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
 
     # ---------------------------------------------------------------- Sterne
     def sterne_binaer(self, quelle: str, filter_: dict) -> bytes:
+        """Sterne für die Karte. Die letzte Antwort (ohne Ausschnitt) bleibt im Speicher: Beim nächsten Öffnen ist sie sofort da, solange sich
+        weder Katalog noch Filter noch Planeten geändert haben."""
+        if filter_.get("box"):
+            return self._baue_sterne(quelle, filter_)
+        schluessel = (self._quelle(quelle), json.dumps(filter_, sort_keys=True, default=str), self.katalog(quelle).stand(),
+                      hash(frozenset(self._planeten_je_stern(quelle).items())))
+        with self._sterne_sperre:                         # zwei gleichzeitige Anfragen bauen nicht beide
+            if self._sterne_fertig[0] != schluessel:
+                self._sterne_fertig = (None, b"")        # alte Antwort zuerst freigeben
+                self._sterne_fertig = (schluessel, self._baue_sterne(quelle, filter_))
+            return self._sterne_fertig[1]
+
+    def _baue_sterne(self, quelle: str, filter_: dict) -> bytes:
         detail = bool(filter_.get("box"))
         limit = int(self.g["max_punkte_detail" if detail else "max_punkte_global"])
         katalog = self.katalog(quelle)

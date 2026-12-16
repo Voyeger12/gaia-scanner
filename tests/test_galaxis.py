@@ -413,6 +413,34 @@ def test_ausgefallene_alte_nummern_werden_nachgetragen(tmp_path, monkeypatch):
     assert g.kataloge["dr4"].kacheln_ohne_werte("nah", "dr3_source_id") == []
 
 
+def test_fertige_sternantwort_gilt_nur_solange_sich_nichts_aendert(tmp_path, monkeypatch):
+    """Die Karte bekommt die letzte Antwort sofort – aber nie eine veraltete: neue Kachel, neue Markierungen, anderer Filter, andere Planeten."""
+    g = _dienst(tmp_path, monkeypatch)
+    kat = g.kataloge["dr4"]
+    monkeypatch.setattr(g, "_planeten_je_stern", lambda q: planeten)
+    planeten, gebaut = {}, []
+    echt = g._baue_sterne
+    monkeypatch.setattr(g, "_baue_sterne", lambda q, f: gebaut.append(1) or echt(q, f))
+    nah = next(s for s in g.g["schichten"] if s["name"] == "nah")
+    kat.speichere_kachel("nah", 0, bereite_kachel_auf(_eigene_sterne(1), nah, 8178.0))
+    erste = g.sterne_binaer("dr4", {})
+    assert g.sterne_binaer("dr4", {}) is erste and len(gebaut) == 1
+    anzahl = binaer.dekodiere(erste)[0]["anzahl"]
+    kat.speichere_kachel("nah", 1, bereite_kachel_auf(_eigene_sterne(2), nah, 8178.0))
+    zweite = g.sterne_binaer("dr4", {})
+    assert len(gebaut) == 2 and binaer.dekodiere(zweite)[0]["anzahl"] > anzahl
+    ids = binaer.dekodiere(zweite)[1]["id"]
+    kat.speichere_flags(pd.DataFrame({"source_id": ids[:1], "flags": [4]}), {})
+    assert binaer.dekodiere(g.sterne_binaer("dr4", {}))[1]["flags"].sum() == 4 and len(gebaut) == 3
+    planeten = {int(ids[0]): 2}
+    g.sterne_binaer("dr4", {})
+    g.sterne_binaer("dr4", {"nur_mit_rv": True})
+    assert len(gebaut) == 5
+    for _ in range(2):                                                           # Ausschnitte beim Hineinzoomen werden nicht aufgehoben
+        g.sterne_binaer("dr4", {"box": {"x": 0, "y": 0, "z": 0, "halb": 5}})
+    assert len(gebaut) == 7
+
+
 def test_gemessenes_wackeln_wird_in_alte_kacheln_nachgetragen(tmp_path, monkeypatch):
     """Kacheln von vor dem 16.12.2026 haben weder das gemessene Wackeln noch die Bahngröße. Beim Fortsetzen kommen beide dazu, ohne dass
     eine Kachel neu geladen wird; stört das Archiv, bleibt die Kachel, wie sie ist."""

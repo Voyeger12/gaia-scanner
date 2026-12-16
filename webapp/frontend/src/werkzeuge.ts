@@ -89,7 +89,7 @@ export interface AuswahlAktionen {
 export function auswahlTafel(el: HTMLElement, feld: SternFeld, indizes: number[], a: AuswahlAktionen): void {
   const k = kennzahlen(feld, indizes, a.unzuverlaessigBit);
   const kachel = (titel: string, w: string, e = "") => `<div class="wert-kachel"><div class="k">${titel}</div><div class="v">${w}${e ? ` <small>${e}</small>` : ""}</div></div>`;
-  const auffaellig = indizes.filter((i) => feld.flags[i] & 0b1101).map((i) => feld.id[i]);        // IR, schnell, HR
+  const auffaellig = indizes.filter((i) => feld.flags[i] & 0b1101).map((i) => feld.id.at(i));        // IR, schnell, HR
   el.innerHTML = `
     <div class="kopfbereich"><button class="mini" data-aw="zu" title="${t("hr.aufhebenTitel")}">✕</button>
       <div class="objekt-art">${t("lasso.titel")}</div><div class="objekt-name">${t("lasso.sterne", { n: ganz(k.anzahl) })}</div></div>

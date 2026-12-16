@@ -1,5 +1,6 @@
 // Die Sterne: ihre Daten, das Zeichnen (Punkte und Detektor-Ringe), ihr Ort zur gezeigten Zeit und das Finden unter der Maus.
 
+import { Sternnummern } from "../nummern";
 import * as THREE from "three";
 import type { SternFeld } from "../api";
 import type { Kraftfeld, Sonnenlage } from "../bahnfeld";
@@ -38,7 +39,7 @@ export class Sternschicht {
   private sicht: Float32Array = new Float32Array(0);
   private marker: Float32Array = new Float32Array(0);
   private hell: Float32Array = new Float32Array(0);
-  private ids: string[] = [];
+  private ids = new Sternnummern(new BigInt64Array(0));
   anzahl = 0;
   zeitJahre = 0;
 
@@ -63,7 +64,7 @@ export class Sternschicht {
     }
   }
 
-  nummer(i: number): string { return this.ids[i]; }
+  nummer(i: number): string { return this.ids.at(i); }
   indexVon(nummer: string): number { return this.ids.indexOf(nummer); }
 
   // ---------------------------------------------------------------- Daten

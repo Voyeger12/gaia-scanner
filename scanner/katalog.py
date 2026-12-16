@@ -389,6 +389,11 @@ class Katalog:
     def hat_daten(self) -> bool:
         return any(self.ordner.glob("*/kachel_*.parquet"))
 
+    def stand(self) -> tuple:
+        """Fingerabdruck aller Dateien, aus denen die Sterne der Karte entstehen. Gleich geblieben = Ergebnisse von vorhin gelten noch."""
+        dateien = sorted([*self.ordner.glob("*/kachel_*.parquet"), *self.ordner.glob("*.parquet")])
+        return tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in dateien)
+
     def statistik(self) -> dict:
         schichten = {}
         for s in self.schichten:
@@ -399,8 +404,7 @@ class Katalog:
         if self.hat_daten():
             # Das Zählen (mit Entfernen der Doppelten) ist bei vielen Sternen teuer und der
             # Status wird alle 2 s abgefragt -> nur neu zählen, wenn sich Dateien geändert haben.
-            dateien = sorted(self.ordner.glob("*/kachel_*.parquet")) + sorted(self.ordner.glob("flags.parquet"))
-            fingerabdruck = tuple((str(p), p.stat().st_mtime_ns) for p in dateien)
+            fingerabdruck = self.stand()
             if getattr(self, "_statistik_cache", (None,))[0] != fingerabdruck:
                 gesamt = int(self._zeilen("SELECT count(*) FROM sterne")[0][0])
                 pro = dict(self._zeilen("SELECT schicht, count(*) FROM sterne GROUP BY schicht"))

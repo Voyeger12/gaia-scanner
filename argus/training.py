@@ -1,19 +1,19 @@
 """Trainiert das Netz und bewertet die Prüfsterne (.venv-ki: python -m argus.training NAME [Zusätze]).
 
-Zusätze: durchgaenge=30 stapel=4096 ohne=umgebung,fehler muon sterne=500000 pruefung=probe nur_bewerten cpu
+Zusätze: durchgaenge=30 stapel=4096 lernrate=0.001 breite=128 schichten=4 buendeln=3 mittel lehrer=NAME,NAME ohne=umgebung,fehler muon sterne=500000 samen=1 pruefung=probe nur_bewerten cpu
 """
 
 import json
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import numpy as np
 import torch
 from torch import Tensor
 
-from argus.netz import ArgusNetz, abstand, auffaelligkeit, log_dichte
+from argus.netz import ArgusNetz, abstand, auffaelligkeit, log_dichte, ziehe
 
 ORDNER = Path("daten/argus")   # wie in pruefaufgaben.py
 PLAN = json.loads((ORDNER / "plan.json").read_text(encoding="utf-8"))   # merkmale.py braucht pandas, das hier fehlt
@@ -29,16 +29,22 @@ class Rezept:
     lernrate: float = 1e-3
     ohne: list[str] = field(default_factory=list)
     muon: bool = False
+    samen: int = 20261216         # anderer Wert = gleiche Einstellung, anderer Zufall (zeigt, wie stark Ergebnisse schwanken)
+    breite: int = 128
+    schichten: int = 4
+    buendeln: int = 0
+    mittel: bool = False          # am Ende zählt das laufende Mittel der Gewichte (ruhiger als der letzte Stand)
     sterne: int | None = None
+    lehrer: list[str] = field(default_factory=list)   # fertige Netze, deren Vorhersagen mitgelernt werden (Distillation)
 
     @classmethod
     def lies(cls, name: str, zusaetze: list[str]) -> "Rezept":
-        r = cls(name, muon="muon" in zusaetze)
+        r = cls(name, muon="muon" in zusaetze, mittel="mittel" in zusaetze)
         for z in zusaetze:
             schluessel, _, wert = z.partition("=")
-            if schluessel == "ohne":
-                r.ohne = wert.split(",")
-            elif schluessel in ("durchgaenge", "stapel", "sterne"):
+            if schluessel in ("ohne", "lehrer"):
+                setattr(r, schluessel, wert.split(","))
+            elif schluessel in ("durchgaenge", "stapel", "sterne", "breite", "schichten", "samen", "buendeln"):
                 setattr(r, schluessel, int(wert))
             elif schluessel == "lernrate":
                 r.lernrate = float(wert)
@@ -92,6 +98,18 @@ def verdecke(n: int, gruppen: Tensor) -> Tensor:
     return torch.where(torch.rand(n, 1, device=g) < 0.5, gruppen[torch.randint(len(gruppen), (n,), device=g)], zufall)
 
 
+def baue(r: Rezept) -> ArgusNetz:
+    return ArgusNetz(len(PLAN["merkmale"]), BEWERTET, r.breite, r.schichten, r.buendeln)
+
+
+def lade_netz(name: str, geraet: torch.device) -> ArgusNetz:
+    stand = torch.load(ORDNER / f"netz_{name}.pt", map_location=geraet)
+    netz = baue(Rezept(**stand.get("rezept", {"name": name}))).to(geraet)
+    # Ältere Stände hatten auch für das Begleitwissen einen Ausgang; nur die bewerteten Merkmale zählen
+    netz.load_state_dict({k: v[:BEWERTET] if k in ("aus", "grund") else v for k, v in stand["netz"].items()})
+    return netz.eval()
+
+
 def optimierer(netz: ArgusNetz, r: Rezept) -> list[torch.optim.Optimizer]:
     if not r.muon:
         return [torch.optim.AdamW(netz.parameters(), lr=r.lernrate, weight_decay=1e-4, fused=True)]
@@ -103,7 +121,9 @@ def optimierer(netz: ArgusNetz, r: Rezept) -> list[torch.optim.Optimizer]:
 
 def trainiere(daten: Daten, r: Rezept) -> ArgusNetz:
     x, da, f = daten.lade("lernen", r.sterne)
-    netz, gr = ArgusNetz(x.shape[1]).to(x.device), gruppen(x.device)
+    netz, gr = baue(r).to(x.device), gruppen(x.device)
+    ruhig = torch.optim.swa_utils.AveragedModel(netz, multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(0.999)) if r.mittel else None
+    lehrer = [lade_netz(n, x.device).requires_grad_(False) for n in r.lehrer]
     je = len(x) // r.stapel
     opts = optimierer(netz, r)
     plaene = [torch.optim.lr_scheduler.OneCycleLR(o, r.lernrate, total_steps=r.durchgaenge * je, pct_start=0.05) for o in opts]
@@ -113,10 +133,14 @@ def trainiere(daten: Daten, r: Rezept) -> ArgusNetz:
         for i in range(je):
             k = reihe[i * r.stapel:(i + 1) * r.stapel]
             zu = verdecke(r.stapel, gr)
-            ziel = zu & da[k]
+            ziel = (zu & da[k])[:, :BEWERTET]
             with torch.autocast(x.device.type, dtype=torch.bfloat16):
                 aus = netz(x[k], da[k], zu, f[k])
-            dichte = log_dichte(x[k], *aus)
+            dichte = log_dichte(x[k][:, :BEWERTET], *aus)
+            if lehrer:   # halb aus der Messung lernen, halb aus der Vorhersage eines Lehrers
+                with torch.no_grad(), torch.autocast(x.device.type, dtype=torch.bfloat16):
+                    gelehrt = ziehe(*lehrer[i % len(lehrer)](x[k], da[k], zu, f[k]))
+                dichte = (dichte + log_dichte(gelehrt, *aus)) / 2
             verlust = -torch.where(ziel, dichte, 0.0).sum() / ziel.sum().clamp(min=1)
             for o in opts:
                 o.zero_grad(set_to_none=True)
@@ -125,13 +149,15 @@ def trainiere(daten: Daten, r: Rezept) -> ArgusNetz:
             for o, p in zip(opts, plaene):
                 o.step()
                 p.step()
+            if ruhig is not None:
+                ruhig.update_parameters(netz)
             summe += verlust.detach()
         wert, sek = float(summe) / je, time.time() - start
         if d % 5 == 4 or d + 1 == r.durchgaenge:
             print(f"Durchgang {d + 1}/{r.durchgaenge}: Verlust {wert:.4f}, {(d + 1) * je * r.stapel / sek:,.0f} Sterne/s, {sek:.0f} s", flush=True)
         if not np.isfinite(wert):
             raise RuntimeError("Training entgleist (Verlust nicht endlich)")
-    return netz
+    return netz if ruhig is None else ruhig.module
 
 
 @torch.no_grad()
@@ -157,14 +183,13 @@ def main() -> None:
     r = Rezept.lies(name, zusaetze)
     pruefung = next((z.partition("=")[2] for z in zusaetze if z.startswith("pruefung=")), "probe")
     geraet = torch.device("cpu") if "cpu" in zusaetze else groesste_karte()
-    torch.manual_seed(20261216)
+    torch.manual_seed(r.samen)
     daten = Daten(r, geraet)
     if "nur_bewerten" in zusaetze:
-        netz = ArgusNetz(len(PLAN["merkmale"])).to(geraet)
-        netz.load_state_dict(torch.load(ORDNER / f"netz_{name}.pt", map_location=geraet)["netz"])
+        netz = lade_netz(name, geraet)
     else:
         netz = trainiere(daten, r)
-        torch.save({"netz": netz.state_dict(), "mitte": daten.mitte.tolist(), "breite": daten.breite.tolist()}, ORDNER / f"netz_{name}.pt")
+        torch.save({"rezept": asdict(r), "netz": netz.state_dict(), "mitte": daten.mitte.tolist(), "breite": daten.breite.tolist()}, ORDNER / f"netz_{name}.pt")
     start, anzahl = time.time(), 0
     for n in ["eichen", pruefung, *sorted(p.stem[2:] for p in ORDNER.glob(f"m_{pruefung}_*.npy"))]:
         sterne = daten.lade(n)

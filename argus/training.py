@@ -4,6 +4,7 @@ Zusätze: durchgaenge=30 stapel=4096 lernrate=0.001 breite=128 schichten=4 buend
 """
 
 import json
+import os
 import sys
 import time
 from dataclasses import asdict, dataclass, field
@@ -15,7 +16,7 @@ from torch import Tensor
 
 from argus.netz import ArgusNetz, abstand, auffaelligkeit, log_dichte, ziehe
 
-ORDNER = Path("daten/argus")   # wie in pruefaufgaben.py
+ORDNER = Path(os.environ.get("ARGUS_ORDNER", "daten/argus"))   # wie in pruefaufgaben.py
 PLAN = json.loads((ORDNER / "plan.json").read_text(encoding="utf-8"))   # merkmale.py braucht pandas, das hier fehlt
 PAARE: list[tuple[int, int]] = [tuple(p) for p in PLAN["paare"]]
 BEWERTET: int = PLAN["bewertet"]

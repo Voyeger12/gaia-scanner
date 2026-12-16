@@ -7,6 +7,7 @@ das zufällig zu den Prüfsternen passt.
 
 import glob
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,8 +18,9 @@ import pandas as pd
 from argus.merkmale import BEWERTET, GRUPPEN, MERKMALE, PAARE, SPALTEN, berechne, messfehler
 from scanner.extinktion import koeffizienten
 
-ORDNER = Path("daten/argus")
-STAND = ORDNER / "sterne.parquet"   # eingefrorener Katalogstand: Der Download läuft sonst unter der Studie weiter
+# Versuche mit anderen Merkmalen bekommen einen eigenen Ordner (Umgebungsvariable ARGUS_ORDNER)
+ORDNER = Path(os.environ.get("ARGUS_ORDNER", "daten/argus"))
+STAND = Path("daten/argus/sterne.parquet")   # eingefrorener Katalogstand: Der Download läuft sonst unter der Studie weiter
 SAMEN = 20261216
 # Die Sternnummer entscheidet, wozu ein Stern dient (Los 0 bis 999)
 LOSE = {"eichen": "los < 70", "probe": "los between 70 and 139", "schluss": "los between 140 and 209", "lernen": "los >= 210"}
@@ -90,6 +92,30 @@ def staubvorhang(df: pd.DataFrame, a_v: float) -> pd.DataFrame:
     return aus
 
 
+def moeglicher_nachbar(nah: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
+    """Ein fremder Stern in 3 bis 8 Bogensekunden, der im WISE-Bild mit dem Stern verschmilzt. 2MASS und Gaia trennen beide.
+
+    Sein Licht verschiebt auch den Schwerpunkt. Nur Fälle bis 1,5 Bogensekunden: darüber ordnet der Scanner die WISE-Quelle
+    dem Stern nicht mehr zu (config.toml, ir_max_abstand_bogensek), solche Sterne gibt es im Katalog nicht. Findet sich kein
+    möglicher Nachbar, bleibt der Stern unverändert."""
+    aus, n = nah.copy(), len(nah)
+    abstand, wahl = rng.uniform(3, 8, n), np.full(n, -1)
+    w1 = 10 ** (-0.4 * nah["w1mpro"].to_numpy(float))
+    anteil = np.zeros(n)
+    for _ in range(200):   # so lange andere Sterne ziehen, bis einer physikalisch möglich ist
+        offen = np.flatnonzero(wahl < 0)
+        kandidat = rng.integers(0, n, len(offen))
+        f = w1[kandidat] / (w1[kandidat] + w1[offen])
+        gut = (f * abstand[offen] < 1.4) & (f > 0.02)
+        wahl[offen[gut]], anteil[offen[gut]] = kandidat[gut], f[gut]
+    ja = wahl >= 0
+    for band in WISE:
+        a, b = nah[band].to_numpy(float), nah[band].to_numpy(float)[wahl]
+        aus[band] = np.where(ja & np.isfinite(b), -2.5 * np.log10(10 ** (-0.4 * a) + 10 ** (-0.4 * b)), a)
+    versatz = nah["wise_abstand"].to_numpy(float)
+    return aus.assign(ir_nachbar_abstand=np.where(ja, abstand, nah["ir_nachbar_abstand"]), wise_abstand=np.where(ja, np.hypot(versatz, anteil * abstand), versatz))
+
+
 def zusatzfaelle(normal: pd.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """Weitere Auffälligkeiten ("echt_") und getrennt davon Messprobleme ("stoerung_"), bei denen NICHTS anschlagen soll."""
     rng = np.random.default_rng(SAMEN + 1)
@@ -118,6 +144,8 @@ def zusatzfaelle(normal: pd.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarray
         licht[band] = np.where(np.isfinite(b), -2.5 * np.log10(10 ** (-0.4 * a) + 10 ** (-0.4 * b)), a)
     licht = licht.assign(ir_nachbar_abstand=5.0, wise_mates=1.0)
     aus["stoerung_nachbar"] = (berechne(licht), messfehler(licht))
+    licht = moeglicher_nachbar(nah, np.random.default_rng(SAMEN + 2))
+    aus["stoerung_nachbar_moeglich"] = (berechne(licht), messfehler(licht))
     return aus
 
 

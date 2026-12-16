@@ -170,3 +170,25 @@ def test_zusatzaufgaben_aendern_nur_was_sie_sollen():
     # Gleich heller Nachbar im selben Bildpunkt: doppeltes Licht = 0,753 mag heller, und die Umgebung nennt ihn
     assert wert(z["stoerung_nachbar"], "g_w1") == pytest.approx(0.7526, abs=1e-3) and wert(z["stoerung_nachbar"], "nachbar") == pytest.approx(-25.0)
     assert 0.2 < np.isnan(z["stoerung_luecken"][:, :len(BEWERTET)]).mean() < 0.4
+
+
+def test_fremdlicht_aus_dem_schwerpunkt():
+    from argus.merkmale import fremdlicht
+    # Gleich heller Nachbar in 2 Bogensekunden: Schwerpunkt in der Mitte, Licht verdoppelt
+    f = fremdlicht(np.array([1.0, 0.0, 0.1]), np.array([2.0, 5.0, np.nan]))
+    assert f["fremdlicht_mag"][0] == pytest.approx(0.7526, abs=1e-3) and f["fremdlicht_mag"][1] == 0
+    assert np.isnan(f["fremdlicht_mag"][2])           # kein Nachbar bekannt: keine Angabe statt "kein Fremdlicht"
+    assert fremdlicht(np.array([0.1]), np.array([12.0]))["ueberlapp_w4"][0] == pytest.approx(1 / 16)
+
+
+def test_moeglicher_nachbar_verschiebt_den_schwerpunkt_passend_zu_seinem_licht():
+    from argus.merkmale import fremdlicht
+    from argus.pruefaufgaben import moeglicher_nachbar
+    s = sterne(300).assign(wise_abstand=0.0)
+    s["w1mpro"] = np.random.default_rng(1).uniform(6, 14, 300)
+    n = moeglicher_nachbar(s, np.random.default_rng(2))
+    neu = n["ir_nachbar_abstand"] != s["ir_nachbar_abstand"]
+    s, n = s[neu], n[neu]
+    heller_um = s["w1mpro"] - n["w1mpro"]
+    assert len(n) > 250 and n["wise_abstand"].max() < 1.5
+    assert fremdlicht(n["wise_abstand"].to_numpy(), n["ir_nachbar_abstand"].to_numpy())["fremdlicht_mag"] == pytest.approx(heller_um.to_numpy(), abs=1e-6)

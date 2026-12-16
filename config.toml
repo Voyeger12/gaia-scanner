@@ -245,6 +245,21 @@ fenster_sterne     = 401
 verschmolzene_ausschliessen = true
 wise_max_abstand_bogensek   = 1.5
 nachbar_min_bogensek        = 6.0   # nächste andere 2MASS-Quelle näher als der WISE-Bildpunkt (W3: 6,5″) -> verschmolzen
+# Bei schwächeren Sternen (Ks ab dieser Helligkeit) stört ein Nachbar noch etwas weiter außen: in 6–8″ 0,6–0,9 % Treffer statt 0,15 %; bei
+# helleren ist kein Unterschied messbar (16.12.2026, |b| > 15°)
+nachbar_schwach_ks_mag      = 10.0
+nachbar_schwach_bogensek    = 8.0
+# Bewertet wird ein Stern nur, wenn WISE schon seine nackte Oberfläche sicher sieht. Schwächere erscheinen nur, WENN etwas Fremdes
+# mitleuchtet: Bis zum 16.12.2026 waren darum 13–35 % der Sterne mit erwartetem W3 > 13 „Treffer“ (helle: 0,6 %), insgesamt die Hälfte aller.
+# Grenzen: mindestens 99 % der Sterne dieser Helligkeit haben eine Messung der Güte A/B (gemessen an 1,1 Mio. Sternen, |b| > 10°), je nach
+# Abstand von der Ekliptik, denn zu den Ekliptikpolen hin hat WISE länger belichtet.
+sichtbar_ekliptik_grad      = [0, 30, 60, 75]
+w3_sichtbar_mag             = [11.25, 11.5, 11.75, 12.0]
+w4_sichtbar_mag             = [7.75, 8.0, 8.25, 8.5]
+# Schwächere Sterne werden nur gemeldet, wenn höchstens dieser Anteil solcher Fälle zufällig sein kann (detektoren/infrarot_schwach.py)
+schwach_max_zufall          = 0.05
+# Kommt das Licht nach der örtlichen Messung eher von einer fremden Quelle als vom Stern (detektoren/infrarot_umgebung.py), ist es kein Treffer
+fremd_max                   = 0.5
 
 [ruwe]
 # RUWE > 1.4 deutet auf einen unsichtbaren Begleiter hin (Doppelstern, Brauner Zwerg,

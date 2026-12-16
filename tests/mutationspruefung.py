@@ -47,6 +47,8 @@ PLAN = {
     "scanner/isochronen.py": "validierung begleitermasse",
     "scanner/detektoren/infrarot_messung.py": "detektorkerne infrarot hintergrund tiefe scanner kachel_dr4",
     "scanner/detektoren/infrarot_hintergrund.py": "detektorkerne hintergrund",
+    "scanner/detektoren/infrarot_umgebung.py": "detektorkerne",
+    "scanner/detektoren/infrarot_schwach.py": "detektorkerne scanner",
     "scanner/detektoren/infrarot.py": "detektorkerne infrarot hintergrund tiefe scanner",
     "scanner/detektoren/begleitermasse.py": "detektorkerne begleitermasse",
     "scanner/detektoren/begleiter.py": "detektorkerne dr4 tiefe sicherheit scanner begleitermasse",

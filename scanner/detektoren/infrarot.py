@@ -8,15 +8,17 @@ import numpy as np
 import pandas as pd
 
 from ..physik import empirische_fdr, gespiegelte_fehlalarme, wahrscheinlichkeit_ueber_schwelle, z_werte_gleitend, z_werte_in_farbklassen
-from ..sternfarben import ueber_photosphaere
+from ..sternfarben import ohne_ueberschuss, ueber_photosphaere
 from .infrarot_hintergrund import HINTERGRUND_SPALTEN, ergaenze_hintergrund
+from .infrarot_schwach import bewerte_schwache
+from .infrarot_umgebung import UNTER_GRENZE_MAG, fremd_wahrscheinlichkeit, fremdes_licht
 from .infrarot_messung import farb_fehler, infrarot_roetung, tmass_ks_sauber, wise_band_sauber, wise_verschmolzen
 
 log = logging.getLogger(__name__)
 
 Z_SPALTEN = ["z_ks_w3", "z_ks_w4", "z_w1_w3", "z_w1_w4"]
 AUSGABE = ["source_id", "distanz_pc", "bp_rp", "abs_g", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4", "ir_basis",
-           *HINTERGRUND_SPALTEN, "staerke_sigma", "p_infrarot", "fdr_infrarot", "q_infrarot", "p_wert_infrarot", "ks_w3_ueber_photosphaere",
+           *HINTERGRUND_SPALTEN, "staerke_sigma", "p_infrarot", "p_fremd", "fdr_infrarot", "q_infrarot", "p_wert_infrarot", "ks_w3_ueber_photosphaere",
            "photosphaere_bestaetigt", "wise_verschmolzen", "auf_hauptreihe", "ruwe", "l", "b"]
 
 
@@ -35,6 +37,18 @@ def vergleichsgruppen(df: pd.DataFrame, konfig: dict) -> list[tuple[str, pd.Seri
     return [("ks", ks_ok), ("w1", w1_ok & ~ks_ok)]
 
 
+def sicher_sichtbar(df: pd.DataFrame, start: pd.Series, nah_ir: str, band: str, roetung: np.ndarray, konfig: dict) -> np.ndarray:
+    """Sähe WISE den Stern in diesem Band auch OHNE Überschuss? Nur dann sagt eine Messung etwas über ihn. Sonst hinge es vom Überschuss
+    selbst (oder von einer zufälligen Galaxie dahinter) ab, ob der Stern überhaupt bewertet wird.
+    Ohne ekliptische Breite gilt die strengste Grenze."""
+    grenzen = np.asarray(konfig[f"{band}_sichtbar_mag"], float)
+    breite = np.abs(pd.to_numeric(df["ecl_lat"], errors="coerce").to_numpy(float)) if "ecl_lat" in df.columns else np.zeros(len(df))
+    klasse = np.digitize(np.nan_to_num(breite), np.asarray(konfig["sichtbar_ekliptik_grad"], float)) - 1
+    # erwartete Helligkeit am Himmel: Staub schwächt Ks stärker als W3/W4, die Rötung kommt also wieder dazu
+    with np.errstate(invalid="ignore"):
+        return ohne_ueberschuss(start, df[gaia_farbe(df)], nah_ir, band) - roetung < grenzen[klasse]
+
+
 def bewerte_infrarotfarben(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     """Ergänzt je Bezugsband (Ks, W1) und Band (W3, W4): die staubfreie Farbe in mag, ihr z-Wert gegen gleichfarbige Sterne und dessen
     Nenner _sigma_… in mag. Nicht bewertete Sterne: NaN."""
@@ -49,11 +63,14 @@ def bewerte_infrarotfarben(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
             ergebnis[f"{nah_ir}_{band}"] = start[nah_ir] - ergebnis[f"{band}mpro"] - roetung[f"{nah_ir}_{band}"]
             ergebnis[f"z_{nah_ir}_{band}"] = np.nan
             ergebnis[f"_sigma_{nah_ir}_{band}"] = np.nan
+            ergebnis[f"_schwach_{band}"] = ergebnis[f"_schwach_{band}_treffer"] = np.nan
     min_sterne = int(konfig["min_sterne_pro_bin"])
     for nah_ir, gruppe in vergleichsgruppen(df, konfig):
         for band in ("w3", "w4"):
             name = f"{nah_ir}_{band}"
-            maske = gruppe & wise_band_sauber(df, band, list(konfig["erlaubte_qualitaet"]))
+            gemessen = wise_band_sauber(df, band, list(konfig["erlaubte_qualitaet"]))
+            sichtbar = sicher_sichtbar(df, start[nah_ir], nah_ir, band, roetung[name], konfig)
+            maske = gruppe & gemessen & sichtbar
             if maske.sum() < min_sterne:
                 log.info("Zu wenige saubere %s/%s-Messungen für eine Statistik.", nah_ir.upper(), band.upper())
                 continue
@@ -63,9 +80,27 @@ def bewerte_infrarotfarben(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
                 sigma = pd.Series(np.nan, index=ergebnis.index[maske])
                 ergebnis.loc[maske, f"z_{name}"] = z_werte_gleitend(farbe, wert, fehler, int(konfig["fenster_sterne"]), min_sterne, sigma_aus=sigma)
                 ergebnis.loc[maske, f"_sigma_{name}"] = sigma
+                if nah_ir == "ks" and {"l", "b"} <= set(df.columns):
+                    z = ergebnis.loc[maske, f"z_{name}"]
+                    vergleich = pd.DataFrame({"farbe": farbe, "erwartung": wert - z * sigma, "streuung": np.sqrt(np.maximum(sigma ** 2 - np.nan_to_num(fehler) ** 2, 0.0))})
+                    _ergaenze_schwache(ergebnis, gruppe & ~sichtbar & ~wise_verschmolzen(df, konfig) & ergebnis[gaia_farbe(df)].notna(), gemessen,
+                                       vergleich[z.notna()], roetung_sigma[name], band, konfig)
             else:
                 ergebnis.loc[maske, f"z_{name}"] = z_werte_in_farbklassen(farbe, wert, konfig["farb_bin_breite"], min_sterne)
     return ergebnis
+
+
+def _ergaenze_schwache(ergebnis: pd.DataFrame, schwach: pd.Series, gemessen: pd.Series, vergleich: pd.DataFrame, roetung_sigma: np.ndarray,
+                       band: str, konfig: dict) -> None:
+    """Trägt z-Wert und Zufallszahlen der schwachen Sterne ein, deren Überschuss sich nicht durch fremde Quellen erklären lässt."""
+    s = ergebnis[schwach]
+    neu = bewerte_schwache(s[gaia_farbe(ergebnis)], s[f"ks_{band}"], np.hypot(farb_fehler(s, "ks", band), roetung_sigma[schwach.to_numpy()]), s[f"{band}mpro"],
+                           vergleich, gemessen[schwach].to_numpy(bool), s, band, float(konfig["sigma_schwelle"]), float(konfig["schwach_max_zufall"]))
+    if neu is not None:
+        ergebnis.loc[neu.index, f"z_ks_{band}"] = neu["z"]
+        ergebnis.loc[neu.index, f"_sigma_ks_{band}"] = neu["sigma"]
+        ergebnis.loc[neu.index, f"_schwach_{band}"] = neu["erwartet"]
+        ergebnis.loc[neu.index, f"_schwach_{band}_treffer"] = neu["gefunden"]
 
 
 def fehlentdeckung(ergebnis: pd.DataFrame, konfig: dict) -> tuple[dict, dict]:
@@ -81,6 +116,32 @@ def fehlentdeckung(ergebnis: pd.DataFrame, konfig: dict) -> tuple[dict, dict]:
     tief = np.where(bewertet, -np.min(np.where(np.isfinite(z), z, np.inf), axis=1), np.nan)
     return empirische_fdr(hoch, tief, konfig["sigma_schwelle"]), {
         "gespiegelt": gespiegelte_fehlalarme(z[bewertet], konfig["sigma_schwelle"]), "bewertet": int(bewertet.sum()), "methode": "efron_lfdr"}
+
+
+def ohne_fremdes_licht(kandidaten: pd.DataFrame, ergebnis: pd.DataFrame, konfig: dict) -> tuple[pd.DataFrame, dict]:
+    """Ergänzt p_fremd und lässt Treffer weg, deren Licht eher von einer fremden Quelle stammt. Ohne Himmelsort oder ruhigen Himmel: NaN, es
+    bleibt alles."""
+    kandidaten["p_fremd"] = np.nan
+    if not {"l", "b"} <= set(ergebnis.columns) or "ueberschuss_mag" not in kandidaten or kandidaten["ueberschuss_mag"].isna().all() or "ks_m" not in ergebnis:
+        return kandidaten, {}
+    _, ks_ok = next(g for g in vergleichsgruppen(ergebnis, {**konfig, "basis": "ks"}) if g[0] == "ks")
+    frei = ks_ok & ~wise_verschmolzen(ergebnis, konfig)
+    bestes = kandidaten[Z_SPALTEN].fillna(-np.inf).to_numpy(float).argmax(axis=1)
+    for nr, band in enumerate(("w3", "w4")):
+        stern = pd.Series(ohne_ueberschuss(pd.to_numeric(ergebnis["ks_m"], errors="coerce"), ergebnis[gaia_farbe(ergebnis)], "ks", band), index=ergebnis.index)
+        f = ergebnis[frei & (stern > max(konfig[f"{band}_sichtbar_mag"]) + UNTER_GRENZE_MAG)]
+        licht = np.where(wise_band_sauber(f, band, list(konfig["erlaubte_qualitaet"])), fremdes_licht(f[f"{band}mpro"], stern[f.index]), np.inf)
+        hier = bestes % 2 == nr                                                   # Z_SPALTEN: W3 und W4 im Wechsel
+        if not hier.any():
+            continue
+        k = kandidaten[hier]
+        bewertet = ergebnis[f"z_ks_{band}"].notna() | ergebnis[f"z_w1_{band}"].notna()
+        kandidaten.loc[k.index, "p_fremd"] = fremd_wahrscheinlichkeit(
+            band, pd.DataFrame({"l": k["l"], "b": k["b"], "ueberschuss": k["ueberschuss_mag"], "fremd": fremdes_licht(k[f"{band}mpro"], k[f"{band}mpro"] + k["ueberschuss_mag"])}),
+            pd.DataFrame({"l": f["l"], "b": f["b"], "fremd": licht}), ergebnis.loc[bewertet, "b"])
+    fremd = kandidaten["p_fremd"] > float(konfig["fremd_max"])
+    uebrig = kandidaten[~fremd].copy()
+    return uebrig, {"fremd_aussortiert": int(fremd.sum()), "fremd_erwartet": float(round(uebrig["p_fremd"].sum(), 1))}
 
 
 def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
@@ -114,7 +175,8 @@ def finde_infrarot_ueberschuss(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     if konfig.get("verschmolzene_ausschliessen", False):
         kandidaten = kandidaten[~kandidaten["wise_verschmolzen"]].copy()
     hintergrund_erwartet = ergaenze_hintergrund(kandidaten, ergebnis, konfig, schwelle)
+    kandidaten, fremd = ohne_fremdes_licht(kandidaten, ergebnis, konfig)
     tabelle = kandidaten[AUSGABE].sort_values("staerke_sigma", ascending=False)
     # Erwartete Fehlalarme: Summe der lokalen fdr der gemeldeten Treffer (Efron); „gespiegelt“ ist die einfache Zählung zum Vergleich
-    tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(tabelle["fdr_infrarot"]), 1)), **bericht, **hintergrund_erwartet}
+    tabelle.attrs["fehlalarme"] = {"erwartet": float(round(np.nansum(tabelle["fdr_infrarot"]), 1)), **bericht, **hintergrund_erwartet, **fremd}
     return tabelle

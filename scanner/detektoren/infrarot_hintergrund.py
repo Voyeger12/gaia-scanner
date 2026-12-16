@@ -36,6 +36,7 @@ def ergaenze_hintergrund(kandidaten: pd.DataFrame, alle: pd.DataFrame, konfig: d
         rang = pd.Series(hintergrund.versatz_rang(alle["wise_abstand"], alle["w1mpro"]), index=alle.index)
         kandidaten["wise_versatz_rang"] = rang.loc[kandidaten.index]
     geprueft = alle[~wise_verschmolzen(alle, konfig)] if konfig.get("verschmolzene_ausschliessen", False) else alle
+    geprueft = geprueft[geprueft["_schwach_w3"].isna() & geprueft["_schwach_w4"].isna()]
     l_grad, b_grad = geprueft["l"].to_numpy(float), geprueft["b"].to_numpy(float)
 
     def ueberschuss(df: pd.DataFrame, band: str) -> tuple[np.ndarray, np.ndarray]:
@@ -64,18 +65,32 @@ def ergaenze_hintergrund(kandidaten: pd.DataFrame, alle: pd.DataFrame, konfig: d
             je_feld = np.bincount(hintergrund.gitterfeld(lo[nah], br[nah]), weights=zahl[band][dort][nah])
             anteile = je_feld / max(je_feld.sum(), 1e-12)
             summe["quadrat"] += float(np.sum((n_ebene * anteile * hintergrund.unsicherheit("ebene")) ** 2))
-        hier = np.array([paare[i][1] == band for i in bestes], dtype=bool)
-        if not hier.any():
-            continue
-        k = kandidaten[hier]
-        x, _ = ueberschuss(k, band)
-        kandidaten.loc[k.index, "ueberschuss_mag"] = x
-        kandidaten.loc[k.index, "p_hintergrund"] = hintergrund.zufall(band, k[f"{band}mpro"].to_numpy(float) + x, x, k["l"].to_numpy(float), k["b"].to_numpy(float))
-        # Verglichen wird innerhalb des Bandes, das den Treffer trägt: erwartet und gefunden ab derselben Stärke
-        stufen = stuetzstellen(x)
-        faelle = hintergrund.erwartete_faelle(band, m, s, lo, br, schwelle, stufen)
-        kandidaten.loc[k.index, "hintergrund_faelle"] = 10.0 ** np.interp(x, stufen, np.log10(np.maximum(faelle, 1e-12)))
-        kandidaten.loc[k.index, "hintergrund_treffer"] = [float(np.sum(x >= w)) for w in x]
+        # Verglichen wird innerhalb des Bandes, das den Treffer trägt, und getrennt für die Milchstraßenebene und den übrigen Himmel (in der
+        # Ebene gibt es je Stern vielfach mehr fremde Quellen): erwartet und gefunden ab derselben Stärke
+        k_nah = kandidaten["b"].abs().to_numpy(float) < hintergrund.EBENE_GRAD
+        for gebiet, k_gebiet in ((nah, k_nah), (~nah, ~k_nah)):
+            hier = np.array([paare[i][1] == band for i in bestes], dtype=bool) & k_gebiet
+            if not hier.any():
+                continue
+            k = kandidaten[hier]
+            x, _ = ueberschuss(k, band)
+            kandidaten.loc[k.index, "ueberschuss_mag"] = x
+            kandidaten.loc[k.index, "p_hintergrund"] = hintergrund.zufall(band, k[f"{band}mpro"].to_numpy(float) + x, x, k["l"].to_numpy(float), k["b"].to_numpy(float))
+            stufen = stuetzstellen(x)
+            faelle = hintergrund.erwartete_faelle(band, m[gebiet], s[gebiet], lo[gebiet], br[gebiet], schwelle, stufen)
+            kandidaten.loc[k.index, "hintergrund_faelle"] = 10.0 ** np.interp(x, stufen, np.log10(np.maximum(faelle, 1e-12)))
+            kandidaten.loc[k.index, "hintergrund_treffer"] = [float(np.sum(x >= w)) for w in x]
+    # Schwache Sterne (infrarot_schwach.py): Ihre Zufallszahl zählt auch alle Sterne mit, die WISE gar nicht sieht
+    for band in ("w3", "w4"):
+        traegt = np.array([paare[i][1] == band for i in bestes], dtype=bool)
+        k = kandidaten[traegt & kandidaten[f"_schwach_{band}"].notna().to_numpy(bool)]
+        kandidaten.loc[k.index, "hintergrund_faelle"] = k[f"_schwach_{band}"]
+        kandidaten.loc[k.index, "hintergrund_treffer"] = k[f"_schwach_{band}_treffer"]
+        for gebiet in (k["b"].abs() < hintergrund.EBENE_GRAD, k["b"].abs() >= hintergrund.EBENE_GRAD):
+            n = float(k.loc[gebiet, f"_schwach_{band}"].max()) if gebiet.any() else 0.0
+            summe["alle"] += n
+            summe["ebene"] += n if gebiet.any() and abs(float(k.loc[gebiet, "b"].iloc[0])) < hintergrund.EBENE_GRAD else 0.0
+            summe["quadrat"] += (n * hintergrund.unsicherheit(band)) ** 2
     return {"hintergrund_erwartet": round(summe["alle"], 1), "hintergrund_ebene": round(summe["ebene"], 1),
             # Zufall der Zahl selbst (Poisson) und Unsicherheit der Galaxien-Zählung
             "hintergrund_fehler": round(float(np.sqrt(summe["alle"] + summe["quadrat"])), 1)}

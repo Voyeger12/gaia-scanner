@@ -11,6 +11,7 @@ NICHT "unerklärlich". Für fast alle Treffer gibt es natürliche Erklärungen.
 Teile dieses Pakets (jeder darf nur die vor ihm stehenden benutzen):
   vorbereitung   Eingang aller Detektoren: aus Katalogwerten werden korrigierte Parallaxen, Helligkeiten und Farben.
   infrarot_messung, infrarot_hintergrund   Güte, Staub, Verschmelzung / zufällige Galaxien dahinter
+  infrarot_schwach, infrarot_umgebung   Sterne, die WISE ohne Überschuss gar nicht sähe / örtlich leuchtender Himmel
   infrarot       Detektor 1: Infrarot-Überschuss.
   begleitermasse Was ist der Begleiter: Planet, Stern oder etwas Dunkles? (aus Bahngröße, Masse und Licht)
   begleiter      Detektor 2: unsichtbare Begleiter.

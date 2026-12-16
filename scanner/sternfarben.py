@@ -72,6 +72,19 @@ def photosphaere(bp_rp0, band: str = "w3", modelle: dict | None = None) -> np.nd
     return werte
 
 
+def ohne_ueberschuss(start_mag, bp_rp0, nah_ir: str, band: str) -> np.ndarray:
+    """Helligkeit der nackten Sternoberfläche in W3/W4, vorhergesagt aus Ks (nah_ir="ks") oder W1 – also ohne die W3/W4-Messung selbst.
+    Außerhalb der Tabellen gilt die Randfarbe. Für W1 reicht die Tabelle bis K5V; rote Zwerge sind in W1−W3 etwas röter, ihre Helligkeit
+    wird dort also leicht unterschätzt (vorsichtige Richtung)."""
+    f = np.asarray(bp_rp0, float)
+    if nah_ir == "w1":
+        farbe = np.interp(f, _TABELLE[:, 0], _TABELLE[:, 2] if band == "w3" else _TABELLE[:, 3])
+    else:
+        m = lade_modellfarben()
+        farbe = photosphaere(np.clip(f, _TABELLE[0, 0], max(m["bp_rp"]) if m else _TABELLE[-1, 0]), band)
+    return np.asarray(start_mag, float) - np.where(np.isfinite(f), farbe, np.nan)
+
+
 def ueber_photosphaere(ks_wx, bp_rp0, fehler, band: str = "w3", n_sigma: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
     """(Überschuss über die Tabellen-Photosphäre in mag, bestätigt?). Bestätigt, wenn der Überschuss mehr als
     n_sigma Messfehler beträgt; ohne Tabellenwert oder Fehler: NaN bzw. False."""

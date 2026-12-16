@@ -47,6 +47,8 @@ def test_verschmelzung_jeder_grund_einzeln():
                        {**sauber, "ext_flag": 1}, dict.fromkeys(sauber, np.nan)])
     assert detektoren.wise_verschmolzen(df, IR).tolist() == [False, True, True, True, True, False]
     assert not detektoren.wise_verschmolzen(pd.DataFrame({"a": [1]}), IR).any()
+    schwach = pd.DataFrame({"ks_m": [9.99, 10.0, 10.0, np.nan], "ir_nachbar_abstand": [6.0, 7.99, 8.0, 6.0]})      # schwache Sterne stört ein Nachbar weiter außen
+    assert detektoren.wise_verschmolzen(schwach, IR).tolist() == [False, True, False, False]
 
 
 # ---------------------------------------------------------------- Infrarot: der Detektor
@@ -57,7 +59,7 @@ def infrarotfeld(seed=2):
     """Sterne mit bekannter Infrarotfarbe (0,10 mag), Streuung 0,04 mag und Messfehler 0,03 mag je Band."""
     rng = np.random.default_rng(seed)
     n = N_IR
-    ks = rng.uniform(6.0, 9.0, n)
+    ks = rng.uniform(5.0, 7.5, n)
     w1 = np.maximum(ks - 0.05, 8.1) + 0 * ks
     streu = rng.normal(0, np.hypot(0.04, 0.03 * np.sqrt(2)), (2, n))
     return pd.DataFrame({"source_id": np.arange(n) + 10, "distanz_pc": 100.0, "bp_rp": rng.uniform(0.6, 1.4, n), "abs_g": 5.0, "hr_z": 0.0, "ruwe": 1.0,
@@ -89,6 +91,117 @@ def test_infrarot_findet_genau_die_eingebauten_ueberschuesse():
     assert attrs["gespiegelt"] == 1 and attrs["bewertet"] == N_IR - 1            # ohne den Stern mit Nachbarlicht
     alle = detektoren.finde_infrarot_ueberschuss(df, {**IR, "verschmolzene_ausschliessen": False})
     assert 14 in set(alle["source_id"]) and alle.set_index("source_id").loc[14, "wise_verschmolzen"] and alle.attrs["fehlalarme"]["bewertet"] == N_IR
+
+
+def test_stern_unter_der_nachweisgrenze_wird_nicht_bewertet():
+    """Anlass (16.12.2026): Die Hälfte aller Infrarot-Treffer waren Sterne, die WISE bei 12 µm gar nicht sehen kann. Nachgestellt: 40 000
+    schwache Sterne ohne jeden Überschuss, 1 % mit einer fremden Quelle (W3 = 12) dahinter; WISE meldet nur, was heller als 12,2 ist."""
+    rng = np.random.default_rng(6)
+    n = 46_000
+    df = pd.concat([infrarotfeld()] * 8, ignore_index=True).head(n)
+    df["source_id"] = np.arange(n)
+    schwach = df.index >= 6000
+    ks = np.where(schwach, rng.uniform(11.0, 15.0, n), df["ks_m"])
+    fluss = 10 ** (-0.4 * (ks - 0.10)) + np.where(schwach & (rng.random(n) < 0.01), 10 ** (-0.4 * 12.0), 0.0)
+    df["ks_m"], df["w1mpro"], df["w3mpro"] = ks, np.maximum(ks - 0.05, 8.1), -2.5 * np.log10(fluss) + rng.normal(0, 0.06, n)
+    df["ph_qual"] = np.where(df["w3mpro"] < 12.2, "AABU", "AAUU")
+    df["ecl_lat"] = 10.0
+    ungefiltert = {**IR, "fremd_max": 1.0}                                     # hier zählt nur die Auswahl, nicht die örtliche Prüfung
+    t = detektoren.finde_infrarot_ueberschuss(df, ungefiltert)
+    sichtbar = ks - 0.02 < 11.25 + 0.03                                          # Grenze nahe der Ekliptik, ± Farbe der Sterne
+    assert sichtbar[t["source_id"]].all() and 6000 < t.attrs["fehlalarme"]["bewertet"] <= sichtbar.sum()
+    assert len(t) == pytest.approx(0.01 * (sichtbar & schwach).sum(), abs=15)     # übrig: sichtbare Sterne mit fremder Quelle, die zählt die Zufallsrechnung
+    blind = detektoren.finde_infrarot_ueberschuss(df, {**ungefiltert, "w3_sichtbar_mag": [99.0] * 4})           # so war es vorher
+    gefiltert = detektoren.finde_infrarot_ueberschuss(df, IR)                    # dieselben Messfühler verraten auch die restlichen fremden Quellen
+    assert len(gefiltert) < 0.2 * len(t)
+    assert (~sichtbar[blind["source_id"]]).sum() > 150
+
+
+def test_sehr_heller_ueberschuss_eines_schwachen_sterns_bleibt():
+    """Stark verdunkelter Stern mit viel Abwärme: Ks = 13, aber W3 = 8,5. So helle fremde Quellen sind zu selten, um Zufall zu sein. Ein
+    knapper Überschuss (W3 = 12) desselben Sterns sagt dagegen nichts, weil hinter 4 000 schwachen Sternen mehrere solche Galaxien liegen."""
+    df = infrarotfeld()
+    df["ecl_lat"] = 10.0
+    schwach = df.index >= 2000
+    df.loc[schwach, "ks_m"] = 13.0; df.loc[schwach, ["w3mpro", "w4mpro"]] = np.nan; df.loc[schwach, "ph_qual"] = "AAUU"
+    df.loc[2000, ["w3mpro", "ph_qual"]] = [8.5, "AAAU"]
+    df.loc[2001, ["w3mpro", "ph_qual"]] = [12.0, "AAAU"]
+    df.loc[2002, ["w3mpro", "ph_qual", "wise_mates"]] = [8.5, "AAAU", 1]
+    t = detektoren.finde_infrarot_ueberschuss(df, IR).set_index("source_id")
+    assert list(t.index) == [2010]
+    assert t.loc[2010, "ueberschuss_mag"] == pytest.approx(13.0 - 8.5 - 0.10, abs=0.02)
+    # erwartete Zahl: Galaxien heller als das überschüssige Licht hinter allen schwachen Sternen
+    fremd = -2.5 * np.log10(10 ** (-0.4 * 8.5) - 10 ** (-0.4 * 12.9))
+    n = hintergrund.zahl_je_stern("w3", np.full(3999, fremd), df["l"][schwach][:3999], df["b"][schwach][:3999]).sum()
+    assert t.loc[2010, "hintergrund_faelle"] == pytest.approx(n, rel=0.02) and n < 0.02 and t.loc[2010, "hintergrund_treffer"] == 1
+    assert 2011 in set(detektoren.finde_infrarot_ueberschuss(df, {**IR, "schwach_max_zufall": 1.0, "fremd_max": 1.0})["source_id"])
+
+
+def _fuehlerfeld(leuchtend_l: float, n=6000):
+    """Schwache Sterne über den ganzen Himmel; rund um die Länge leuchtend_l (|b| < 10°) leuchtet jeder zehnte mit W3 = 10,5 (Nebel)."""
+    rng = np.random.default_rng(12)
+    lo, b = rng.uniform(0, 360, n), np.degrees(np.arcsin(rng.uniform(-1, 1, n)))
+    neben = (np.abs(lo - leuchtend_l) < 25) & (np.abs(b) < 10) & (np.arange(n) % 10 == 0)
+    return lo, b, neben
+
+
+def test_oertlich_leuchtender_himmel():
+    """λ von Hand: 300 nächste Messfühler, davon n leuchtend, die Himmelszählung λ₀ zählt wie 1/λ₀, höchstens 3 000 Messfühler. Ein gleich starker Treffer ist im Nebel wahrscheinlich
+    fremd, am ruhigen Himmel nicht."""
+    from scanner.detektoren import infrarot_umgebung as iu
+    lo, b, neben = _fuehlerfeld(80.0, 60_000)
+    f = pd.DataFrame({"l": lo, "b": b, "fremd": np.where(neben, 10.5, np.inf)})
+    ort_l, ort_b = np.array([80.0, 250.0]), np.array([0.0, 60.0])
+    lam = iu.oertliche_rate("w3", np.array([11.0, 11.0]), ort_l, ort_b, f)
+    null = hintergrund.zahl_je_stern("w3", np.array([11.0, 11.0]), ort_l, ort_b)
+    from astropy.coordinates import SkyCoord
+    for i in range(2):
+        abstand = SkyCoord(ort_l[i], ort_b[i], unit="deg").separation(SkyCoord(lo, b, unit="deg")).deg
+        naechste = np.argsort(abstand)[:300]
+        w = min(1 / null[i], 3000)
+        assert lam[i] == pytest.approx((neben[naechste].sum() + null[i] * w) / (300 + w))
+    assert iu.oertliche_rate("w3", np.array([10.4]), ort_l[:1], ort_b[:1], f)[0] < lam[0] / 5          # so hell leuchtet dort keiner
+    assert iu.oertliche_rate("w3", np.array([11.0]), ort_l[:1], ort_b[:1], f.head(299))[0] == pytest.approx(null[0])
+    ruhig = pd.DataFrame({"l": np.linspace(0, 359, 50), "b": 60.0, "ueberschuss": 0.5, "fremd": 11.0})
+    t = pd.concat([pd.DataFrame({"l": ort_l, "b": ort_b, "ueberschuss": 0.5, "fremd": 11.0}), ruhig], ignore_index=True)
+    p = iu.fremd_wahrscheinlichkeit("w3", t, f, np.full(50_000, 60.0))                                  # 51 Treffer auf 50 000 Sterne: π rund 0,001
+    assert p[0] == pytest.approx(lam[0] / (lam[0] + 51 / 50_000), rel=1e-6) and p[0] > 0.9
+    assert p[1] == pytest.approx(lam[1] / (51 / 50_000), rel=1e-6) and p[1] < 0.5
+    assert np.isnan(iu.fremd_wahrscheinlichkeit("w3", t.head(1), f, np.zeros(10))).all()               # ohne ruhigen Himmel kein Maßstab
+
+
+def test_fremdes_licht_addiert_sich_zum_stern():
+    from scanner.detektoren.infrarot_umgebung import fremdes_licht
+    stern, galaxie = np.array([10.0, 12.0]), np.array([11.0, 9.0])
+    zusammen = -2.5 * np.log10(10 ** (-0.4 * stern) + 10 ** (-0.4 * galaxie))
+    assert fremdes_licht(zusammen, stern) == pytest.approx(galaxie) and np.isinf(fremdes_licht([10.0, 10.1], [10.0, 10.0])).all()
+
+
+def test_treffer_im_nebel_fallen_weg():
+    """Ganzer Detektor: gleiche Überschüsse im Nebel und am ruhigen Himmel, dazu schwache Sterne als Messfühler."""
+    df = infrarotfeld()
+    lo, b, neben = _fuehlerfeld(80.0, 30_000)
+    df.loc[:9, ["l", "b"]] = [80.0, 3.0]; df.loc[10:19, "b"] = 60.0
+    df.loc[:19, "w3mpro"] -= 0.6
+    f = pd.concat([infrarotfeld(9)] * 5, ignore_index=True).assign(source_id=lambda d: d.index + 100_000, l=lo, b=b, ks_m=14.5, w1mpro=14.4, w4mpro=np.nan,
+                                                                     w3mpro=np.where(neben, 5.0, np.nan), ph_qual=np.where(neben, "AAAU", "AAUU"))
+    t = detektoren.finde_infrarot_ueberschuss(pd.concat([df, f], ignore_index=True), IR)
+    assert set(t["source_id"]) == set(range(20, 30)) and (t["p_fremd"] < 0.5).all() and t.attrs["fehlalarme"]["fremd_aussortiert"] >= 10
+    assert t.attrs["fehlalarme"]["fremd_erwartet"] == pytest.approx(t["p_fremd"].sum(), abs=0.06)
+
+
+def test_sichtbarkeitsgrenze_von_hand():
+    """Sonnenähnlicher Stern (BP−RP 0,823): Ks − W3 = 0,021 und Ks − W4 = 0,045 (Pecaut & Mamajek), dazu 0,1 mag Staubrötung."""
+    from scanner.detektoren.infrarot import sicher_sichtbar
+    df = pd.DataFrame({"bp_rp": 0.823, "ecl_lat": [0.0, 29.9, -30.0, 60.0, -75.0, np.nan]})
+    for band, farbe in (("w3", 0.021), ("w4", 0.045)):
+        for i, grenze in enumerate([IR[f"{band}_sichtbar_mag"][j] for j in (0, 0, 1, 2, 3, 0)]):
+            for rand, soll in ((-0.01, True), (0.01, False)):
+                ks = pd.Series(np.full(6, grenze + farbe + 0.1 + rand))
+                assert bool(sicher_sichtbar(df, ks, "ks", band, np.full(6, 0.1), IR)[i]) is soll, (band, i)
+    w1 = pd.Series([11.25 - 0.040 - 0.01, 11.25 - 0.040 + 0.01])
+    assert sicher_sichtbar(df.head(2), w1, "w1", "w3", np.zeros(2), IR).tolist() == [True, False]
+    assert not sicher_sichtbar(df.assign(bp_rp=np.nan), pd.Series(np.full(6, 5.0)), "ks", "w3", np.zeros(6), IR).any()
 
 
 def test_infrarot_ohne_gutes_ks_ueber_w1_und_getrennt_bewertet():

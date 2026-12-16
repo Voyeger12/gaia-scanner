@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4",
                   "ir_basis", "auf_hauptreihe", "hr_z", "nachbarn_im_diagramm", "richtung", "kategorie",
                   "v_lsr_kms", "v_lsr_3d", "gaia_bahn", "begleiter_art", "begleiter_falsch", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
-                  "p_infrarot", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
+                  "p_infrarot", "p_fremd", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
                   "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt", *HINTERGRUND_SPALTEN,
                   "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall",
                   "p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr",

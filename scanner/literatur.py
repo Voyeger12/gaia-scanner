@@ -90,19 +90,21 @@ def ordne_zu(sterne: pd.DataFrame, liste: pd.DataFrame, epoche: float, max_bogen
 
 
 def infrarot_bewertung(vorbereitet: pd.DataFrame, konfig_ir: dict) -> pd.DataFrame:
-    """z-Wert und Grund für JEDEN Stern (nicht nur Treffer), in der Reihenfolge der Eingabe.
+    """z-Wert und Grund für JEDEN Stern (nicht nur Treffer), in der Reihenfolge der Eingabe. „gemeldet“ kommt vom echten Detektor mit den
+    echten Einstellungen; die übrigen Gründe sagen, woran es lag:
 
-    Derselbe Detektor, nur mit einer Schwelle weit im Minus: So kommen alle bewerteten Sterne zurück.
-    grund: "gemeldet" | "unter der Schwelle" | "WISE-Quelle verschmolzen" | "nicht bewertet" (keine saubere Messung)
-    """
-    alle = detektoren.finde_infrarot_ueberschuss(vorbereitet, {**konfig_ir, "sigma_schwelle": -1e6,
-                                                               "verschmolzene_ausschliessen": False})
-    z = alle.set_index("source_id")[["staerke_sigma", "wise_verschmolzen"]]
-    z = z[~z.index.duplicated()].reindex(vorbereitet["source_id"].to_numpy())
-    staerke = z["staerke_sigma"].to_numpy(float)
-    verschmolzen = z["wise_verschmolzen"].fillna(False).to_numpy(bool) & bool(konfig_ir.get("verschmolzene_ausschliessen", False))
-    grund = np.select([~np.isfinite(staerke), staerke <= float(konfig_ir["sigma_schwelle"]), verschmolzen],
-                      ["nicht bewertet", "unter der Schwelle", "WISE-Quelle verschmolzen"], "gemeldet")
+    "WISE-Quelle verschmolzen" | "unter der Schwelle" | "eher fremdes Licht" (infrarot_umgebung.py) | "zu schwach für WISE" (gemessen, aber die
+    Sternoberfläche allein wäre nicht zu sehen, fremdes Licht also nicht auszuschließen) | "nicht bewertet" (keine saubere Messung)"""
+    from .detektoren import infrarot
+    farben = infrarot.bewerte_infrarotfarben(vorbereitet, konfig_ir)
+    staerke = farben[infrarot.Z_SPALTEN].max(axis=1).to_numpy(float)
+    gemeldet = vorbereitet["source_id"].isin(detektoren.finde_infrarot_ueberschuss(vorbereitet, konfig_ir)["source_id"]).to_numpy()
+    verschmolzen = detektoren.wise_verschmolzen(vorbereitet, konfig_ir).to_numpy(bool) & bool(konfig_ir.get("verschmolzene_ausschliessen", False))
+    w3, w4 = (detektoren.wise_band_sauber(vorbereitet, b, list(konfig_ir["erlaubte_qualitaet"])).to_numpy(bool) for b in ("w3", "w4"))
+    gemessen = w3 | w4
+    bekannt = np.isfinite(staerke)
+    grund = np.select([gemeldet, gemessen & verschmolzen, bekannt & (staerke <= float(konfig_ir["sigma_schwelle"])), bekannt, gemessen],
+                      ["gemeldet", "WISE-Quelle verschmolzen", "unter der Schwelle", "eher fremdes Licht", "zu schwach für WISE"], "nicht bewertet")
     return pd.DataFrame({"source_id": vorbereitet["source_id"].to_numpy(), "z": staerke, "grund": grund})
 
 

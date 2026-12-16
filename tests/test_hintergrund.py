@@ -241,11 +241,15 @@ def test_detektor_meldet_so_viele_gewuerfelte_galaxien_wie_vorhergesagt():
     Fassung dieses Tests vervielfachte die Dichte – das verschob den Vergleichswert des Detektors und verdeckte einen Formelfehler."""
     rng = np.random.default_rng(5)
     df = _sterne(400_000, 4)
-    ohne = detektoren.finde_infrarot_ueberschuss(df, K["infrarot"])
+    alles = {**K["infrarot"], "fremd_max": 1.0}                                # die Vorhersage gilt vor dem Aussortieren fremden Lichts
+    ohne = detektoren.finde_infrarot_ueberschuss(df, alles)
     mit = df.assign(w3mpro=-2.5 * np.log10(10 ** (-0.4 * df["w3mpro"]) + _licht_dahinter(rng, len(df))))
-    gemeldet = len(detektoren.finde_infrarot_ueberschuss(mit, K["infrarot"])) - len(ohne)
+    gemeldet = len(detektoren.finde_infrarot_ueberschuss(mit, alles)) - len(ohne)
     vorhersage = ohne.attrs["fehlalarme"]["hintergrund_erwartet"]
     assert vorhersage > 100 and abs(gemeldet - vorhersage) < 3 * np.sqrt(vorhersage) + 0.02 * vorhersage, (gemeldet, vorhersage)
+    # Es gibt hier keinen einzigen echten Überschuss: Danach darf fast nichts übrig bleiben
+    uebrig = len(detektoren.finde_infrarot_ueberschuss(mit, K["infrarot"]))
+    assert uebrig < 0.25 * gemeldet, (uebrig, gemeldet)
 
 
 # ------------------------------------------------------------------ Auswertung der Zählung

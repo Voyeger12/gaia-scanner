@@ -249,7 +249,11 @@ def test_detektoren_finden_eingebaute_anomalien(demo, konfig):
     assert (erg["unsichtbare_begleiter"]["ruwe"] > konfig["ruwe"]["schwelle"]).all()
 
     mehrfach = detektoren.mehrfach_auffaellige(erg, demo)
-    assert len(mehrfach) >= ANZAHL_VERDUNKELTE
+    # Verdunkelte Sterne strahlen im Infrarot unverändert weiter und fallen dort ebenfalls auf. Ausnahme: nahe der Milchstraßenebene, wo im ganzen
+    # Feld 0,14 ebenso helle fremde Quellen hinter einem schwachen Stern zu erwarten sind – das beweist keinen Überschuss (Grenze 0,05)
+    orte = demo.set_index("source_id").loc[verdunkelt, "b"].abs()
+    assert (orte > 10).sum() == ANZAHL_VERDUNKELTE - 1
+    assert set(orte.index[orte > 10]) <= set(mehrfach["source_id"]) and not set(orte.index[orte < 10]) & set(erg["infrarot_ueberschuss"]["source_id"])
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])

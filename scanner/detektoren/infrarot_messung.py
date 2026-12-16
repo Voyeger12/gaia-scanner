@@ -69,5 +69,6 @@ def wise_verschmolzen(df: pd.DataFrame, konfig: dict) -> pd.Series:
         return pd.to_numeric(df[name], errors="coerce") if name in df.columns else pd.Series(np.nan, index=df.index)
     max_abstand = float(konfig["wise_max_abstand_bogensek"])
     # nächster anderer Stern im Nahinfrarot (2MASS) noch im WISE-Bildpunkt -> sein Licht ist mit drin
-    nachbar = spalte("ir_nachbar_abstand") < float(konfig["nachbar_min_bogensek"])
+    grenze = np.where(spalte("ks_m") >= float(konfig["nachbar_schwach_ks_mag"]), float(konfig["nachbar_schwach_bogensek"]), float(konfig["nachbar_min_bogensek"]))
+    nachbar = spalte("ir_nachbar_abstand") < grenze
     return (nachbar | (spalte("wise_mates") > 0) | (spalte("wise_abstand") > max_abstand) | (spalte("ext_flag") > 0)).fillna(False).astype(bool)

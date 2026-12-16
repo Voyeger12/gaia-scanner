@@ -336,6 +336,7 @@ body.ohne-daten #hud { display: none; }
 .wert-kachel .v small { color: var(--text-3); font-size: 10.5px; }
 .treffer-karte { padding: 10px 12px; margin-bottom: 6px; border: 1px solid var(--linie); border-left: 3px solid currentColor; background: var(--flaeche-2); }
 .treffer-karte .t { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; text-transform: uppercase; letter-spacing: 0.06em; font-size: 12.5px; }
+.treffer-karte .t .mono { text-transform: none; }   /* sonst wird aus σ ein Σ */
 .treffer-karte .t .mono { font-size: 12px; letter-spacing: 0; }
 .treffer-karte p { color: var(--text-2); font-size: 12.5px; line-height: 1.5; margin: 6px 0 0; }
 .treffer-karte p b { color: var(--text); font-weight: 600; }

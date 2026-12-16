@@ -53,7 +53,7 @@ export const OBJEKT_FORMEN: Record<string, number> = {
 
 // ------------------------------------------------------------------ Shader
 const STERN_VERTEX = /* glsl */ `
-  uniform float uZeit;        // Jahre relativ zur Gaia-Epoche 2016
+  uniform float uZeit;        // Jahre relativ zur Gaia-Epoche 2017,5
   uniform float uRingPx;      // Mindestgröße markierter Sterne (Ring), siehe belichtung.ringDarstellung
   uniform float uPixelRatio;
   uniform float uMinPx;       // Mindestgröße eines Sterns (siehe belichtung.mindestGroesse)

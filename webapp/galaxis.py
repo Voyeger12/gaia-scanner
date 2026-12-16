@@ -20,6 +20,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+# astropy hier laden, nicht erst bei Bedarf: Beim Start griffen zwei Threads gleichzeitig darauf zu, der zweite fand ein halb
+# geladenes Paket vor, und die Ebene „Planetensystem“ blieb leer
+import astropy.units  # noqa: F401
 import numpy as np
 import pandas as pd
 

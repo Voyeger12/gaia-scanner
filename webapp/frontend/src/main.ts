@@ -783,8 +783,8 @@ requestAnimationFrame(hudSchleife);
 setInterval(() => {
   $("#st-utc").textContent = new Date().toISOString().slice(11, 19);
   const jahre = karte.zeitJahre;
-  // Jahreszahl ohne Tausenderpunkt (J2016.0); große Zeiträume als Abstand zu 2016
-  $("#st-epoche").textContent = jahre === 0 ? "J2016.0" : Math.abs(jahre) < 1e5 ? `J${Math.round(2016 + jahre)}` : `J2016 ${jahrText(jahre, true)}`;
+  // Jahreszahl ohne Tausenderpunkt (J2017.5 = Bezugszeitpunkt von Gaia DR4); große Zeiträume als Abstand dazu
+  $("#st-epoche").textContent = jahre === 0 ? "J2017.5" : Math.abs(jahre) < 1e5 ? `J${Math.round(2017.5 + jahre)}` : `J2017.5 ${jahrText(jahre, true)}`;
 }, 250);
 
 // ------------------------------------------------------------------ Online-Demo (ohne Server)

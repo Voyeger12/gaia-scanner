@@ -15,13 +15,15 @@ FEHLALARM = 0.001   # je Frage ein Fehlalarm auf 1000 gewöhnliche Sterne
 NAH = 15.0          # Bogensekunden: so nah stört eine zweite Infrarotquelle das WISE-Bild (Schärfe bei W4: 12 Bogensekunden)
 
 
-def anteil_darueber(werte: np.ndarray, eichung: np.ndarray) -> np.ndarray:
-    """Je Spalte der Anteil der Eichsterne, die mindestens so auffällig sind (NaN, wo nicht gemessen)."""
+def anteil_darueber(werte: np.ndarray, eichung: np.ndarray, selbst: bool = False) -> np.ndarray:
+    """Je Spalte der Anteil der Eichsterne, die mindestens so auffällig sind (NaN, wo nicht gemessen).
+
+    selbst: werte SIND die Eichsterne; jeder wird dann nur mit den übrigen verglichen (Leave-one-out)."""
     p = np.full(werte.shape, np.nan)
     for j in range(werte.shape[1]):
         e = np.sort(eichung[np.isfinite(eichung[:, j]), j])
         da = np.isfinite(werte[:, j])
-        p[da, j] = (1 + len(e) - np.searchsorted(e, werte[da, j], side="left")) / (1 + len(e))
+        p[da, j] = (1 + len(e) - selbst - np.searchsorted(e, werte[da, j], side="left")) / (1 + len(e) - selbst)
     return p
 
 
@@ -37,9 +39,9 @@ def je_merkmal(p: np.ndarray) -> np.ndarray:
     return aus
 
 
-def seltenheit(werte: np.ndarray, eichung: np.ndarray) -> dict[str, np.ndarray]:
+def seltenheit(werte: np.ndarray, eichung: np.ndarray, selbst: bool = False) -> dict[str, np.ndarray]:
     """Je Frage und Stern: wie selten ist das auffälligste Merkmal, mal der Zahl der geprüften Merkmale (Bonferroni)."""
-    p = je_merkmal(anteil_darueber(werte, eichung))
+    p = je_merkmal(anteil_darueber(werte, eichung, selbst))
     aus = {}
     for frage, namen in FRAGEN.items():
         q = p[:, [BEWERTET.index(m) for m in namen]]
@@ -65,7 +67,7 @@ def entdeckt(verfahren: str, pruefung: str, quote: float = FEHLALARM) -> dict[st
     # Seltenheit und Grenze aus ALLEN Eichsternen: an der Hälfte hinge die Grenze an nur 100 Sternen und schwankte stark.
     # Die tatsächliche Fehlalarmquote wird unten an eigenen, gewöhnlichen Prüfsternen gemessen.
     e = lade("eichen")
-    grenzen = {f: np.quantile(s, quote, method="lower") for f, s in seltenheit(e, e).items()}
+    grenzen = {f: np.quantile(s, quote, method="lower") for f, s in seltenheit(e, e, selbst=True).items()}
     aus = {}
     for n in pruefdateien(pruefung)[1:]:
         ja = {f: s <= grenzen[f] for f, s in seltenheit(lade(n), e).items()}

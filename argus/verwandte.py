@@ -13,9 +13,9 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 from argus.pruefaufgaben import LOSE, ORDNER, STAND
-from scanner.physik import winkelabstand_bogensek
 
 MESSUNGEN = {"WISE": ["w1mpro", "w2mpro", "w3mpro", "w4mpro", "w1mpro_error", "w3mpro_error", "w4mpro_error"],
              "2MASS": ["j_m", "h_m", "ks_m", "ks_msigcom"]}
@@ -25,19 +25,16 @@ MAX_ABSTAND = 30.0
 def gruppen(df: pd.DataFrame) -> np.ndarray:
     """Nummer der Gruppe je Stern (Spalten: ra, dec und die Messwerte). Sterne ohne Partner haben eine eigene Nummer."""
     df = df.reset_index(drop=True)
-    kanten = [np.empty((2, 0), dtype=np.int64)]
+    ra, dec = np.radians(df["ra"].to_numpy(float)), np.radians(df["dec"].to_numpy(float))
+    ort = np.column_stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)])
+    # ALLE Paare innerhalb des Abstands (Sehne auf der Einheitskugel), nicht nur Nachbarn in einer Sortierung
+    a, b = cKDTree(ort).query_pairs(2 * np.sin(np.radians(MAX_ABSTAND / 3600) / 2), output_type="ndarray").T
+    verbunden = np.zeros(len(a), dtype=bool)
     for spalten in MESSUNGEN.values():
-        da = df[df[spalten[0]].notna()]
-        nr = da.groupby(spalten, dropna=False, sort=False).ngroup().to_numpy()
-        # Innerhalb gleicher Messung nach Deklination ordnen: so liegen echte Nachbarn hintereinander
-        reihe = np.lexsort((da["dec"].to_numpy(), nr))
-        stern, nr = da.index.to_numpy()[reihe], nr[reihe]
-        gleich = nr[1:] == nr[:-1]
-        a, b = stern[:-1][gleich], stern[1:][gleich]
-        ra, dec = df["ra"].to_numpy(), df["dec"].to_numpy()
-        nah = winkelabstand_bogensek(ra[a], dec[a], ra[b], dec[b]) < MAX_ABSTAND
-        kanten.append(np.stack([a[nah], b[nah]]))
-    a, b = np.concatenate(kanten, axis=1)
+        w = df[spalten].to_numpy(float)
+        gleich = (w[a] == w[b]) | (np.isnan(w[a]) & np.isnan(w[b]))
+        verbunden |= gleich.all(axis=1) & np.isfinite(w[a, 0])
+    a, b = a[verbunden], b[verbunden]
     return connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(len(df), len(df))), directed=False)[1]
 
 

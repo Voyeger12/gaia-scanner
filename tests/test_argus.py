@@ -117,3 +117,22 @@ def test_verwandte_auch_ueber_dritte():
     df.loc[4, MESSUNGEN["WISE"]] = df.loc[3, MESSUNGEN["WISE"]]      # gleiche Werte, aber 30 Grad entfernt: Zufall
     g = gruppen(df)
     assert g[0] == g[1] == g[2] and len({g[0], g[3], g[4]}) == 3
+
+
+def test_verwandte_auch_wenn_fremde_dazwischen_liegen():
+    from argus.verwandte import MESSUNGEN, gruppen
+    spalten = [s for teil in MESSUNGEN.values() for s in teil]
+    df = pd.DataFrame(np.random.default_rng(6).uniform(5, 15, size=(3, len(spalten))), columns=spalten)
+    df[MESSUNGEN["WISE"]] = df.loc[0, MESSUNGEN["WISE"]].to_numpy()   # alle drei mit gleichen Werten
+    # Nach Deklination liegt der weit entfernte Stern 1 genau zwischen den echten Nachbarn 0 und 2; dazu der Sprung 360 -> 0 Grad
+    df["ra"], df["dec"] = [359.9999, 200.0, 0.0001], [10.0, 10.0005, 10.001]
+    g = gruppen(df)
+    assert g[0] == g[2] != g[1]
+
+
+def test_eichsterne_werden_nur_mit_den_uebrigen_verglichen():
+    from argus.vergleich import anteil_darueber
+    e = np.random.default_rng(8).normal(size=(300, 2))
+    e[:50, 1] = np.nan
+    einzeln = np.vstack([anteil_darueber(e[[i]], np.delete(e, i, axis=0)) for i in range(len(e))])
+    assert np.allclose(anteil_darueber(e, e, selbst=True), einzeln, equal_nan=True)

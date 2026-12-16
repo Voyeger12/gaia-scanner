@@ -18,7 +18,7 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
-from scanner import archiv, physik, sprache
+from scanner import archiv, lichtkurve, physik, sprache
 from scanner.katalog import Katalog
 
 from .dienst import QUALITAET_BIT, json_wert
@@ -44,6 +44,7 @@ class WerkzeugMixin:
     _quelle: Callable[[str], str]
     katalog: Callable[[str], Katalog]
     objekte: Callable[[], dict]
+    fehler_faktor: Callable[[str], float]
 
     def mitbeweger(self, quelle: str, source_id: int, radius_pc: float | None, max_dv: float | None) -> dict:
         """Sterne in der Nähe mit (fast) gleicher Geschwindigkeit wie der gewählte Stern."""
@@ -62,6 +63,8 @@ class WerkzeugMixin:
         mitte = (float(ref["x"]), float(ref["y"]), float(ref["z"]))
         nah = katalog.umgebung(*mitte, radius, ohne_bits=QUALITAET_BIT)     # Fehlmessungen zählen nicht
         nah = nah[nah["source_id"] != int(source_id)].reset_index(drop=True)
+        faktor = self.fehler_faktor(quelle)                    # angegebene Parallaxenfehler sind etwas zu klein
+        ref["parallax_error"], nah["parallax_error"] = ref["parallax_error"] * faktor, nah["parallax_error"] * faktor
         v_ref = np.array([ref["vx"], ref["vy"], ref["vz"]], float)
         rv = ref.get("radial_velocity")
         ref_rv = rv is not None and not pd.isna(rv)
@@ -136,6 +139,26 @@ class WerkzeugMixin:
         return w
 
     # ---------------------------------------------------------------- Bahn eines Sterns (galpy)
+    def lichtkurve(self, quelle: str, source_id: int) -> dict:
+        """Gaia-Lichtkurve (DR4) eines Sterns mit Suche nach Einbrüchen. Geht auch aus dem DR3-Katalog heraus:
+        dann wird zuerst die DR4-Nummer desselben Sterns gesucht."""
+        quelle = self._quelle(quelle)
+        if quelle == "demo":
+            raise ValueError(sprache.text(_z("Für künstliche Demo-Sterne gibt es keine Lichtkurve.",
+                                             "There is no light curve for synthetic demo stars.")))
+        if self.katalog(quelle).stern(source_id) is None:
+            raise KeyError(source_id)
+        k = self.konfig["lichtkurve"]
+        try:
+            dr4 = int(source_id) if quelle == "dr4" else lichtkurve.finde_dr4(source_id, k["dr3_bruecke"])
+            if dr4 is None:
+                return {"status": "kein_partner"}
+            return {**lichtkurve.bewerte(lichtkurve.lade(dr4, self.konfig["webapp"]["cache_ordner"]), k), "dr4_id": str(dr4)}
+        except Exception as fehler:                   # noqa: BLE001 – Archiv nicht erreichbar/überlastet
+            log.warning("Lichtkurve für %s nicht ladbar: %s", source_id, fehler)
+            raise ValueError(sprache.text(_z(f"Lichtkurve nicht ladbar ({type(fehler).__name__}). Das Archiv ist oft überlastet – später noch einmal versuchen.",
+                                             f"Could not load the light curve ({type(fehler).__name__}). The archive is often overloaded – try again later."))) from fehler
+
     def bahn(self, quelle: str, source_id: int) -> dict:
         """Genaue Bahn im Milchstraßen-Potential. Erster Aufruf startet die Rechnung im Hintergrund
         ({"status": "rechnet"}); danach kommt das Ergebnis aus dem Zwischenspeicher."""
@@ -150,6 +173,8 @@ class WerkzeugMixin:
                                                       "pmdec_error", "pmra_pmdec_corr", "parallax_pmra_corr",
                                                       "parallax_pmdec_corr", "rv_fehler", "distanz_lo", "distanz_hi",
                                                       "distanz_quelle")}
+        if werte["parallax_error"] is not None:
+            werte["parallax_error"] *= self.fehler_faktor(quelle)
         if any(werte[k] is None for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec")):
             raise ValueError(sprache.text(_z("Für diesen Stern fehlen Entfernung oder Eigenbewegung – keine Bahn möglich.",
                                              "Distance or proper motion missing for this star – no orbit possible.")))
@@ -247,9 +272,9 @@ class WerkzeugMixin:
         if ref is None:
             raise KeyError(source_id)
         mitte = [round(float(ref[a]), 2) for a in ("x", "y", "z")]
-        einstellung = {s: k[s] for s in ("max_sterne", "min_parallaxe_snr", "skala_ort_pc", "skala_tempo_kms", "min_groesse",
-                                         "min_dichte", "max_anteil_gruppe", "mitglied_max_abw_kms", "mitglied_radius_faktor",
-                                         "min_kontrast", "max_ausdehnung_anteil", "abgleich_faktor", "abgleich_dv_kms")}
+        # ALLE Einstellungen weitergeben: Eine Auswahlliste hier ließ neue Einträge (radius_faktoren, cst_…) still weg –
+        # die App suchte dann anders als die Validierung.
+        einstellung = dict(k)
         # Der Sternbestand gehört zum Schlüssel: Nach neuen Kacheln wird neu gesucht
         bestand = katalog.statistik()["sterne"]
         schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "m": mitte, "r": radius, "e": einstellung, "n": bestand},

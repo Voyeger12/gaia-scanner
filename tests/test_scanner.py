@@ -147,16 +147,16 @@ def test_adql_waehlt_alle_erwarteten_spalten(konfig):
         assert f".{spalte}" in select_teil, spalte
 
 
-def test_adql_dr3_ohne_bruecke(konfig):
+def test_adql_dr3_ohne_bruecke():
     # In der DR3-Konfiguration ist keine Brückentabelle eingetragen
-    abfrage = archiv.baue_adql_abfrage(konfig["abfrage"])
+    abfrage = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config_dr3.toml")["abfrage"])
     assert "dr3_neighbourhood" not in abfrage
     assert "g.source_id = x.source_id" in abfrage
 
 
 def test_adql_dr4_mit_bruecke():
     # DR4 hat keine eigene AllWISE-Tabelle -> Umweg über den DR3-Partner
-    konfig_dr4 = lade_konfiguration(PROJEKT / "config_dr4.toml")
+    konfig_dr4 = lade_konfiguration(PROJEKT / "config.toml")
     abfrage = archiv.baue_adql_abfrage(konfig_dr4["abfrage"])
     assert "FROM gaiadr4.gaia_source AS g" in abfrage
     assert "gaiadr4.dr3_neighbourhood AS n" in abfrage
@@ -164,7 +164,7 @@ def test_adql_dr4_mit_bruecke():
     assert "n.dr3_source_id = x.source_id" in abfrage
     assert "g.source_id = x.source_id" not in abfrage     # direkter Weg wäre falsch
     # Cache und Ergebnisse dürfen die DR3-Dateien nicht überschreiben (Cache: Dateiname aus der Abfrage selbst)
-    konfig_dr3 = lade_konfiguration(PROJEKT / "config.toml")
+    konfig_dr3 = lade_konfiguration(PROJEKT / "config_dr3.toml")
     assert archiv.cache_schluessel(abfrage) != archiv.cache_schluessel(archiv.baue_adql_abfrage(konfig_dr3["abfrage"]))
     assert konfig_dr4["ausgabe"]["ordner"].endswith("ergebnisse_dr4")
 
@@ -239,8 +239,13 @@ def test_detektoren_finden_eingebaute_anomalien(demo, konfig):
     # gefunden. Daneben darf die Dichte-Methode einzelne echt seltene Demo-Sterne melden.
     hr = erg["hr_sonderlinge"]
     verdunkelt = demo.nlargest(ANZAHL_VERDUNKELTE, "hr_z")["source_id"]
-    assert set(verdunkelt) <= set(hr["source_id"]) and len(hr) <= 3 * ANZAHL_VERDUNKELTE
-    assert (hr[hr["source_id"].isin(verdunkelt)]["richtung"] == "zu lichtschwach").all()
+    assert set(verdunkelt) <= set(hr["source_id"])
+    # So viele Sterne stehen bei glatter Verteilung zufällig allein (Vorhersage des Detektors, Poisson): höchstens 3 σ mehr
+    erwartet = hr.attrs["fehlalarme"]["erwartet"]
+    assert (hr["hr_grund"] != "verdunkelt").sum() <= erwartet + 3 * np.sqrt(erwartet)
+    assert (hr["hr_grund"] != "selten").sum() - ANZAHL_VERDUNKELTE <= 0.001 * len(demo)      # zweites Kriterium: echt 0,03 %
+    assert (hr[hr["source_id"].isin(verdunkelt)]["richtung"] == "unter jeder Hauptreihe").all()
+    assert (erg["schnelllaeufer"]["p_schnell"].isna() | (erg["schnelllaeufer"]["p_schnell"] > 0.99)).all()
     assert (erg["unsichtbare_begleiter"]["ruwe"] > konfig["ruwe"]["schwelle"]).all()
 
     mehrfach = detektoren.mehrfach_auffaellige(erg, demo)
@@ -395,7 +400,7 @@ def test_demo_anomalien_ueberschneiden_sich_nicht(radius, dichte, konfig):
     erg = detektoren.fuehre_alle_aus(daten, konfig)
     assert erg["infrarot_ueberschuss"]["auf_hauptreihe"].sum() >= ANZAHL_IR_ANOMALIEN
     assert len(erg["schnelllaeufer"]) >= ANZAHL_SCHNELLE
-    assert (erg["hr_sonderlinge"]["richtung"] == "zu lichtschwach").sum() >= ANZAHL_VERDUNKELTE
+    assert (erg["hr_sonderlinge"]["richtung"] == "unter jeder Hauptreihe").sum() >= ANZAHL_VERDUNKELTE
 
 
 # ---------------------------------------------------------------- Anmeldung beim Archiv
@@ -505,9 +510,9 @@ def test_netzwerkfehler_ist_kein_falsches_passwort(tmp_path, ersatz_archiv):
 
 def test_dr4_qualitaetsbedingung():
     from scanner.konfiguration import lade_konfiguration
-    dr4 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config_dr4.toml")["abfrage"])
+    dr4 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config.toml")["abfrage"])
     assert "unreliable_astrometry = 'False'" in dr4 and "winning_source_id_astro = g.source_id" in dr4
-    dr3 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config.toml")["abfrage"])
+    dr3 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config_dr3.toml")["abfrage"])
     assert "unreliable_astrometry" not in dr3                 # DR3 hat diese Spalte nicht
 
 
@@ -676,8 +681,8 @@ def test_laufender_auftrag_wird_sofort_abgebrochen(monkeypatch):
 
 def test_2mass_join_in_abfragen():
     """2MASS hängt über die offizielle Zuordnung an – bei DR4 über die DR3-Nummer."""
-    k3 = lade_konfiguration(PROJEKT / "config.toml")
-    k4 = lade_konfiguration(PROJEKT / "config_dr4.toml")
+    k3 = lade_konfiguration(PROJEKT / "config_dr3.toml")
+    k4 = lade_konfiguration(PROJEKT / "config.toml")
     scan = archiv.baue_adql_abfrage(k3["abfrage"])
     assert "t.ks_m" in scan and "tmass_ph_qual" in scan
     assert "ON g.source_id = tx.source_id" in scan
@@ -917,3 +922,14 @@ def test_grenzen_der_bahn_naeherung():
                                   SGRA, SONNE_V, V_KREIS, 0.074, 8178.0, 2600.0, STEIGUNG, Z_SONNE, max_hoehe_pc=1000.0)
     assert p["darstellbar"].tolist() == [True, True, True, False]      # rückläufig + fast kreisförmig: darstellbar
     assert p["gueltig"][3]                         # radial in Ordnung – nur die senkrechte Schwingung ist zu groß
+
+def test_demo_hauptreihe_wie_bei_echten_sternen(konfig):
+    """Die künstlichen Sterne müssen so liegen wie echte: höchstens vereinzelt „unter jeder Hauptreihe“ (echt: 2 von 10 000) –
+    abgesehen von den Sternen, die absichtlich verdunkelt eingebaut sind."""
+    from scanner.demo_daten import ANZAHL_VERDUNKELTE
+    roh = erzeuge_demo_daten(100.0, dichte_pro_pc3=0.01, seed=3)
+    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"])
+    t = detektoren.finde_hr_sonderlinge(d, detektoren.einstellungen_fuer("hr_sonderlinge", konfig))
+    dunkel = t[t["hr_grund"] != "selten"]
+    assert int(t.attrs["fehlalarme"]["verdunkelt_bewertet"]) > 0.8 * len(roh)         # der Test lief wirklich
+    assert len(dunkel) <= ANZAHL_VERDUNKELTE + 0.001 * len(roh)

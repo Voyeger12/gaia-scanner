@@ -163,3 +163,83 @@ def test_signifikanztest_nach_hunt_und_reffert():
     # Zu kleine Gruppe (nicht mehr als k Mitglieder): Test nicht durchführbar
     klein = np.zeros(len(werte), bool); klein[:9] = True
     assert np.isnan(haufen.signifikanz_cst(werte, klein, nachbarn))
+
+
+def test_suchraum_wie_hunt_und_reffert():
+    """5D-Astrometrie (Ort am Himmel, Eigenbewegung, Parallaxe; RobustScaler) – findet denselben künstlichen Haufen,
+    und reiner Zufall ergibt auch dort keine Gruppe."""
+    pos_f, vel_f = feld()
+    pos_h, vel_h = haufen_sterne()
+    e = suche(np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h]), einstellung={"merkmalsraum": "hunt_reffert"})
+    kompakt = [g for g in e["gruppen"] if g["kompakt"]]
+    assert len(kompakt) == 1 and (e["labels"][len(pos_f):] == kompakt[0]["nr"]).sum() >= 55
+    for seed in (3, 4):
+        pos, vel = feld(seed=seed)
+        z = suche(pos, vel, einstellung={"merkmalsraum": "hunt_reffert"})
+        assert not any(g["kompakt"] for g in z["gruppen"]) and z["zufall_gruppen"] == 0
+    # Merkmale selbst: 5 Spalten, jede mit Median 0 und Interquartilsabstand 1
+    m = haufen.merkmale_astrometrie(pos_f, vel_f)
+    q25, q50, q75 = np.percentile(m, [25, 50, 75], axis=0)
+    assert m.shape == (len(pos_f), 5) and np.allclose(q50, 0, atol=1e-9) and np.allclose(q75 - q25, 1, atol=1e-9)
+
+
+def test_mitglied_wahrscheinlichkeit_nach_sanders():
+    """Haufensterne: hohe Wahrscheinlichkeit; Feldsterne mit zufällig ähnlicher Position: niedrige."""
+    pos_f, vel_f = feld()
+    pos_h, vel_h = haufen_sterne()
+    pos, vel = np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h])
+    mitglieder = np.zeros(len(pos), bool); mitglieder[len(pos_f):] = True
+    v = haufen.raumbewegung(pos_h, vel_h)["v"]
+    p = haufen.mitglied_wahrscheinlichkeit(pos, vel, mitglieder, v, radius_pc=10.0)
+    assert np.median(p[len(pos_f):]) > 0.95
+    nah_feld = (np.linalg.norm(pos_f - [40.0, 15.0, 5.0], axis=1) <= 10.0)
+    assert nah_feld.sum() > 10 and np.median(p[:len(pos_f)][nah_feld]) < 0.05
+    e = suche(pos, vel)
+    g = [x for x in e["gruppen"] if x["kompakt"]][0]
+    assert len(g["p_mitglied"]) == g["anzahl"] and g["sichere_mitglieder"] >= 50
+
+
+def test_radius_mit_hoechster_signifikanz():
+    pos_f, vel_f = feld()
+    pos_h, vel_h = haufen_sterne()
+    e = suche(np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h]), einstellung={"radius_faktoren": [1.5, 2.5, 4.0]})
+    kompakt = [g for g in e["gruppen"] if g["kompakt"]]
+    assert len(kompakt) == 1 and (e["labels"][len(pos_f):] == kompakt[0]["nr"]).sum() >= 55
+    assert kompakt[0]["anzahl"] <= 75                       # der größte Radius schwemmt nicht das Feld ein
+
+
+def test_reicher_haufen_im_kleinen_umkreis_wird_gefunden_vordergrund_nicht():
+    """Anlass: Die Praesepe (34 % aller Sterne im Umkreis) wurde nie gefunden, weil eine Gruppe höchstens 25 % stellen
+    durfte. Gegenprobe: ein dichter, aber zufällig bewegter Vordergrund bleibt weiterhin draußen."""
+    import numpy as np
+
+    from scanner import haufen
+    rng = np.random.default_rng(3)
+    mitte = np.array([-139.0, -68.0, 98.0])
+    feld = mitte + rng.uniform(-20, 20, (1500, 3))
+    feld_v = rng.normal([-10, -20, -7], [35, 20, 16], (1500, 3))
+    reich = mitte + rng.normal(0, 2.5, (900, 3))
+    reich_v = np.array([-43.0, -20.0, -9.0]) + rng.normal(0, 0.5, (900, 3))
+    e = haufen.finde_gruppen(np.vstack([reich, feld]), np.vstack([reich_v, feld_v]), kontrolle=False)
+    gross = [g for g in e["gruppen"] if g["kompakt"]]
+    assert len(gross) == 1 and gross[0]["anzahl"] > 700
+    klumpen_v = rng.normal([-10, -20, -7], [35, 20, 16], (900, 3))                 # gleich dicht, aber keine gemeinsame Bewegung
+    leer = haufen.finde_gruppen(np.vstack([reich, feld]), np.vstack([klumpen_v, feld_v]), kontrolle=False)
+    assert not any(g["anzahl"] > 200 for g in leer["gruppen"] if g["kompakt"])
+
+
+def test_app_gibt_alle_haufen_einstellungen_weiter(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from scanner.konfiguration import lade_konfiguration
+    from tests.test_galaxis import bj_kachel, konfig_mit_tmp, schicht
+    from scanner.katalog import bereite_kachel_auf
+    from webapp.galaxis import GalaxisDienst
+    k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
+    g = GalaxisDienst(k)
+    df = bereite_kachel_auf(bj_kachel(5), schicht(k, "nah"), 8178.0)
+    g.kataloge["dr3"].speichere_kachel("nah", 0, df)
+    auftraege = []
+    monkeypatch.setattr(g._haufen_arbeiter, "submit", lambda *a: auftraege.append(a))
+    g.haufen("dr3", int(pd.Series(df["source_id"]).iloc[0]), 20.0)
+    assert auftraege[0][-1] == k["haufen"] and "radius_faktoren" in auftraege[0][-1]

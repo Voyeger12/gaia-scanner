@@ -1,10 +1,10 @@
 """Dienst für den Galaxis-Modus: Kachel-Download, Demo-Galaxis, Objekte, Abfragen.
 
 Drei Kataloge nebeneinander (werden nie vermischt):
-  "dr3"  – Gaia DR3 aus dem Archiv (daten/katalog/)        ("echt" = alter Name, gleichbedeutend)
-  "dr4"  – Gaia DR4 aus dem Archiv (daten/katalog_dr4/), WISE + Entfernungen über die DR3-Brücke
+  "dr4"  – Gaia DR4 aus dem Archiv (daten/katalog_dr4/), WISE und 2MASS selbst zugeordnet ("echt" = alter Name)
   "demo" – künstliche Galaxis zum Ausprobieren (daten/katalog_demo/)
-Die Objektkataloge (Sternhaufen, Pulsare …) sind in BEIDEN Fällen echt.
+  "dr3"  – alte Gaia-DR3-Kacheln (daten/katalog/): nur Nachschlagewerk für Vergleiche, nicht in der Oberfläche
+Die Objektkataloge (Sternhaufen, Pulsare …) sind immer echt.
 """
 
 from __future__ import annotations
@@ -18,16 +18,21 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
+# astropy hier laden, nicht erst bei Bedarf: Beim Start griffen zwei Threads gleichzeitig darauf zu, der zweite fand ein halb
+# geladenes Paket vor, und die Ebene „Planetensystem“ blieb leer
+import astropy.units  # noqa: F401
 import numpy as np
 import pandas as pd
 
 
 from scanner import archiv, detektoren, herkunft, sprache
+from scanner.detektoren import HINTERGRUND_SPALTEN
 from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
 from scanner.kacheln import anzahl_kacheln
-from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, sql_pfad, werte_je_id
-from scanner.konfiguration import lade_konfiguration
+from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, release_ordner, sql_pfad, werte_je_id
+from scanner.konfiguration import fehler_faktor, lade_konfiguration
 from scanner.objekte import planetensysteme, vereinheitliche
 from scanner.objekttypen import detektor_info
 
@@ -45,9 +50,15 @@ from .galaxis_werkzeuge import WerkzeugMixin
 # Zusatzwerte der Detektoren, die pro Stern gespeichert werden (für die Infotafel)
 DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4",
                   "ir_basis", "auf_hauptreihe", "hr_z", "nachbarn_im_diagramm", "richtung", "kategorie",
-                  "v_lsr_kms", "v_lsr_3d", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
+                  "v_lsr_kms", "v_lsr_3d", "gaia_bahn", "begleiter_art", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
                   "p_infrarot", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
-                  "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt"]
+                  "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt", *HINTERGRUND_SPALTEN,
+                  "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall",
+                  "p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr",
+                  "q_gesamt", "p_kombiniert", "anzahl_detektoren"]
+
+
+SICHTBAR = ("dr4", "demo")                      # was Status und Oberfläche zeigen
 
 
 class GalaxisDienst(DownloadMixin, WerkzeugMixin):
@@ -55,16 +66,15 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         self.konfig = konfig
         self.g = konfig["galaxis"]
         ordner = Path(self.g["katalog_ordner"])
-        self.kataloge = {
-            "dr3": Katalog(ordner, self.g["schichten"]),
-            "dr4": Katalog(ordner.parent / (ordner.name + "_dr4"), self.g["schichten"]),
-            "demo": Katalog(ordner.parent / (ordner.name + "_demo"), self.g["schichten"]),
-        }
-        # Abfrage-Einstellungen je Release (Tabellennamen, DR3-Brücke, Qualitätsbedingung)
+        self.kataloge = {q: Katalog(release_ordner(ordner, q), self.g["schichten"]) for q in ("dr4", "demo", "dr3")}
+        # Abfrage-Einstellungen je Release (Tabellennamen, Brücke, Qualitätsbedingung)
         releases = konfig.get("webapp", {}).get("releases", {})
-        self.abfrage = {"dr3": konfig["abfrage"]}
-        if "dr4" in releases:
-            self.abfrage["dr4"] = lade_konfiguration(releases["dr4"])["abfrage"]
+        self.abfrage = {"dr4": konfig["abfrage"]}
+        self._anpassung: dict[str, dict] = {}        # Detektor-Grenzwerte, die nur für ein Release gelten
+        if "dr3" in releases:
+            dr3 = lade_konfiguration(releases["dr3"])
+            self.abfrage["dr3"] = dr3["abfrage"]
+            self._anpassung["dr3"] = {a: w for a, w in dr3.get("_abweichungen", {}).items() if a not in ("abfrage", "ausgabe")}
         n = anzahl_kacheln(int(self.g["kachel_stufe"]))
         self.downloads = {r: DownloadZustand(gesamt_kacheln=n) for r in self.abfrage}
         self.demo_status = "bereit"
@@ -77,7 +87,12 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         self._arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="galaxis")
         # Kacheln aus älteren Versionen auf den Stand bringen – im selben Arbeiter wie die Downloads,
         # damit nie zwei Stellen gleichzeitig dieselbe Datei schreiben
-        self._arbeiter.submit(self._pflege_kataloge)
+        nur_lesen = bool(self.g.get("nur_lesen", False))          # Export der Online-Demo: nichts ändern, nichts laden
+        if not nur_lesen:
+            self._arbeiter.submit(self._pflege_kataloge)
+        # Lief vor einem Neustart ein Download, geht er von selbst weiter (nach der Pflege, im selben Arbeiter)
+        if self.g.get("download_fortsetzen", True) and not nur_lesen:
+            self.setze_downloads_fort()
         # Bahnberechnung (galpy) eigener Arbeiter: dauert ohne C-Teil ~10 s und soll weder den
         # Download blockieren noch von ihm blockiert werden
         self._bahn_arbeiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bahnen")
@@ -89,18 +104,32 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         self.spektren_status: dict = {"status": "wartet"}
         self._spektren_roh: list[pd.DataFrame] = []
         threading.Thread(target=self._lade_spektren, name="spektren", daemon=True).start()
+        # Hipparcos–Gaia-Eigenbewegungsanomalie (zweiter Begleiter-Nachweis), ebenfalls einmal im Hintergrund
+        self._pma: pd.DataFrame | None = None
+        if konfig.get("pma", {}).get("aktiv", True):
+            threading.Thread(target=self._lade_pma, args=(Path(self.g["katalog_ordner"]).parent / "spektren",),
+                             name="pma", daemon=True).start()
 
     def nullpunkt(self, quelle: str) -> float:
-        """Parallaxen-Nullpunkt (mas) des Releases; Demo wie DR3 (die Demo-Parallaxen enthalten ihn)."""
+        """Parallaxen-Nullpunkt (mas) des Releases; Demo wie DR4 (die Demo-Parallaxen enthalten ihn)."""
         return float(self.abfrage[self.release_von(quelle)].get("parallaxe_nullpunkt_mas", 0.0))
 
+    def fehler_faktor(self, quelle: str) -> float:
+        """Um so viel größer als angegeben ist der Parallaxenfehler (config.toml). Demo: 1 – dort sind die Fehler exakt bekannt."""
+        return 1.0 if self._quelle(quelle) == "demo" else fehler_faktor({"abfrage": self.abfrage[self.release_von(quelle)]})
+
     def nullpunkt_je_stern(self, quelle: str) -> bool:
-        """Nullpunkt je Stern (Lindegren 2021)? Nur für echte DR3-Daten – für DR4 gibt es (noch) keine Kalibrierung."""
+        """Nullpunkt je Stern nach Lindegren (2021)? Nur für echte DR3-Daten – DR4 liefert ihn selbst (tentative_parallax_bias)."""
         return self._quelle(quelle) != "demo" and bool(self.abfrage[self.release_von(quelle)].get("parallaxe_nullpunkt_je_stern", False))
+
+    def detektor_konfig(self, quelle: str) -> dict:
+        """Einstellungen mit den Grenzwerten des Releases (für alte DR3-Kacheln: Abweichungen aus config_dr3.toml)."""
+        anpassung = self._anpassung.get(self.release_von(quelle), {})
+        return {**self.konfig, **{a: {**self.konfig.get(a, {}), **werte} for a, werte in anpassung.items()}}
 
     def _pflege_kataloge(self) -> None:
         """Ältere Kacheln lokal neu berechnen (kein Download nötig): ohne Nullpunkt-Korrektur, oder mit den Werten
-        für den Nullpunkt je Stern, aber noch pauschal gerechnet."""
+        für den Nullpunkt je Stern, aber noch pauschal gerechnet, oder mit Entfernung = 1000/Parallaxe."""
         for quelle, katalog in self.kataloge.items():
             try:
                 geaendert = 0
@@ -112,30 +141,33 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                     if je_stern:
                         alt |= {nr for nr in katalog.vorhandene_kacheln(schicht["name"])
                                 if katalog.braucht_nullpunkt_je_stern(schicht["name"], nr)}
+                    alt |= {nr for nr in katalog.vorhandene_kacheln(schicht["name"])
+                            if katalog.braucht_entfernung_neu(schicht["name"], nr, self.fehler_faktor(quelle))}
                     for nr in sorted(alt):
-                        katalog.korrigiere_nullpunkt(schicht, nr, float(self.g["r0_pc"]), self.nullpunkt(quelle), je_stern)
+                        katalog.korrigiere_nullpunkt(schicht, nr, float(self.g["r0_pc"]), self.nullpunkt(quelle), je_stern,
+                                                     self.fehler_faktor(quelle))
                         geaendert += 1
                 if geaendert:
-                    log.info("%s: %d Kacheln mit Parallaxen-Nullpunkt neu berechnet.", quelle, geaendert)
+                    log.info("%s: Entfernungen in %d Kacheln neu berechnet.", quelle, geaendert)
                     self._werte_sicher_aus(quelle, vollstaendig=self.ist_vollstaendig(quelle))
             except Exception:                         # noqa: BLE001 – darf den Start nie verhindern
                 log.exception("Pflege des Katalogs %s fehlgeschlagen", quelle)
 
     @staticmethod
     def _quelle(quelle: str) -> str:
-        return "dr3" if quelle == "echt" else quelle          # alter Name bleibt gültig
+        return "dr4" if quelle == "echt" else quelle          # alter Name bleibt gültig
 
     def katalog(self, quelle: str) -> Katalog:
         quelle = self._quelle(quelle)
         if quelle not in self.kataloge:
-            raise ValueError(sprache.text(_z(f"quelle muss eine von {', '.join(self.kataloge)} sein.",
-                                             f"source must be one of {', '.join(self.kataloge)}.")))
+            raise ValueError(sprache.text(_z(f"quelle muss eine von {', '.join(SICHTBAR)} sein.",
+                                             f"source must be one of {', '.join(SICHTBAR)}.")))
         return self.kataloge[quelle]
 
     def release_von(self, quelle: str) -> str:
-        """Für Demo gelten die DR3-Regeln."""
+        """Für Demo gelten die DR4-Regeln."""
         quelle = self._quelle(quelle)
-        return quelle if quelle in self.abfrage else "dr3"
+        return quelle if quelle in self.abfrage else "dr4"
 
     def ist_vollstaendig(self, quelle: str) -> bool:
         """Sind alle Kacheln aller Schichten da? (Demo: immer vollständig)"""
@@ -162,10 +194,10 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         r0 = float(self.g["r0_pc"])
         l, b = np.radians(self.g["sgra_l"]), np.radians(self.g["sgra_b"])
         return {
-            "downloads": {r: self._download_status(r) for r in self.downloads},
+            "downloads": {r: self._download_status(r) for r in self.downloads if r in SICHTBAR},
             "demo_status": self.demo_status,
             "archiv": archiv.anmelde_status(),
-            "kataloge": {q: k.statistik() for q, k in self.kataloge.items()},
+            "kataloge": {q: self.kataloge[q].statistik() for q in SICHTBAR},
             "schichten": [{"name": s["name"], "titel": sprache.text(_titel(s)), "entfernung": s["entfernung"]}
                           for s in self.g["schichten"]],
             "filter_spalten": {k: sprache.text(v) for k, v in FILTER_SPALTEN.items()},
@@ -184,7 +216,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             "mitbeweger": {"radius_pc": self.konfig["mitbeweger"]["radius_pc"],
                            "max_dv_kms": self.konfig["mitbeweger"]["max_dv_kms"]},
             "haufen": {"radius_pc": self.konfig["haufen"]["radius_pc"], "max_radius_pc": self.konfig["haufen"]["max_radius_pc"]},
-            "spektren": {**self.spektren_status, "kataloge": {q: k.rv_spektro_info() for q, k in self.kataloge.items()}},
+            "spektren": {**self.spektren_status, "kataloge": {q: self.kataloge[q].rv_spektro_info() for q in SICHTBAR}},
             "max_punkte": {"global": self.g["max_punkte_global"], "detail": self.g["max_punkte_detail"]},
             "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in DETEKTOR_BITS.items()},
         }
@@ -231,13 +263,17 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         empfindlichkeit (Injection-Recovery + Karte), goldstandard und gruppensuche. Fehlt etwas: nicht enthalten."""
         ordner = Path(self.g["katalog_ordner"]).parent
         ergebnis: dict = {}
-        for datei, schluessel in (("validierung.json", "empfindlichkeit"), ("validierung_gold.json", None)):
+        for datei, schluessel in (("validierung.json", "empfindlichkeit"), ("validierung_gold.json", None),
+                                  ("validierung_gruppen.json", None)):      # eigene Messung der Gruppensuche gilt zuletzt
             pfad = ordner / datei
             if not pfad.is_file():
                 continue
             try:
                 inhalt = json.loads(pfad.read_text(encoding="utf-8"))
             except (OSError, ValueError):
+                continue
+            # Nur Messungen am DR4-Katalog: Ältere Berichte (DR3) sagen nichts über die Treffer, die hier zu sehen sind
+            if (inhalt.get("herkunft") or {}).get("daten", {}).get("release") != "dr4":
                 continue
             if schluessel:
                 ergebnis[schluessel] = inhalt
@@ -256,6 +292,8 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         if not k.get("aktiv"):
             self.spektren_status = {"status": "aus"}
             return
+        import pyarrow.parquet as pq
+
         from scanner import spektren
         ordner = Path(self.g["katalog_ordner"]).parent / "spektren"
         ordner.mkdir(parents=True, exist_ok=True)
@@ -263,20 +301,50 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         for eintrag in k["kataloge"]:
             datei = ordner / f"{eintrag['name']}.parquet"
             try:
-                if not datei.is_file() or time.time() - datei.stat().st_mtime > float(k["neu_laden_tage"]) * 86400:
+                if not datei.is_file() or "fe_h" not in pq.read_schema(datei).names or time.time() - datei.stat().st_mtime > float(k["neu_laden_tage"]) * 86400:
                     self.spektren_status = {"status": "laedt", "katalog": eintrag["name"]}
-                    spalten = [eintrag[s] for s in ("id", "rv", "fehler", "streuung", "besuche") if eintrag.get(s)]
+                    spalten = [eintrag[s] for s in ("id", "rv", "fehler", "streuung", "besuche", "metall", "metall_fehler") if eintrag.get(s)]
+                    spalten += eintrag.get("metall_flaggen", [])
                     spektren.vereinheitliche(archiv.lade_vizier_spalten(eintrag["quelle"], spalten, self.g["vizier_spiegel"]),
                                              eintrag).to_parquet(datei, index=False)
                 tabellen.append(pd.read_parquet(datei))
             except Exception as f:                    # noqa: BLE001 – ein Katalog darf ausfallen
                 log.warning("Spektroskopie-Katalog %s: %s", eintrag["name"], f)
                 fehler[eintrag["name"]] = str(f)
+                if datei.is_file():                   # VizieR gestört: lieber die ältere Datei (evtl. ohne Metallgehalt) als gar nichts
+                    tabellen.append(pd.read_parquet(datei).reindex(columns=spektren.SPALTEN))
         self._spektren_roh = tabellen
         self.spektren_status = {"status": "fertig", "fehler": fehler}
-        for quelle in ("dr3", "dr4"):
+        for quelle in ("dr4",):                       # DR3 ist nur noch Nachschlagewerk und wird nicht mehr ausgewertet
             if self.kataloge[quelle].hat_daten():
                 self._werte_sicher_aus(quelle, vollstaendig=self.ist_vollstaendig(quelle))
+        # Sonst fehlten die Werte bis zum nächsten Neustart (der Server läuft oft tagelang)
+        if fehler and float(k.get("erneut_nach_min", 0)) > 0:
+            nochmal = threading.Timer(60 * float(k["erneut_nach_min"]), self._lade_spektren)
+            nochmal.daemon = True
+            nochmal.start()
+
+    def _lade_pma(self, ordner: Path) -> None:
+        """Hipparcos–Gaia-Eigenbewegungsanomalie (Kervella et al. 2022, scanner/pma.py): einmal laden (VizieR,
+        Zwischenspeicher wie bei den Spektren), danach nur lokal. Fällt VizieR aus, fehlt nur diese Gegenprobe."""
+        from scanner import pma
+        datei = ordner / "pma_kervella2022.parquet"
+        try:
+            ordner.mkdir(parents=True, exist_ok=True)
+            if not datei.is_file() or time.time() - datei.stat().st_mtime > float(self.konfig.get("spektren", {}).get("neu_laden_tage", 90)) * 86400:
+                pma.vereinheitliche(archiv.lade_vizier_spalten(pma.QUELLE, pma.SPALTEN, self.g["vizier_spiegel"])).to_parquet(datei, index=False)
+            self._pma = pd.read_parquet(datei).set_index("source_id")
+        except Exception as f:                        # noqa: BLE001 – nur eine Zusatz-Gegenprobe
+            log.warning("Hipparcos–Gaia-Anomalie (Kervella 2022) nicht ladbar: %s", f)
+
+    def pma_fuer(self, dr3_id) -> dict:
+        """Eigenbewegungsanomalie eines Sterns (leer, wenn nicht im Katalog von Kervella et al. – dort nur helle Sterne)."""
+        tabelle = getattr(self, "_pma", None)
+        if tabelle is None or dr3_id is None or int(dr3_id) not in tabelle.index:
+            return {}
+        z = tabelle.loc[int(dr3_id)]
+        return {"pma_snr": json_wert(z["pma_snr"]), "pma_dvt_ms": json_wert(z["pma_dvt_ms"]),
+                "pma_dvt_fehler_ms": json_wert(z["pma_dvt_fehler_ms"])}
 
     def _aktualisiere_rv(self, quelle: str) -> None:
         """Spektroskopie-Werte den Sternen dieses Katalogs zuordnen (rv_spektro.parquet). Nur lokal, Sekunden.
@@ -289,7 +357,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         try:
             gaia = katalog._df("SELECT dr3_source_id AS source_id, rv_gaia AS radial_velocity FROM sterne "
                                "WHERE rv_gaia IS NOT NULL AND NOT isnan(rv_gaia)")
-            ids = katalog._df("SELECT dr3_source_id AS source_id FROM sterne")["source_id"]
+            ids = katalog._df("SELECT dr3_source_id AS source_id FROM sterne WHERE dr3_source_id <> 0")["source_id"]
             versatz, info = {}, {}
             for t in tabellen:
                 name = str(t["quelle"].iloc[0]) if len(t) else "?"
@@ -338,8 +406,8 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             # Nichts Glaubwürdiges zum Auswerten – trotzdem speichern, sonst blieben alte Markierungen stehen
             daten, ergebnisse = pd.DataFrame({"source_id": pd.Series(dtype="int64"), "hr_z": pd.Series(dtype=float)}), {}
         else:
-            daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"], self.nullpunkt(quelle))
-            ergebnisse = detektoren.fuehre_alle_aus(daten, self.konfig)
+            daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"], self.nullpunkt(quelle), self.fehler_faktor(quelle))
+            ergebnisse = detektoren.fuehre_alle_aus(daten, self.detektor_konfig(quelle))
         flags = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "flags": 0})
         # hr_z für ALLE Sterne (nicht nur Treffer) – wird in der Infotafel angezeigt
         werte = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "hr_z": daten["hr_z"]})
@@ -354,11 +422,15 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             zusatz = [c for c in DETEKTOR_WERTE if c in tabelle.columns and c not in werte.columns]
             if zusatz:
                 werte = werte.merge(tabelle[["source_id", *zusatz]], on="source_id", how="left")
+        # Über alle Detektoren zusammen: Benjamini-Hochberg über alle Tests, Fisher für Mehrfach-Treffer
+        gesamt, gesamt_info = detektoren.gesamt_bewertung(ergebnisse)
+        if len(gesamt):
+            werte = werte.merge(gesamt, on="source_id", how="left")
         ergebnis = flags.merge(werte, on="source_id", how="left")
-        for spalte in ("richtung", "kategorie", "ir_basis"):
+        for spalte in ("richtung", "kategorie", "ir_basis", "hr_grund", "begleiter_art"):
             if spalte in ergebnis:
                 ergebnis[spalte] = ergebnis[spalte].astype("string")
-        for spalte in ("auf_hauptreihe", "v_lsr_3d", "wise_verschmolzen", "photosphaere_bestaetigt"):
+        for spalte in ("auf_hauptreihe", "v_lsr_3d", "wise_verschmolzen", "photosphaere_bestaetigt", "gaia_bahn"):
             if spalte in ergebnis:
                 ergebnis[spalte] = ergebnis[spalte].astype("boolean")
         verdaechtig = katalog.unzuverlaessige_ids(grenze)
@@ -376,22 +448,47 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             "treffer": {n: int(len(ergebnisse.get(n, []))) for n in DETEKTOR_BITS},
             # Detektoren, die mit einem Fehler abgebrochen sind (deren „0 Treffer“ heißt dann NICHT „nichts gefunden“)
             "fehlgeschlagen": {n: t.attrs["fehler"] for n, t in ergebnisse.items() if t.attrs.get("fehler")},
+            # Gemeinsame Kontrolle (Benjamini-Hochberg über alle Detektoren): Treffer mit q < 5 % je Detektor
+            "gesamt": gesamt_info,
+            # Anteil der Treffer an den ausgewerteten Sternen – roh und für Gaias Lücken korrigiert (Cantat-Gaudin 2023)
+            "anteile": self._anteile(daten, ergebnisse),
             # Wie viele Treffer sind schon durch Zufall/Messfehler zu erwarten? (je Detektor eigene Methode)
             "fehlalarme": {n: t.attrs.get("fehlalarme") for n, t in ergebnisse.items() if t.attrs.get("fehlalarme")},
             # Nachvollziehbarkeit: Code-Stand, Einstellungen, Datenstand (scanner/herkunft.py)
-            "herkunft": herkunft.herkunft(self.konfig, {
+            "herkunft": herkunft.herkunft(self.detektor_konfig(quelle), {
                 "quelle": self._quelle(quelle),
                 "kacheln": {s["name"]: len(katalog.vorhandene_kacheln(s["name"])) for s in self.g["schichten"]},
                 "staubquelle": ("karte" if detektoren.staub_aus_karte(daten.head(1), self.konfig["hr_diagramm"]) is not None
                                 else "gspphot") if len(daten) else None,
                 "nullpunkt_je_stern": self.nullpunkt_je_stern(quelle),
-                "spektroskopie_rv": (katalog.rv_spektro_info() or {}).get("im_katalog")}),
+                "spektroskopie_rv": (katalog.rv_spektro_info() or {}).get("im_katalog")}, katalog.ordner),
             # Nachvollziehbarkeit: mit welchen Korrekturen ausgewertet wurde
             "parallaxe_nullpunkt_mas": self.nullpunkt(quelle),
+            "parallaxe_fehler_faktor": self.fehler_faktor(quelle),
             "staub_korrigiert": int(pd.to_numeric(daten.get("a_g"), errors="coerce").notna().sum())
                                 if "a_g" in daten and self.konfig["hr_diagramm"].get("staub_korrektur") else 0,
         })
         return int((flags["flags"] > 0).sum())      # Detektor-Treffer
+
+    def _anteile(self, daten: pd.DataFrame, ergebnisse: dict) -> dict:
+        """Je Detektor: Anteil der Treffer an allen ausgewerteten Sternen, roh und gewichtet mit 1/Vollständigkeit
+        (Gaia-Auswahlfunktion, scanner/auswahlfunktion.py). Ohne Karte nur roh."""
+        from scanner import auswahlfunktion
+        if daten.empty or "ra" not in daten.columns:
+            return {}
+        karte = auswahlfunktion.lade(str(self.g.get("auswahlfunktion", ""))) if self.g.get("auswahlfunktion") else None
+        vollst = auswahlfunktion.vollstaendigkeit(karte, daten["ra"], daten["dec"], daten["phot_g_mean_mag"]) if karte else None
+        ids = daten["source_id"].astype("int64").to_numpy()
+        ergebnis: dict[str, Any] = {}
+        for name, t in ergebnisse.items():
+            treffer = np.isin(ids, t["source_id"].astype("int64").to_numpy()) if len(t) else np.zeros(len(ids), bool)
+            eintrag = {"roh": round(float(treffer.mean()), 6)}
+            if vollst is not None:
+                eintrag["gaia_korrigiert"] = round(auswahlfunktion.gewichteter_anteil(treffer, vollst), 6)
+            ergebnis[name] = eintrag
+        if vollst is not None:
+            ergebnis["_mittlere_vollstaendigkeit"] = round(float(np.nanmean(vollst)), 4)
+        return ergebnis
 
     # ---------------------------------------------------------------- Sterne
     def sterne_binaer(self, quelle: str, filter_: dict) -> bytes:
@@ -507,6 +604,8 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
             and werte["abs_g"] > self.konfig["hr_diagramm"]["wd_steigung"] * werte["bp_rp"]
             + self.konfig["hr_diagramm"]["wd_achsenabschnitt"])
         zusatz = self._detektor_werte(quelle, source_id)
+        if self._quelle(quelle) != "demo":
+            werte.update(self.pma_fuer(werte["dr3_source_id"]))
         werte["hr_z"] = zusatz.get("hr_z")
         v = werte.get("fidelity")
         werte["unzuverlaessig"] = bool(v is not None and v < float(self.konfig["qualitaet"]["min_vertrauen"]))
@@ -524,13 +623,15 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
         datei = self.kataloge["demo"].ordner / "toi_demo.csv"
         if getattr(self, "_demo_toi_tabelle", None) is not None and datei.is_file():
             return self._demo_toi_tabelle
-        if datei.is_file():
-            tabelle = pd.read_csv(datei, dtype={"toi": str})
-        else:
+        epoche = float(self.abfrage[self.release_von("demo")]["referenzepoche"])
+        tabelle = pd.read_csv(datei, dtype={"toi": str}) if datei.is_file() else None
+        # Für eine andere Gaia-Epoche erzeugt (ältere Version)? Dann passen die Positionen nicht mehr -> neu
+        if tabelle is None or "gaia_epoche" not in tabelle or not (tabelle["gaia_epoche"] == epoche).all():
             sterne = self.kataloge["demo"]._df(
-                "SELECT source_id, ra, dec, pmra, pmdec, parallax FROM sterne WHERE schicht = 'nah' AND distanz_pc < 40")
-            tabelle = erzeuge_demo_toi(sterne, gaia_epoche=float(self.abfrage["dr3"]["referenzepoche"]),
-                                       toi_epoche=float(self.konfig["tess"]["epoche"]))
+                "SELECT source_id, ra, dec, pmra, pmdec, parallax FROM sterne WHERE schicht = 'nah' AND distanz_pc < 40 "
+                "ORDER BY source_id")                          # feste Reihenfolge, sonst jedes Mal andere Kandidaten
+            tabelle = erzeuge_demo_toi(sterne, gaia_epoche=epoche,
+                                       toi_epoche=float(self.konfig["tess"]["epoche"])).assign(gaia_epoche=epoche)
             datei.parent.mkdir(parents=True, exist_ok=True)
             tabelle.to_csv(datei, index=False)
         self._demo_toi_tabelle = tabelle
@@ -659,7 +760,7 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                             "in config.toml). Für alle: Filter enger stellen.").replace(",", ".") if passend > grenze else None,
                 "parallaxe_nullpunkt_mas": self.nullpunkt(quelle),
                 "parallaxe_nullpunkt_je_stern": self.nullpunkt_je_stern(quelle),
-                "herkunft": herkunft.herkunft(self.konfig, {"auswertung": katalog.auswertung()}),
+                "herkunft": herkunft.herkunft(self.detektor_konfig(quelle), {"auswertung": katalog.auswertung()}, katalog.ordner),
                 "zitierhinweis": ZITIERHINWEIS + " Distances: Bailer-Jones et al. (2021), AJ 161, 147.",
             }, indent=2, ensure_ascii=False, default=str))
             z.writestr("sterne.csv", katalog.export_csv(filter_, grenze))

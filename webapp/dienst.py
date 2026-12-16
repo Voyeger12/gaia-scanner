@@ -142,7 +142,7 @@ def live_daten(konfig: dict, source_id: int, dr3: str | None) -> dict:
         ergebnis["gaia"] = archiv.lade_stern_details(konfig["abfrage"]["gaia_tabelle"], source_id)
     except Exception as fehler:            # noqa: BLE001
         ergebnis["fehler"]["gaia"] = str(fehler)
-    if dr3 and str(konfig["abfrage"].get("nss_tabelle", "")).strip():
+    if dr3 and not konfig["abfrage"].get("nss_dr4") and str(konfig["abfrage"].get("nss_tabelle", "")).strip():   # DR4: steht schon im Katalog
         try:
             bahnen = archiv.lade_doppelstern_bahn(int(dr3), konfig["abfrage"])
             ergebnis["doppelstern"] = [{**b, "typ_text": nss_typ_text(b.get("nss_solution_type"))}
@@ -195,7 +195,7 @@ def links(werte: dict, dr3: str | None) -> dict:
 def konfig_fuer_oberflaeche(konfig: dict) -> dict:
     """Was die Oberfläche beim Start braucht: Releases, Detektor-Beschreibungen, Zitierhinweis."""
     return {
-        "releases": list(konfig["webapp"]["releases"]),
+        "releases": [r for r in konfig["webapp"]["releases"] if r != "dr3"],
         "detektoren": {n: {**detektor_info(n), "bit": b} for n, b in DETEKTOR_BITS.items()},
         "zitierhinweis": ZITIERHINWEIS,
     }

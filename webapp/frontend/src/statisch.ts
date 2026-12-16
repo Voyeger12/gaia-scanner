@@ -58,9 +58,10 @@ type Werte = Record<string, number | string | boolean | null>;
 
 export function werteVon(b: Bestand, i: number): Werte {
   const w: Werte = { source_id: (b.spalten.id as BigInt64Array)[i].toString() };
-  w.dr3_source_id = w.source_id;
+  const alt = (b.spalten.dr3_id as BigInt64Array | undefined)?.[i];       // Nummer in SIMBAD & Co. (19 Stellen -> Text)
+  w.dr3_source_id = alt ? alt.toString() : null;
   for (const s of Object.keys(b.spalten)) {
-    if (s === "id") continue;
+    if (s === "id" || s === "dr3_id") continue;
     const codes = (b.kopf.codes as Record<string, string[]> | undefined)?.[s];
     const roh = Number(b.spalten[s][i]);
     if (codes) {
@@ -79,7 +80,8 @@ export function werteVon(b: Bestand, i: number): Werte {
 }
 
 export function links(w: Werte): Record<string, string> {
-  const l: Record<string, string> = { SIMBAD: `https://simbad.cds.unistra.fr/simbad/sim-id?Ident=Gaia+DR3+${w.source_id}` };
+  const l: Record<string, string> = {};
+  if (w.dr3_source_id) l.SIMBAD = `https://simbad.cds.unistra.fr/simbad/sim-id?Ident=Gaia+DR3+${w.dr3_source_id}`;
   if (typeof w.ra === "number" && typeof w.dec === "number") {
     const ziel = `${w.ra.toFixed(6)}%20${w.dec.toFixed(6)}`;
     l.ESASky = `https://sky.esa.int/esasky/?target=${ziel}&hips=DSS2+color&fov=0.1&cooframe=J2000&sci=true`;
@@ -101,7 +103,7 @@ async function sternDetails(id: string): Promise<unknown> {
     .map(([name, d]) => ({ detektor: name, titel: d.titel, bedeutung: d.bedeutung, natuerlich: d.natuerlich, werte }));
   // ohne "tess"-Eintrag blendet die Infotafel den TESS-Abschnitt aus (der Abgleich braucht den Server)
   return { werte, treffer, planeten: planeten.filter((p) => p.stern_id === id),
-    release: "dr3", demo: false, links: links(werte) };
+    release: "dr4", demo: false, links: links(werte) };
 }
 
 interface Objekt { typ: string; name: string; extra: Record<string, unknown> }

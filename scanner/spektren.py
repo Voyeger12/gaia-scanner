@@ -17,7 +17,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-SPALTEN = ["source_id", "rv", "rv_fehler", "quelle"]
+SPALTEN = ["source_id", "rv", "rv_fehler", "quelle", "fe_h"]      # fe_h: Metallgehalt [Fe/H] aus dem Spektrum
 
 
 def vereinheitliche(roh: pd.DataFrame, k: dict) -> pd.DataFrame:
@@ -37,6 +37,12 @@ def vereinheitliche(roh: pd.DataFrame, k: dict) -> pd.DataFrame:
         "rv": pd.to_numeric(roh[k["rv"]], errors="coerce"),
         "rv_fehler": pd.to_numeric(roh[k["fehler"]], errors="coerce"),
     })
+    fe_h = pd.to_numeric(roh[k["metall"]], errors="coerce") if k.get("metall") else pd.Series(np.nan, index=roh.index)
+    if k.get("metall_fehler"):              # ungenaue Metallgehalte leer lassen (die Geschwindigkeit bleibt)
+        fe_h = fe_h.where(pd.to_numeric(roh[k["metall_fehler"]], errors="coerce") <= float(k.get("max_metall_fehler", 0.1)))
+    for flagge in k.get("metall_flaggen", []):          # nur Werte, die der Katalog selbst als unauffällig kennzeichnet (0)
+        fe_h = fe_h.where(pd.to_numeric(roh[flagge], errors="coerce") == 0)
+    df["fe_h"] = fe_h.to_numpy(float)
     ok = df["source_id"].notna() & np.isfinite(df["rv"]) & np.isfinite(df["rv_fehler"]) & (df["rv_fehler"] <= float(k["max_fehler_kms"]))
     if k.get("streuung"):
         streuung = pd.to_numeric(roh[k["streuung"]], errors="coerce")
@@ -65,5 +71,7 @@ def kombiniere(tabellen: list[pd.DataFrame], versatz: dict[str, float]) -> pd.Da
     teile = [t.assign(rv=t["rv"] - versatz.get(t["quelle"].iloc[0], 0.0)) for t in tabellen if len(t)]
     if not teile:
         return pd.DataFrame(columns=SPALTEN)
-    alle = pd.concat(teile, ignore_index=True)
-    return alle.sort_values("rv_fehler", kind="stable").drop_duplicates("source_id").reset_index(drop=True)
+    alle = pd.concat(teile, ignore_index=True).sort_values("rv_fehler", kind="stable")
+    if "fe_h" in alle:                      # Metallgehalt notfalls von der anderen Durchmusterung
+        alle["fe_h"] = alle["fe_h"].fillna(alle.groupby("source_id")["fe_h"].transform("first"))
+    return alle.drop_duplicates("source_id").reset_index(drop=True)

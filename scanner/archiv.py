@@ -112,6 +112,18 @@ FEHLER_SPALTEN = ["g.pmra_error", "g.pmdec_error", "g.radial_velocity_error",
 NEUESTE_FEHLER_SPALTE = "phot_bp_mean_flux_over_error"
 
 
+def spalten_name(ausdruck: str) -> str:
+    """Name, unter dem ein Abfrage-Ausdruck ankommt: "x.number_of_mates AS wise_mates" -> "wise_mates"."""
+    return ausdruck.split(" AS ")[-1].split(".")[-1]
+
+
+def fehler_spalten(konfig_abfrage: dict) -> list[str]:
+    """FEHLER_SPALTEN, angepasst an das Release. DR4 hat zwei dieser Spalten nicht mehr (spalten_entfallen) und
+    liefert dafür Neues (zusatz_spalten: offizielle Farbgüte, Parallaxen-Nullpunkt je Stern, Herkunft der Astrometrie)."""
+    entfallen = set(konfig_abfrage.get("spalten_entfallen", []))
+    return [s for s in FEHLER_SPALTEN if spalten_name(s) not in entfallen] + list(konfig_abfrage.get("zusatz_spalten", []))
+
+
 def baue_adql_abfrage(konfig_abfrage: dict) -> str:
     """Erzeugt die ADQL-Abfrage (SQL-Dialekt der Astronomie).
 
@@ -150,7 +162,7 @@ LEFT OUTER JOIN {konfig_abfrage['wise_crossmatch']} AS x
         zusatz_spalten += ",\n       " + ", ".join(q_spalten)
     tmass_join += q_join
 
-    # Zusätzliche Qualitätsbedingung aus der Konfiguration (z. B. für DR4, siehe config_dr4.toml)
+    # Zusätzliche Qualitätsbedingung aus der Konfiguration (config.toml, zusatz_bedingung)
     extra = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
     zusatz = f"\n  AND ({extra})" if extra else ""
 
@@ -277,6 +289,67 @@ def lade_text(url: str, timeout_s: float = 60) -> str:
     antwort = requests.get(url, timeout=(30, timeout_s), headers={"User-Agent": "gaia-scanner"})
     antwort.raise_for_status()
     return antwort.text
+
+
+IRSA_URL = "https://irsa.ipac.caltech.edu/TAP/sync"
+
+
+def frage_irsa(adql: str, hochladen: pd.DataFrame, timeout_s: float = 300, versuche: int = 3) -> pd.DataFrame:
+    """Abfrage beim Infrarotarchiv IRSA (Caltech) mit hochgeladener Liste (dort TAP_UPLOAD.my_table). Ohne Anmeldung."""
+    from io import BytesIO
+
+    import requests
+    from astropy.table import Table
+    puffer = BytesIO()
+    Table.from_pandas(hochladen).write(puffer, format="votable")
+    fehler = ""
+    for versuch in range(versuche):
+        try:
+            antwort = requests.post(IRSA_URL, data={"QUERY": adql, "FORMAT": "csv", "LANG": "ADQL", "REQUEST": "doQuery",
+                                                    "UPLOAD": "my_table,param:liste"},
+                                    files={"liste": ("liste.xml", puffer.getvalue(), "application/x-votable+xml")}, timeout=(30, timeout_s))
+            # Fehler meldet IRSA mit HTTP 200 und einer XML-Antwort
+            if antwort.ok and not antwort.text.lstrip().startswith("<"):
+                return pd.read_csv(StringIO(antwort.text), dtype={"cc_flags": str, "ph_qual": str, "designation": str})
+            fehler = antwort.text[:600] if antwort.ok else f"HTTP {antwort.status_code}"
+        except requests.exceptions.RequestException as f:
+            fehler = type(f).__name__
+        if versuch + 1 < versuche:
+            time.sleep(5.0 * (versuch + 1))
+    raise RuntimeError(f"Infrarotarchiv IRSA: {fehler}")
+
+
+DATALINK_URL = "https://gea.esac.esa.int/data-server/data"
+
+
+def lade_lichtkurve_text(dr4_id: int, timeout_s: float = 120) -> str:
+    """Einzelmessungen EINES Sterns aus Gaia DR4 als CSV-Text (DataLink, ohne Anmeldung; live geprüft 15.12.2026,
+    ~20 s je Stern). Auswertung: scanner/lichtkurve.py."""
+    import requests
+    antwort = requests.get(DATALINK_URL, timeout=(30, timeout_s), headers={"User-Agent": "gaia-scanner"}, params={
+        "ID": f"Gaia DR4 {int(dr4_id)}", "RETRIEVAL_TYPE": "EPOCH_PHOTOMETRY", "RELEASE": "Gaia DR4",
+        "DATA_STRUCTURE": "DATAMODEL_STANDARD", "FORMAT": "csv"})
+    antwort.raise_for_status()
+    if antwort.text.lstrip().startswith("<"):           # Fehlerseite trotz HTTP 200
+        raise RuntimeError("Das Archiv hat statt der Lichtkurve eine Fehlerseite geschickt.")
+    return antwort.text
+
+
+def finde_dr4_nummer(dr3_id: int, bruecke: str, versuche: int = 4, pause_s: float = 5.0) -> int | None:
+    """DR3-Nummer -> Nummer desselben Sterns in DR4 (nächster wahrscheinlicher Partner); None = keiner."""
+    import re
+    adql = (f"SELECT source_id, angular_distance FROM {bruecke} WHERE dr3_source_id = {int(dr3_id)} "
+            "AND probable_match = 'True' ORDER BY angular_distance")
+    for versuch in range(versuche):
+        try:
+            df = mit_sitzungs_erneuerung(lambda Gaia: Gaia.launch_job(adql).get_results()).to_pandas()
+            return int(df.iloc[0, 0]) if len(df) else None
+        except Exception as fehler:                   # noqa: BLE001
+            # Seit dem DR4-Start ist die Warteschlange für kurze Abfragen oft voll (503) – nach ein paar Sekunden ist Platz
+            if versuch + 1 == versuche or not (re.search(r"(?<!\d)503(?!\d)", str(fehler)) or ist_ueberlastet(str(fehler))):
+                raise
+            time.sleep(pause_s)
+    return None
 
 
 def setze_netz_zeitlimit(sekunden: float | None) -> None:
@@ -481,6 +554,17 @@ def ist_ueberlastet(text: str) -> bool:
     """
     import re
     return bool(re.search(r"(?<!\d)429(?!\d)", text)) or "maximum number of jobs" in text
+
+
+def ist_voruebergehend(text: str) -> bool:
+    """Störung auf Seiten des Archivs, die nach kurzer Zeit oft weg ist: interner Serverfehler (500/502/503), Datenbank
+    gerade nicht erreichbar, abgerissene Verbindung. Nicht: 429 (Warteschlange voll – Wiederholen machte es schlimmer),
+    Speicher- und Zeitgrenzen (dieselbe Abfrage scheitert wieder) und echte Abfragefehler."""
+    import re
+    if ist_ueberlastet(text) or ist_zu_gross(text) or "Maximum execution time" in text:
+        return False
+    return bool(re.search(r"(?<!\d)50[023](?!\d)", text)) or any(s in text for s in (
+        "EntityManager", "Could not open JPA", "RemoteDisconnected", "WinError 10054", "WinError 10060", "Connection reset", "Connection aborted"))
 
 
 def ist_zu_gross(text: str) -> bool:
@@ -734,39 +818,61 @@ def _fits_kopf_ende(daten: bytes, start: int) -> int:
     return start + ((j - start) // 2880 + 1) * 2880
 
 
-def lade_staubkarte_teile(url: str, max_pc: float):
-    """Edenhofer et al. (2024): Staubdichte je HEALPix-Pixel (nside 256, NEST) und Entfernungsschicht.
-
-    Liefert zuerst ein Wörterbuch (radien, grenzen, innen = über die innersten 68,8 pc aufsummiert,
-    nside, anzahl_schichten), danach je Schicht bis max_pc ein Array der Dichte (E pro pc).
-    Gelesen wird nur, was gebraucht wird: das Dateiende (15 MB) und die vorderen Schichten.
-    """
+def _fits_teile(url: str) -> dict[str, dict]:
+    """Inhaltsverzeichnis einer FITS-Datei über HTTP-Range: je Teil (EXTNAME) Beginn der Daten und Achsenlängen.
+    Gelesen werden nur die Köpfe (je ein paar KB), nicht die Daten."""
     import numpy as np
     import requests
+    groesse = int(requests.head(url, allow_redirects=True, timeout=60).headers["Content-Length"])
+    teile, pos = {}, 0
+    while pos < groesse:
+        kopf = _fits_bereich(url, pos, min(pos + 28799, groesse - 1))
+        ende = _fits_kopf_ende(kopf, 0)
+        k = kopf[:ende]
+        try:
+            name = _fits_wert(k, "EXTNAME")
+        except KeyError:
+            name = ""
+        naxis = int(_fits_wert(k, "NAXIS"))
+        achsen = [int(_fits_wert(k, f"NAXIS{i}")) for i in range(1, naxis + 1)]
+        bytes_daten = abs(int(_fits_wert(k, "BITPIX"))) // 8 * int(np.prod(achsen)) if naxis else 0
+        teile[name] = {"daten": pos + ende, "achsen": achsen, "kopf": k}
+        pos += ende + (bytes_daten + 2879) // 2880 * 2880
+    return teile
 
-    kopf = requests.head(url, allow_redirects=True, timeout=60)
-    groesse = int(kopf.headers["Content-Length"])
-    anfang = _fits_bereich(url, 0, 28799)
-    # 1. Kopf: leeres Hauptbild; 2. Kopf: Dichte (NAXIS1 = Pixel, NAXIS2 = Schichten)
-    zweiter = _fits_kopf_ende(anfang, 0)
-    daten_start = _fits_kopf_ende(anfang, zweiter)
-    karten = anfang[zweiter:daten_start]
-    pixel = int(_fits_wert(karten, "NAXIS1"))
-    nside = int(_fits_wert(karten, "NSIDE"))
-    ende = _fits_bereich(url, groesse - 15_000_000, groesse - 1)
-    werte = {}
-    for name in ("RADIAL PIXEL CENTERS", "RADIAL PIXEL BOUNDARIES", "MEAN OF INTEGRATED INNER"):
-        i = ende.rfind(b"XTENSION=", 0, ende.find(name.encode()))
-        d0 = _fits_kopf_ende(ende, i)
-        anzahl = pixel if name.startswith("MEAN") else int(_fits_wert(ende[i:d0], "NAXIS2"))
-        werte[name] = np.frombuffer(ende[d0:d0 + anzahl * 4], ">f4").astype(np.float32)
-    radien = werte["RADIAL PIXEL CENTERS"]
-    n = int(np.sum(radien <= max_pc)) + 1                       # eine Schicht über max_pc hinaus (zum Interpolieren)
-    yield {"radien": radien[:n], "grenzen": werte["RADIAL PIXEL BOUNDARIES"][:n + 1],
-           "innen": werte["MEAN OF INTEGRATED INNER"], "nside": nside, "anzahl_schichten": n}
+
+def _fits_vektor(url: str, teil: dict, anzahl: int):
+    import numpy as np
+    return np.frombuffer(_fits_bereich(url, teil["daten"], teil["daten"] + anzahl * 4 - 1), ">f4").astype(np.float32)
+
+
+def anzahl_staubschichten(radien, max_pc: float) -> int:
+    """Wie viele Entfernungsschichten bis max_pc gebraucht werden: eine über max_pc hinaus (zum Interpolieren),
+    aber nie mehr, als die Karte hat – sonst scheitert das Lesen, wenn max_pc schon der Kartenrand ist."""
+    import numpy as np
+    return min(int(np.sum(np.asarray(radien) <= max_pc)) + 1, len(radien))
+
+
+def lade_staubkarte_teile(url: str, max_pc: float, teil: str = "MEAN"):
+    """Edenhofer et al. (2024): Staubdichte je HEALPix-Pixel (nside 256, NEST) und Entfernungsschicht.
+
+    teil: "MEAN" (Mittelwert) oder "STD." (Unsicherheit je Zelle). Liefert zuerst ein Wörterbuch (radien, grenzen,
+    innen = über die innersten 68,8 pc aufsummiert bzw. dessen Unsicherheit, nside, anzahl_schichten), danach je
+    Schicht bis max_pc ein Array (E pro pc). Gelesen wird nur, was gebraucht wird (HTTP-Range)."""
+    import numpy as np
+    teile = _fits_teile(url)
+    dichte = teile[teil]
+    pixel = dichte["achsen"][0]
+    nside = int(_fits_wert(dichte["kopf"], "NSIDE"))
+    radien = _fits_vektor(url, teile["RADIAL PIXEL CENTERS"], teile["RADIAL PIXEL CENTERS"]["achsen"][-1])
+    grenzen = _fits_vektor(url, teile["RADIAL PIXEL BOUNDARIES"], teile["RADIAL PIXEL BOUNDARIES"]["achsen"][-1])
+    innen_name = next(n for n in teile if n.startswith("MEAN OF INTEGRATED" if teil == "MEAN" else "STD. OF INTEGRATED"))
+    innen = _fits_vektor(url, teile[innen_name], pixel)
+    n = anzahl_staubschichten(radien, max_pc)
+    yield {"radien": radien[:n], "grenzen": grenzen[:n + 1], "innen": innen, "nside": nside, "anzahl_schichten": n}
     schicht = pixel * 4
     for k in range(n):
-        roh = _fits_bereich(url, daten_start + k * schicht, daten_start + (k + 1) * schicht - 1, timeout_s=600)
+        roh = _fits_bereich(url, dichte["daten"] + k * schicht, dichte["daten"] + (k + 1) * schicht - 1, timeout_s=600)
         yield np.frombuffer(roh, ">f4").astype(np.float32)
 
 
@@ -830,7 +936,7 @@ def baue_kachel_abfrage(schicht: dict, konfig_abfrage: dict, konfig_galaxis: dic
     """ADQL für EINE Kachel einer Schicht (Zahlenbereich der source_id, siehe kacheln.py)."""
     spalten = ["g.source_id", "g.ra", "g.dec", "g.l", "g.b", "g.parallax", "g.parallax_error",
                "g.parallax_over_error", "g.pmra", "g.pmdec", "g.radial_velocity",
-               "g.phot_g_mean_mag", "g.bp_rp", "g.ruwe", *FEHLER_SPALTEN]
+               "g.phot_g_mean_mag", "g.bp_rp", "g.ruwe", *fehler_spalten(konfig_abfrage)]
     if konfig_abfrage.get("mit_staubwerten"):
         spalten += STAUB_SPALTEN
     verbindung = ""
@@ -889,9 +995,23 @@ def baue_ir_fehler_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis
     verbindung += _wise_verbindung(konfig_abfrage, dr3_schluessel)
     tmass_spalten, tmass_join = tmass_verbindung(konfig_abfrage, dr3_schluessel)
     # Gaias eigene Fehler gleich mit: EINE Abfrage je Kachel statt zwei (das Nachtragen dauert ~6 min je Kachel)
-    spalten = ["g.source_id", *WISE_FEHLER_SPALTEN] + (TMASS_FEHLER_SPALTEN if tmass_spalten else []) + FEHLER_SPALTEN
+    spalten = ["g.source_id", *WISE_FEHLER_SPALTEN] + (TMASS_FEHLER_SPALTEN if tmass_spalten else []) + fehler_spalten(konfig_abfrage)
     zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
     return (f"SELECT {', '.join(spalten)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g{verbindung}{tmass_join}\n"
+            f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"
+            + (f"\n  AND ({zusatz})" if zusatz else ""))
+
+
+def baue_tmass_abfrage(schicht: dict, konfig_abfrage: dict, von_id: int, bis_id: int) -> str:
+    """Nur die 2MASS-Helligkeiten (J, H, Ks) und ihre Güte EINER schon geladenen Kachel (zum Nachtragen)."""
+    verbindung, dr3_schluessel = "", "g.source_id"
+    bruecke = str(konfig_abfrage.get("dr3_bruecke", "")).strip()
+    if bruecke:
+        verbindung += f"\nLEFT OUTER JOIN {bruecke} AS n ON g.source_id = n.source_id AND n.probable_match = 'True'"
+        dr3_schluessel = "n.dr3_source_id"
+    spalten, tmass_join = tmass_verbindung(konfig_abfrage, dr3_schluessel)
+    zusatz = str(konfig_abfrage.get("zusatz_bedingung", "")).strip()
+    return (f"SELECT g.source_id, {', '.join(spalten)}\nFROM {konfig_abfrage['gaia_tabelle']} AS g{verbindung}{tmass_join}\n"
             f"WHERE g.source_id BETWEEN {int(von_id)} AND {int(bis_id)}\n  AND ({schicht['bedingung']})"
             + (f"\n  AND ({zusatz})" if zusatz else ""))
 
@@ -916,11 +1036,13 @@ def _job_abbrechen(Gaia, job) -> None:
 
 
 def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0,
-                zeitlimit_s: float | None = None) -> pd.DataFrame:
+                zeitlimit_s: float | None = None, hochladen: pd.DataFrame | None = None) -> pd.DataFrame:
     """Schickt eine Kachel-Abfrage ans Gaia-Archiv (asynchron, also ohne Zeilen-Limit).
 
     abbrechen: Funktion ohne Argumente; liefert sie True, wird der laufende Auftrag
     SOFORT abgebrochen. zeitlimit_s: nach so vielen Sekunden ohne Ergebnis wird aufgegeben.
+
+    hochladen: kleine Tabelle, die in der Abfrage als tap_upload.nummern zur Verfügung steht (z. B. Sternnummern).
 
     Wichtig: Die Netzverbindungen von astroquery haben KEIN eigenes Zeitlimit. Antwortet das
     Archiv nicht mehr, wartet so ein Aufruf endlos. Darum läuft die Archiv-Arbeit in einem
@@ -930,7 +1052,11 @@ def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0,
     ablage: dict = {}
 
     def versuch(Gaia):
-        job = Gaia.launch_job_async(adql, background=True)
+        zusatz: dict = {}
+        if hochladen is not None:
+            from astropy.table import Table
+            zusatz = {"upload_resource": Table.from_pandas(hochladen), "upload_table_name": "nummern"}
+        job = Gaia.launch_job_async(adql, background=True, **zusatz)
         ablage["auftrag"] = (Gaia, job)
         while True:
             if aufgeben.is_set():
@@ -985,7 +1111,7 @@ def lade_kachel(adql: str, abbrechen=None, pruef_intervall_s: float = 5.0,
     tabelle = ablage["tabelle"]
     df = tabelle.to_pandas()
     df.columns = [str(c).lower() for c in df.columns]
-    for spalte in ("ph_qual", "cc_flags", "tmass_ph_qual"):
+    for spalte in ("ph_qual", "cc_flags", "tmass_ph_qual", "astrometry_origin", "ap_origin", "nss_typ", "masse_methode"):
         if spalte in df.columns:
             df[spalte] = _bytes_zu_text(df[spalte])
     return df

@@ -63,8 +63,7 @@ def main(argv=None) -> int:
     try:
         if args.demo:
             log.info("DEMO-Modus: erzeuge künstliche Daten ...")
-            if konfig["ausgabe"]["ordner"].endswith("ergebnisse"):
-                konfig["ausgabe"]["ordner"] += "_demo"  # echte Ergebnisse nicht überschreiben
+            konfig["ausgabe"]["ordner"] = str(Path(konfig["ausgabe"]["ordner"]).with_name("ergebnisse_demo"))  # echte nicht überschreiben
             rohdaten = archiv.normalisiere(erzeuge_demo_daten(konfig["abfrage"]["max_distanz_pc"]))
         else:
             rohdaten, abfrage_meta = archiv.lade_daten_gecacht(konfig["abfrage"], konfig["abfrage"]["cache_ordner"],

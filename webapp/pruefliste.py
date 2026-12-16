@@ -243,7 +243,7 @@ def snapshot_aus_details(details: dict) -> dict:
         for feld in ("auf_hauptreihe", "staerke_sigma", "z_w1_w3", "z_w1_w4", "hr_z"):
             if t["werte"].get(feld) is not None:
                 werte[feld] = t["werte"][feld]
-    release = details.get("release", "dr3")
+    release = details.get("release", "dr4")
     dr3 = w.get("dr3_source_id") or (w["source_id"] if release == "dr3" else None)
     return {"source_id": str(w["source_id"]), "dr3_id": str(dr3) if dr3 else None, "release": release,
             "demo": bool(details.get("demo")), "detektoren": [t["detektor"] for t in details.get("treffer", [])],

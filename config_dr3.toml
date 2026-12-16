@@ -1,0 +1,34 @@
+# ============================================================
+#  Gaia-Scanner – Abweichungen für alte Gaia-DR3-Daten
+#  Alles andere gilt wie in config.toml (Gaia DR4). DR3 ist nur noch Nachschlagewerk: Die Oberfläche zeigt es nicht,
+#  geladen wird es nie von selbst. Auf der Kommandozeile:  python main.py --config config_dr3.toml
+# ============================================================
+basis = "config.toml"
+
+[abfrage]
+gaia_tabelle      = "gaiadr3.gaia_source"
+dr3_bruecke       = ""                    # die Nummer IST die DR3-Nummer
+nss_dr4           = {}                    # alter Ladeweg: eine Abfrage je Kachel, Bahnen erst beim Öffnen eines Sterns
+nss_tabelle           = "gaiadr3.nss_two_body_orbit"
+binaer_massen_tabelle = "gaiadr3.binary_masses"
+# Vertrauenswert je Messung (fidelity_v2, Rybizki et al. 2022), 0 = unglaubwürdig, 1 = solide.
+fidelity_tabelle  = "external.gaiaedr3_spurious"
+zusatz_bedingung  = ""
+spalten_entfallen = []
+zusatz_spalten    = []
+referenzepoche    = 2016.0
+# Nullpunkt der Parallaxen: je Stern nach Lindegren et al. (2021, A&A 649, A4) mit dem Paket gaiadr3-zeropoint; der
+# Pauschalwert gilt, wo Werte fehlen oder außerhalb der Kalibrierung liegen.
+parallaxe_nullpunkt_mas = -0.017
+parallaxe_nullpunkt_je_stern = true
+parallaxe_fehler_faktor = 1.0             # für DR3 nicht gemessen
+# Gaias Staubwerte je Stern (GSP-Phot: ag_gspphot, ebpminrp_gspphot)
+mit_staubwerten   = true
+
+[ruwe]
+ipd_harmonisch_quantil = 0.0              # feste Grenze
+max_ipd_harmonisch     = 0.1              # in DR3 anders definiert als in DR4 (Fabricius et al. 2021)
+einzelmessungen_faktor = 1.0
+
+[ausgabe]
+ordner = "ergebnisse"

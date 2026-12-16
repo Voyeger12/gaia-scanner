@@ -29,8 +29,8 @@ def ohne_echte_daten(text: str, ordner: Path) -> str:
     ersetzen = {
         'katalog_ordner     = "daten/katalog"': f'katalog_ordner = "{(ordner / "katalog").as_posix()}"',
         'datenbank             = "daten/pruefliste.sqlite"': f'datenbank = "{(ordner / "pruefliste.sqlite").as_posix()}"',
-        'releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }':
-            f'releases = {{ dr3 = "{(PROJEKT / "config.toml").as_posix()}", dr4 = "{(PROJEKT / "config_dr4.toml").as_posix()}" }}',
+        'releases               = { dr4 = "config.toml", dr3 = "config_dr3.toml" }':
+            f'releases = {{ dr4 = "{(PROJEKT / "config.toml").as_posix()}", dr3 = "{(PROJEKT / "config_dr3.toml").as_posix()}" }}',
         "aktiv              = true": "aktiv              = false",      # kein Laden der Spektroskopie-Kataloge
     }
     for a, n in ersetzen.items():
@@ -49,7 +49,7 @@ def client(tmp_path_factory):
 
 def test_konfig_fuer_die_oberflaeche(client):
     k = client.get("/api/konfig").json()
-    assert set(k["releases"]) == {"dr3", "dr4"}
+    assert k["releases"] == ["dr4"]                                   # DR3 ist nur Nachschlagewerk, nicht wählbar
     assert set(k["detektoren"]) == set(DETEKTOR_BITS)
     assert all(d["natuerlich"] for d in k["detektoren"].values())     # immer die natürliche Erklärung
     assert "Gaia" in k["zitierhinweis"]
@@ -105,7 +105,7 @@ def test_doppelstern_bahn_in_den_live_daten(monkeypatch):
     """G3: Gaias eigene Doppelstern-Bahn kommt (über die DR3-Nummer) in die Live-Daten; Ausfall stört nichts."""
     from scanner.konfiguration import lade_konfiguration
     from webapp.dienst import live_daten
-    k = lade_konfiguration(PROJEKT / "config.toml")
+    k = lade_konfiguration(PROJEKT / "config_dr3.toml")
     adql = archiv.baue_doppelstern_abfrage(4373465352415301632, k["abfrage"])
     assert "gaiadr3.nss_two_body_orbit AS o" in adql and "LEFT OUTER JOIN gaiadr3.binary_masses AS m" in adql
     assert "WHERE o.source_id = 4373465352415301632" in adql and "m.m2_lower" in adql

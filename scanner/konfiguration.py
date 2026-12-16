@@ -36,6 +36,28 @@ def lade_toml(pfad: str | Path) -> dict:
         return tomllib.load(datei)
 
 
+def _mit_basis(pfad: Path, abweichungen: dict) -> dict:
+    """Grunddatei + Abweichungen (je Abschnitt Wert für Wert). Die Abweichungen stehen zusätzlich unter "_abweichungen"."""
+    grund = pfad.parent / abweichungen["basis"]
+    if not grund.is_file():
+        raise KonfigurationsFehler(f"{pfad.name}: Grunddatei nicht gefunden: {grund}")
+    konfig = lade_toml(grund)
+    if "basis" in konfig:
+        raise KonfigurationsFehler(f"{grund.name} darf nicht selbst auf eine Grunddatei verweisen.")
+    abschnitte = {a: w for a, w in abweichungen.items() if a != "basis"}
+    for a, werte in abschnitte.items():
+        if a not in konfig:                    # vermutlich ein Tippfehler – sonst wirkte die Abweichung still nicht
+            raise KonfigurationsFehler(f"{pfad.name}: Abschnitt [{a}] gibt es in {grund.name} nicht.")
+        konfig[a] = {**konfig[a], **werte}
+    konfig["_abweichungen"] = {a: dict(w) for a, w in abschnitte.items()}
+    return konfig
+
+
+def fehler_faktor(konfig: dict) -> float:
+    """Um so viel größer als angegeben ist der Parallaxenfehler wirklich (an Doppelsternen gemessen, siehe config.toml)."""
+    return float(konfig["abfrage"].get("parallaxe_fehler_faktor", 1.0))
+
+
 def lade_konfiguration(pfad: str | Path) -> dict:
     """Liest die TOML-Datei und gibt ein Dictionary zurück.
 
@@ -48,6 +70,8 @@ def lade_konfiguration(pfad: str | Path) -> dict:
 
     with pfad.open("rb") as datei:
         konfig = tomllib.load(datei)
+    if "basis" in konfig:                      # nur Abweichungen (config_dr3.toml): der Rest kommt aus der genannten Datei
+        konfig = _mit_basis(pfad, konfig)
 
     fehlend = [a for a in PFLICHT_ABSCHNITTE if a not in konfig]
     if fehlend:
@@ -67,6 +91,8 @@ def lade_konfiguration(pfad: str | Path) -> dict:
             name: str(basis / datei) for name, datei in konfig["webapp"]["releases"].items()}
     if "galaxis" in konfig:
         konfig["galaxis"]["katalog_ordner"] = str(basis / konfig["galaxis"]["katalog_ordner"])
+        if konfig["galaxis"].get("auswahlfunktion"):
+            konfig["galaxis"]["auswahlfunktion"] = str(basis / konfig["galaxis"]["auswahlfunktion"])
         namen = [s["name"] for s in konfig["galaxis"]["schichten"]]
         if len(set(namen)) != len(namen):
             raise KonfigurationsFehler("Die Namen der Galaxis-Schichten müssen eindeutig sein.")
@@ -76,8 +102,9 @@ def lade_konfiguration(pfad: str | Path) -> dict:
                     f"Schicht {s['name']}: entfernung muss 'parallaxe' oder 'bailer_jones' sein.")
     if "pruefung" in konfig:
         konfig["pruefung"]["datenbank"] = str(basis / konfig["pruefung"]["datenbank"])
-    if konfig["hr_diagramm"].get("staubkarte"):
-        konfig["hr_diagramm"]["staubkarte"] = str(basis / konfig["hr_diagramm"]["staubkarte"])
+    for schluessel in ("staubkarte", "staubkarte_unsicherheit"):
+        if konfig["hr_diagramm"].get(schluessel):
+            konfig["hr_diagramm"][schluessel] = str(basis / konfig["hr_diagramm"][schluessel])
     konfig["_datei"] = str(pfad)   # merken, woher die Einstellungen stammen
 
     _pruefe_werte(konfig)

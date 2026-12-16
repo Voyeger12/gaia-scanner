@@ -12,7 +12,31 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+@pytest.fixture(autouse=True, scope="session")
+def ohne_internet():
+    """Verbindungen nach außen scheitern sofort. Anlass (15.12.2026): Einige Tests fragten unbemerkt echte Archive; war
+    VizieR gestört, warteten sie minutenlang auf eine Antwort. Verbindungen im eigenen Rechner bleiben erlaubt."""
+    import socket
+    echt = socket.getaddrinfo
+
+    def nur_lokal(host, *args, **kwargs):
+        name = host.decode() if isinstance(host, bytes) else host
+        if name in (None, "", "localhost", "127.0.0.1", "::1", "0.0.0.0"):
+            return echt(host, *args, **kwargs)
+        raise socket.gaierror(f"Tests laufen ohne Internet ({name})")
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(socket, "getaddrinfo", nur_lokal)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def ohne_lokale_staubkarte(monkeypatch):
     from scanner import staubkarte
     monkeypatch.setattr(staubkarte, "lade", lambda pfad: None)
+
+
+@pytest.fixture(autouse=True)
+def ohne_pma_download(monkeypatch):
+    """Tests laden nie die Hipparcos–Gaia-Tabelle aus dem Internet (VizieR)."""
+    from webapp.galaxis import GalaxisDienst
+    monkeypatch.setattr(GalaxisDienst, "_lade_pma", lambda self, ordner: None)

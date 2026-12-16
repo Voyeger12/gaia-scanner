@@ -4,54 +4,68 @@
 # ============================================================
 
 [abfrage]
-# Gaia-Tabelle. Sobald DR4 im Archiv ist, z. B. auf "gaiadr4.gaia_source" ändern
-# (den genauen Namen im Archiv nachsehen: python main.py --spalten).
-gaia_tabelle      = "gaiadr3.gaia_source"
+# Tabelle mit den Gaia-Werten (Gaia DR4, 2. Dezember 2026). Namen im Archiv nachsehen: python main.py --spalten
+gaia_tabelle      = "gaiadr4.gaia_source"
+# Brücke von der DR4-Nummer zur alten DR3-Nummer desselben Sterns. Nur zum Nachschlagen in Katalogen, die DR4 noch nicht
+# kennen (SIMBAD, Planeten, APOGEE/GALAH, Bailer-Jones-Entfernungen).
+dr3_bruecke       = "gaiadr4.dr3_neighbourhood"
+
+# Doppelstern-Tabellen. Ist dieser Eintrag da, lädt die Web-App jede Kachel in kleinen Schritten (scanner/kachel_dr4.py:
+# ~3 statt 20 Minuten); WISE und 2MASS ordnet sie selbst zu (scanner/infrarot_abgleich.py).
+nss_dr4 = { bahnen = "gaiadr4.nss_two_body_orbit", beschleunigung = "gaiadr4.nss_acceleration_astro", massen = "gaiadr4.nss_masses" }
+irsa_portion            = 5000     # so viele Sterne je Anfrage ans Infrarotarchiv
+ir_max_abstand_bogensek = 1.5      # weiter weg gilt eine Quelle als fremd (99 % der richtigen liegen unter 0,8″)
+
+# Infrarot über die Archiv-Tabellen der ESA – nur noch für die Kommandozeile (python main.py), die alles in EINER Abfrage
+# holt. Für DR4 hat die ESA keine eigenen Zuordnungen, darum über die alte Nummer.
+#   2MASS: gaia -> tmass_psc_xsc_best_neighbour (clean_tmass_psc_xsc_oid) -> tmass_psc_xsc_join -> tmass_original_valid
 wise_crossmatch   = "gaiadr3.allwise_best_neighbour"
 wise_katalog      = "gaiadr1.allwise_original_valid"
-# Vertrauenswert je Messung (fidelity_v2, Rybizki et al. 2022), 0 = unglaubwürdig, 1 = solide.
-fidelity_tabelle  = "external.gaiaedr3_spurious"
-# 2MASS (Nahinfrarot J/H/Ks) über die offizielle Gaia-Zuordnung. Weg (live geprüft 02.12.2026):
-#   gaia -> tmass_psc_xsc_best_neighbour (clean_tmass_psc_xsc_oid) -> tmass_psc_xsc_join
-#        -> tmass_original_valid (designation = original_psc_source_id)
-# Leer lassen ("") schaltet 2MASS ab.
 tmass_crossmatch  = "gaiadr3.tmass_psc_xsc_best_neighbour"
 tmass_join        = "gaiadr3.tmass_psc_xsc_join"
 tmass_katalog     = "gaiadr1.tmass_original_valid"
-# Brückentabelle von einer neueren Gaia-Version nach DR3. Für DR3 selbst leer lassen.
-# (Für DR4 siehe config_dr4.toml: dort steht "gaiadr4.dr3_neighbourhood".)
-dr3_bruecke       = ""
 
-# Suchradius um die Sonne in Parsec (1 pc = 3,26 Lichtjahre).
+# Vertrauenswert je Messung (fidelity): Für DR4 gibt es noch keinen veröffentlichten -> leer.
+fidelity_tabelle  = ""
+
+# Nur Sterne mit EIGENER, zuverlässiger Astrometrie. Ohne diese Bedingung lieferte eine Testabfrage (02.12.2026) 137 397
+# "Sterne" innerhalb 10 pc statt rund 300 – in dichten Feldern übernehmen viele Quellen die Messung eines Nachbarn
+# ('winning_source_id_astro').
+# ACHTUNG: Bei Sternen mit Doppelstern-Lösung (astrometry_origin = nss_…) ist unreliable_astrometry LEER. Nur "= 'False'"
+# warf sie alle hinaus – 165 in der Testkachel (gemessen 15.12.2026).
+zusatz_bedingung  = "g.winning_source_id_astro = g.source_id AND (g.unreliable_astrometry = 'False' OR g.astrometry_origin LIKE 'nss_%')"
+
+# Diese Spalten aus archiv.FEHLER_SPALTEN gibt es in gaiadr4.gaia_source nicht.
+spalten_entfallen = ["phot_bp_rp_excess_factor", "astrometric_params_solved"]
+# Dafür neu. Farbgüte C*: offizielle Archiv-Funktion mit der DR4-Eichung (Riellos DR3-Formel läge 13–15 σ daneben).
+zusatz_spalten = [
+    "gaia_phot_bp_rp_excess_factor_corr(g.phot_g_mean_flux, g.phot_bp_mean_flux, g.phot_rp_mean_flux, g.bp_rp, 'DR4') AS farbguete_c_stern",
+    "g.tentative_parallax_bias", "g.astrometry_origin",
+]
+
+# Suchradius um die Sonne in Parsec (1 pc = 3,26 Lichtjahre) – für die Kommandozeile.
 # 50 pc  -> ca. 40 000 Sterne, Download ~1 Minute
 # 100 pc -> ca. 300 000 Sterne, Download mehrere Minuten
 max_distanz_pc    = 60   # 60 statt 50, damit die Hyaden (~47 pc) vollständig drin sind
 
-# Zusätzliche ADQL-Bedingung (g = gaia_source). Für DR3 nicht nötig.
-zusatz_bedingung  = ""
+# Bezugszeitpunkt der Gaia-Positionen (Jahr) – wichtig für Positionsabgleiche mit anderen Katalogen
+# (Sterne bewegen sich; siehe [tess]).
+referenzepoche    = 2017.5
 
-# Bezugszeitpunkt der Gaia-Positionen (Jahr). DR3: 2016.0 – wichtig für Positionsabgleiche
-# mit anderen Katalogen (Sterne bewegen sich; siehe [tess]).
-referenzepoche    = 2016.0
+# Nullpunkt der Parallaxen: Gaia misst einen Hauch zu kleine Parallaxen. DR4 liefert den Fehler je Stern mit
+# (tentative_parallax_bias, Lindegren et al. 2026). Korrigiert wird: Parallaxe − Nullpunkt; die Rohwerte bleiben gespeichert.
+# Dieser Wert gilt nur, wo er fehlt: Median von 2 987 nahen Sternen (gemessen 15.12.2026, Streuung 0,003 mas).
+parallaxe_nullpunkt_mas = -0.056
+# Angegebene Parallaxenfehler mal diesem Faktor = wahre Fehler. Gemessen an 16 394 weiten Doppelsternen im eigenen Katalog
+# (16.12.2026): Beide Sterne sind gleich weit weg, ihre Parallaxen unterscheiden sich aber 1,09 ± 0,01-mal so stark wie
+# angegeben. Je nach Helligkeit, Abstand und Himmelsgegend liegt der Wert zwischen 1,05 und 1,15 (Fehler je ±0,02 bis 0,06).
+# Nachmessen: python -m scanner.fehlereichung
+parallaxe_fehler_faktor = 1.09
+parallaxe_nullpunkt_je_stern = false     # true = Formel von Lindegren et al. (2021), gilt nur für DR3
 
-# Nullpunkt der Gaia-Parallaxen: Gaia DR3 misst im Mittel um 0,017 mas zu KLEINE Parallaxen
-# (Lindegren et al. 2021, A&A 649, A4; Median über Quasare, die eigentlich Parallaxe 0 haben).
-# Korrigiert wird: Parallaxe_korrigiert = Parallaxe − Nullpunkt. Die Rohwerte bleiben gespeichert.
-# Hinweis: Das ist der GLOBALE Wert. Lindegrens volle Formel hängt noch von Helligkeit, Farbe und
-# Himmelsposition ab (Abweichungen meist < 0,02 mas). Bailer-Jones-Entfernungen sind schon korrigiert.
-parallaxe_nullpunkt_mas = -0.017
-# Nullpunkt JE STERN nach Lindegren et al. (2021) mit dem offiziellen Paket gaiadr3-zeropoint (Helligkeit, Farbe,
-# ekliptische Breite). Der Pauschalwert oben gilt dann nur noch, wo Werte fehlen oder außerhalb der Kalibrierung.
-parallaxe_nullpunkt_je_stern = true
-
-# Staub zwischen uns und dem Stern macht ihn dunkler und röter. Gaia schätzt das je Stern
-# (GSP-Phot: ag_gspphot, ebpminrp_gspphot). true = diese Werte mitladen.
-mit_staubwerten   = true
-
-# Doppelstern-Bahnen, die Gaia selbst bestimmt hat (Gaia DR3, "Non-Single Stars"; Spalten live
-# geprüft 03.12.2026). Abgefragt über die DR3-Nummer beim Öffnen eines Sterns. Leer = aus.
-nss_tabelle           = "gaiadr3.nss_two_body_orbit"
-binaer_massen_tabelle = "gaiadr3.binary_masses"
+# Staubwerte je Stern (ag, ebpminrp) bleiben aus: laut DR4-Validierung (Abschn. 14.2) für nahe Sterne deutlich zu hoch.
+# Die 3D-Staubkarte liefert bessere Werte.
+mit_staubwerten   = false
 
 # Kommt so viele Sekunden lang gar nichts vom Archiv, gilt die Verbindung als tot.
 netz_zeitlimit_s  = 300
@@ -99,6 +113,8 @@ min_groesse        = 12        # kleinste Gruppe (Sterne)
 min_dichte         = 8         # HDBSCAN "min_samples": größer = vorsichtiger, weniger Zufallsgruppen
 max_anteil_gruppe  = 0.25      # größte Gruppe als Anteil aller Sterne – sonst nimmt HDBSCAN um nahe Haufen herum den
                                # ganzen dichten Vordergrund als EINE Riesengruppe (um die Hyaden: 44 % aller Sterne)
+max_anteil_zweiter_versuch = 0.8     # zweiter Versuch für reiche Haufen, die mehr als das stellen (Praesepe: 34 %);
+max_sterne_zweiter_versuch = 20000   # sie müssen Signifikanz UND Kontrast bestehen. Nur bis zu so vielen Sternen nötig
 mitglied_max_abw_kms   = 2.0   # Stufe 2: Mitglied, wer höchstens so stark von der gemeinsamen Bewegung abweicht ...
 mitglied_radius_faktor = 2.5   # ... und höchstens 2,5 · r50 (des Kandidaten) von der Mitte entfernt ist
 min_kontrast       = 4.0       # mindestens 4-mal so viele Sterne mit dieser Bewegung wie bei zufälliger Mischung
@@ -109,12 +125,24 @@ max_ausdehnung_anteil = 0.5    # Gruppe so weit verteilt wie das Suchgebiet = nu
 # Abstand zum 9. Nachbarn in der Gruppe gegen 100–500 Feldsterne daneben, einseitiger Mann-Whitney-U-Test.
 # Dort: ≥ 3σ für den Katalog, ≥ 5σ für neue Kandidaten. "kontrast" = alte, eigene Regel (min_kontrast).
 signifikanz        = "cst"
+# Umkreis der Mitglieder: diese Vielfachen von r50 werden probiert, genommen wird der mit der höchsten Signifikanz
+# (wie Hunt & Reffert 2023). Leer = nur mitglied_radius_faktor.
+radius_faktoren    = [1.5, 2.0, 2.5, 3.0]
+# Suchraum: "ort_bewegung" = Ort + Querbewegung (6D, physikalisch); "hunt_reffert" = 5D-Astrometrie wie im
+# Vergleichskatalog (Ort am Himmel, Eigenbewegung, Parallaxe; RobustScaler). Welcher besser ist, misst
+# python -m scanner.validierung --haufen-einschleusen.
+merkmalsraum       = "ort_bewegung"
 cst_k              = 9
 cst_min_sigma      = 3.0
 cst_min_feld       = 100
 cst_max_feld       = 500
 abgleich_faktor    = 2.0       # bekannter Haufen passt, wenn die Mitten < 2 · r50 + 2 pc auseinander liegen ...
 abgleich_dv_kms    = 2.5       # ... und sich die Querbewegungen um weniger als 2,5 km/s unterscheiden
+
+[pma]
+# Hipparcos–Gaia-Eigenbewegungsanomalie (Kervella et al. 2022, VizieR J/A+A/657/A7): zweiter, unabhängiger Hinweis
+# auf Begleiter für helle Sterne; wird einmal geladen und dann lokal gehalten (scanner/pma.py)
+aktiv = true
 
 [spektren]
 # Radialgeschwindigkeiten aus Spektroskopie-Durchmusterungen (scanner/spektren.py) – ergänzen Gaia, wo Gaia
@@ -125,6 +153,7 @@ abgleich_dv_kms    = 2.5       # ... und sich die Querbewegungen um weniger als 
 # nahen, lichtschwachen Sterne nur ~1 % mehr Treffer bei 660 MB Download.
 aktiv              = true
 neu_laden_tage     = 90        # so alt darf der Zwischenspeicher werden
+erneut_nach_min    = 30        # VizieR gestört: nach so vielen Minuten noch einmal versuchen (0 = erst beim nächsten Start)
 min_vergleich      = 30        # so viele gemeinsame Sterne mit Gaia braucht die Nullpunkt-Messung
 
 [[spektren.kataloge]]
@@ -134,6 +163,8 @@ quelle          = "III/286/catalog"
 id              = "GaiaEDR3"
 rv              = "HRV"
 fehler          = "e_HRV"
+metall          = "[Fe/H]"
+metall_fehler   = "e_[Fe/H]"
 streuung        = "s_HRV"      # Streuung zwischen den Besuchen ...
 besuche         = "Nvis"
 max_streuung_kms = 1.0         # ... darüber: vermutlich enger Doppelstern, Mittelwert ungeeignet
@@ -145,6 +176,10 @@ name            = "galah_dr3"
 titel           = "GALAH DR3 (Buder et al. 2021)"
 quelle          = "J/MNRAS/506/150/stars"
 id              = "GaiaEDR3"
+metall          = "[Fe/H]"
+metall_fehler   = "e_[Fe/H]"
+max_metall_fehler = 0.2
+metall_flaggen  = ["Flagsp", "q_[Fe/H]"]
 rv              = "RVgalah"
 fehler          = "e_RVgalah"
 max_fehler_kms  = 5.0
@@ -172,6 +207,12 @@ monte_carlo_schritte = 201     # Punkte je Fächer-Bahn (nur für die Anzeige)
 min_vertrauen = 0.5
 
 [infrarot]
+# Staub auch in den Infrarot-Farben abziehen (Wang & Chen 2019, Tab. 3: A_λ/A_V). A_V aus der 3D-Staubkarte.
+staub_korrektur    = true
+av_je_e            = 2.8      # A_V je Karten-Einheit E (Edenhofer et al. 2024, Abschn. 7)
+a_ks_je_av         = 0.078
+a_w1_je_av         = 0.039
+a_w3_je_av         = 0.040    # W4: kein Wert veröffentlicht -> unkorrigiert
 # Suche nach Infrarot-Überschuss (Abwärme, wie bei einer Dyson-Sphäre erwartet).
 # Ein Stern wird markiert, wenn seine Farbe W1-W3 bzw. W1-W4 um mehr als
 # 'sigma_schwelle' robuste Standardabweichungen über dem Normalwert
@@ -199,6 +240,7 @@ fenster_sterne     = 401
 # WISE-Quelle, Zuordnung weiter als wise_max_abstand_bogensek oder ausgedehnte Quelle (ext_flag, Galaxie).
 verschmolzene_ausschliessen = true
 wise_max_abstand_bogensek   = 1.5
+nachbar_min_bogensek        = 6.0   # nächste andere 2MASS-Quelle näher als der WISE-Bildpunkt (W3: 6,5″) -> verschmolzen
 
 [ruwe]
 # RUWE > 1.4 deutet auf einen unsichtbaren Begleiter hin (Doppelstern, Brauner Zwerg,
@@ -218,7 +260,20 @@ heller_begleiter_mag = 0.3
 # Gaias Bildanalyse: Zeigt das Bild in vielen Durchgängen zwei Lichtflecken oder ist es unrund, dann "wackelt"
 # die Messung wegen eines aufgelösten Nachbarn – kein Begleiter auf einer Bahn (Fabricius et al. 2021).
 max_ipd_mehrgipflig_prozent = 10.0     # ipd_frac_multi_peak: Anteil der Durchgänge mit zwei Gipfeln (%)
-max_ipd_harmonisch          = 0.1      # ipd_gof_harmonic_amplitude: Unrundheit des Bildes
+# Bahnen aus der Radialgeschwindigkeit (SB1): ab dieser Signifikanz und in diesem Periodenbereich zählen sie als Begleiter.
+# An APOGEE geprüft: 132 von 136 bestätigt (detektoren.spektroskopische_bahn). 0 = aus.
+sb1_min_signifikanz         = 10.0
+sb1_periode_tage            = [1.0, 200.0]
+dunkel_min_mag              = 0.3      # „dunkler Begleiter“: ein normaler Stern dieser Masse müsste so viel mitleuchten (mag)
+# ipd_gof_harmonic_amplitude: Unrundheit des Bildes (in DR4: Schwankung von ln GoF). Sie hängt stark von Helligkeit und
+# Beobachtungszahl ab; darum gilt je Klasse die Grenze, über der nur 1 % der ruhigen Sterne (RUWE < 1,1) liegen. Gemessen an
+# 283 734 ruhigen Sternen und 15 999 Sternen mit Gaia-Bahn (15.12.2026): Die feste Grenze 0,3 verdächtigte bei G = 11,5–12 34 %
+# der ruhigen Sterne und schlösse 33 % der nachgewiesenen Bahnen aus, diese Regel überall 1 % und 17 %.
+ipd_harmonisch_quantil      = 0.99
+max_ipd_harmonisch          = 0.3      # nur für Klassen mit zu wenigen ruhigen Sternen
+# Einzelmessungen je Stern im Verhältnis zur Tabelle in detektoren.py (Median 633 statt 326, gleiche Testkachel) – für
+# die Größe des Wackelns.
+einzelmessungen_faktor      = 1.94
 
 [geschwindigkeit]
 # Tangentialgeschwindigkeit in km/s. Sterne der Scheibe: meist < 100 km/s.
@@ -255,6 +310,8 @@ staub_korrektur    = true
 # Ohne erzeugte Karte wird automatisch GSP-Phot genommen.
 staub_quelle       = "karte"
 staubkarte         = "daten/staubkarte.npz"
+# Unsicherheit der Karte (python -m scanner.staubkarte --nur-unsicherheit, ~1,6 GB); fehlt sie, gilt Staub als genau
+staubkarte_unsicherheit = "daten/staubkarte_unsicherheit.npz"
 # Umrechnung der Karteneinheit E (Zhang, Green & Rix 2023, ≈ E(B−V)) nach Casagrande & VandenBerg (2018)
 # Umrechnung der Karten-Einheit E in Gaia-Bänder: "kurve" = farbabhängig aus der Extinktionskurve der Karte
 # (Zhang, Green & Rix 2023) über die Gaia-Filterkurven integriert (scanner/extinktion.py; bei BP−RP = 1:
@@ -269,6 +326,20 @@ farbguete_sigma    = 3.0
 # Saubere Stichprobe nach Gaia Collaboration, Babusiaux et al. (2018): nur Sterne, die verlässlich im Diagramm
 # stehen, sind Kandidaten UND Vergleich. Anlass (04.12.2026): selbst nach der Farbgüte lagen bei G = 19–20 die
 # Hälfte der roten Sterne scheinbar > 1,5 mag unter der Hauptreihe (BP-Fluss lichtschwacher Sterne zu hoch).
+# Verdunkelungs-Test (zweites HR-Kriterium): tiefer als JEDE Hauptreihe, die Metallgehalt und Alter erlauben
+# (PARSEC-Isochronen, scanner/isochronen.py). Kleinster plausibler Metallgehalt je Population, nach der Bewegung
+# eingeordnet (Bensby et al. 2014) – großzügig gewählt: lieber ein echter Unterzwerg zu wenig als ein Fehlalarm.
+verdunkelung              = true
+verdunkelung_sigma        = 5.0    # so viele Messfehler (Parallaxe + Farbe) unter der tiefsten Hauptreihe
+population_schwelle       = 0.01   # ab dieser Wahrscheinlichkeit gilt die metallärmere Population
+min_metall_duenne_scheibe = -0.8   # [M/H]
+min_metall_dicke_scheibe  = -1.4
+# Gemessener Metallgehalt statt Vermutung aus der Bewegung, wo ein hochaufgelöstes Spektrum vorliegt (APOGEE, GALAH,
+# Gaia-RVS). Spielraum nach unten: 1-%-Quantil der Abweichung DR4-RVS gegen APOGEE ist −0,1 bis −0,5 (gemessen 15.12.2026).
+metall_gemessen           = true
+metall_spielraum_spektro  = 0.3
+metall_spielraum_rvs      = 0.5
+min_metall_halo           = -2.0   # = Rand der Modelle; noch metallärmere Halo-Sterne sind sehr selten
 saubere_stichprobe        = true
 sauber_min_parallaxe_snr  = 10.0   # Parallaxe / Fehler
 sauber_min_g_snr          = 50.0   # phot_g_mean_flux_over_error
@@ -279,7 +350,7 @@ wd_steigung        = 3.0
 wd_achsenabschnitt = 9.5
 
 [ausgabe]
-ordner = "ergebnisse"
+ordner = "ergebnisse_dr4"
 
 [tess]
 # TESS-Planetenkandidaten (TOI = "TESS Object of Interest") aus dem NASA Exoplanet Archive.
@@ -304,8 +375,9 @@ cache_max_alter_tage = 7                 # Katalog ändert sich langsam -> 1x pr
 host                   = "127.0.0.1"     # nur auf diesem Rechner erreichbar
 port                   = 8000
 cache_ordner           = "daten/cache"   # eine Datei pro unterschiedlicher Abfrage
-# Welche Konfigurationsdatei zu welchem Gaia-Release gehört
-releases               = { dr3 = "config.toml", dr4 = "config_dr4.toml" }
+# DR4 ist die Datenquelle (diese Datei). config_dr3.toml enthält nur die Abweichungen für alte DR3-Kacheln – ein
+# Nachschlagewerk im Hintergrund, das die Oberfläche nicht zeigt.
+releases               = { dr4 = "config.toml", dr3 = "config_dr3.toml" }
 
 [simbad]
 # Namensauflösung + Objekttyp über den CDS-Dienst "Sesame" (fragt SIMBAD).
@@ -319,7 +391,17 @@ timeout_s     = 20
 #  Bedingungen/Grenzen der Schichten unten vergrößern – der Code bleibt gleich.
 # ============================================================
 [galaxis]
+# Grundname der Datenordner: Gaia DR4 liegt in daten/katalog_dr4, die Demo in daten/katalog_demo, alte DR3-Kacheln und die
+# Objektkataloge in daten/katalog.
 katalog_ordner     = "daten/katalog"
+# Lief ein Download, als der Server beendet wurde (z. B. Neustart nach einer Änderung), geht er beim nächsten
+# Start von selbst weiter. Angehaltene, fertige oder an Fehlern gescheiterte Downloads nicht.
+download_fortsetzen = true
+# Ist das Archiv überlastet oder gestört, pausiert der Download und macht nach so vielen Minuten von selbst weiter (0 = nie).
+pause_weiter_nach_min = 45
+# Gaias Auswahlfunktion (Cantat-Gaudin et al. 2023): Wie vollständig ist DR3 je Ort und Helligkeit? Für Anteile
+# „x % der Sterne“ (python -m scanner.auswahlfunktion lädt die Karte einmal, 36 MB). Fehlt sie: keine Korrektur.
+auswahlfunktion    = "daten/auswahlfunktion_m10.npz"
 # Der Himmel wird in Kacheln geladen (HEALPix-Stufe 2 = 192 Kacheln je Schicht).
 # Vorteil: kleine Abfragen, Abbruch jederzeit möglich, Fortsetzen ohne Neuladen.
 kachel_stufe       = 2
@@ -366,7 +448,7 @@ vizier_spiegel     = ["https://vizier.cfa.harvard.edu/viz-bin/asu-tsv",
 objekt_cache_tage  = 30
 
 # Sterne-Schichten. 'bedingung' ist ADQL (g = gaia_source).
-# 'entfernung': "parallaxe" (1000/Parallaxe) oder "bailer_jones" (statistisch geschätzt).
+# 'entfernung': "parallaxe" (Parallaxe + Vorwissen, siehe physik.entfernung_posterior) oder "bailer_jones" (statistisch geschätzt).
 [[galaxis.schichten]]
 name        = "nah"
 anteil_uebersicht = 1.0   # alle Sterne zeigen (die Belichtungsautomatik verhindert das Überstrahlen);
@@ -436,6 +518,24 @@ name         = "PSRJ"
 entfernung   = "Dist"
 einheit      = "kpc"
 extra        = ["P0", "Type"]
+
+# ============================================================
+#  LICHTKURVEN (Gaia DR4, scanner/lichtkurve.py)
+#  Einzelmessungen eines Sterns 2014–2020: Wird er zwischendurch dunkler?
+# ============================================================
+[lichtkurve]
+dr3_bruecke           = "gaiadr4.dr3_neighbourhood"   # DR3-Nummer -> derselbe Stern in DR4
+min_ccd               = 5      # so viele der 9 CCDs müssen einen Durchgang gemessen haben
+min_messungen         = 20     # darunter ist keine Aussage möglich
+dip_sigma             = 5.0    # Einbruch: so viele Streuungen unter dem Median ...
+dip_bestaetigung_sigma = 3.0   # ... und BP + RP im selben Durchgang sind so deutlich mitgefallen
+dip_gruppe_tage       = 1.0    # Messungen innerhalb eines Tages gehören zum selben Ereignis
+# Zweites Kriterium für Sterne, die dauernd schwanken (enge Doppelsterne): Streuung über dem Vielfachen des Messfehlers
+# UND überwiegend nach unten (M > 0,25, Cody et al. 2014). Gemessen am 15.12.2026: beide Kriterien zusammen erkennen
+# 20 von 20 bekannten Bedeckungsveränderlichen; von 60 laut Gaia unveränderlichen Sternen zeigt keiner einen
+# bestätigten Einbruch, einer gilt fälschlich als dauernd veränderlich.
+schwankt_faktor       = 5.0
+schwankt_asymmetrie   = 0.25
 
 # ============================================================
 #  KANDIDATEN-PRÜFUNG

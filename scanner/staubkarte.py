@@ -33,6 +33,23 @@ def erstelle(ziel: str | Path, max_pc: float = 1250.0, nside: int = 128, url: st
             "megabyte": round(ziel.stat().st_size / 1e6, 1)}
 
 
+def erstelle_unsicherheit(ziel: str | Path, max_pc: float = 1250.0, nside: int = 128, url: str = URL) -> dict:
+    """Unsicherheit der aufsummierten Staubmenge je Richtung und Entfernung (Teil "STD." der Datei, ~1,6 GB).
+
+    Die Unsicherheiten benachbarter Zellen hängen zusammen (die Karte ist ein Gauß-Prozess); ohne die Stichproben der
+    Karte lässt sich die Summe nicht exakt angeben. Genommen wird die OBERE Grenze (vollständig zusammenhängend):
+    σ_E(d) = Σ σ_Zelle · Δr. Beim Verkleinern auf nside 128 wird der Mittelwert der σ genommen (≥ σ des Mittelwerts,
+    also ebenfalls vorsichtig)."""
+    from . import archiv, physik
+
+    karte = physik.baue_staubkarte(archiv.lade_staubkarte_teile(url, max_pc, "STD."), nside)
+    ziel = Path(ziel)
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(ziel, grenzen=karte["grenzen"], kumuliert=karte["kumuliert"].astype(np.float16), nside=karte["nside"])
+    return {"schichten": int(len(karte["grenzen"])), "bis_pc": float(karte["grenzen"][-1]), "nside": karte["nside"],
+            "megabyte": round(ziel.stat().st_size / 1e6, 1)}
+
+
 @lru_cache(maxsize=2)
 def lade(pfad: str) -> dict | None:
     """Gespeicherte Karte (oder None, wenn noch keine erzeugt wurde)."""
@@ -49,9 +66,14 @@ def main() -> None:
     p.add_argument("--konfig", default="config.toml")
     p.add_argument("--max-pc", type=float, default=1250.0)
     p.add_argument("--nside", type=int, default=128, help="Himmelsauflösung (128 ≈ 0,46°; Original 256)")
+    p.add_argument("--unsicherheit", action="store_true", help="zusätzlich die Unsicherheit erzeugen (weitere ~1,6 GB)")
+    p.add_argument("--nur-unsicherheit", action="store_true", help="nur die Unsicherheit (die Karte gibt es schon)")
     a = p.parse_args()
     k = lade_konfiguration(a.konfig)
-    print(erstelle(k["hr_diagramm"]["staubkarte"], a.max_pc, a.nside))
+    if not a.nur_unsicherheit:
+        print(erstelle(k["hr_diagramm"]["staubkarte"], a.max_pc, a.nside))
+    if a.unsicherheit or a.nur_unsicherheit:
+        print(erstelle_unsicherheit(k["hr_diagramm"]["staubkarte_unsicherheit"], a.max_pc, a.nside))
 
 
 if __name__ == "__main__":

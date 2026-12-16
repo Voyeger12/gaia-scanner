@@ -121,7 +121,8 @@ export function verbinde(a: SternFeld, b: SternFeld): SternFeld {
 }
 
 // ====================================================================== Galaxis-Modus
-export type Quelle = "dr3" | "dr4" | "demo";
+/** Was die Karte zeigen kann. DR3 gibt es nur noch im Hintergrund (Infrarot-Zuordnung, Vergleichskataloge). */
+export type Quelle = "dr4" | "demo";
 
 export interface GalaxisFilter {
   schichten?: string[] | null;
@@ -141,7 +142,7 @@ export interface Auswertung {
   ohne_vertrauenswert?: number;    // Sterne, deren Qualitätswert noch fehlt
   treffer: Record<string, number>;
   /** je Detektor: wie viele Treffer schon durch Zufall/Messfehler zu erwarten sind */
-  fehlalarme?: Record<string, { erwartet: number | null; bewertet?: number; methode: string }>;
+  fehlalarme?: Record<string, { erwartet: number | null; bewertet?: number; methode: string; hintergrund_erwartet?: number; hintergrund_ebene?: number; hintergrund_fehler?: number }>;
   /** Detektoren, die mit einem Fehler abgebrochen sind (Name -> Fehlermeldung) */
   fehlgeschlagen?: Record<string, string>;
 }
@@ -158,7 +159,7 @@ export interface DownloadStatus {
 }
 
 export interface GalaxisStatus {
-  downloads: Record<"dr3" | "dr4", DownloadStatus>;
+  downloads: Record<"dr4", DownloadStatus>;
   demo_status: string;
   archiv: { datei_vorhanden: boolean; angemeldet: boolean; benutzer: string | null; fehler: string | null };
   kataloge: Record<Quelle, KatalogStatistik>;
@@ -201,6 +202,20 @@ export interface Mitbeweger {
 }
 
 /** Genaue Bahn (galpy) – erst "rechnet", dann "fertig" mit Punkten [t_myr, x, y, z] in Kartenkoordinaten. */
+export interface Dip {
+  jahr: number; tiefe: number; sigma: number; tiefe_farben: number | null;
+  messungen: number; urteil: "bestaetigt" | "widerlegt" | "offen";
+}
+
+/** Einzelmessungen aus Gaia DR4 (Server: scanner/lichtkurve.py) */
+export interface Lichtkurve {
+  status: "dips" | "schwankt" | "einzelne" | "ruhig" | "zu_wenig" | "kein_partner";
+  messungen?: number; verworfen?: number; dips?: Dip[]; bestaetigt?: number; widerlegt?: number; aufhellungen?: number; aufhellungen_bestaetigt?: number;
+  streuung?: number; asymmetrie?: number | null; von?: number; bis?: number; naechte?: number;
+  /** [Jahr, relativer Fluss − 1, Abweichung nach unten in σ] */
+  punkte?: [number, number, number][]; dr4_id?: string;
+}
+
 export interface Bahn {
   status: "rechnet" | "fertig" | "fehler"; meldung?: string; c_teil?: boolean; rechenzeit_s?: number;
   punkte?: number[][]; rperi_kpc?: number; rapo_kpc?: number; zmax_kpc?: number; exzentrizitaet?: number;
@@ -224,6 +239,8 @@ export interface Haufensuche {
     v_raum: number[] | null; v_quer: number[]; mit_rv: number; erwartet: number; kontrast: number;
     /** Signifikanz nach dem Cluster-Signifikanztest von Hunt & Reffert (2021) in σ (null: nicht berechnet) */
     cst_sigma?: number | null;
+    /** Mitglieder mit Wahrscheinlichkeit ≥ 50 % (Sanders 1971) und die Wahrscheinlichkeit je Mitglied */
+    sichere_mitglieder?: number; p_mitglied?: number[];
     bekannt: string | null; bekannt_abstand_pc?: number; bekannt_dv_kms?: number | null; mitglieder: string[];
   }[];
 }
@@ -239,7 +256,8 @@ export interface Validierung {
   };
   goldstandard?: {
     zusammenfassung: Record<string, { gefunden: number; geprueft: number; fehlalarme: number; gegenproben: number }>;
-    bahnloesungen?: { geprueft: number; gefunden: number; quote: number | null; ueber_hauptreihe: number };
+    bahnloesungen?: { geprueft: number; gefunden: number; quote: number | null; ueber_hauptreihe: number; unabhaengig?: boolean };
+    hipparcos_gaia?: { bedeutsam_im_katalog: number; ueber_hauptreihe: number; geprueft: number; auch_ruwe: number; quote: number | null } | null;
   };
   gruppensuche?: { haufen: number; gefunden?: number; nach_entfernung_pc?: Record<string, { anzahl: number; quote: number }> };
 }
@@ -247,11 +265,12 @@ export interface Validierung {
 export const galaxisApi = {
   validierung: () => hole<Validierung>("/api/galaxis/validierung"),
   bahn: (q: Quelle, id: string) => hole<Bahn>(`/api/galaxis/bahn/${id}?quelle=${q}`),
+  lichtkurve: (q: Quelle, id: string) => hole<Lichtkurve>(`/api/galaxis/lichtkurve/${id}?quelle=${q}`),
   haufen: (q: Quelle, id: string, radius: number) => hole<Haufensuche>(`/api/galaxis/haufen/${id}?quelle=${q}&radius=${radius}`),
   mitbeweger: (q: Quelle, id: string, radius: number, dv: number) =>
     hole<Mitbeweger>(`/api/galaxis/mitbeweger/${id}?quelle=${q}&radius=${radius}&dv=${dv}`),
   status: () => hole<GalaxisStatus>("/api/galaxis/status"),
-  download: (aktion: "start" | "stopp", release: "dr3" | "dr4") => hole("/api/galaxis/download", {
+  download: (aktion: "start" | "stopp", release: "dr4") => hole("/api/galaxis/download", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aktion, release }) }),
   demo: () => hole("/api/galaxis/demo", { method: "POST" }),
   auswerten: (q: Quelle) => hole<{ auswertung: Auswertung | null }>(`/api/galaxis/auswerten?quelle=${q}`, { method: "POST" }),

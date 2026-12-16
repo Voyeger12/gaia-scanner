@@ -29,4 +29,13 @@ describe("Abschnitt 'Wie gut sind die Detektoren?'", () => {
     expect(html).toContain("80 von 100 gemeldet (80 %)");
     expect(html).toContain("15 von 20 bekannten Haufen");
   });
+
+  it("nennt DR4-Doppelsternbahnen nicht als unabhängigen Test", () => {
+    const mit = (unabhaengig?: boolean) => gueteHtml({ goldstandard: { zusammenfassung: {},
+      bahnloesungen: { geprueft: 100, gefunden: 99, quote: 0.99, ueber_hauptreihe: 40, unabhaengig } } }, (n) => n);
+    expect(mit(false)).toContain("99 von 100");
+    expect(mit(false)).toContain("Kein unabhängiger Test");
+    expect(mit(true)).not.toContain("Kein unabhängiger Test");
+    expect(mit(undefined)).not.toContain("Kein unabhängiger Test");
+  });
 });

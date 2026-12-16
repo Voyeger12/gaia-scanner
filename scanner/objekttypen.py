@@ -64,9 +64,11 @@ DETEKTOR_INFO = {
     "unsichtbare_begleiter": {
         "titel": _z("Unsichtbarer Begleiter (RUWE)", "Invisible companion (RUWE)"),
         "bedeutung": _z("Die Position 'wackelt' stärker als bei einem Einzelstern (RUWE > Schwelle), der Stern ist aber "
-                        "nicht heller als ein Einzelstern seiner Farbe – der Begleiter leuchtet also kaum mit.",
+                        "nicht heller als ein Einzelstern seiner Farbe – der Begleiter leuchtet also kaum mit. Auch Sterne, deren "
+                        "Spektrum regelmäßig hin- und herpendelt, zählen dazu.",
                         "The position 'wobbles' more than for a single star (RUWE > threshold), yet the star is no "
-                        "brighter than a single star of its colour – so the companion contributes little light."),
+                        "brighter than a single star of its colour – so the companion contributes little light. Stars whose "
+                        "spectrum shifts back and forth periodically are included as well."),
         "natuerlich": _z("Meist ein lichtschwacher Stern (roter Zwerg) oder Weißer Zwerg als Begleiter, seltener ein "
                          "Brauner Zwerg oder großer Planet. Auch Messstörungen durch nahe helle Nachbarn sind möglich.",
                          "Usually a faint star (red dwarf) or white dwarf as companion, less often a brown dwarf or "

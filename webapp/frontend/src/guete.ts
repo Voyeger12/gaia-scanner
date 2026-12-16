@@ -16,8 +16,7 @@ const prozent = (v: number | null | undefined) => (v === null || v === undefined
 /** HTML des Abschnitts; leer, wenn noch keine Messung vorliegt. titel: Detektorname -> angezeigter Titel. */
 export function gueteHtml(v: Validierung | null, titel: (detektor: string) => string): string {
   if (!v || (!v.empfindlichkeit && !v.goldstandard && !v.gruppensuche)) return "";
-  const teile: string[] = [`<h3 class="abschnitt-titel"><span>${t("guete.titel")}</span></h3>`,
-    `<p class="kleingedruckt">${t("guete.einleitung")}</p>`];
+  const teile: string[] = [`<p class="kleingedruckt">${t("guete.einleitung")}</p>`];      // Titel: aufklappbare Zeile in main.ts
   const e = v.empfindlichkeit;
   if (e) {
     teile.push(`<p class="kleingedruckt">${t("guete.stichprobe", { n: ganz(e.sterne), k: ganz(e.anzahl_je_stufe) })}</p>`);
@@ -34,9 +33,12 @@ export function gueteHtml(v: Validierung | null, titel: (detektor: string) => st
     const z = Object.entries(g.zusammenfassung).map(([d, s]) =>
       `${esc(titel(d))}: ${t("guete.goldZeile", { gefunden: ganz(s.gefunden), geprueft: ganz(s.geprueft), fehl: ganz(s.fehlalarme), gegen: ganz(s.gegenproben) })}`);
     teile.push(`<div class="guete-detektor"><b>${t("guete.gold")}</b><div class="kleingedruckt">${z.join("<br>")}</div>`
-      + (g.bahnloesungen?.geprueft ? `<div class="kleingedruckt">${t("guete.bahnen", {
+      + (g.bahnloesungen?.geprueft ? `<div class="kleingedruckt">${t(g.bahnloesungen.unabhaengig === false ? "guete.bahnenEigene" : "guete.bahnen", {
         gefunden: ganz(g.bahnloesungen.gefunden), geprueft: ganz(g.bahnloesungen.geprueft), q: prozent(g.bahnloesungen.quote),
-        ueber: ganz(g.bahnloesungen.ueber_hauptreihe) })}</div>` : "") + `</div>`);
+        ueber: ganz(g.bahnloesungen.ueber_hauptreihe) })}</div>` : "")
+      + (g.hipparcos_gaia?.geprueft ? `<div class="kleingedruckt">${t("guete.pma", {
+        auch: ganz(g.hipparcos_gaia.auch_ruwe), geprueft: ganz(g.hipparcos_gaia.geprueft), q: prozent(g.hipparcos_gaia.quote) })}</div>` : "")
+      + `</div>`);
   }
   const s = v.gruppensuche;
   if (s && s.haufen) {

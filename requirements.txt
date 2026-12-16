@@ -24,6 +24,9 @@ gaiadr3-zeropoint>=0.0.5
 mkl>=2025.0; sys_platform == "win32"
 # 3D-Staubkarte (Edenhofer et al. 2024) lesen – HEALPix-Pixel ↔ Himmelsrichtung (läuft auch unter Windows)
 astropy-healpix>=1.0
+# Nur zum einmaligen Erzeugen der Isochronen-Tabelle (python -m scanner.isochronen): prüft TLS-Zertifikate
+# über den Zertifikatsspeicher des Betriebssystems (der CMD-Dienst sendet eine unvollständige Kette)
+truststore>=0.9
 # Typprüfung und statische Prüfung (nur Entwicklung/CI)
 mypy>=1.8
 ruff>=0.5

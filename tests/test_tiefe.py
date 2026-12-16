@@ -105,16 +105,17 @@ def test_fits_kopf_lesen():
 
 # ---------------------------------------------------------------- B3 Goldstandard
 def test_goldstandard_bewertung():
-    objekte = [{"name": "A", "dr3": 1, "erwartet": ["infrarot_ueberschuss"], "nicht": [], "quelle": ""},
-               {"name": "B", "dr3": 2, "erwartet": ["infrarot_ueberschuss"], "nicht": ["schnelllaeufer"], "quelle": ""},
-               {"name": "C", "dr3": 99, "erwartet": ["schnelllaeufer"], "nicht": [], "quelle": ""},
-               {"name": "D", "dr3": None, "erwartet": ["schnelllaeufer"], "nicht": [], "quelle": ""},
-               {"name": "E", "dr3": 3, "erwartet": [], "nicht": ["schnelllaeufer"], "quelle": ""}]
+    objekte = [{"name": "A", "nummer": 1, "erwartet": ["infrarot_ueberschuss"], "nicht": [], "quelle": ""},
+               {"name": "B", "nummer": 2, "erwartet": ["infrarot_ueberschuss"], "nicht": ["schnelllaeufer"], "quelle": ""},
+               {"name": "C", "nummer": 99, "erwartet": ["schnelllaeufer"], "nicht": [], "quelle": ""},
+               {"name": "D", "nummer": None, "erwartet": ["schnelllaeufer"], "nicht": [], "quelle": ""},
+               {"name": "E", "nummer": 3, "erwartet": [], "nicht": ["schnelllaeufer"], "quelle": ""},
+               {"name": "F", "nummer": 0, "erwartet": [], "nicht": ["hr_sonderlinge"], "quelle": ""}]      # aufgelöst, Kachel fehlt
     tab = goldstandard.bewerte(objekte, {1, 2, 3}, {"infrarot_ueberschuss": {1}, "schnelllaeufer": {3}})
     status = dict(zip(tab["name"] + "/" + tab["detektor"], tab["status"]))
     assert status == {"A/infrarot_ueberschuss": "gefunden", "B/infrarot_ueberschuss": "verpasst",
                       "B/schnelllaeufer": "richtig still", "C/schnelllaeufer": "nicht im Katalog",
-                      "D/schnelllaeufer": "nicht aufgelöst", "E/schnelllaeufer": "Fehlalarm"}
+                      "D/schnelllaeufer": "nicht aufgelöst", "E/schnelllaeufer": "Fehlalarm", "F/hr_sonderlinge": "nicht im Katalog"}
     z = goldstandard.zusammenfassung(tab)
     assert z["infrarot_ueberschuss"] == {"gefunden": 1, "geprueft": 2, "fehlalarme": 0, "gegenproben": 0, "nicht_im_katalog": 0}
     assert z["schnelllaeufer"]["fehlalarme"] == 1 and z["schnelllaeufer"]["gegenproben"] == 2
@@ -134,5 +135,50 @@ def test_herkunft_jedes_ergebnisses():
     assert herkunft.fingerabdruck(KONFIG) != herkunft.fingerabdruck(k2)                                     # Schwelle zählt
     assert herkunft.fingerabdruck(KONFIG) == herkunft.fingerabdruck({**KONFIG, "webapp": {"port": 1}})       # Oberfläche nicht
     h = herkunft.herkunft(KONFIG, {"kacheln": {"nah": 3}})
-    assert set(h) == {"erstellt_am", "code", "einstellungen", "daten"} and h["daten"]["kacheln"]["nah"] == 3
+    assert set(h) - {"daten_stand"} == {"pakete", "erstellt_am", "code", "einstellungen", "daten"}        # daten_stand nur, wenn ein Katalog da ist
+    assert h["daten"]["kacheln"]["nah"] == 3
     assert h["code"]["commit"] != "" and len(h["einstellungen"]) == 16
+
+
+def test_infrarot_roetung_nach_wang_und_chen():
+    r = detektoren.infrarot_roetung([0.0, 1.0], KONFIG["infrarot"], 2)
+    # E = 1 -> A_V = 2,8; E(Ks−W3) = (0,078 − 0,040) · 2,8 = 0,1064 mag; W1−W3 praktisch 0; W4 unkorrigiert
+    assert r["ks_w3"].tolist() == pytest.approx([0.0, 0.1064]) and abs(r["w1_w3"][1]) < 0.01
+    assert r["ks_w4"].tolist() == [0.0, 0.0]
+    assert not detektoren.infrarot_roetung([1.0], {**KONFIG["infrarot"], "staub_korrektur": False}, 1)["ks_w3"].any()
+
+
+def test_hipparcos_gaia_anomalie():
+    from scanner import pma
+    roh = pd.DataFrame({"GaiaEDR3": ["4472832130942575872", "123", "x", " 42 "], "snrPMaH2EG3a": ["12.5", "1.0", "5", ""],
+                        "dVt": ["310", "20", "1", "5"], "e_dVt": ["10", "15", "1", "2"]})
+    df = pma.vereinheitliche(roh)
+    assert df["source_id"].tolist() == [4472832130942575872, 123]           # exakt, ohne Kommazahl-Rundung
+    assert df["pma_snr"].tolist() == [12.5, 1.0]
+    g = pma.gegenprobe(pd.DataFrame({"source_id": [1, 2, 3, 4], "pma_snr": [5.0, 8.0, 9.0, 1.0]}),
+                       im_katalog={1, 2, 3, 4}, ruwe_treffer={1}, ueber_hauptreihe={3})
+    assert g == {"bedeutsam_im_katalog": 3, "ueber_hauptreihe": 1, "geprueft": 2, "auch_ruwe": 1, "quote": 0.5}
+
+
+def test_anzahl_staubschichten_am_kartenrand():
+    radien = np.array([70.0, 100.0, 150.0, 200.0])
+    assert archiv.anzahl_staubschichten(radien, 120.0) == 3          # bis 100 pc plus eine darüber
+    assert archiv.anzahl_staubschichten(radien, 1250.0) == 4          # ganze Karte: nicht mehr als vorhanden
+
+
+def test_gaia_auswahlfunktion():
+    from scanner import auswahlfunktion as a
+    # S-Kurve: hell = vollständig, weit jenseits von M10 = fehlt, dazwischen fallend
+    f = a.vollstaendigkeit_aus_m10([21.0, 21.0, 21.0, 19.5], [15.0, 20.8, 23.0, 21.0])
+    assert f[0] == pytest.approx(1.0, abs=1e-6) and 0.1 < f[1] < 1.0 and f[2] < 0.01 and f[3] < f[1]
+    assert np.isnan(a.vollstaendigkeit_aus_m10([np.nan], [15.0])[0])
+    # Mehrstufen-Karte: Stufe 0, Zelle 0 (UNIQ = 4) mit M10 = 20; eine feinere Zelle (Stufe 1, Zelle 0 -> UNIQ 16)
+    karte = {"uniq": np.array([4, 16]), "m10": np.array([20.0, 21.0], np.float32)}
+    import astropy.units as u
+    from astropy_healpix import HEALPix
+    lon, lat = HEALPix(nside=2, order="nested").healpix_to_lonlat([0])            # Mitte von Stufe-1-Zelle 0
+    m = a.m10_am_ort(karte, [lon.to_value(u.deg)[0]], [lat.to_value(u.deg)[0]])
+    assert m[0] == pytest.approx(21.0)                                            # feinste passende Zelle gewinnt
+    # Gewichteter Anteil: kaum erfasste Sterne zählen stärker (stellvertretend für übersehene)
+    assert a.gewichteter_anteil([True, False], [0.5, 1.0]) == pytest.approx(2 / 3)
+    assert a.vollstaendigkeit(None, [0.0], [0.0], [15.0]).tolist() == [1.0]          # ohne Karte: keine Korrektur

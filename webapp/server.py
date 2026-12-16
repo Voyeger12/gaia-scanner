@@ -5,7 +5,7 @@ HTTP (URLs, JSON, Statuscodes) und der Dienst-Schicht.
 
 Übersicht der Adressen (alle unter /api):
   GET  /konfig                       Releases, Detektor-Beschreibungen, Zitierhinweis
-Galaxis (quelle = "dr3", "dr4" oder "demo"):
+Galaxis (quelle = "dr4" oder "demo"):
   GET  /galaxis/status               Katalog- und Download-Stand
   POST /galaxis/download             {"aktion": "start" | "stopp"}
   POST /galaxis/demo                 künstliche Galaxis erzeugen
@@ -16,6 +16,7 @@ Galaxis (quelle = "dr3", "dr4" oder "demo"):
   GET  /galaxis/stern/{sid}[/live]   Details / Live-Daten
   GET  /galaxis/mitbeweger/{sid}     Sterne in der Nähe mit gleicher Bewegung
   GET  /galaxis/bahn/{sid}           genaue Bahn im Milchstraßen-Potential (galpy, im Hintergrund)
+  GET  /galaxis/lichtkurve/{sid}     Einzelmessungen aus Gaia DR4, Suche nach Helligkeits-Einbrüchen
   GET  /galaxis/haufen/{sid}         Sternhaufen/Bewegungsgruppen im Umkreis finden (HDBSCAN, im Hintergrund)
   GET  /galaxis/validierung          Güte der Detektoren (Injection-Recovery, Goldstandard, Gruppensuche)
   GET  /galaxis/suche?q=…            Suche (Nummer, Objekt, Planet, SIMBAD)
@@ -59,14 +60,14 @@ class GalaxisFilter(BaseModel):
 
 class DownloadAktion(BaseModel):
     aktion: str
-    release: str = "dr3"
+    release: str = "dr4"
 
 
 class KandidatQuelle(BaseModel):
-    """Woher der Stern stammt: Galaxis-Katalog (dr3, dr4 oder demo)."""
+    """Woher der Stern stammt: Galaxis-Katalog (dr4 oder demo)."""
     source_id: str = Field(..., pattern=r"^\d{1,20}$")
     quelle: str = "galaxis"
-    katalog: str | None = None        # "dr3", "dr4" oder "demo"
+    katalog: str | None = None        # "dr4" oder "demo"
 
 
 class KandidatenNeu(BaseModel):
@@ -142,7 +143,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         return galaxis.status()["downloads"]
 
     @app.post("/api/galaxis/auswerten")
-    def galaxis_auswerten(quelle: str = "dr3"):
+    def galaxis_auswerten(quelle: str = "dr4"):
         try:
             katalog = galaxis.katalog(quelle)
         except (KeyError, ValueError) as fehler:
@@ -158,7 +159,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         return {"demo_status": galaxis.demo_status}
 
     @app.post("/api/galaxis/sterne")
-    async def galaxis_sterne(f: GalaxisFilter, quelle: str = "echt"):
+    async def galaxis_sterne(f: GalaxisFilter, quelle: str = "dr4"):
         daten = await run_in_threadpool(pruefe, galaxis.sterne_binaer, quelle, f.model_dump())
         # NICHT komprimieren: Bei Millionen Sternen (hunderte MB) würde GZip viele Sekunden rechnen –
         # auf dem eigenen Rechner ist das unkomprimierte Senden viel schneller.
@@ -169,39 +170,43 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         return await run_in_threadpool(galaxis.objekte)
 
     @app.get("/api/galaxis/planeten")
-    async def galaxis_planeten(quelle: str = "echt"):
+    async def galaxis_planeten(quelle: str = "dr4"):
         return await run_in_threadpool(pruefe, galaxis.planeten_im_katalog, quelle)
 
     @app.get("/api/galaxis/stern/{source_id}")
-    async def galaxis_stern(source_id: int, quelle: str = "echt"):
+    async def galaxis_stern(source_id: int, quelle: str = "dr4"):
         return await run_in_threadpool(pruefe, galaxis.stern_json, quelle, source_id)
 
     @app.get("/api/galaxis/stern/{source_id}/live")
-    async def galaxis_live(source_id: int, quelle: str = "echt"):
+    async def galaxis_live(source_id: int, quelle: str = "dr4"):
         return await run_in_threadpool(pruefe, galaxis.live_json, quelle, source_id)
 
     @app.get("/api/galaxis/mitbeweger/{source_id}")
-    async def galaxis_mitbeweger(source_id: int, quelle: str = "echt", radius: float | None = None, dv: float | None = None):
+    async def galaxis_mitbeweger(source_id: int, quelle: str = "dr4", radius: float | None = None, dv: float | None = None):
         return await run_in_threadpool(pruefe, galaxis.mitbeweger, quelle, source_id, radius, dv)
 
     @app.get("/api/galaxis/bahn/{source_id}")
-    async def galaxis_bahn(source_id: int, quelle: str = "echt"):
+    async def galaxis_bahn(source_id: int, quelle: str = "dr4"):
         return await run_in_threadpool(pruefe, galaxis.bahn, quelle, source_id)
+
+    @app.get("/api/galaxis/lichtkurve/{source_id}")
+    async def galaxis_lichtkurve(source_id: int, quelle: str = "dr4"):
+        return await run_in_threadpool(pruefe, galaxis.lichtkurve, quelle, source_id)
 
     @app.get("/api/galaxis/validierung")
     async def galaxis_validierung():
         return await run_in_threadpool(galaxis.validierung)
 
     @app.get("/api/galaxis/haufen/{source_id}")
-    async def galaxis_haufen(source_id: int, quelle: str = "echt", radius: float | None = None):
+    async def galaxis_haufen(source_id: int, quelle: str = "dr4", radius: float | None = None):
         return await run_in_threadpool(pruefe, galaxis.haufen, quelle, source_id, radius)
 
     @app.get("/api/galaxis/suche")
-    async def galaxis_suche(q: str, quelle: str = "echt"):
+    async def galaxis_suche(q: str, quelle: str = "dr4"):
         return await run_in_threadpool(pruefe, galaxis.suche, quelle, q)
 
     @app.post("/api/galaxis/export")
-    async def galaxis_export(f: GalaxisFilter, quelle: str = "echt"):
+    async def galaxis_export(f: GalaxisFilter, quelle: str = "dr4"):
         daten, info = await run_in_threadpool(pruefe, galaxis.export_zip, quelle, f.model_dump())
         return Response(daten, media_type="application/zip",
                         headers={"Content-Disposition": f'attachment; filename="gaia_galaxis_{quelle}.zip"',
@@ -246,7 +251,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
                 try:
                     if e.quelle != "galaxis":
                         raise ValueError("quelle muss 'galaxis' sein")
-                    details = galaxis.stern_json(e.katalog or "dr3", int(e.source_id))
+                    details = galaxis.stern_json(e.katalog or "dr4", int(e.source_id))
                 except (KeyError, ValueError) as fehler:
                     ergebnis["fehler"].append(f"{e.source_id}: {fehler}")
                     continue

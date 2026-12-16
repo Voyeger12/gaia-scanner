@@ -80,3 +80,69 @@ def test_katalog_sicht_nimmt_die_beste_radialgeschwindigkeit(tmp_path):
         assert [s["vx"], s["vy"], s["vz"]] == pytest.approx([float(v) for v in erwartet], abs=1e-3)
     # Der Filter "nur mit Radialgeschwindigkeit" zählt den ergänzten Stern mit
     assert kat.anzahl({"nur_mit_rv": True}) == int(roh["radial_velocity"].notna().sum()) + 1
+
+
+def test_vizier_stoerung_nimmt_die_aeltere_datei(tmp_path, monkeypatch):
+    """Serverstart am 15.12.2026: VizieR war gestört, und die vorhandenen Dateien (noch ohne fe_h) blieben ungenutzt."""
+    from types import SimpleNamespace
+
+    from scanner import archiv
+    from webapp.galaxis import GalaxisDienst
+    ordner = tmp_path / "spektren"
+    ordner.mkdir()
+    pd.DataFrame({"source_id": [5], "rv": [1.0], "rv_fehler": [0.1], "quelle": ["a"]}).to_parquet(ordner / "a.parquet")
+
+    def gestoert(*_):
+        raise RuntimeError("HTTPError")
+    monkeypatch.setattr(archiv, "lade_vizier_spalten", gestoert)
+    kataloge = [{"name": n, "quelle": n, "id": "i", "rv": "r", "fehler": "e"} for n in ("a", "b")]      # b: keine alte Datei
+    leer = SimpleNamespace(hat_daten=lambda: False)
+    g = SimpleNamespace(konfig={"spektren": {"aktiv": True, "neu_laden_tage": 90, "kataloge": kataloge}}, kataloge={"dr4": leer},
+                        g={"katalog_ordner": str(tmp_path / "katalog"), "vizier_spiegel": []})
+    GalaxisDienst._lade_spektren(g)
+    assert len(g._spektren_roh) == 1 and g._spektren_roh[0]["rv"].tolist() == [1.0] and g._spektren_roh[0]["fe_h"].isna().all()
+    assert set(g.spektren_status["fehler"]) == {"a", "b"}                     # die Störung bleibt sichtbar
+
+
+def test_nach_einer_stoerung_wird_es_noch_einmal_versucht(tmp_path, monkeypatch):
+    import time
+    from types import SimpleNamespace
+
+    from scanner import archiv
+    from webapp.galaxis import GalaxisDienst
+    versuche = []
+
+    def erst_gestoert(*_):
+        versuche.append(1)
+        if len(versuche) == 1:
+            raise RuntimeError("HTTPError")
+        return pd.DataFrame({"i": ["5"], "r": ["1.0"], "e": ["0.1"]})
+    monkeypatch.setattr(archiv, "lade_vizier_spalten", erst_gestoert)
+    g = SimpleNamespace(konfig={"spektren": {"aktiv": True, "neu_laden_tage": 90, "erneut_nach_min": 0.002, "kataloge": [
+        {"name": "a", "quelle": "a", "id": "i", "rv": "r", "fehler": "e", "max_fehler_kms": 5.0}]}},
+        kataloge={"dr4": SimpleNamespace(hat_daten=lambda: False)}, g={"katalog_ordner": str(tmp_path / "katalog"), "vizier_spiegel": []})
+    g._lade_spektren = lambda: GalaxisDienst._lade_spektren(g)
+    g._lade_spektren()
+    assert g.spektren_status["fehler"]
+    ende = time.time() + 10
+    while (len(versuche) < 2 or g.spektren_status.get("fehler") != {}) and time.time() < ende:
+        time.sleep(0.02)
+    assert g.spektren_status == {"status": "fertig", "fehler": {}} and g._spektren_roh[0]["source_id"].tolist() == [5]
+    time.sleep(0.3)
+    assert len(versuche) == 2                                                 # geklappt: keine weiteren Versuche
+
+
+def test_metallgehalt_nur_aus_guten_spektren():
+    import numpy as np
+    import pandas as pd
+
+    from scanner import spektren
+    roh = pd.DataFrame({"id": ["11", "12", "13"], "rv": ["1", "2", "3"], "e": ["0.1"] * 3, "[Fe/H]": ["-1.5", "0.1", "0.2"],
+                        "e_[Fe/H]": ["0.02", "0.5", "0.02"], "flag": ["0", "0", "32"]})
+    k = {"id": "id", "rv": "rv", "fehler": "e", "max_fehler_kms": 5, "name": "a", "metall": "[Fe/H]", "metall_fehler": "e_[Fe/H]",
+         "metall_flaggen": ["flag"]}
+    df = spektren.vereinheitliche(roh, k).set_index("source_id")["fe_h"]
+    assert df[11] == -1.5 and np.isnan(df[12]) and np.isnan(df[13])
+    ohne = spektren.vereinheitliche(roh.assign(e="0.05"), {**k, "name": "b", "metall": ""})        # genauer, aber ohne Metallgehalt
+    beide = spektren.kombiniere([spektren.vereinheitliche(roh, k), ohne], {}).set_index("source_id")
+    assert beide.loc[11, "quelle"] == "b" and beide.loc[11, "fe_h"] == -1.5

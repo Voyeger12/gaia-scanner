@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gaia Scanner</title>
-  <meta name="description" content="A 3D map of the Milky Way from ESA Gaia data with a sceptical search for technosignatures." />
+  <meta name="description" content="A 3D map of the Milky Way from ESA Gaia data with detectors for unusual stars." />
   <link rel="alternate" hreflang="de" href="../" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' fill='%2307080a' stroke='%23f2a93b' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23f2a93b'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -69,22 +69,16 @@
 
 <main class="breite">
   <section class="held">
-    <i>v2 · ESA Gaia DR3/DR4 · AllWISE · 2MASS · galpy · NASA Exoplanet Archive · Open Source (MIT)</i>
-    <h1>The Milky Way in 3D –<br />with a sceptical search for technosignatures</h1>
-    <p class="einleitung">Gaia Scanner shows real measurements of ESA's Gaia spacecraft as an interactive map, uses four detectors to look
-      for statistical anomalies (e.g. an infrared excess, as the waste heat of a Dyson sphere would produce) –
-      and automatically checks every hit for its most likely natural explanation. For individual stars it computes the exact
-      orbit through the Milky Way, tests whether neighbours are gravitationally bound and shows Gaia's own binary orbits.</p>
+    <i>v2 · ESA Gaia DR4 · AllWISE · 2MASS · galpy · NASA Exoplanet Archive · Open Source (MIT)</i>
+    <h1>The Milky Way in 3D –<br />with four detectors for unusual stars</h1>
+    <p class="einleitung">Gaia Scanner shows 1.8 million stars from Gaia DR4 as an interactive map, finds statistical outliers, classifies binary stars and their masses and computes stellar orbits through the Milky Way.</p>
     <div class="knoepfe">
       <a class="knopf haupt" href="../demo/?lang=en">▶ Online demo</a>
         <a class="knopf" href="https://github.com/Voyeger12/gaia-scanner/archive/refs/heads/main.zip">Download (ZIP)</a>
       <a class="knopf" href="https://github.com/Voyeger12/gaia-scanner/blob/main/README.en.md">Source on GitHub</a>
       <a class="knopf" href="#installation">Installation</a>
     </div>
-    <img class="bild" src="../bilder/02_galaxis_zentrum.png" alt="Galaxy view centred on the Galactic centre Sgr A*" width="1600" height="900" />
-    <div class="hinweis">A hit means <b>“statistically unusual”</b> – not “unexplained” and not “alien”.
-      Almost every infrared excess comes from dust discs, young stars, background galaxies or measurement artefacts.
-      The tool helps to weed out candidates systematically.</div>
+    <img class="bild" src="../bilder/01_uebersicht.webp" alt="3D map of the solar neighbourhood with 1.8 million stars" width="1600" height="1000" />
   </section>
 
   <h2 id="video">Video</h2>
@@ -92,14 +86,15 @@
     <video class="bild" controls muted loop playsinline preload="metadata" poster="../video/poster.jpg" style="width:100%;height:auto">
       <source src="../video/gaia-scanner.mp4" type="video/mp4" />
     </video>
-    <figcaption>27 seconds: the Galaxy in 3D and 500 million years in time-lapse (demo galaxy, synthetic stars), then real Gaia DR3 measurements and a clicked infrared hit.</figcaption>
+    <figcaption>Solar neighbourhood, TW Hydrae, planetary system HD 110067 and 450 million years on the cosmic timeline. Gaia DR4.</figcaption>
   </figure>
 
   <h2 id="features"><i>01</i>Features</h2>
   <div class="raster">
-    <div class="zelle"><b>Galaxy map</b><span>Gaia DR3 or DR4 (or a demo with identical features), centred on the Sun or Sgr A*, all loaded stars at once (load test: 4.9 M).</span></div>
+    <div class="zelle"><b>Galaxy map</b><span>Gaia DR4 (or a demo with identical features), centred on the Sun or Sgr A*, all loaded stars at once (load test: 4.9 M).</span></div>
     <div class="zelle"><b>More wavelengths</b><span>AllWISE W1–W4, 2MASS J/H/Ks, Bailer-Jones distances and TESS planet candidates at the position of every star.</span></div>
     <div class="zelle"><b>Four detectors</b><span>Infrared excess (Ks − W3), invisible companions (RUWE per magnitude), high-velocity stars (relative to the local standard of rest), rare stars in the HR diagram – each with its natural explanation.</span></div>
+    <div class="zelle"><b>Light curves (Gaia DR4)</b><span>Does a star get fainter now and then? Individual measurements 2014–2020, counting only what the BP and RP colour channels show as well: 20 of 20 known eclipsing systems recognised, no false dip among 60 quiet stars.</span></div>
     <div class="zelle"><b>Gravity</b><span>Exact orbit of a star over ±500 Myr (galpy, McMillan 2017), thin/thick disc or halo (Bensby 2014), bound binaries (El-Badry 2021), Gaia's own binary orbits.</span></div>
     <div class="zelle"><b>Candidate vetting</b><span>SIMBAD type, extended WISE source, ambiguous match, signal strength, bright neighbours, Gaia classification, 2MASS cross-check – plus status and notes.</span></div>
     <div class="zelle"><b>Cosmic timeline</b><span>±300,000 years in straight lines or ±1 Gyr in the orbit model; camera follows, co-rotates (video) or stays fixed.</span></div>
@@ -112,35 +107,38 @@
   <div class="raster">
     <div class="zelle"><b>Data pipeline</b><span>Asynchronous TAP/UWS jobs (astroquery) with server-side abort (<code>PHASE=ABORT</code>), pause instead of retry on HTTP 429, a single session renewal on 401.</span></div>
     <div class="zelle"><b>HEALPix via the ID</b><span>Gaia encodes the position in the <code>source_id</code>: 192 tiles are plain integer ranges <code>k·4¹⁰·2³⁵ … (k+1)·4¹⁰·2³⁵−1</code> – interruptible and resumable, without overlap.</span></div>
-    <div class="zelle"><b>Multi-catalogue crossmatch</b><span>AllWISE and 2MASS via Gaia's official crossmatches, Bailer-Jones distances, DR4 via the bridge <code>dr3_neighbourhood</code> (quality condition determined empirically: 137,397 → 266 stars within 10 pc).</span></div>
+    <div class="zelle"><b>Multi-catalogue crossmatch</b><span>AllWISE and 2MASS matched by position and proper motion from Gaia DR4 (cross-check on one tile: 14,391 of 14,392 and all 15,151 identical), plus Gaia's binary orbits and masses.</span></div>
     <div class="zelle"><b>Parquet + DuckDB</b><span>SQL directly on the tiles, de-duplication with <code>QUALIFY row_number()</code>, schema evolution via typed NULL columns, atomic writes, deterministic SplitMix64 sampling for level of detail.</span></div>
     <div class="zelle"><b>Binary transport</b><span>Columnar, 8-byte aligned; the browser lays <code>Float32Array</code>/<code>BigInt64Array</code> directly over the buffer. 19-digit IDs lossless – with a regression test across the whole chain.</span></div>
     <div class="zelle"><b>Orbit model on the GPU</b><span>Epicycle approximation (L<sub>z</sub>, R<sub>g</sub>, κ² = 2Ω²(1 + dln v/dln R) with a slightly falling rotation curve, vertical oscillation about the tilted mid-plane) identical in Python, TypeScript and GLSL – time travel over ±1 Gyr without CPU load.</span></div>
-    <div class="zelle"><b>TESS with epoch correction</b><span>Gaia position propagated back to J2000 with the proper motion, haversine match within 2″ – without the correction a fast star would be 16″ off after 16 years.</span></div>
+    <div class="zelle"><b>TESS with epoch correction</b><span>Gaia position propagated back to J2000 with the proper motion, haversine match within 2″ – without the correction a fast star (1″ per year) would be 17.5″ off after 17.5 years.</span></div>
     <div class="zelle"><b>Orbit integration</b><span>galpy integrates the equations of motion in the McMillan (2017) potential; result in map coordinates, checked against astropy (10⁻¹² pc). Computed in the background with a cache.</span></div>
     <div class="zelle"><b>Boundness test</b><span>Equal parallax (3σ), velocity difference at a common distance &lt; √(2GM/s), tidal radius – with perspective correction. Check with GJ 338 A/B: 103 au, bound.</span></div>
-    <div class="zelle"><b>Rarity instead of σ</b><span>HR outliers via the local density in the colour–magnitude diagram (k-d tree, <code>scipy</code>): 12,642 → 494 hits on the same 925,734 stars.</span></div>
+    <div class="zelle"><b>Rarity instead of σ</b><span>HR outliers via the local density in the colour–magnitude diagram (k-d tree, <code>scipy</code>): 12,642 → 494 hits on the same 925,734 stars (DR3).</span></div>
+    <div class="zelle"><b>Background galaxies</b><span>Own count in AllWISE (569 fields): 446 ± 78 of the 7,672 infrared hits are due to galaxies in the same pixel.</span></div>
     <div class="zelle"><b>Robust statistics &amp; vetting</b><span>z = (x − median)/(1.4826·MAD) per colour bin; vetting with two batched ADQL queries (incl. a <code>CONTAINS(POINT, CIRCLE)</code> neighbour search) and SIMBAD, ranking artefact &gt; natural &gt; incomplete &gt; unexplained.</span></div>
     <div class="zelle"><b>GPU colour picking</b><span>21×21 pixel window via <code>setViewOffset</code>, ID = <code>gl_VertexID</code> as a 24-bit colour, one <code>readPixels</code>. Measured: 0.34 ms instead of 2.89 ms at 226,000 stars, nearly constant cost.</span></div>
     <div class="zelle"><b>Exposure &amp; tone mapping</b><span>Screen grid, luminous area per cell from a sample, 97 % quantile → brightness per star; Khronos PBR Neutral preserves colour in dense regions. Detector rings as a separate pass on the same GPU buffers.</span></div>
     <div class="zelle"><b>Camera anchors</b><span>For videos: the camera co-rotates with the orbit around the centre, the anchor stays still in the frame; your own camera moves are kept as an offset.</span></div>
     <div class="zelle"><b>Internationalisation</b><span>Typed dictionaries (<code>Record&lt;Key, string&gt;</code> – TypeScript reports missing strings), language per request on the server via a <code>ContextVar</code>, vetting results stored bilingually and localised on display.</span></div>
-    <div class="zelle"><b>Quality</b><span>233 pytest + 41 Vitest tests (physics invariants, Python ↔ TypeScript orbits, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
+    <div class="zelle"><b>Quality</b><span>364 pytest + 50 Vitest tests (physics invariants, Python ↔ TypeScript orbits, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
   </div>
-  <p class="hinweis" style="margin-top:12px">In depth with an architecture diagram: <a href="https://github.com/Voyeger12/gaia-scanner/blob/main/README.en.md#technical-deep-dive">technical deep dive in the README</a>.</p>
+  <p class="hinweis" style="margin-top:12px">In depth with an architecture diagram: <a href="https://github.com/Voyeger12/gaia-scanner/blob/main/README.en.md/blob/main/docs/technical.md">technical deep dive in the README</a>.</p>
 
   <h2 id="images"><i>03</i>Images</h2>
   <div class="galerie">
-    <figure><img class="bild" src="../bilder/09_bahn_galpy.png" alt="Exact orbit of a star with galpy" loading="lazy" /><figcaption>Real DR3 data: galpy orbit of BD+13 4571 over ±500 Myr as a rosette around Sgr A*, with Bensby population.</figcaption></figure>
-    <figure><img class="bild" src="../bilder/10_doppelstern_bahn.png" alt="Gaia binary orbit" loading="lazy" style="max-height:640px;width:auto" /><figcaption>Gaia's own binary orbit: 1,164 days, 0.84 + 0.78 solar masses – the explanation for RUWE 51.</figcaption></figure>
-    <figure><img class="bild" src="../bilder/04_kosmische_zeitachse.png" alt="Cosmic timeline after 250 million years" loading="lazy" /><figcaption>Cosmic timeline: +250 Myr – differential rotation shears groups of stars into arcs.</figcaption></figure>
-    <figure><img class="bild" src="../bilder/06_kandidaten_pruefung.png" alt="Candidate vetting" loading="lazy" /><figcaption>Candidate vetting: hit, natural explanation, individual checks, decision.</figcaption></figure>
-    <figure><img class="bild" src="../bilder/03_plejaden.png" alt="Info panel of the Pleiades" loading="lazy" /><figcaption>Object info panel: the Pleiades from the Hunt &amp; Reffert (2023) catalogue.</figcaption></figure>
-    <figure><img class="bild" src="../bilder/05_planetensystem.png" alt="Planetary system" loading="lazy" /><figcaption>Planetary systems with clickable planets (orbits schematic).</figcaption></figure>
-    <figure><img class="bild" src="../bilder/07_filter.png" alt="Filters" loading="lazy" /><figcaption>Filters with presets, layers and value ranges.</figcaption></figure>
-    <figure><img class="bild" src="../bilder/08_tess_2mass.png" alt="TESS candidate and 2MASS in the info panel" loading="lazy" /><figcaption>TESS planet candidate (position match with proper motion) and 2MASS J/H/Ks in the info panel.</figcaption></figure>
-    <figure><img class="bild" src="../bilder/02_galaxis_zentrum.png" alt="Galaxy with Sgr A* at the centre" loading="lazy" /><figcaption>Galaxy: auto-exposure and tone mapping keep dense regions readable.</figcaption></figure>
-    <figure><img class="bild" src="../bilder/01_start.png" alt="Start screen" loading="lazy" /><figcaption>Start screen.</figcaption></figure>
+    <figure><img class="bild" src="../bilder/01_uebersicht.webp" alt="3D map of the solar neighbourhood with 1.8 million stars" loading="lazy" /><figcaption>3D map of the solar neighbourhood with 1.8 million stars</figcaption></figure>
+    <figure><img class="bild" src="../bilder/02_infrarot.webp" alt="TW Hydrae: infrared excess at 58.7 σ" loading="lazy" /><figcaption>TW Hydrae: infrared excess at 58.7 σ</figcaption></figure>
+    <figure><img class="bild" src="../bilder/03_doppelstern.webp" alt="G 203-47: star with a dark companion at 7.5 pc" loading="lazy" /><figcaption>G 203-47: star with a dark companion at 7.5 pc</figcaption></figure>
+    <figure><img class="bild" src="../bilder/04_bahn.webp" alt="Kapteyn's Star: orbit over ±500 million years" loading="lazy" /><figcaption>Kapteyn's Star: orbit over ±500 million years</figcaption></figure>
+    <figure><img class="bild" src="../bilder/05_planetensystem.webp" alt="HD 110067 with six planets" loading="lazy" /><figcaption>HD 110067 with six planets</figcaption></figure>
+    <figure><img class="bild" src="../bilder/06_gruppen.webp" alt="Group search: the Pleiades with 1,276 stars" loading="lazy" /><figcaption>Group search: the Pleiades with 1,276 stars</figcaption></figure>
+    <figure><img class="bild" src="../bilder/07_galaxis.webp" alt="Galaxy view around Sgr A*" loading="lazy" /><figcaption>Galaxy view around Sgr A*</figcaption></figure>
+    <figure><img class="bild" src="../bilder/08_zeitachse.webp" alt="Cosmic timeline: +120 million years" loading="lazy" /><figcaption>Cosmic timeline: +120 million years</figcaption></figure>
+    <figure><img class="bild" src="../bilder/09_filter.webp" alt="Filters with presets and value ranges" loading="lazy" /><figcaption>Filters with presets and value ranges</figcaption></figure>
+    <figure><img class="bild" src="../bilder/10_farben.webp" alt="Coloured by velocity" loading="lazy" /><figcaption>Coloured by velocity</figcaption></figure>
+    <figure><img class="bild" src="../bilder/11_pruefung.webp" alt="Review list for candidates" loading="lazy" /><figcaption>Review list for candidates</figcaption></figure>
+    <figure><img class="bild" src="../bilder/12_lichtkurve.webp" alt="Light curve from Gaia DR4" loading="lazy" /><figcaption>Light curve from Gaia DR4</figcaption></figure>
   </div>
   <p style="color:var(--text-3);font-size:13px">The screenshots show the German UI; the app switches to English with the DE/EN button.</p>
 
@@ -155,7 +153,7 @@
       (<a href="https://www.cosmos.esa.int/web/gaia-users/register">register for free</a>), then “Log in” at the top right of the app.</li>
   </ol>
   <p class="einleitung" style="font-size:15px;margin-top:16px">The app runs locally on your computer and loads the data directly from the archives.
-    This page is only the project description – there is no online version, because the archive queries need a local Python server.</p>
+    The <a href="../demo/">online demo</a> shows 150,000 real stars without installation; archive queries and calculations need the local app.</p>
 
   <h2><i>05</i>Sources</h2>
   <p style="color:var(--text-2);font-size:14px">Data: ESA Gaia (DPAC), NASA WISE/AllWISE, Bailer-Jones et al. 2021, Hunt &amp; Reffert 2023, Harris (2010),
@@ -164,7 +162,7 @@
 </main>
 
 <footer>
-  <div class="breite">Gaia Scanner · Open Source (MIT) · A learning and hobby project, not affiliated with ESA. Developed with AI assistance (Claude Code). Screenshots show demo data, public catalogues and real Gaia DR3 measurements.</div>
+  <div class="breite">Gaia Scanner · Open Source (MIT) · Developed with AI assistance (Claude Code).</div>
 </footer>
 </body>
 </html>

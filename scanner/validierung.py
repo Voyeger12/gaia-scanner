@@ -15,7 +15,7 @@ Eingebaut wird nur in Sterne, die der Detektor vorher NICHT gemeldet hat, und nu
 0,2 %), damit die Vergleichsstatistik der Detektoren praktisch unverändert bleibt.
 Reine Rechnung, kein Netzwerk.
 
-Aufruf: python -m scanner.validierung [--sterne 300000] [--anzahl 500]   (liest den lokalen DR3-Katalog)
+Aufruf: python -m scanner.validierung [--sterne 300000] [--anzahl 500]   (liest den lokalen DR4-Katalog)
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from . import detektoren, physik
+from .konfiguration import fehler_faktor
 from .physik import KMS_PRO_AE_PRO_JAHR
 
 STANDARD_STAERKEN: dict[str, list[float]] = {
@@ -56,7 +57,7 @@ def geeignet(roh: pd.DataFrame, art: str, konfig: dict) -> np.ndarray:
     # Unsichtbarer Begleiter: Ein dunkler Begleiter verändert die Helligkeit nicht -> nur in Sterne einbauen,
     # die nicht schon über der Hauptreihe stehen (dort meldet der Detektor bewusst nichts, siehe [ruwe])
     grenze = float(konfig["ruwe"].get("heller_begleiter_mag") or 0)
-    ok = np.isfinite(roh["ruwe"].to_numpy(float))
+    ok = np.isfinite(roh["ruwe"].to_numpy(float)) & ~detektoren.beide_sichtbar(roh)
     if grenze:
         hell = (roh["abs_g"] if "abs_g" in roh.columns
                 else physik.absolute_helligkeit(roh["phot_g_mean_mag"], 1000.0 / roh["distanz_pc"].to_numpy(float)))
@@ -91,9 +92,9 @@ def schleuse_ein(roh: pd.DataFrame, art: str, staerke: float, ziele: np.ndarray,
 
 
 def _treffer(roh: pd.DataFrame, art: str, konfig: dict, nullpunkt_mas: float) -> set[int]:
-    daten = detektoren.bereite_vor(roh, konfig["hr_diagramm"], nullpunkt_mas)
-    funktion, abschnitt = detektoren.DETEKTOREN[DETEKTOR_NAME[art]]
-    return set(funktion(daten, konfig[abschnitt])["source_id"].astype("int64"))
+    daten = detektoren.bereite_vor(roh, konfig["hr_diagramm"], nullpunkt_mas, fehler_faktor(konfig))
+    funktion, _ = detektoren.DETEKTOREN[DETEKTOR_NAME[art]]
+    return set(funktion(daten, detektoren.einstellungen_fuer(DETEKTOR_NAME[art], konfig))["source_id"].astype("int64"))
 
 
 def vermesse(roh: pd.DataFrame, konfig: dict, art: str, staerken=None, anzahl: int = 500, seed: int = 0,
@@ -158,11 +159,12 @@ def schwelle_50(stufen: list[dict]) -> float | None:
 
 
 def _treffer_aus_flags(kat) -> tuple[set[int], dict[str, set[int]]]:
-    """Alle Nummern im Katalog und je Detektor die gemeldeten (aus der letzten Auswertung, flags.parquet)."""
-    ids = set(kat._df("SELECT dr3_source_id FROM sterne")["dr3_source_id"].astype("int64"))
-    flags = kat._df("SELECT dr3_source_id, flags FROM sterne WHERE flags > 0")
+    """Alle Nummern im Katalog und je Detektor die gemeldeten (aus der letzten Auswertung, flags.parquet). Es zählt die
+    eigene Nummer des Katalogs (DR4), nicht die alte: Rund 5 % der Sterne haben keine alte Nummer und fielen sonst heraus."""
+    ids = set(kat._df("SELECT source_id FROM sterne")["source_id"].astype("int64"))
+    flags = kat._df("SELECT source_id, flags FROM sterne WHERE flags > 0")
     bits = {"infrarot_ueberschuss": 1, "unsichtbare_begleiter": 2, "schnelllaeufer": 4, "hr_sonderlinge": 8}
-    return ids, {n: set(flags.loc[(flags["flags"] & b) > 0, "dr3_source_id"].astype("int64")) for n, b in bits.items()}
+    return ids, {n: set(flags.loc[(flags["flags"] & b) > 0, "source_id"].astype("int64")) for n, b in bits.items()}
 
 
 def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
@@ -179,22 +181,64 @@ def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
             except Exception as fehler:                     # noqa: BLE001 – ein Name darf ausfallen
                 print(f"   SIMBAD: {o['name']}: {fehler}")
                 namen[o["name"]] = None
-        o["dr3"] = namen[o["name"]]
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(namen, indent=2, ensure_ascii=False), encoding="utf-8")
+    # SIMBAD nennt die alte Nummer -> Nummer desselben Sterns im Katalog. Nicht geladen: 0 (gibt es als Nummer nicht)
+    im_katalog = kat.zuordnung_dr3([int(v) for v in namen.values() if v is not None])
+    for o in objekte:
+        alt = namen[o["name"]]
+        o["nummer"] = None if alt is None else im_katalog.get(int(alt), 0)
     ids, treffer = _treffer_aus_flags(kat)
     tabelle = goldstandard.bewerte(objekte, ids, treffer)
     # Gegenprobe RUWE: Gaias astrometrische Bahnlösungen in der Sonnenumgebung
-    nss = archiv.lade_nss_bahnen(konfig["abfrage"], 1000.0 / 250.0)
     roh = kat.daten_fuer_detektoren()
-    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)))
+    if konfig["abfrage"].get("nss_dr4"):        # DR4: Die Lösungen stehen schon im Katalog (Kacheln ohne die Spalte zählen nicht)
+        bahn_da = roh["nss_typ"].isin(archiv.ASTROMETRISCHE_BAHNTYPEN)
+        # Nicht jede Bahn aus den Doppelstern-Tabellen hat Gaia auch in die Hauptliste übernommen: Die übrigen sind schwach
+        # (gemessen 15.12.2026: Signifikanz im Median 3,9 statt 25,6; RUWE unauffällig). Geprüft werden nur die übernommenen.
+        uebernommen = roh["astrometry_origin"].astype("string").str.startswith("nss_").fillna(False).astype(bool)
+        nss_ids = roh.loc[bahn_da & uebernommen, "source_id"]
+        nicht_uebernommen = int((bahn_da & ~uebernommen).sum())
+    else:
+        nss_ids, nicht_uebernommen = archiv.lade_nss_bahnen(konfig["abfrage"], 1000.0 / 250.0)["source_id"], 0
+    d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)), fehler_faktor(konfig))
     h = physik.hoehe_ueber_hauptreihe(d["bp_rp0"], d["abs_g0"], d["ist_weisser_zwerg"])
-    hoehe = dict(zip(d["dr3_source_id"].astype("int64"), h))
-    bahn = goldstandard.bahn_gegenprobe(pd.to_numeric(nss["source_id"]).astype("int64"), ids,
+    hoehe = dict(zip(d["source_id"].astype("int64"), h))
+    bahn = goldstandard.bahn_gegenprobe(pd.to_numeric(nss_ids).astype("int64"), ids,
                                         treffer["unsichtbare_begleiter"], hoehe,
                                         float(konfig["ruwe"].get("heller_begleiter_mag") or 0))
+    bahn["nicht_uebernommen"] = nicht_uebernommen
+    # In DR4 meldet der Detektor Gaias Doppelstern-Lösungen selbst (astrometry_origin). Dann ist das keine unabhängige
+    # Gegenprobe mehr, sondern prüft nur, dass unterwegs keine verloren geht.
+    bahn["unabhaengig"] = "astrometry_origin" not in d.columns or not d["astrometry_origin"].notna().any()
+    # Zweite, unabhängige Gegenprobe: Hipparcos–Gaia-Eigenbewegungsanomalie (Kervella et al. 2022), falls geladen
+    pma_ergebnis = None
+    pma_datei = Path(konfig["galaxis"]["katalog_ordner"]).parent / "spektren" / "pma_kervella2022.parquet"
+    if pma_datei.is_file():
+        from . import pma
+        grenze = float(konfig["ruwe"].get("heller_begleiter_mag") or 0)
+        ueber = {i for i, wert in hoehe.items() if np.isfinite(wert) and wert < -grenze}
+        tabelle_pma = pd.read_parquet(pma_datei)                                    # nennt alte Nummern -> Katalognummern
+        neu = kat.zuordnung_dr3([int(i) for i in tabelle_pma["source_id"]])
+        tabelle_pma = tabelle_pma[tabelle_pma["source_id"].isin(neu)]
+        tabelle_pma = tabelle_pma.assign(source_id=[neu[int(i)] for i in tabelle_pma["source_id"]])
+        pma_ergebnis = pma.gegenprobe(tabelle_pma, ids, treffer["unsichtbare_begleiter"], ueber)
     return {"objekte": tabelle.to_dict(orient="records"), "zusammenfassung": goldstandard.zusammenfassung(tabelle),
-            "bahnloesungen": bahn}
+            "bahnloesungen": bahn, "hipparcos_gaia": pma_ergebnis}
+
+
+def geladener_anteil(kat, kachel_stufe: int, mitte, radius_pc: float, schicht: str = "nah") -> float:
+    """Wie viel vom Himmel hinter einer Kugel (Mitte x, y, z; Radius) ist schon geladen? 0..1, aus 200 festen Richtungen.
+    Anlass: Haufen in noch nicht geladenen Gegenden zählten als „nicht gefunden“ – das misst den Download, nicht die Suche."""
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+    from astropy_healpix import HEALPix
+    rng = np.random.default_rng(0)
+    r = rng.normal(size=(200, 3)); r *= radius_pc * rng.random((200, 1)) ** (1 / 3) / np.linalg.norm(r, axis=1, keepdims=True)
+    p = np.asarray(mitte, float) + r
+    ort = SkyCoord(u=p[:, 0] * u.pc, v=p[:, 1] * u.pc, w=p[:, 2] * u.pc, frame="galactic", representation_type="cartesian").icrs
+    kacheln = HEALPix(nside=2 ** kachel_stufe, order="nested").lonlat_to_healpix(ort.spherical.lon, ort.spherical.lat)
+    return float(np.isin(np.asarray(kacheln), list(kat.vorhandene_kacheln(schicht))).mean())
 
 
 def gruppensuche_pruefen(konfig: dict, kat, haufen_tabelle: pd.DataFrame, max_distanz_pc: float = 250.0) -> dict:
@@ -224,26 +268,107 @@ def gruppensuche_pruefen(konfig: dict, kat, haufen_tabelle: pd.DataFrame, max_di
                                                   h["abgleich_faktor"], h["abgleich_dv_kms"])
         n_hr = (o.extra or {}).get("N") if isinstance(o.extra, dict) else None
         zeilen.append({"name": o.name, "distanz_pc": float(o.distanz_pc), "n_katalog": n_hr, "sterne_im_umkreis": int(len(nah)),
+                       "geladen": geladener_anteil(kat, int(konfig["galaxis"]["kachel_stufe"]), (o.x, o.y, o.z), 2 * (r50 or 3.0)),
                        "gefunden": any(g["bekannt"] == o.name for g in gruppen)})
-    df = pd.DataFrame(zeilen)
+    return fasse_gruppensuche(pd.DataFrame(zeilen))
+
+
+def fasse_gruppensuche(df: pd.DataFrame, min_geladen: float = 0.9) -> dict:
+    """Trefferquoten nur über Haufen, deren Himmelsgegend (fast) vollständig geladen ist. "alle" nennt zum Vergleich alle."""
     if df.empty:
         return {"haufen": 0}
-    nach_entfernung = df.groupby(pd.cut(df["distanz_pc"], [0, 50, 100, 150, 200, 250]), observed=True)["gefunden"].agg(["size", "mean"])
-    nach_groesse = df.groupby(pd.cut(pd.to_numeric(df["n_katalog"], errors="coerce"), [0, 20, 50, 100, 300, 1e6]),
-                              observed=True)["gefunden"].agg(["size", "mean"])
-    return {"haufen": int(len(df)), "gefunden": int(df["gefunden"].sum()),
+    d = df[df["geladen"] >= min_geladen]
+    nach_entfernung = d.groupby(pd.cut(d["distanz_pc"], [0, 50, 100, 150, 200, 250]), observed=True)["gefunden"].agg(["size", "mean"])
+    nach_groesse = d.groupby(pd.cut(pd.to_numeric(d["n_katalog"], errors="coerce"), [0, 20, 50, 100, 300, 1e6]),
+                             observed=True)["gefunden"].agg(["size", "mean"])
+    return {"haufen": int(len(d)), "gefunden": int(d["gefunden"].sum()), "alle": int(len(df)), "alle_gefunden": int(df["gefunden"].sum()),
             "nach_entfernung_pc": {str(k): {"anzahl": int(v["size"]), "quote": float(v["mean"])} for k, v in nach_entfernung.iterrows()},
             "nach_mitgliederzahl": {str(k): {"anzahl": int(v["size"]), "quote": float(v["mean"])} for k, v in nach_groesse.iterrows()},
             "einzeln": df.to_dict(orient="records")}
 
 
+def kuenstlicher_haufen(mitte, n: int, rng, r50_pc: float = 3.0, streuung_kms: float = 0.5,
+                        fehler_rel: float = 0.01, fehler_kms: float = 0.3) -> tuple[np.ndarray, np.ndarray]:
+    """Künstlicher offener Haufen: Plummer-Profil (Plummer 1911; Halbmassenradius r50), gemeinsame Bewegung einer
+    typischen Scheiben-Bahn (Bensby et al. 2014, dünne Scheibe), innere Streuung, plus Messfehler: Entfernung
+    ±fehler_rel, Querbewegung ±fehler_kms. Ohne Radialgeschwindigkeit wie die meisten echten Sterne.
+    Rückgabe: (pos, vel) in Kartenkoordinaten (pc, km/s relativ zur Sonne; nur Querbewegung)."""
+    from . import haufen
+    # Plummer: Radius aus gleichverteilter Masse m: r = a / sqrt(m^(-2/3) − 1); r50 ≈ 1,305 a
+    a = r50_pc / 1.305
+    m = rng.uniform(0.0, 0.95, n)                    # äußerste 5 % weglassen (sonst einzelne Sterne sehr weit draußen)
+    r = a / np.sqrt(m ** (-2.0 / 3.0) - 1.0)
+    richtung = rng.normal(size=(n, 3)); richtung /= np.linalg.norm(richtung, axis=1, keepdims=True)
+    pos = np.asarray(mitte, float) + r[:, None] * richtung
+    pos *= (1.0 + rng.normal(0.0, fehler_rel, n))[:, None]                           # Entfernungsfehler
+    v_gruppe = rng.normal([-10.0, -20.0, -7.0], [35.0, 20.0, 16.0])                  # wie Scheibensterne relativ zur Sonne
+    vel = v_gruppe + rng.normal(0.0, streuung_kms, (n, 3)) + rng.normal(0.0, fehler_kms, (n, 3))
+    return pos, haufen.quer_geschwindigkeit(pos, vel)
+
+
+def haufen_einschleusen(konfig: dict, kat, felder: int = 12, groessen=(20, 40, 80, 160),
+                        entfernungen=(50.0, 100.0, 150.0, 200.0), radius_pc: float = 30.0, seed: int = 0,
+                        merkmalsraeume=("ort_bewegung", "hunt_reffert")) -> dict:
+    """Injection-Recovery für die Gruppensuche: In echte Sternfelder (Umkreis radius_pc um zufällige Orte in der
+    gewünschten Entfernung) wird je ein künstlicher Haufen gesetzt; wiedergefunden, wenn eine signifikante Gruppe
+    mindestens die Hälfte seiner Sterne enthält und selbst zu mindestens der Hälfte aus ihnen besteht.
+    Dazu je Feld die Gegenprobe OHNE Haufen (Fehlalarme). Je Suchraum und (Größe, Entfernung): Anteil gefunden."""
+    from . import haufen
+    h = konfig["haufen"]
+    rng = np.random.default_rng(seed)
+    zeilen, fehlalarme = [], {m: 0 for m in merkmalsraeume}
+    for d in entfernungen:
+        for f in range(felder):
+            richtung = rng.normal(size=3); richtung /= np.linalg.norm(richtung)
+            mitte = richtung * d
+            nah = kat.umgebung(*[float(x) for x in mitte], radius_pc, ohne_bits=16)
+            nah = nah[(nah["parallax"] / nah["parallax_error"]) >= h["min_parallaxe_snr"]].reset_index(drop=True)
+            if len(nah) < 50:
+                continue
+            pos_f = nah[["x", "y", "z"]].to_numpy(float)
+            vel_f = haufen.quer_geschwindigkeit(pos_f, nah[["vx", "vy", "vz"]].to_numpy(float))
+            for raum in merkmalsraeume:
+                e = {**h, "merkmalsraum": raum}
+                leer = haufen.finde_gruppen(pos_f, vel_f, np.zeros(len(pos_f), bool), e, kontrolle=False)
+                fehlalarme[raum] += sum(g["kompakt"] for g in leer["gruppen"])
+            for n in groessen:
+                pos_h, vel_h = kuenstlicher_haufen(mitte, n, rng)
+                pos, vel = np.vstack([pos_f, pos_h]), np.vstack([vel_f, vel_h])
+                ist_haufen = np.r_[np.zeros(len(pos_f), bool), np.ones(n, bool)]
+                for raum in merkmalsraeume:
+                    e = haufen.finde_gruppen(pos, vel, np.zeros(len(pos), bool), {**h, "merkmalsraum": raum}, kontrolle=False)
+                    gefunden = False
+                    for g in e["gruppen"]:
+                        if not g["kompakt"]:
+                            continue
+                        drin = e["labels"] == g["nr"]
+                        treffer = int((drin & ist_haufen).sum())
+                        if treffer >= 0.5 * n and treffer >= 0.5 * drin.sum():
+                            gefunden = True
+                            break
+                    zeilen.append({"raum": raum, "entfernung_pc": d, "groesse": n, "gefunden": gefunden, "feld_sterne": len(pos_f)})
+    df = pd.DataFrame(zeilen)
+    if df.empty:
+        return {"felder": 0}
+    ergebnis: dict = {"felder_je_entfernung": felder, "radius_pc": radius_pc, "fehlalarme_ohne_haufen": fehlalarme,
+                      "geprueft_ohne_haufen": int(df[(df["raum"] == merkmalsraeume[0]) & (df["groesse"] == groessen[0])].shape[0]),
+                      "quote": {}}
+    for raum, teil in df.groupby("raum"):
+        tab = teil.groupby(["groesse", "entfernung_pc"])["gefunden"].mean().unstack()
+        ergebnis["quote"][raum] = {"zeilen_groesse": [int(x) for x in tab.index],
+                                   "spalten_entfernung_pc": [float(x) for x in tab.columns],
+                                   "werte": [[None if pd.isna(v) else round(float(v), 3) for v in z] for z in tab.to_numpy()]}
+    return ergebnis
+
+
 def main() -> None:
-    from .katalog import Katalog
+    from . import archiv
+    from .katalog import Katalog, release_ordner
     from .konfiguration import lade_konfiguration
 
     p = argparse.ArgumentParser(description="Empfindlichkeit der Detektoren mit eingeschleusten Testfällen messen")
     p.add_argument("--konfig", default="config.toml")
-    p.add_argument("--katalog", default=None, help="Katalogordner (Standard: aus config.toml)")
+    p.add_argument("--katalog", default=None, help="Katalogordner (Standard: daten/katalog_dr4)")
     p.add_argument("--sterne", type=int, default=300_000, help="Stichprobe aus dem Katalog (feste Auswahl)")
     p.add_argument("--anzahl", type=int, default=500, help="Testfälle je Stärke")
     p.add_argument("--arten", nargs="*", default=list(STANDARD_STAERKEN))
@@ -251,12 +376,34 @@ def main() -> None:
     p.add_argument("--goldstandard", action="store_true", help="bekannte Objekte + Gaia-Bahnlösungen prüfen (Internet)")
     p.add_argument("--gruppen", action="store_true", help="Gruppensuche um alle bekannten Haufen bis 250 pc prüfen")
     p.add_argument("--karte", action="store_true", help="zusätzlich die Empfindlichkeitskarte (Entfernung × Farbe)")
+    p.add_argument("--haufen-einschleusen", action="store_true",
+                   help="künstliche Haufen in echte Felder setzen und die Gruppensuche vermessen (beide Suchräume)")
+    p.add_argument("--literatur", action="store_true",
+                   help="Infrarot-Detektor gegen Cotten & Song (2016) und die Hephaistos-Kandidaten prüfen (Internet)")
     a = p.parse_args()
     k = lade_konfiguration(a.konfig)
-    kat = Katalog(a.katalog or k["galaxis"]["katalog_ordner"], k["galaxis"]["schichten"])
+    archiv.setze_zugangsdaten(k["abfrage"].get("zugangsdaten_datei"))         # eigene Warteschlange, falls angemeldet
+    release = "dr4" if k["abfrage"].get("nss_dr4") else "dr3"                 # config_dr3.toml misst die alten DR3-Kacheln
+    kat = Katalog(a.katalog or release_ordner(k["galaxis"]["katalog_ordner"], release), k["galaxis"]["schichten"])
+    stand = {"katalog": str(kat.ordner), "release": release, "kacheln": len(kat.vorhandene_kacheln("nah"))}
+    if a.haufen_einschleusen:
+        from .herkunft import herkunft
+        bericht_h = {"herkunft": herkunft(k, stand, kat.ordner), "haufen_einschleusen": haufen_einschleusen(k, kat)}
+        print(json.dumps(bericht_h["haufen_einschleusen"], indent=2, ensure_ascii=False))
+        Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.ziel).write_text(json.dumps(bericht_h, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        return
+    if a.literatur:
+        from . import literatur
+        from .herkunft import herkunft
+        bericht_l = {"herkunft": herkunft(k, stand, kat.ordner), "literatur": literatur.pruefe(k, kat)}
+        print(json.dumps(bericht_l["literatur"], indent=2, ensure_ascii=False))
+        Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.ziel).write_text(json.dumps(bericht_l, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        return
     if a.goldstandard or a.gruppen:
         from .herkunft import herkunft
-        bericht: dict = {"herkunft": herkunft(k, {"katalog": str(kat.ordner)})}
+        bericht: dict = {"herkunft": herkunft(k, stand, kat.ordner)}
         if a.goldstandard:
             bericht["goldstandard"] = goldstandard_pruefen(k, kat, "goldstandard.toml",
                                                            Path(k["galaxis"]["katalog_ordner"]) / "goldstandard_namen.json")
@@ -278,7 +425,7 @@ def main() -> None:
     nullpunkt = float(k["abfrage"].get("parallaxe_nullpunkt_mas", 0.0))
     from .herkunft import herkunft
     bericht = {"sterne": int(len(roh)), "anzahl_je_stufe": a.anzahl, "arten": {},
-               "herkunft": herkunft(k, {"katalog": str(kat.ordner), "stichprobe": int(len(roh))})}
+               "herkunft": herkunft(k, {**stand, "stichprobe": int(len(roh))}, kat.ordner)}
     for art in a.arten:
         e = vermesse(roh, k, art, anzahl=a.anzahl, nullpunkt_mas=nullpunkt)
         bericht["arten"][art] = {"grundrate": e["grundrate"], "stufen": e["stufen"], "schwelle_50": schwelle_50(e["stufen"])}

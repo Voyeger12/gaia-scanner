@@ -192,10 +192,11 @@ input:focus, select:focus { border-color: var(--signal); }
 /* Schalter: quadratisches Kästchen */
 .schalter { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); margin: 9px 0; cursor: pointer; user-select: none; }
 .schalter input { display: none; }
-.schalter span { width: 13px; height: 13px; border: 1px solid var(--text-3); flex: none; position: relative; }
+/* nur das Kästchen direkt nach dem Eingabefeld – NICHT der Beschriftungstext (der wurde sonst auf 13 px gequetscht) */
+.schalter input + span { width: 13px; height: 13px; border: 1px solid var(--text-3); flex: none; position: relative; }
 .schalter input:checked + span { border-color: var(--signal); }
 .schalter input:checked + span::after { content: ""; position: absolute; inset: 2px; background: var(--signal); }
-.schalter:hover span { border-color: var(--text-2); }
+.schalter:hover input + span { border-color: var(--text-2); }
 
 /* Fortschritt eines Scans */
 @keyframes blinken { 50% { opacity: 0.2; } }
@@ -205,15 +206,22 @@ input:focus, select:focus { border-color: var(--signal); }
 /* Ebenen-Listen */
 .ebenen { display: flex; flex-direction: column; gap: 3px; }
 .ebene {
-  display: grid; grid-template-columns: 3px 1fr auto 16px; gap: 10px; align-items: center; padding: 7px 8px 7px 0;
+  display: grid; grid-template-columns: 3px 1fr auto 18px 16px; gap: 10px; align-items: center; padding: 7px 8px 7px 0;
   background: var(--flaeche-2); cursor: pointer; font-size: 13px; transition: background .15s, opacity .15s;
 }
 .ebene:hover { background: var(--flaeche-3); }
 .ebene.aus { opacity: 0.4; }
-.ebene .farbpunkt { width: 3px; height: 100%; min-height: 18px; background: currentColor; grid-row: 1 / 3; align-self: stretch; }
+.ebene .farbpunkt { width: 3px; height: 100%; min-height: 18px; background: currentColor; grid-row: 1; align-self: stretch; }
+.ebene.info-auf .farbpunkt { grid-row: 1 / 3; }
 .ebene .anzahl { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
 .ebene .schalter { margin: 0; }
-.ebene-info { grid-column: 2 / -1; font-size: 11px; color: var(--text-3); line-height: 1.4; }
+/* Erklärung je Ebene: erst nach Klick auf ⓘ (die Liste bleibt sonst eine Textwand) */
+.ebene-info { display: none; grid-column: 2 / -1; font-size: 11.5px; color: var(--text-2); line-height: 1.45; }
+.ebene.info-auf .ebene-info { display: block; }
+.info-knopf { width: 18px; height: 18px; padding: 0; border: 1px solid var(--linie-hell); border-radius: 50%; background: none;
+  color: var(--text-3); font: italic 11px/1 Georgia, serif; cursor: pointer; flex: none; }
+.info-knopf:hover, .info-knopf[aria-expanded="true"] { color: var(--signal); border-color: var(--signal); }
+.abschnitt-titel .info-knopf { margin-left: 2px; }
 .legende { margin-top: 8px; }
 .legende .balken { height: 6px; }
 .legende .achse { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); margin-top: 4px; }
@@ -233,6 +241,15 @@ input:focus, select:focus { border-color: var(--signal); }
 .schicht-zeile .kopf-z { display: flex; justify-content: space-between; gap: 8px; }
 .schicht-zeile .kopf-z b { font-weight: 500; }
 .schicht-zeile .mono { font-size: 10.5px; color: var(--text-3); }
+.schicht-zeile.leer { padding: 6px 10px; opacity: 0.55; }
+/* Kurzfassung der letzten Auswertung; Einzelheiten stehen eingeklappt darunter */
+.auswertung-kurz { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; font-size: 12.5px; color: var(--text-2); }
+.auswertung-kurz b { color: var(--text); font-family: var(--mono); font-weight: 500; }
+.marke-zwischen { font-size: 10.5px; padding: 1px 6px; border: 1px solid var(--gelb); color: var(--gelb); border-radius: 2px; cursor: help; }
+.demo-karte { border: 1px solid var(--signal); background: var(--signal-dim); padding: 10px 12px; margin-bottom: 14px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+.demo-karte b { color: var(--signal); }
+.demo-karte a { color: var(--signal); }
+#zeit-hinweis { cursor: help; }
 .balken-hg { height: 2px; background: var(--linie-hell); margin-top: 8px; }
 .balken-hg div { height: 100%; background: var(--signal); transition: width .4s; }
 .vorlagen { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -319,6 +336,7 @@ body.ohne-daten #hud { display: none; }
 .wert-kachel .v small { color: var(--text-3); font-size: 10.5px; }
 .treffer-karte { padding: 10px 12px; margin-bottom: 6px; border: 1px solid var(--linie); border-left: 3px solid currentColor; background: var(--flaeche-2); }
 .treffer-karte .t { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; text-transform: uppercase; letter-spacing: 0.06em; font-size: 12.5px; }
+.treffer-karte .t .mono { text-transform: none; }   /* sonst wird aus σ ein Σ */
 .treffer-karte .t .mono { font-size: 12px; letter-spacing: 0; }
 .treffer-karte p { color: var(--text-2); font-size: 12.5px; line-height: 1.5; margin: 6px 0 0; }
 .treffer-karte p b { color: var(--text); font-weight: 600; }
@@ -415,6 +433,14 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border: 1px s
   #buehne { grid-column: 1; grid-row: 2; }
   #links { grid-column: 1; grid-row: 3; border-right: none; border-top: 1px solid var(--linie); }
   #unten { grid-column: 1; grid-row: 4; height: auto; }
+  /* Zeitachse am Handy: oben Regler über die ganze Breite, darunter alle Knöpfe in EINER Reihe */
+  #zeitleiste { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px 12px; padding: 10px 14px; }
+  #zeit-play { width: 40px; height: 40px; }
+  .zeit-rechts { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 1.2fr) auto; gap: 6px; }
+  .zeit-rechts select { width: 100%; padding: 0 4px; font-size: 12px; }
+  .zeit-rechts .segment button { padding: 6px 2px; font-size: 10.5px; letter-spacing: 0; }
+  .zeit-rechts .knopf { padding: 0 10px; }
+  #zeit-hinweis { display: none; }
   #rechts { position: fixed; inset: auto 0 0 0; height: 55vh; z-index: 30; border-top: 1px solid var(--linie-hell); }
   .suche { flex: 1 1 auto; }
   .start-wahl { grid-template-columns: 1fr; }
@@ -483,11 +509,26 @@ body.ohne-daten #werkzeugleiste { display: none; }
 .guete-karte th, .guete-karte td { padding: 2px 4px; text-align: center; border: 1px solid rgba(255,255,255,0.06); }
 .guete-karte th { color: var(--text-3); font-weight: normal; }
 
-/* Online-Demo (ohne Server): Server-Funktionen ausblenden, Hinweisband unten */
+/* Online-Demo (ohne Server): Server-Funktionen ausblenden. Der Hinweis ist klein, sitzt OBEN in der Karte
+   (nie über Zeitachse oder HR-Diagramm), lässt sich schließen und verschwindet von selbst; dauerhaft steht
+   die Info als Karte im Reiter „Daten“. */
 body.statisch .nur-lokal { display: none !important; }
-.statisch-band {
-  position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 40; max-width: min(92vw, 980px);
-  padding: 6px 12px; border: 1px solid var(--linie, #333); border-radius: 6px; background: rgba(10, 12, 20, 0.88);
-  font-size: 11.5px; color: var(--text-2); text-align: center; pointer-events: auto;
+/* In der Demo gibt es nur EINE Quelle und nichts zu laden – Auswahl und Kachel-Zähler entfallen */
+body.statisch .ohne-statisch { display: none !important; }
+.statisch-hinweis {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 30; max-width: min(70%, 460px);
+  display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border: 1px solid var(--linie-hell); border-radius: 3px;
+  background: rgba(10, 12, 20, 0.92); font-size: 12px; color: var(--text-2); transition: opacity .4s;
 }
-.statisch-band a { color: var(--signal); margin-left: 8px; white-space: nowrap; }
+.statisch-hinweis.weg { opacity: 0; pointer-events: none; }
+.statisch-hinweis b { color: var(--signal); font-weight: 500; }
+.statisch-hinweis button { border: 0; background: none; color: var(--text-2); font-size: 17px; line-height: 1; padding: 4px 7px; cursor: pointer; }
+.statisch-hinweis button:hover { color: var(--text); }
+@media (max-width: 760px) { .statisch-hinweis { top: 72px; max-width: calc(100% - 24px); width: max-content; } }
+
+/* Lichtkurve in der Infotafel (lichtkurve.ts) */
+.lichtkurve { display: block; width: 100%; margin-top: 8px; border: 1px solid var(--linie, rgba(255,255,255,.12)); border-radius: 6px; }
+.lichtkurve line { stroke: currentColor; opacity: .25; stroke-dasharray: 3 3; }
+.lichtkurve circle { fill: currentColor; opacity: .65; }
+.lichtkurve circle.dip { fill: #ff7a5c; opacity: 1; }
+.lichtkurve-achse { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; opacity: .7; }

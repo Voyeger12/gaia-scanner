@@ -20,7 +20,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from .physik import (absolute_helligkeit, galaktisch_kartesisch, galaktozentrischer_radius, nullpunkt_je_stern,
+from .physik import (absolute_helligkeit, entfernung_posterior, galaktisch_kartesisch, galaktozentrischer_radius, nullpunkt_je_stern,
                      raumgeschwindigkeit_galaktisch, tangentialgeschwindigkeit)
 
 log = logging.getLogger(__name__)
@@ -51,7 +51,16 @@ KATALOG_SPALTEN = {
     "phot_g_mean_flux_over_error": "float64", "phot_bp_mean_flux_over_error": "float64",
     "phot_rp_mean_flux_over_error": "float64", "visibility_periods_used": "float64",
     # Verschmelzung im WISE-Bildpunkt
+    "ir_nachbar_abstand": "float64",          # Abstand zur nächsten anderen 2MASS-Quelle (″; nur DR4)
     "wise_mates": "float64", "wise_abstand": "float64", "ext_flag": "float64",
+    # Nur DR4: Gaias eigener Parallaxen-Nullpunkt je Stern, offiziell korrigierte Farbgüte C* und welches Modul die
+    # Astrometrie lieferte (nss_… = Gaia hat selbst eine Doppelstern-Lösung bestimmt, dann ist RUWE leer)
+    "tentative_parallax_bias": "float64", "farbguete_c_stern": "float64", "astrometry_origin": "string",
+    # Nur DR4 (scanner/kachel_dr4.py): Sternwerte aus Gaias Spektren, Doppelstern-Lösung, Massen beider Sterne (Sonnenmassen)
+    "teff": "float64", "logg": "float64", "mh": "float64", "ap_origin": "string",
+    "nss_typ": "string", "nss_periode": "float64", "nss_exzentrizitaet": "float64", "nss_signifikanz": "float64",
+    "nss_gof": "float64", "nss_beschleunigung": "float64", "m1": "float64", "m1_lo": "float64", "m1_hi": "float64",
+    "m2": "float64", "m2_lo": "float64", "m2_hi": "float64", "begleiter_licht": "float64", "masse_methode": "string",
     "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
     "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",
     "vx": "float32", "vy": "float32", "vz": "float32", "abs_g": "float32",
@@ -118,13 +127,15 @@ def zufallswert(source_ids) -> np.ndarray:
 
 
 def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt_mas: float = 0.0,
-                      je_stern: bool = False) -> pd.DataFrame:
+                      je_stern: bool = False, fehler_faktor: float = 1.0) -> pd.DataFrame:
     """Rohdaten einer Archiv-Kachel -> einheitliche Katalog-Tabelle mit 3D-Größen.
 
     nullpunkt_mas: systematischer Fehler der Parallaxen (siehe config.toml), wird VOR der
     Entfernungsrechnung abgezogen. Die Spalte 'parallax' bleibt der Rohwert aus dem Archiv.
     je_stern: Nullpunkt je Stern nach Lindegren et al. (2021) statt pauschal (physik.nullpunkt_je_stern);
     der Pauschalwert gilt dann nur noch, wo die nötigen Gaia-Werte fehlen.
+    fehler_faktor: um so viel größer als angegeben ist der Parallaxenfehler wirklich (config.toml parallaxe_fehler_faktor);
+    die Spalte parallax_error bleibt der Wert aus dem Archiv.
     """
     df = roh.copy()
     df.columns = [str(c).lower() for c in df.columns]
@@ -147,12 +158,13 @@ def bereite_kachel_auf(roh: pd.DataFrame, schicht: dict, r0_pc: float, nullpunkt
                                                         df["pseudocolour"], df["ecl_lat"], df["astrometric_params_solved"],
                                                         float(nullpunkt_mas))
                                      if je_stern else float(nullpunkt_mas))
+        # DR4 liefert den Nullpunkt je Stern gleich mit (Lindegren et al. 2026); laut Doku ebenfalls ABZUZIEHEN
+        gaia_wert = pd.to_numeric(df["tentative_parallax_bias"], errors="coerce").astype(float)
+        df["parallaxe_nullpunkt"] = gaia_wert.fillna(df["parallaxe_nullpunkt"])
         p = df["parallax"].astype(float) - df["parallaxe_nullpunkt"].astype(float)
-        e = df["parallax_error"].astype(float)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            df["distanz_pc"] = np.where(p > 0, 1000.0 / p, np.nan)
-            df["distanz_lo"] = np.where(p + e > 0, 1000.0 / (p + e), np.nan)
-            df["distanz_hi"] = np.where(p - e > 0, 1000.0 / (p - e), np.nan)
+        e = df["parallax_error"].astype(float) * float(fehler_faktor)
+        # Median und 16-%/84-%-Grenze aus Parallaxe + Vorwissen (Bailer-Jones), nicht einfach 1000/Parallaxe
+        df[["distanz_pc", "distanz_lo", "distanz_hi"]] = entfernung_posterior(p, e)
         df["distanz_quelle"] = "parallaxe"
     else:
         df["distanz_pc"] = roh["r_med_geo"].astype(float)
@@ -181,12 +193,21 @@ def sql_pfad(pfad) -> str:
     würde die Abfrage sonst zerbrechen. Platzhalter (*) bleiben erhalten."""
     return "'" + Path(pfad).as_posix().replace("'", "''") + "'"
 
+def release_ordner(grundname: str | Path, quelle: str = "dr4") -> Path:
+    """Datenordner einer Quelle: daten/katalog -> daten/katalog_dr4 bzw. _demo; DR3-Kacheln liegen im Grundordner selbst."""
+    g = Path(grundname)
+    return g if quelle == "dr3" else g.with_name(f"{g.name}_{quelle}")
+
+
 class Katalog:
     """Verwaltet die Kachel-Dateien und beantwortet Filter-Abfragen mit DuckDB."""
 
     def __init__(self, ordner: str | Path, schichten: list[dict]):
         self.ordner = Path(ordner)
         self.schichten = schichten
+        # DR3-Kacheln und Demo: Fehlt die Spalte dr3_source_id, ist die eigene Nummer die DR3-Nummer. In DR4 gilt das NICHT:
+        # Rund 5 % der Sterne haben keinen DR3-Partner, und ihre DR4-Nummer kann in DR3 ein anderer Stern sein.
+        self.eigene_nummer_ist_dr3 = not self.ordner.name.endswith("_dr4")
         self.prioritaet = {s["name"]: i for i, s in enumerate(schichten)}  # vorne = genauer
         # Anteil je Schicht in der Übersicht (dichte Schichten sonst ein weißer Fleck)
         self.anteile = {s["name"]: float(s.get("anteil_uebersicht", 1.0)) for s in schichten}
@@ -241,15 +262,43 @@ class Katalog:
                 fehlend.append((-datei.stat().st_size, nr))
         return [nr for _, nr in sorted(fehlend)]
 
+    def kacheln_ohne_werte(self, schicht: str, spalte: str) -> list[int]:
+        """Kacheln, in denen eine Spalte zwar da, aber bei JEDEM Stern leer ist (ein Ladeschritt war ausgefallen).
+        Gelesen wird nur die Statistik im Dateikopf."""
+        import pyarrow.parquet as pq
+        leer = []
+        for nr in sorted(self.vorhandene_kacheln(schicht)):
+            kopf = pq.ParquetFile(self.kachel_datei(schicht, nr))
+            try:
+                if spalte not in kopf.schema_arrow.names or not kopf.metadata.num_rows:
+                    continue
+                i = kopf.schema_arrow.names.index(spalte)
+                werte = [kopf.metadata.row_group(g).column(i).statistics for g in range(kopf.metadata.num_row_groups)]
+                if all(s is not None and s.null_count == kopf.metadata.row_group(g).num_rows for g, s in enumerate(werte)):
+                    leer.append(nr)
+            finally:
+                kopf.close()
+        return leer
+
     def trage_nach(self, schicht: str, kachel: int, werte: pd.DataFrame, spalten: str | list[str]) -> None:
         """Spalten in eine vorhandene Kachel ergänzen (Zuordnung über die exakte source_id)."""
         df = pd.read_parquet(self.kachel_datei(schicht, kachel))
         ziel = pd.Index(df["source_id"].to_numpy(dtype=np.int64))
         for spalte in [spalten] if isinstance(spalten, str) else spalten:
-            neu = pd.Series(pd.to_numeric(werte[spalte], errors="coerce").to_numpy(dtype=float),
-                            index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))
-            neu = neu[~neu.index.duplicated()]
-            df[spalte] = neu.reindex(ziel).to_numpy()
+            if KATALOG_SPALTEN.get(spalte) == "Int64":                       # 19-stellige Nummern: nie über Kommazahlen
+                from .archiv import als_ganzzahl
+                nummern = pd.Series(als_ganzzahl(werte[spalte]), index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))
+                df[spalte] = nummern[~nummern.index.duplicated()].reindex(ziel).array
+                continue
+            text = KATALOG_SPALTEN.get(spalte) == "string"                   # z. B. 2MASS-Güte "AAA"
+            if text:
+                from .archiv import _bytes_zu_text
+                inhalt = _bytes_zu_text(werte[spalte]).to_numpy(dtype=object)
+            else:
+                inhalt = pd.to_numeric(werte[spalte], errors="coerce").to_numpy(dtype=float)
+            neu = pd.Series(inhalt, index=pd.Index(werte["source_id"].to_numpy(dtype=np.int64)))
+            neu = neu[~neu.index.duplicated()].reindex(ziel)
+            df[spalte] = pd.array(neu.to_numpy(), dtype="string") if text else neu.to_numpy()
         self.speichere_kachel(schicht, kachel, df)
 
     def braucht_nullpunkt_je_stern(self, schicht: str, kachel: int) -> bool:
@@ -262,16 +311,30 @@ class Katalog:
         werte = pd.read_parquet(datei, columns=["parallaxe_nullpunkt", "nu_eff_used_in_astrometry"])
         return bool(werte["nu_eff_used_in_astrometry"].notna().any() and werte["parallaxe_nullpunkt"].nunique() <= 1)
 
+    def braucht_entfernung_neu(self, schicht: str, kachel: int, fehler_faktor: float = 1.0) -> bool:
+        """Stammen die Entfernungen der Kachel aus einer älteren Rechnung (1000/Parallaxe, anderer Fehler-Faktor)? Geprüft wird an den
+        100 Sternen mit dem größten relativen Fehler, denn dort unterscheiden sich die Verfahren am deutlichsten."""
+        import pyarrow.parquet as pq
+        datei = self.kachel_datei(schicht, kachel)
+        spalten = ["parallax", "parallax_error", "parallaxe_nullpunkt", "distanz_pc"]
+        if not set(spalten) <= set(pq.read_schema(datei).names):
+            return False            # wird schon über die fehlende Nullpunkt-Spalte neu gerechnet
+        w = pd.read_parquet(datei, columns=spalten).astype(float).dropna()
+        w = w[w["parallax_error"] > 0]
+        w = w.loc[(w["parallax_error"] / w["parallax"].abs()).nlargest(100).index]
+        soll = entfernung_posterior(w["parallax"] - w["parallaxe_nullpunkt"], w["parallax_error"] * fehler_faktor, (0.5,))[:, 0]
+        return bool(len(w)) and not np.allclose(w["distanz_pc"], soll, rtol=1e-4)
+
     def korrigiere_nullpunkt(self, schicht: dict, kachel: int, r0_pc: float, nullpunkt_mas: float,
-                             je_stern: bool = False) -> None:
-        """Ältere Kachel (ohne Nullpunkt-Korrektur) aus ihren gespeicherten Rohwerten neu berechnen.
+                             je_stern: bool = False, fehler_faktor: float = 1.0) -> None:
+        """Ältere Kachel (ohne Nullpunkt-Korrektur oder mit alter Entfernungsrechnung) aus ihren gespeicherten Rohwerten neu berechnen.
 
         Kein Download nötig: Parallaxe, Position und Eigenbewegung stehen in der Kachel. Spalten,
         die die Kachel bisher nicht hatte, werden NICHT ergänzt (sonst sähe das Nachtragen von
         Staub- oder Qualitätswerten sie fälschlich als "schon vorhanden" an).
         """
         alt = pd.read_parquet(self.kachel_datei(schicht["name"], kachel))
-        neu = bereite_kachel_auf(alt, schicht, r0_pc, nullpunkt_mas, je_stern)
+        neu = bereite_kachel_auf(alt, schicht, r0_pc, nullpunkt_mas, je_stern, fehler_faktor)
         behalten = [s for s in neu.columns if s in alt.columns or s == "parallaxe_nullpunkt"]
         self.speichere_kachel(schicht["name"], kachel, neu[behalten])
 
@@ -367,13 +430,15 @@ class Katalog:
                       if flags.is_file() else "")
         flags_spalte = "coalesce(f.flags, 0)" if flags.is_file() else "0"
         # Ältere Kacheln (vor DR4-Unterstützung) haben keine Spalte dr3_source_id.
-        # Für sie gilt: DR3-Nummer = eigene Nummer. Darum hier ergänzen statt neu laden.
+        # Für sie gilt: DR3-Nummer = eigene Nummer. Darum hier ergänzen statt neu laden. DR4-Sterne ohne Partner bekommen 0
+        # ("keine") statt NULL: Mit Lücken gäbe DuckDB die Spalte als Kommazahl aus und rundete 19-stellige Nummern.
+        ersatz = "source_id" if self.eigene_nummer_ist_dr3 else "0"
         spalten = {z[0] for z in con.execute(
             f"DESCRIBE SELECT * FROM read_parquet({sql_pfad(muster)}, union_by_name = true)").fetchall()}
-        quelle = (f"SELECT * REPLACE (coalesce(dr3_source_id, source_id)::BIGINT AS dr3_source_id) "
+        quelle = (f"SELECT * REPLACE (coalesce(dr3_source_id, {ersatz})::BIGINT AS dr3_source_id) "
                   f"FROM read_parquet({sql_pfad(muster)}, union_by_name = true)"
                   if "dr3_source_id" in spalten else
-                  f"SELECT *, source_id::BIGINT AS dr3_source_id FROM read_parquet({sql_pfad(muster)}, union_by_name = true)")
+                  f"SELECT *, {ersatz}::BIGINT AS dr3_source_id FROM read_parquet({sql_pfad(muster)}, union_by_name = true)")
         # Spalten, die es erst seit einer späteren Version gibt (z. B. 2MASS), fehlen in alten
         # Kacheln ganz. Als leere Werte (NULL) ergänzen -> jede Abfrage sieht dieselben Spalten.
         fehlend = [s for s in KATALOG_SPALTEN if s not in spalten and s != "dr3_source_id"]
@@ -401,6 +466,10 @@ class Katalog:
         """
         gaia_ok = "(k.radial_velocity IS NOT NULL AND NOT isnan(k.radial_velocity))"
         datei = self.ordner / "rv_spektro.parquet"
+        fe_h = ""
+        if datei.is_file():                       # Dateien aus älteren Versionen haben noch keinen Metallgehalt
+            import pyarrow.parquet as pq
+            fe_h = ", r.fe_h AS fe_h_spektro" if "fe_h" in pq.read_schema(datei).names else ""
         if not datei.is_file():
             return "", (f", k.radial_velocity AS rv_gaia, CASE WHEN {gaia_ok} THEN 'gaia' END AS rv_quelle, "
                         f"k.radial_velocity_error AS rv_fehler")
@@ -411,7 +480,7 @@ class Katalog:
         spalten = (f" REPLACE (CASE WHEN {nimm} THEN r.rv ELSE k.radial_velocity END AS radial_velocity, {ersetze}), "
                    f"k.radial_velocity AS rv_gaia, "
                    f"CASE WHEN {nimm} THEN r.quelle WHEN {gaia_ok} THEN 'gaia' END AS rv_quelle, "
-                   f"CASE WHEN {nimm} THEN r.rv_fehler ELSE k.radial_velocity_error END AS rv_fehler")
+                   f"CASE WHEN {nimm} THEN r.rv_fehler ELSE k.radial_velocity_error END AS rv_fehler{fe_h}")
         return f"LEFT JOIN read_parquet({sql_pfad(datei)}) AS r ON r.source_id = k.dr3_source_id", spalten
 
     def speichere_rv_spektro(self, df: pd.DataFrame, meta: dict) -> None:
@@ -511,7 +580,11 @@ class Katalog:
         if not self.hat_daten():
             return None
         df = self._df("SELECT * FROM sterne WHERE source_id = ?", [int(source_id)])
-        return None if df.empty else df.iloc[0].to_dict()
+        if df.empty:
+            return None
+        werte = df.iloc[0].to_dict()
+        werte["dr3_source_id"] = int(werte["dr3_source_id"]) or None         # 0 = kein DR3-Partner
+        return werte
 
     def zuordnung_dr3(self, dr3_ids: list[int], spalte: str = "dr3_source_id") -> dict[int, int]:
         """DR3-Nummern -> source_id im Katalog (bei DR3 gleich, bei DR4 über die Brücke)."""
@@ -522,7 +595,7 @@ class Katalog:
         con = self._sql("SELECT 1")
         try:
             con.execute("CREATE TEMP TABLE gesucht AS SELECT unnest(?::BIGINT[]) AS id", [list(dr3_ids)])
-            zeilen = con.execute(f"SELECT s.{spalte}, s.source_id FROM sterne s JOIN gesucht g ON s.{spalte} = g.id").fetchall()
+            zeilen = con.execute(f"SELECT s.{spalte}, s.source_id FROM sterne s JOIN gesucht g ON s.{spalte} = g.id WHERE g.id <> 0").fetchall()
             return {int(a): int(b) for a, b in zeilen}
         finally:
             con.close()
@@ -540,6 +613,7 @@ class Katalog:
         bedingung, werte = self.baue_bedingung(filter_)
         df = self._df(f"SELECT * EXCLUDE (zufall) FROM sterne WHERE {bedingung} ORDER BY distanz_pc LIMIT ?",
                       werte + [int(limit)])
+        df["dr3_source_id"] = df["dr3_source_id"].astype("Int64").replace(0, pd.NA)      # kein DR3-Partner -> leer
         return df.to_csv(index=False)
 
     # ---------------------------------------------------------------- Detektoren

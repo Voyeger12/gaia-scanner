@@ -31,6 +31,81 @@ def distanz_pc(parallaxe_mas):
         return np.where(parallaxe_mas > 0, 1000.0 / parallaxe_mas, np.nan)
 
 
+# Skalenlänge des Entfernungs-Vorwissens: Sterndichte fällt exponentiell mit der Entfernung
+# (Astraatmadja & Bailer-Jones 2016: L = 1,35 kpc). Für nahe Sterne ist der genaue Wert fast egal.
+ENTFERNUNG_SKALENLAENGE_PC = 1350.0
+
+
+def _entfernungs_verteilung(plx: np.ndarray, fehler: np.ndarray, skala_pc: float,
+                            punkte: int = 400) -> tuple[np.ndarray, np.ndarray]:
+    """Gitter ln(r) und aufsummierte A-posteriori-Verteilung je Stern (beide Form: Sterne × punkte)."""
+    grenze = 30.0 * skala_pc
+    nah = np.minimum(1000.0 / np.maximum(plx + 8 * fehler, fehler), 0.01 * skala_pc * np.where(plx > 0, np.inf, 1.0))
+    fern = np.where(plx - 8 * fehler > 1000.0 / grenze, 1000.0 / np.maximum(plx - 8 * fehler, 1e-12), grenze)
+    fern = np.maximum(fern, nah * 1.0001)
+    ln_r = np.log(nah)[:, None] + (np.log(fern) - np.log(nah))[:, None] * np.linspace(0.0, 1.0, punkte)
+    r = np.exp(ln_r)
+    # Messung (Gauß in der Parallaxe) × Vorwissen r² e^(−r/L) × r (weil das Gitter in ln r läuft)
+    ln_p = -0.5 * ((plx[:, None] - 1000.0 / r) / fehler[:, None]) ** 2 + 3.0 * ln_r - r / skala_pc
+    p = np.exp(ln_p - ln_p.max(axis=1, keepdims=True))
+    summe = np.concatenate([np.zeros((len(plx), 1)), np.cumsum((p[:, 1:] + p[:, :-1]) / 2.0, axis=1)], axis=1)
+    return ln_r, summe / summe[:, -1:]
+
+
+def entfernung_posterior(parallaxe_mas, fehler_mas, anteile=(0.5, 0.16, 0.84),
+                         skala_pc: float = ENTFERNUNG_SKALENLAENGE_PC) -> np.ndarray:
+    """Entfernung (pc) aus Parallaxe UND Vorwissen statt 1000/Parallaxe (Bailer-Jones 2015; 2021).
+
+    1000/Parallaxe ist ab etwa 10 % Fehler verzerrt: Eine Kugelschale weiter außen enthält mehr Sterne als eine
+    weiter innen, also ist ein gemessener Stern eher etwas weiter weg als es die Messung allein sagt.
+    Vorwissen: P(r) ∝ r² · exp(−r/L). Bei genauer Messung kommt praktisch 1000/Parallaxe heraus, deshalb gilt
+    EIN Verfahren für alle Sterne (keine Schwelle). Die Parallaxe muss schon vom Nullpunkt befreit sein.
+
+    anteile: gewünschte Anteile der Verteilung, Standard Median und 16 %/84 % (wie Bailer-Jones et al. 2021).
+    Rückgabe: Form (Sterne, Anteile). Ohne Fehlerangabe: 1000/Parallaxe (NaN, wenn die nicht positiv ist).
+    """
+    plx = np.atleast_1d(np.asarray(parallaxe_mas, float)).reshape(-1)
+    fehler = np.broadcast_to(np.asarray(fehler_mas, float).reshape(-1), plx.shape)
+    anteile = np.asarray(anteile, float)
+    aus = np.repeat(distanz_pc(plx)[:, None], len(anteile), axis=1)
+    # sehr kleine Fehler: Gitter unnötig; jenseits der Gittergrenze (40 kpc) bleibt es bei 1000/Parallaxe
+    nutzbar = np.flatnonzero(np.isfinite(plx) & np.isfinite(fehler) & (fehler > 0)
+                             & ~(plx - 8 * np.nan_to_num(fehler) > 1e5))
+    for start in range(0, len(nutzbar), 20_000):              # in Portionen, sonst reicht der Speicher nicht
+        i = nutzbar[start:start + 20_000]
+        ln_r, summe = _entfernungs_verteilung(plx[i], fehler[i], skala_pc)
+        zeile = np.arange(len(i))
+        for k, anteil in enumerate(anteile):
+            j = np.clip((summe < anteil).sum(axis=1), 1, summe.shape[1] - 1)
+            s0, s1 = summe[zeile, j - 1], summe[zeile, j]
+            f = np.clip((anteil - s0) / np.maximum(s1 - s0, 1e-300), 0.0, 1.0)
+            aus[i, k] = np.exp(ln_r[zeile, j - 1] + f * (ln_r[zeile, j] - ln_r[zeile, j - 1]))
+    return aus
+
+
+def wirksame_parallaxe(parallaxe_mas, fehler_mas) -> np.ndarray:
+    """1000 / (Median der Entfernung): damit rechnen Helligkeit und Tempo mit derselben Entfernung wie die Karte."""
+    return 1000.0 / entfernung_posterior(parallaxe_mas, fehler_mas, (0.5,))[:, 0]
+
+
+def ziehe_entfernungen(parallaxe_mas, fehler_mas, z: np.ndarray,
+                       skala_pc: float = ENTFERNUNG_SKALENLAENGE_PC) -> np.ndarray:
+    """Mögliche wahre Entfernungen je Stern. z: Standardnormal-Zahlen (Sterne, n); großes z = große Parallaxe,
+    also kleine Entfernung. Ohne Fehlerangabe immer 1000/Parallaxe."""
+    from scipy.special import ndtr
+    plx = np.asarray(parallaxe_mas, float).reshape(-1)
+    fehler = np.asarray(fehler_mas, float).reshape(-1)
+    z = np.asarray(z, float)
+    aus = np.repeat(distanz_pc(plx)[:, None], z.shape[1], axis=1)
+    nutzbar = np.flatnonzero(np.isfinite(plx) & np.isfinite(fehler) & (fehler > 0))
+    for start in range(0, len(nutzbar), 20_000):
+        i = nutzbar[start:start + 20_000]
+        ln_r, summe = _entfernungs_verteilung(plx[i], fehler[i], skala_pc)
+        for zeile, stern in enumerate(i):
+            aus[stern] = np.exp(np.interp(ndtr(-z[stern]), summe[zeile], ln_r[zeile]))
+    return aus
+
+
 def absolute_helligkeit(scheinbare_mag, parallaxe_mas):
     """Absolute Helligkeit M = m + 5*log10(Parallaxe[mas] / 100).
 
@@ -258,6 +333,30 @@ def gespiegelte_fehlalarme(z_spalten: np.ndarray, schwelle: float) -> int:
     return int(np.sum(np.nanmin(np.where(np.isfinite(z), z, np.inf), axis=1) < -float(schwelle)))
 
 
+def _fallende_anteile(f0: np.ndarray, f: np.ndarray) -> np.ndarray:
+    """Anteil f0/f je Stufe unter der Bedingung, dass er mit der Stärke nie steigt (isotone Regression, gewichtet mit f).
+
+    Vorher galt einfach der kleinste bisherige Anteil: Eine einzige zufällig niedrige Stufe drückte dann alle folgenden. In
+    60 Simulationen mit bekannter Wahrheit (243 Fehlalarme im Mittel) kamen so 3 % zu wenig heraus. Die isotone Regression
+    mittelt benachbarte Stufen, die gegen die Reihenfolge verstoßen, und behält die Gesamtzahl bei. Stufen ganz ohne
+    gespiegelte Sterne bekommen zusammen einen halben Fehlalarm statt 0 – „unmöglich“ lässt sich aus „keiner gesehen“ nicht
+    schließen."""
+    from sklearn.isotonic import IsotonicRegression
+    f0, f = np.asarray(f0, float), np.asarray(f, float)
+    belegt = np.flatnonzero(f > 0)
+    if not len(belegt):
+        return np.ones(len(f))
+    # Gespiegelte Sterne in Stufen ohne Treffer zählen zur nächstschwächeren belegten Stufe (sonst gingen sie verloren)
+    ziel = np.maximum(np.searchsorted(belegt, np.arange(len(f)), side="right") - 1, 0)
+    n0 = np.bincount(ziel, weights=f0, minlength=len(belegt))
+    anteil = IsotonicRegression(increasing=False).fit_transform(np.arange(len(belegt)), n0 / f[belegt], sample_weight=f[belegt])
+    leer = anteil <= 0
+    if leer.any():
+        rest = 0.5 / max(f[belegt][leer].sum(), 0.5)
+        anteil = np.where(leer, min(rest, anteil[~leer].min()) if (~leer).any() else rest, anteil)
+    return np.minimum(anteil, 1.0)[ziel]
+
+
 def empirische_fdr(stat, spiegel, schwelle: float, bin_breite: float = 0.5) -> dict:
     """Fehlentdeckungsrate je Treffer mit EMPIRISCHER Nullverteilung (Efron 2004, JASA 99, 96; Efron 2010,
     „Large-Scale Inference“) und q-Werte im Sinne von Benjamini & Hochberg (1995).
@@ -266,7 +365,7 @@ def empirische_fdr(stat, spiegel, schwelle: float, bin_breite: float = 0.5) -> d
     Verteilung bei reinem Rauschen gleich wäre – eine Abweichung NACH UNTEN hat physikalisch keine Ursache
     (Infrarot-Defizit, RUWE unter dem Median). Die gespiegelte Seite ist so die gemessene Nullverteilung f0;
     die theoretische Normalverteilung wird nicht gebraucht (Efron: „empirical null“).
-    - lfdr (lokal): f0(s) / f(s) in Stufen der Breite bin_breite, mit zunehmender Stärke nie steigend,
+    - lfdr (lokal): f0(s) / f(s) in Stufen der Breite bin_breite, mit zunehmender Stärke nie steigend (_fallende_anteile),
       höchstens 1 – die Wahrscheinlichkeit, dass DIESER Treffer Rauschen ist.
     - q-Wert: kleinste Fehlentdeckungsrate N_spiegel(≥ t) / N(≥ t) über alle Schwellen t ≤ s, die den Treffer
       noch einschließen (Benjamini-Hochberg-Logik mit empirischer Null).
@@ -281,7 +380,8 @@ def empirische_fdr(stat, spiegel, schwelle: float, bin_breite: float = 0.5) -> d
     sp_sortiert = np.sort(m[np.isfinite(m)])
     gespiegelt = int(len(sp_sortiert) - np.searchsorted(sp_sortiert, schwelle, side="right"))
     if not treffer.any():
-        return {"treffer": treffer, "lfdr": lfdr, "q": q, "erwartet": 0.0, "gespiegelt": gespiegelt}
+        return {"treffer": treffer, "lfdr": lfdr, "q": q, "p": np.full(len(s), np.nan), "erwartet": 0.0,
+                "gespiegelt": gespiegelt}
     werte = s[treffer]
     # q-Werte: Fdr(t) an jeder Trefferstelle, dann kleinster Wert über alle Schwellen unterhalb
     n_obs = len(obs_sortiert) - np.searchsorted(obs_sortiert, werte, side="left")
@@ -290,7 +390,7 @@ def empirische_fdr(stat, spiegel, schwelle: float, bin_breite: float = 0.5) -> d
     reihenfolge = np.argsort(werte, kind="stable")
     q_sortiert = np.minimum.accumulate(fdr[reihenfolge])
     q_treffer = np.empty_like(fdr); q_treffer[reihenfolge] = q_sortiert
-    # lokale fdr in Stufen ab der Schwelle (+0,5 in Zähler und Nenner: leere Stufen bleiben endlich)
+    # lokale fdr in Stufen ab der Schwelle
     stufe = np.floor((werte - schwelle) / bin_breite).astype(int)
     stufen = np.arange(stufe.max() + 1)
     oben_obs = schwelle + stufen * bin_breite
@@ -299,11 +399,74 @@ def empirische_fdr(stat, spiegel, schwelle: float, bin_breite: float = 0.5) -> d
                 - np.searchsorted(sortiert, oben_obs, side="right"))
     f = zaehle(obs_sortiert).astype(float)
     f0 = zaehle(sp_sortiert).astype(float)
-    lfdr_stufe = np.minimum(np.minimum.accumulate((f0 + 0.5) / (f + 0.5)), 1.0)
-    lfdr[treffer] = lfdr_stufe[stufe]
+    lfdr[treffer] = _fallende_anteile(f0, f)[stufe]
     q[treffer] = q_treffer
-    return {"treffer": treffer, "lfdr": lfdr, "q": q, "erwartet": float(np.nansum(lfdr[treffer])),
+    # Empirischer p-Wert je Treffer: Anteil der gespiegelten (Rausch-)Werte, die mindestens so stark sind
+    p = np.full(len(s), np.nan)
+    p[treffer] = (n_sp + 1.0) / (len(sp_sortiert) + 1.0)
+    return {"treffer": treffer, "lfdr": lfdr, "q": q, "p": p, "erwartet": float(np.nansum(lfdr[treffer])),
             "gespiegelt": gespiegelt}
+
+
+@functools.lru_cache(maxsize=1)
+def _scheiben_tempi(n: int = 400_000, seed: int = 7) -> tuple[np.ndarray, np.ndarray]:
+    """Gezogene Geschwindigkeiten (gegen den LSR) von Scheibensternen nach Bensby et al. (2014): dünne + dicke
+    Scheibe + Hercules-Strom (Halo ausgenommen – er ist ja die Alternative). Rückgabe: sortiertes 3D-Tempo und
+    sortierte QUER-Komponente bei zufälliger Blickrichtung (für Sterne ohne Radialgeschwindigkeit)."""
+    rng = np.random.default_rng(seed)
+    namen = [n_ for n_ in POPULATIONEN if n_ != "halo"]
+    anteile = np.array([POPULATIONEN[n_][0] for n_ in namen])
+    wahl = rng.choice(len(namen), n, p=anteile / anteile.sum())
+    v = np.empty((n, 3))
+    for i, name in enumerate(namen):
+        _, su, sv, sw, vasym = POPULATIONEN[name]
+        m = wahl == i
+        v[m] = rng.normal([0.0, vasym, 0.0], [su, sv, sw], (int(m.sum()), 3))
+    richtung = rng.normal(size=(n, 3)); richtung /= np.linalg.norm(richtung, axis=1, keepdims=True)
+    quer = np.linalg.norm(v - np.sum(v * richtung, axis=1, keepdims=True) * richtung, axis=1)
+    return np.sort(np.linalg.norm(v, axis=1)), np.sort(quer)
+
+
+def p_scheibenstern(tempo_lsr, voll_3d) -> np.ndarray:
+    """p-Wert: Wie wahrscheinlich ist ein Scheibenstern mindestens so schnell? (3D-Tempo mit Radialgeschwindigkeit,
+    sonst nur die Querbewegung – dann gegen die Querbewegung bei zufälliger Blickrichtung.) +1 im Zähler und
+    Nenner: nie genau 0 (die Ziehung ist endlich)."""
+    t3, tq = _scheiben_tempi()
+    v = np.asarray(tempo_lsr, float)
+    voll = np.asarray(voll_3d, bool)
+    p = np.full(v.shape, np.nan)
+    for maske, tabelle in ((voll, t3), (~voll, tq)):
+        n_ueber = len(tabelle) - np.searchsorted(tabelle, v[maske], side="left")
+        p[maske] = (n_ueber + 1.0) / (len(tabelle) + 1.0)
+    return p
+
+
+def bh_q_werte(p, anzahl_tests: int) -> np.ndarray:
+    """q-Werte nach Benjamini & Hochberg (1995) für die übergebenen p-Werte, wenn insgesamt anzahl_tests Tests
+    gemacht wurden (die übrigen, nicht gemeldeten haben größere p). Vorsichtig: Hat ein nicht gemeldeter Test
+    doch ein kleineres p (anderer Detektor), wird q höchstens zu groß, nie zu klein."""
+    p = np.asarray(p, float)
+    q = np.full(p.shape, np.nan)
+    ok = np.isfinite(p)
+    if not ok.any():
+        return q
+    reihen = np.argsort(p[ok], kind="stable")
+    sortiert = p[ok][reihen]
+    rang = np.arange(1, len(sortiert) + 1)
+    roh = sortiert * max(int(anzahl_tests), len(sortiert)) / rang
+    q_sortiert = np.minimum(np.minimum.accumulate(roh[::-1])[::-1], 1.0)
+    q_ok = np.empty_like(q_sortiert); q_ok[reihen] = q_sortiert
+    q[ok] = q_ok
+    return q
+
+
+def fisher_kombiniert(p_werte) -> float:
+    """Gemeinsamer p-Wert mehrerer UNABHÄNGIGER Tests nach Fisher (1925): X = −2 Σ ln p ~ χ² mit 2k Freiheitsgraden."""
+    from scipy.stats import chi2
+    p = np.clip(np.asarray([x for x in p_werte if np.isfinite(x)], float), 1e-300, 1.0)
+    if len(p) == 0:
+        return float("nan")
+    return float(chi2.sf(-2.0 * np.sum(np.log(p)), 2 * len(p)))
 
 
 def poisson_unter(lam, k: int) -> np.ndarray:
@@ -355,7 +518,7 @@ def farbguete_c_stern(bp_rp_excess_factor, bp_rp, g_mag) -> tuple[np.ndarray, np
 
 
 def z_werte_gleitend(farbe, wert, fehler=None, fenster: int = 401, min_sterne: int = 50,
-                     min_sigma: float = 0.02) -> pd.Series:
+                     min_sigma: float = 0.02, sigma_aus: pd.Series | None = None) -> pd.Series:
     """Wie ungewöhnlich ist 'wert' für die Farbe – mit gleitender Erwartung und Messfehlern.
 
     Unterschied zu z_werte_in_farbklassen (feste Klassen):
@@ -369,6 +532,7 @@ def z_werte_gleitend(farbe, wert, fehler=None, fenster: int = 401, min_sterne: i
          Nachweisgrenze (großer Fehler) braucht so einen viel größeren Überschuss als ein sauber gemessener.
     fehler: Messfehler je Stern (NaN/None = unbekannt -> nur die Streuung im Fenster, wie früher).
     Weniger als 'min_sterne' gültige Sterne insgesamt: z = NaN.
+    sigma_aus: leere Reihe mit demselben Index; dort steht danach der Nenner (so ist z · sigma die Abweichung in mag).
     """
     farbe, wert = pd.Series(farbe, dtype=float), pd.Series(wert, dtype=float)
     fehler = pd.Series(np.nan, index=wert.index) if fehler is None else pd.Series(fehler, index=wert.index, dtype=float)
@@ -402,6 +566,8 @@ def z_werte_gleitend(farbe, wert, fehler=None, fenster: int = 401, min_sterne: i
             sigma_echt = np.interp(f, mitten, werte)
             gesamt = np.where(mit_fehler, np.sqrt(sigma_echt ** 2 + np.nan_to_num(ef) ** 2), gesamt)
     z.loc[reihenfolge] = rest / gesamt
+    if sigma_aus is not None:
+        sigma_aus.loc[reihenfolge] = gesamt
     return z
 
 
@@ -754,8 +920,10 @@ def ziehe_messwerte(w: dict, n: int, seed: int = 0) -> dict:
     w: Arrays je Stern – parallax, parallax_error, parallaxe_nullpunkt, pmra, pmdec, pmra_error, pmdec_error,
        pmra_pmdec_corr, parallax_pmra_corr, parallax_pmdec_corr, radial_velocity, rv_fehler,
        distanz_pc, distanz_lo, distanz_hi, distanz_quelle. Fehlende Fehler (NaN) -> keine Streuung.
-    Entfernung: bei "parallaxe" aus der gezogenen Parallaxe (1000/ϖ, ϖ ≤ 0 -> NaN), bei Bailer-Jones aus
-    einer Normalverteilung mit halber Spanne (hi − lo)/2 (dann ohne Korrelation zur Eigenbewegung).
+    Entfernung: bei "parallaxe" aus der A-posteriori-Verteilung (entfernung_posterior). Die Eigenbewegung wird
+    dazu passend gezogen: Bei bekannter wahrer Parallaxe hängt sie nur noch über die Messfehler-Korrelation
+    an ihr, das Vorwissen über die Entfernung ändert daran nichts. Bei Bailer-Jones aus einer zweiseitigen
+    Normalverteilung: nach oben mit der Breite hi − Median, nach unten mit Median − lo (ohne Korrelation zur Eigenbewegung).
     Rückgabe: d_pc, pmra, pmdec, rv – Form (Sterne, n); rv NaN, wo keine Radialgeschwindigkeit bekannt ist;
     fehler_bekannt (je Stern: Eigenbewegungsfehler vorhanden).
     """
@@ -778,13 +946,19 @@ def ziehe_messwerte(w: dict, n: int, seed: int = 0) -> dict:
         l_mat = np.sqrt(np.clip(kov * np.eye(3), 0, None))
     rng = np.random.default_rng(seed)
     z = rng.standard_normal((m, n, 3))
-    zug = np.stack([plx, spalte("pmra"), spalte("pmdec")], axis=1)[:, None, :] + np.einsum("mij,mnj->mni", l_mat, z)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        d_plx = np.where(zug[:, :, 0] > 0, 1000.0 / zug[:, :, 0], np.nan)
     quelle = np.asarray(w.get("distanz_quelle", np.full(m, "parallaxe")), dtype=object).reshape(-1)
+    z_bj = z[:, :, 0].copy()
+    d_plx = np.full((m, n), np.nan)
+    aus_plx = np.flatnonzero(quelle == "parallaxe")
+    if len(aus_plx):
+        d_plx[aus_plx] = ziehe_entfernungen(plx[aus_plx], s[aus_plx, 0], z[aus_plx, :, 0])
+        # Abweichung der gezogenen von der gemessenen Parallaxe in Fehlerbreiten -> steuert die Eigenbewegung mit
+        mit_fehler = aus_plx[s[aus_plx, 0] > 0]
+        z[mit_fehler, :, 0] = (1000.0 / d_plx[mit_fehler] - plx[mit_fehler, None]) / s[mit_fehler, 0][:, None]
+    zug = np.stack([plx, spalte("pmra"), spalte("pmdec")], axis=1)[:, None, :] + np.einsum("mij,mnj->mni", l_mat, z)
     d0 = spalte("distanz_pc")
-    halb = np.nan_to_num((spalte("distanz_hi") - spalte("distanz_lo")) / 2.0)
-    d_bj = np.maximum(d0[:, None] + halb[:, None] * z[:, :, 0], 1.0)
+    oben, unten = np.nan_to_num(spalte("distanz_hi") - d0), np.nan_to_num(d0 - spalte("distanz_lo"))
+    d_bj = np.maximum(d0[:, None] + np.where(z_bj > 0, oben[:, None], unten[:, None]) * z_bj, 1.0)
     d = np.where((quelle == "parallaxe")[:, None], d_plx, d_bj)
     rv0, rv_s = spalte("radial_velocity"), np.nan_to_num(spalte("rv_fehler"))
     rv = rv0[:, None] + rv_s[:, None] * rng.standard_normal((m, n))
@@ -874,6 +1048,39 @@ def populations_wahrscheinlichkeit(u_lsr, v_lsr, w_lsr) -> dict[str, np.ndarray]
         return {n: d / summe for n, d in dichte.items()}
 
 
+def populations_wahrscheinlichkeit_quer(v_lsr, richtung, rv_bekannt) -> dict[str, np.ndarray]:
+    """Wie populations_wahrscheinlichkeit, aber auch für Sterne OHNE Radialgeschwindigkeit.
+
+    v_lsr: (n, 3) Geschwindigkeit gegen den LSR (bei fehlender RV mit Radialanteil 0 gerechnet);
+    richtung: (n, 3) Einheitsvektor zum Stern; rv_bekannt: (n,) bool.
+    Ohne RV ist nur die Bewegung QUER zur Sichtlinie gemessen. Statt den fehlenden Anteil zu raten, wird jede
+    Population auf dieselbe Himmelsebene projiziert: Mittelwert Eᵀμ und Streuung EᵀΣE mit E = zwei Einheitsvektoren
+    senkrecht zur Sichtlinie – und dort mit der gemessenen Querbewegung verglichen (2D-Gauß). Mit RV: volles 3D."""
+    v = np.asarray(v_lsr, float)
+    r = np.asarray(richtung, float)
+    rv = np.asarray(rv_bekannt, bool)
+    voll = populations_wahrscheinlichkeit(v[:, 0], v[:, 1], v[:, 2])
+    # Basis senkrecht zur Sichtlinie: e1 = z × r (normiert; am Pol x × r), e2 = r × e1
+    hilfs = np.where(np.abs(r[:, 2:3]) > 0.99, np.array([[1.0, 0.0, 0.0]]), np.array([[0.0, 0.0, 1.0]]))
+    e1 = np.cross(hilfs, r)
+    e1 /= np.linalg.norm(e1, axis=1, keepdims=True)
+    e2 = np.cross(r, e1)
+    E = np.stack([e1, e2], axis=2)                                   # (n, 3, 2)
+    y = np.einsum("nij,ni->nj", E, v)                                # gemessene Querbewegung (n, 2)
+    dichte = {}
+    for name, (anteil, su, sv, sw, vasym) in POPULATIONEN.items():
+        mu = np.einsum("nij,i->nj", E, np.array([0.0, vasym, 0.0]))
+        sigma = np.einsum("nia,ij,njb->nab", E, np.diag([su ** 2, sv ** 2, sw ** 2]), E)   # (n, 2, 2)
+        d = y - mu
+        inv = np.linalg.inv(sigma)
+        q = np.einsum("na,nab,nb->n", d, inv, d)
+        dichte[name] = anteil * np.exp(-0.5 * q) / (2 * np.pi * np.sqrt(np.linalg.det(sigma)))
+    summe = sum(dichte.values())
+    with np.errstate(invalid="ignore", divide="ignore"):
+        quer = {n: dk / summe for n, dk in dichte.items()}
+    return {n: np.where(rv, voll[n], quer[n]) for n in POPULATIONEN}
+
+
 # ---------------------------------------------------------------- Gravitativ gebunden? (weite Doppelsterne)
 G_PC_KMS2_PRO_MSONNE = 4.30091e-3          # Gravitationskonstante in pc · (km/s)² / Sonnenmasse
 
@@ -954,6 +1161,48 @@ def nachbarn_im_diagramm(farbe, hell, farb_radius: float, hell_radius: float) ->
     punkte = np.column_stack([f[ok] / farb_radius, h[ok] / hell_radius])
     baum = cKDTree(punkte)
     ergebnis[ok] = baum.query_ball_point(punkte, r=1.0, return_length=True) - 1     # sich selbst nicht zählen
+    return ergebnis
+
+
+def erwartete_nachbarn(farbe, hell, farb_radius: float, hell_radius: float, weite: float = 3.0, max_zahl: int = 3000) -> np.ndarray:
+    """Wie viele Nachbarn (nachbarn_im_diagramm) wären für jeden Stern zu erwarten, wenn die Sterne glatt verteilt sind?
+
+    Gezählt wird in einer 'weite'-mal so großen Ellipse. Am Rand des besetzten Gebiets fällt die Dichte aber steil ab, und die
+    große Ellipse reicht weit ins dichte Gebiet. Darum wird das Gefälle mitbestimmt (lokale Likelihood, Loader 1996, Ann. Stat.
+    24, 1602): Dichte ∝ exp(g·x). Dann liegt der Schwerpunkt der Nachbarn um R · I₂(gR)/I₁(gR) neben dem Stern, und ihre Zahl
+    ist das F(gR)-fache einer gleichmäßigen Verteilung, F(u) = 2 I₁(u)/u (I: modifizierte Besselfunktionen).
+    Geprüft an 12 künstlichen Stichproben mit bekannter Verteilung (16.12.2026): Im Mittel stehen 15,5 Sterne zufällig allein. Ohne
+    Gefälle kamen 6,6 heraus, mit Gefälle 19,3 – etwas zu viele, also auf der vorsichtigen Seite.
+    Sterne mit mehr als max_zahl Nachbarn im großen Gebiet stehen sicher nicht allein; dort bleibt es bei der einfachen Zählung.
+    Ohne Werte: NaN."""
+    from scipy.spatial import cKDTree
+    from scipy.special import ive
+    f, h = np.asarray(farbe, float), np.asarray(hell, float)
+    ok = np.isfinite(f) & np.isfinite(h)
+    ergebnis = np.full(len(f), np.nan)
+    if not ok.any():
+        return ergebnis
+    punkte = np.column_stack([f[ok] / farb_radius, h[ok] / hell_radius])
+    baum = cKDTree(punkte)
+    zahl = baum.query_ball_point(punkte, r=weite, return_length=True) - 1
+    lam = zahl / weite ** 2
+    steil = np.linspace(0.0, 60.0, 6001)                                        # gR
+    versatz = np.r_[0.0, ive(2, steil[1:]) / ive(1, steil[1:])]
+
+    def ln_f(u):
+        return np.log(2.0 * ive(1, np.maximum(u, 1e-6)) / np.maximum(u, 1e-6)) + u
+    wenige = np.flatnonzero(zahl <= max_zahl)
+    schwerpunkt = np.zeros(len(wenige))
+    for start in range(0, len(wenige), 5000):                                   # in Portionen, sonst reicht der Speicher nicht
+        teil = wenige[start:start + 5000]
+        for n, (i, nachbarn) in enumerate(zip(teil, baum.query_ball_point(punkte[teil], r=weite))):
+            if len(nachbarn) > 1:                                               # der Stern selbst ist dabei, Abstand 0
+                schwerpunkt[start + n] = np.linalg.norm((punkte[nachbarn] - punkte[i]).sum(axis=0)) / (len(nachbarn) - 1) / weite
+    # Auch ohne Gefälle liegt der Schwerpunkt weniger Sterne nicht genau in der Mitte: E[m²] = 1/(2n) abziehen
+    m = np.sqrt(np.maximum(schwerpunkt ** 2 - 0.5 / np.maximum(zahl[wenige], 1), 0.0))
+    g_r = np.interp(m, versatz, steil)
+    lam[wenige] = lam[wenige] * np.exp(ln_f(g_r / weite) - ln_f(g_r))
+    ergebnis[ok] = lam
     return ergebnis
 
 

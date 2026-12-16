@@ -126,3 +126,11 @@ def test_galpy_rechnet_mit_c_teil():
     Fällt er weg, rechnet galpy ~30-mal langsamer – das soll ein Test bemerken, nicht erst ein Nutzer."""
     assert physik.galpy_mit_c()
 
+
+def test_schiefe_entfernungsangabe_bleibt_schief():
+    """Bailer-Jones gibt nach oben und unten verschiedene Fehler an (300 +90 −40 pc). Die Ziehungen müssen genau diese Grenzen
+    haben; vorher wurden beide Seiten gemittelt (±65)."""
+    w = {"parallax": [3.0], "parallax_error": [0.5], "pmra": [1.0], "pmdec": [1.0], "distanz_quelle": ["bailer_jones"],
+         "distanz_pc": [300.0], "distanz_lo": [260.0], "distanz_hi": [390.0]}
+    z = physik.ziehe_messwerte(w, 100_000)
+    assert np.percentile(z["d_pc"][0], [15.865, 50, 84.135]) == pytest.approx([260, 300, 390], abs=2.0)

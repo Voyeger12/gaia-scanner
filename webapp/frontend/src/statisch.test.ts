@@ -4,12 +4,12 @@ import { links, werteVon } from "./statisch";
 describe("Online-Demo: Stern-Details im Browser", () => {
   const bestand = {
     kopf: {
-      anzahl: 2, gesamt: 2, zufall_grenze: 1, rest_vorhanden: false, quelle: "dr3", detail: false, spalten: [],
+      anzahl: 2, gesamt: 2, zufall_grenze: 1, rest_vorhanden: false, quelle: "dr4", detail: false, spalten: [],
       codes: { rv_quelle: ["", "apogee_dr17", "gaia"], auf_hauptreihe: ["", "False", "True"] },
       regeln: { wd_steigung: 5.0, wd_achsenabschnitt: 0.0, min_vertrauen: 0.5 },
     },
     spalten: {
-      id: BigInt64Array.from([4667368899326729856n, 42n]),
+      id: BigInt64Array.from([4667368899326729856n, 42n]), dr3_id: BigInt64Array.from([4667368899326729857n, 0n]),
       ra: Float64Array.from([65.9509, 10]), dec: Float64Array.from([-4.2339, 20]),
       abs_g: Float32Array.from([19.3, 4.8]), bp_rp: Float32Array.from([3.0, 1.2]),
       fidelity: Float32Array.from([1.0, 0.2]), radial_velocity: Float32Array.from([NaN, 12.5]),
@@ -34,7 +34,8 @@ describe("Online-Demo: Stern-Details im Browser", () => {
 
   it("baut die Links wie webapp/dienst.links", () => {
     const l = links(werteVon(bestand, 0));
-    expect(l.SIMBAD).toContain("Gaia+DR3+4667368899326729856");
+    expect(l.SIMBAD).toContain("Gaia+DR3+4667368899326729857");        // SIMBAD kennt nur die alte Nummer, alle Stellen exakt
+    expect(links(werteVon(bestand, 1)).SIMBAD).toBeUndefined();        // ohne alte Nummer kein falscher Link
     expect(l.ESASky).toContain("65.950900%20-4.233900");
   });
 });

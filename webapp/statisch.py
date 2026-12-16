@@ -1,6 +1,6 @@
 """Daten für die Online-Demo (GitHub Pages, ohne Server) erzeugen.
 
-Aufruf:  python -m webapp.statisch [--quelle dr3] [--anzahl 150000] [--ziel docs/demo/daten]
+Aufruf:  python -m webapp.statisch [--quelle dr4] [--anzahl 150000] [--ziel docs/demo/daten]
 
 Die Online-Demo ist dieselbe Oberfläche, nur ohne Python-Server: Sie liest feste Dateien.
   konfig_de.json / konfig_en.json    wie /api/konfig
@@ -40,11 +40,15 @@ log = logging.getLogger(__name__)
 F8_SPALTEN = ["ra", "dec"]
 F4_SPALTEN = ["x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe", "ir_farbe", "fidelity",
               "l", "b", "parallax", "parallax_over_error", "distanz_lo", "distanz_hi", "v_tan_kms", "radial_velocity",
-              "phot_g_mean_mag", "w1mpro", "w2mpro", "w3mpro", "w4mpro", "j_m", "h_m", "ks_m"]
+              "phot_g_mean_mag", "w1mpro", "w2mpro", "w3mpro", "w4mpro", "j_m", "h_m", "ks_m",
+              # Doppelstern-Lösung und Massen (Gaia DR4)
+              "nss_periode", "nss_exzentrizitaet", "nss_signifikanz", "nss_beschleunigung", "m1", "m1_lo", "m1_hi", "m2", "m2_lo", "m2_hi"]
 # Detektor-Zusatzwerte (Zahlen) aus flags.parquet
-F4_DETEKTOR = [s for s in DETEKTOR_WERTE if s not in ("ir_basis", "richtung", "kategorie", "auf_hauptreihe", "v_lsr_3d")]
+KEINE_ZAHL = ("ir_basis", "richtung", "kategorie", "hr_grund", "begleiter_art", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
+              "photosphaere_bestaetigt")
+F4_DETEKTOR = [s for s in DETEKTOR_WERTE if s not in KEINE_ZAHL]
 # Text- und Ja/Nein-Werte als Kennziffer (Liste der Werte im Kopf; 0 = leer)
-KODIERT = ["distanz_quelle", "rv_quelle", "ir_basis", "richtung", "kategorie", "auf_hauptreihe", "v_lsr_3d"]
+KODIERT = ["distanz_quelle", "rv_quelle", "nss_typ", *KEINE_ZAHL]
 
 
 def _kodiere_text(werte: pd.Series) -> tuple[np.ndarray, list]:
@@ -58,7 +62,7 @@ def waehle_sterne(dienst: GalaxisDienst, quelle: str, anzahl: int) -> pd.DataFra
     """Alle Sterne mit Detektor-Treffer oder Planeten + gleichmäßige Stichprobe bis 'anzahl'."""
     katalog = dienst.katalog(quelle)
     spalten = ", ".join(sorted(set(F8_SPALTEN + F4_SPALTEN + ["source_id", "dr3_source_id", "flags", "zufall",
-                                                               "distanz_quelle", "rv_quelle"]) - {"ir_farbe"}))
+                                                               "distanz_quelle", "rv_quelle", "nss_typ"]) - {"ir_farbe"}))
     planeten = dienst._planeten_je_stern(quelle)
     # Vollständig: die SELTENEN Treffer (Infrarot, Schnellläufer, HR = Bits 1, 4, 8). RUWE-Treffer (Bit 2) sind
     # so häufig (~9 % aller Sterne), dass sie die Auswahl überschwemmen würden – sie kommen anteilig über die Stichprobe.
@@ -83,7 +87,9 @@ def waehle_sterne(dienst: GalaxisDienst, quelle: str, anzahl: int) -> pd.DataFra
 
 def kodiere_sterne(df: pd.DataFrame, quelle: str, stand: dict, regeln: dict | None = None) -> bytes:
     """regeln: Grenzwerte, die der Browser für die Infotafel braucht (Weiße-Zwerg-Linie, Mindest-Vertrauen)."""
-    spalten = {"id": ("i8", df["source_id"].to_numpy(np.int64))}
+    # dr3_id: Nummer desselben Sterns für SIMBAD (kennt DR4 noch nicht); 0 = keine
+    spalten = {"id": ("i8", df["source_id"].to_numpy(np.int64)),
+               "dr3_id": ("i8", df["dr3_source_id"].astype("Int64").fillna(0).to_numpy(np.int64))}
     spalten |= {s: ("f8", pd.to_numeric(df[s], errors="coerce").to_numpy(float)) for s in F8_SPALTEN}
     spalten |= {s: ("f4", pd.to_numeric(df[s], errors="coerce").to_numpy(np.float32))
                 for s in F4_SPALTEN + F4_DETEKTOR if s in df}
@@ -115,9 +121,27 @@ def pruefe_ohne_persoenliches(ordner: Path, heim: Path | None = None) -> None:
 
 
 def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
-    """Alle Dateien der Online-Demo schreiben. Rückgabe: Kurzbericht."""
+    """Alle Dateien der Online-Demo schreiben. Rückgabe: Kurzbericht.
+
+    Erst in einen Zwischenordner, dann prüfen, dann veröffentlichen. Anlass: Bricht die Prüfung auf persönliche Angaben
+    ab, lag die beanstandete Datei sonst schon im Veröffentlichungsordner (docs/) und wäre beim nächsten Commit dabei."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        bericht = _schreibe_export(konfig, quelle, anzahl, Path(tmp))
+        pruefe_ohne_persoenliches(Path(tmp))
+        ziel.mkdir(parents=True, exist_ok=True)
+        for datei in sorted(Path(tmp).iterdir()):
+            (ziel / datei.name).write_bytes(datei.read_bytes())
+    return bericht
+
+
+def _schreibe_export(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
     konfig = json.loads(json.dumps(konfig))
     konfig.setdefault("spektren", {})["aktiv"] = False      # kein Nachladen beim Export
+    konfig.setdefault("pma", {})["aktiv"] = False
+    # Wirklich nur lesen: Der laufende Server lädt und pflegt den Katalog. Ohne diese Zeile setzte der Export einen
+    # angefangenen Download ein zweites Mal fort (zwei Programme schrieben in denselben Ordner).
+    konfig["galaxis"]["nur_lesen"] = True
     dienst = GalaxisDienst(konfig)
     ziel.mkdir(parents=True, exist_ok=True)
     katalog = dienst.katalog(quelle)
@@ -138,7 +162,10 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
                                                     encoding="utf-8")
         finally:
             sprache.zuruecksetzen(marke)
-    (ziel / "objekte.json").write_text(json.dumps(ohne_nan(dienst.objekte()), ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    objekte = dienst.objekte()
+    if objekte.get("fehler"):           # lieber keine neue Demo als eine ohne Sternhaufen oder Pulsare
+        raise RuntimeError(f"Objektkataloge nicht vollständig geladen: {', '.join(objekte['fehler'])}")
+    (ziel / "objekte.json").write_text(json.dumps(ohne_persoenliches(ohne_nan(objekte)), ensure_ascii=False, allow_nan=False), encoding="utf-8")
     # Güte der Detektoren (falls gemessen) – in der Demo im Reiter Ebenen sichtbar
     # Ältere Berichte können noch absolute Pfade enthalten -> vor der Veröffentlichung bereinigen
     (ziel / "validierung.json").write_text(json.dumps(ohne_persoenliches(ohne_nan(dienst.validierung())), ensure_ascii=False,
@@ -151,7 +178,6 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
     daten = kodiere_sterne(df, quelle, stand, {"wd_steigung": hr["wd_steigung"], "wd_achsenabschnitt": hr["wd_achsenabschnitt"],
                                                "min_vertrauen": konfig["qualitaet"]["min_vertrauen"]})
     (ziel / "sterne.bin").write_bytes(daten)
-    pruefe_ohne_persoenliches(ziel)
     return {"sterne": int(len(df)), "mit_treffer": int((df["flags"].fillna(0).astype(int) & 15).astype(bool).sum()),
             "planeten": len(planeten), "megabyte": round(len(daten) / 1e6, 1), "stand": stand,
             "bits": DETEKTOR_BITS}
@@ -160,7 +186,7 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     p = argparse.ArgumentParser(description="Daten für die Online-Demo (GitHub Pages) erzeugen")
-    p.add_argument("--quelle", default="dr3")
+    p.add_argument("--quelle", default="dr4")
     p.add_argument("--anzahl", type=int, default=150_000)
     p.add_argument("--ziel", default="docs/demo/daten")
     p.add_argument("--konfig", default="config.toml")

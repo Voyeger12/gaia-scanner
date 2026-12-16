@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scanner import diagramm, physik, vertraege
+from scanner import diagramm, extinktion, physik, vertraege
 from webapp import schutz
 
 
@@ -170,3 +170,80 @@ def test_nummern_und_ja_nein_werte_duerfen_nicht_fehlen(name, ohne):
 
 def test_adresse_aus_der_konfiguration_ohne_ruecksicht_auf_gross_und_klein():
     assert "mein-rechner" in schutz.Herkunftsschutz(None, "Mein-Rechner").erlaubt      # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------- Farbgüte, Messfehler, Staub
+def test_farbguete_mit_den_veroeffentlichten_koeffizienten():
+    """Riello et al. 2021 (A&A 649, A3), Tab. 2 und Gl. 18. An den Nahtstellen 0,5 und 4,0 schließen die Stücke fast aneinander an."""
+    stuecke = [((-0.8, 0.0, 0.49), [0.032277, 0.033772, 1.154360]), ((0.5, 1.0, 2.5, 3.99), [-0.005879, 0.049255, 0.011464, 1.162004]),
+               ((4.0, 5.5), [0.140537, 1.057572])]
+    for farben, koeffizienten in stuecke:
+        for x in farben:
+            c, _ = physik.farbguete_c_stern([np.polyval(koeffizienten, x) + 0.3], [x], [15.0])
+            assert c[0] == pytest.approx(0.3, abs=1e-12), x
+    sigma = physik.farbguete_c_stern([1.2] * 3, [1.0] * 3, [10.0, 15.0, 19.0])[1]
+    assert sigma == pytest.approx([0.0059898 + 8.817481e-12 * g ** 7.618399 for g in (10.0, 15.0, 19.0)], rel=1e-12)
+    for naht in (0.5, 4.0):
+        links, rechts = (physik.farbguete_c_stern([1.2], [naht + d], [15.0])[0][0] for d in (-1e-9, 1e-9))
+        assert abs(links - rechts) < 0.012
+
+
+def test_fehler_des_verdunkelungs_tests_durch_nachwuerfeln():
+    """Wie stark streut der Abstand zur Hauptreihe wirklich, wenn man Parallaxe und BP-/RP-Fluss innerhalb ihrer Fehler würfelt?"""
+    from scanner.detektoren.hr_sonderlinge import verdunkelung
+    from scanner.konfiguration import lade_konfiguration
+    k = {**lade_konfiguration("config.toml")["hr_diagramm"], "sonne_pekuliar_kms": (11.1, 12.24, 7.25)}
+    rng, n = np.random.default_rng(2), 40_000
+
+    def stern(plx, snr_bp, snr_rp, plx_fehler, wuerfeln):
+        m = n if wuerfeln else 1
+        eins = np.ones(m)
+        z = rng.standard_normal((3, m)) if wuerfeln else np.zeros((3, 1))
+        p = plx + plx_fehler * z[0]
+        farbe = 1.5 - 2.5 * np.log10((1 + z[1] / snr_bp) / (1 + z[2] / snr_rp))
+        hell = 12.0 + 5 * np.log10(p / plx)                                 # M_G = G + 5 log10(ϖ) − 10
+        return pd.DataFrame({"bp_rp0": farbe, "abs_g0": hell, "parallax": p, "parallax_error": plx_fehler * eins, "vx": 0 * eins, "vy": 0 * eins, "vz": 0 * eins,
+                             "x": 50 * eins, "y": 0 * eins, "z": 0 * eins, "radial_velocity": 0 * eins, "ist_weisser_zwerg": False,
+                             "phot_bp_mean_flux_over_error": snr_bp * eins, "phot_rp_mean_flux_over_error": snr_rp * eins})
+    for werte in ((20.0, 1e6, 1e6, 0.4), (20.0, 40.0, 1e6, 1e-4), (20.0, 1e6, 60.0, 1e-4), (20.0, 40.0, 60.0, 0.4)):
+        einzeln = verdunkelung(stern(*werte, False), k).iloc[0]
+        gestreut = verdunkelung(stern(*werte, True), k)["unter_hauptreihe_mag"]
+        assert einzeln["unter_hauptreihe_mag"] / einzeln["verdunkelt_sigma"] == pytest.approx(gestreut.std(), rel=0.04), werte
+
+
+def test_planck_und_staubkurve():
+    lam = np.linspace(200.0, 3000.0, 280_001)
+    for t in (3000.0, 5772.0, 9000.0):
+        assert lam[extinktion.planck(lam, t).argmax()] == pytest.approx(2.897771955e6 / t, rel=1e-4)          # Wiensches Verschiebungsgesetz
+        fluss = np.trapezoid(extinktion.planck(np.geomspace(20, 2e6, 400_001), t), np.geomspace(20, 2e6, 400_001))
+        assert fluss / t ** 4 == pytest.approx(np.trapezoid(extinktion.planck(np.geomspace(20, 2e6, 400_001), 5000.0), np.geomspace(20, 2e6, 400_001)) / 5000.0 ** 4, rel=1e-5)
+    # Kurve k = 1 + 500/λ: unterhalb ihres Anfangs in 1/λ genau fortgesetzt
+    stuetzen = np.array([400.0, 420.0, 700.0, 1100.0])
+    kurve = np.column_stack([stuetzen, 1 + 500 / stuetzen])
+    assert extinktion.kurve_bei(np.array([330.0, 400.0, 1100.0]), kurve) == pytest.approx([1 + 500 / 330, 2.25, 1 + 500 / 1100])
+    # Grauer Staub (überall gleich): A/E ist dieser Wert, egal welcher Filter, welches Spektrum, wie viel Staub
+    band = np.linspace(400.0, 900.0, 501)
+    grau = np.array([[300.0, 2.2], [1200.0, 2.2]])
+    for e in (0.01, 0.5, 2.0):
+        assert extinktion.band_koeffizient(band, np.exp(-((band - 600) / 80) ** 2), grau, extinktion.planck(band, 4000.0), e) == pytest.approx(2.2, rel=1e-9)
+    # Zwei schmale Filter: Farbe = Verhältnis der Photonenzahlen (F_λ · λ)
+    schmal = {b: (np.array([m - 1.0, m, m + 1.0]), np.array([0.0, 1.0, 0.0])) for b, m in (("BP", 500.0), ("RP", 800.0))}
+    assert extinktion.synthetische_farbe(schmal, lambda nm: nm ** 2) == pytest.approx(-2.5 * np.log10(500.0 ** 3 / 800.0 ** 3), rel=1e-9)
+
+
+def test_erwartete_fehlalarme_der_schnelllaeufer_sind_die_summe_der_zweifel():
+    from scanner import detektoren
+    from scanner.demo_daten import erzeuge_demo_daten
+    from scanner.konfiguration import lade_konfiguration
+    k = lade_konfiguration("config.toml")
+    df = erzeuge_demo_daten(60.0, dichte_pro_pc3=0.004, seed=5)
+    rng = np.random.default_rng(3)
+    df = df.assign(parallax_error=df["parallax"] / df["parallax_over_error"], pmra_error=0.3, pmdec_error=0.3)
+    wahl = rng.choice(len(df), 300, replace=False)                          # 300 Sterne dicht an der Schwelle: dort gibt es echte Zweifel
+    d = detektoren.bereite_vor(df, k["hr_diagramm"], konfig_v=k["geschwindigkeit"])
+    faktor = np.ones(len(d)); faktor[wahl] = rng.uniform(195, 215, 300) / d["v_tan_kms"].to_numpy()[wahl]
+    df["pmra"], df["pmdec"] = df["pmra"] * faktor, df["pmdec"] * faktor
+    df["parallax_error"] = df["parallax"] * 0.03
+    t = detektoren.finde_schnelllaeufer(detektoren.bereite_vor(df, k["hr_diagramm"], konfig_v=k["geschwindigkeit"]), k["geschwindigkeit"])
+    zweifel = (1 - t["p_schnell"]).sum()
+    assert len(t) > 100 and zweifel > 5 and t.attrs["fehlalarme"]["erwartet"] == pytest.approx(zweifel, abs=0.06)

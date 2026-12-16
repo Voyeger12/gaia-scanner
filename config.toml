@@ -272,7 +272,7 @@ dunkel_min_mag              = 0.3      # „dunkler Begleiter“: ein normaler S
 # der ruhigen Sterne und schlösse 33 % der nachgewiesenen Bahnen aus, diese Regel überall 1 % und 17 %.
 ipd_harmonisch_quantil      = 0.99
 max_ipd_harmonisch          = 0.3      # nur für Klassen mit zu wenigen ruhigen Sternen
-# Einzelmessungen je Stern im Verhältnis zur Tabelle in detektoren.py (Median 633 statt 326, gleiche Testkachel) – für
+# Einzelmessungen je Stern im Verhältnis zur Tabelle in detektoren/begleiter.py (Median 633 statt 326, gleiche Testkachel) – für
 # die Größe des Wackelns.
 einzelmessungen_faktor      = 1.94
 

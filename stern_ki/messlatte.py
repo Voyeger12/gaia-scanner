@@ -1,9 +1,10 @@
-"""Die einfachen Verfahren, die das Netz schlagen muss (python -m stern_ki.messlatte, normale Umgebung).
+"""Die einfachen Verfahren, die das Netz schlagen muss (python -m stern_ki.messlatte [probe|schluss], normale Umgebung).
 
 1. Isolation Forest (Liu et al. 2008): das übliche Verfahren zur Suche nach Auffälligem in Tabellen.
 2. Entscheidungsbäume (HistGradientBoosting): sagen wie das Netz jeden verdeckten Wert voraus, samt Streuung.
 """
 
+import sys
 import time
 from pathlib import Path
 
@@ -13,11 +14,9 @@ from sklearn.ensemble import HistGradientBoostingRegressor, IsolationForest
 from stern_ki.merkmale import GRUPPEN, MERKMALE, PAARE
 from stern_ki.pruefaufgaben import ORDNER, SAMEN
 
-TABELLEN = ["eichen", "normal"]
 
-
-def pruefdateien() -> list[str]:
-    return TABELLEN + sorted(p.stem for p in Path(ORDNER).glob("fall_*.npy"))
+def pruefdateien(pruefung: str) -> list[str]:
+    return ["eichen", pruefung, *sorted(p.stem[2:] for p in Path(ORDNER).glob(f"m_{pruefung}_*.npy"))]
 
 
 def baeume(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
@@ -40,7 +39,7 @@ def baeume(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.n
             x = t[:, sichtbar]
             roh = np.abs(t[:, z] - mitte.predict(x))
             aus[n][:, p] = roh / np.exp(streuung.predict(x))
-            if n == "normal":
+            if n in ("probe", "schluss"):
                 fehler[p] = np.nanmedian(roh)
         print(f"{p + 1}/{len(PAARE)} {ziel} (Gruppe {gruppe})", flush=True)
     np.save(ORDNER / "fehler_baeume.npy", fehler)
@@ -56,12 +55,12 @@ def wald(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.nda
 
 
 def main() -> None:
-    lernen = np.load(ORDNER / "lernen.npy")
-    pruefen = {n: np.load(ORDNER / f"{n}.npy") for n in pruefdateien()}
+    lernen = np.load(ORDNER / "m_lernen.npy")
+    pruefen = {n: np.load(ORDNER / f"m_{n}.npy") for n in pruefdateien(sys.argv[1] if len(sys.argv) > 1 else "probe")}
     for name, verfahren in (("wald", wald), ("baeume", baeume)):
         start = time.time()
         for n, werte in verfahren(lernen, pruefen).items():
-            np.save(ORDNER / f"punkte_{name}_{n}.npy", werte)
+            np.save(ORDNER / f"p_{name}_{n}.npy", werte)
         print(f"{name}: {time.time() - start:.0f} s", flush=True)
 
 

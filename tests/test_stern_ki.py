@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stern_ki.merkmale import BEWERTET, GRUPPEN, MERKMALE, PAARE, berechne
+from stern_ki.merkmale import BEWERTET, GRUPPEN, MERKMALE, PAARE, berechne, messfehler
 from stern_ki.pruefaufgaben import heller, vertauscht
 from stern_ki.vergleich import seltenheit
 
@@ -12,7 +12,9 @@ from stern_ki.vergleich import seltenheit
 def sterne(n: int = 3) -> pd.DataFrame:
     werte = dict(source_id=0, abs_g=5.0, phot_g_mean_mag=10.0, bp_rp=0.9, j_m=8.8, h_m=8.5, ks_m=8.4, w1mpro=8.35, w2mpro=8.4,
                  w3mpro=8.3, w4mpro=8.2, ph_qual="AABU", ruwe=1.0, astrometric_excess_noise=0.0, v_tan_kms=10.0,
-                 farbguete_c_stern=0.01, phot_g_mean_flux_over_error=1000.0, parallax_over_error=100.0)
+                 farbguete_c_stern=0.01, phot_g_mean_flux_over_error=1000.0, parallax_over_error=100.0, ir_nachbar_abstand=30.0, wise_abstand=0.1,
+                 ext_flag=0.0, wise_mates=0.0, ipd_frac_multi_peak=0.0, ipd_gof_harmonic_amplitude=0.02, ks_msigcom=0.02,
+                 phot_bp_mean_flux_over_error=300.0, phot_rp_mean_flux_over_error=400.0, w1mpro_error=0.02, w3mpro_error=np.nan, w4mpro_error=0.3)
     return pd.DataFrame([werte] * n)
 
 
@@ -68,3 +70,27 @@ def test_gewoehnliche_sterne_loesen_die_versprochene_quote_aus():
     auffaellig = np.full((1, 5), 0.0)
     auffaellig[0, 3] = 9.0
     assert seltenheit(auffaellig, e)[0] == pytest.approx(5 / 20001)
+
+
+def test_messfehler_in_groessenklassen():
+    f = messfehler(sterne())
+    # BP 1/300 und RP 1/400 relativ -> Wurzel der Quadrate 1/240, mal 1,0857
+    assert f[0, BEWERTET.index("bp_rp")] == pytest.approx(1.0857 / 240, rel=1e-4)
+    assert f[0, BEWERTET.index("g_w3")] == 0.0        # nicht genannt: kein erfundener Wert
+    assert f[0, BEWERTET.index("g_w4")] == pytest.approx(0.3)
+
+
+def test_mehrere_pruefungen_desselben_merkmals_zaehlen_als_eine():
+    from stern_ki.vergleich import je_merkmal
+    p = np.full((1, len(PAARE)), np.nan)
+    w3 = [k for k, (_, m) in enumerate(PAARE) if m == "g_w3"]
+    p[0, w3] = [0.5, 0.001, 0.2, 0.9]
+    z = je_merkmal(p)
+    assert z[0, BEWERTET.index("g_w3")] == pytest.approx(0.004) and np.isfinite(z).sum() == 1
+
+
+def test_pruefsterne_fuer_den_schluss_sind_nie_lern_oder_probesterne():
+    import duckdb
+    from stern_ki.pruefaufgaben import LOSE
+    treffer = " + ".join(f"({b})::int" for b in LOSE.values())
+    assert duckdb.sql(f"select min(n), max(n) from (select {treffer} as n from range(1000) t(los))").fetchall() == [(1, 1)]

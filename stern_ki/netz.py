@@ -28,17 +28,25 @@ class SternNetz(nn.Module):
         with torch.no_grad():
             self.grund[:, GLOCKEN:2 * GLOCKEN] = torch.linspace(-1, 1, GLOCKEN)
 
-    def forward(self, x: Tensor, da: Tensor, zu: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """x: genormte Werte, da: gemessen?, zu: verdeckt? -> (log Gewicht, Mitte, log Breite) je Stern und Merkmal."""
+    def forward(self, x: Tensor, da: Tensor, zu: Tensor, fehler: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor]:
+        """x: genormte Werte, da: gemessen?, zu: verdeckt? -> (log Gewicht, Mitte, log Breite) je Stern und Merkmal.
+
+        Mit fehler (genormte Messfehler) lernt das Netz die wahre Streuung der Sterne; der Messfehler des einzelnen Sterns
+        kommt erst danach dazu (Extreme Deconvolution, Bovy et al. 2011). So ist Rauschen nicht auffällig."""
         sichtbar = da & ~zu
         w = torch.where(sichtbar, x, 0.0)[..., None]
         phase = w * self.wellen
         e = self.wert(torch.cat([w, phase.sin(), phase.cos()], -1))
-        e = torch.where(sichtbar[..., None], e, torch.where(da[..., None], self.verdeckt, self.fehlt)) + self.name
+        # Verdeckt geht vor: Dass ein verdeckter Wert überhaupt gemessen wurde, verriete schon, dass der Stern dort hell ist
+        leer = torch.where(zu[..., None], self.verdeckt, self.fehlt)
+        e = torch.where(sichtbar[..., None], e, leer) + self.name
         h = self.norm(self.schichten(e))
         o = (torch.einsum("bmd,mdk->bmk", h, self.aus) + self.grund).float()
         gewicht, mitte, breite = o.split(GLOCKEN, -1)
-        return gewicht.log_softmax(-1), mitte, breite.clamp(-7, 3)
+        breite = breite.clamp(-7, 3)
+        if fehler is not None:
+            breite = 0.5 * torch.log((2 * breite).exp() + fehler[..., None] ** 2)
+        return gewicht.log_softmax(-1), mitte, breite
 
 
 def log_dichte(x: Tensor, gewicht: Tensor, mitte: Tensor, breite: Tensor) -> Tensor:

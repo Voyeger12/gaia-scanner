@@ -43,9 +43,8 @@ export function dauerText(sekunden: number): string {
 export function jahrText(jahre: number, ohneEinheit = false): string {
   const vorzeichen = jahre > 0 ? "+" : jahre < 0 ? "−" : "±";
   const b = Math.abs(jahre), gs = gebietsschema();
-  const mit = (n: string, schluessel: "zeit.mrdJahre" | "zeit.mioJahre" | "zeit.jahre") =>
-    `${vorzeichen}${ohneEinheit && schluessel === "zeit.jahre" ? n : t(ohneEinheit ? (`${schluessel}Kurz` as "zeit.mrdJahreKurz") : schluessel, { n })}`;
-  if (b >= 1e9) return mit((b / 1e9).toLocaleString(gs, { maximumFractionDigits: 2 }), "zeit.mrdJahre");
-  if (b >= 1e6) return mit((b / 1e6).toLocaleString(gs, { maximumFractionDigits: b >= 1e8 ? 0 : 1 }), "zeit.mioJahre");
-  return mit(Math.round(b).toLocaleString(gs), "zeit.jahre");
+  if (b >= 1e9) return vorzeichen + t(ohneEinheit ? "zeit.mrdJahreKurz" : "zeit.mrdJahre", { n: (b / 1e9).toLocaleString(gs, { maximumFractionDigits: 2 }) });
+  if (b >= 1e6) return vorzeichen + t(ohneEinheit ? "zeit.mioJahreKurz" : "zeit.mioJahre", { n: (b / 1e6).toLocaleString(gs, { maximumFractionDigits: b >= 1e8 ? 0 : 1 }) });
+  const n = Math.round(b).toLocaleString(gs);
+  return vorzeichen + (ohneEinheit ? n : t("zeit.jahre", { n }));
 }

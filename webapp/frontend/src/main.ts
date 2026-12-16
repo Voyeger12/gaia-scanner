@@ -15,6 +15,8 @@ import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe, sternFarb
 import { esc, ganz, jahrText, zahl } from "./format";
 import { setzeSprache, sprache, t, uebersetzeSeite } from "./i18n";
 import { richteAnmeldungEin } from "./anmeldung";
+import { liesKraftfeld } from "./bahnfeld";
+import KRAFTFELD_URL from "./tabellen/kraftfeld.bin?url";
 import { GalaxisModus } from "./galaxis";
 import { punktInVieleck } from "./auswahl";
 import { EIGENSCHAFTEN, eigenschaft, farbenFuer, groessenFuer, type Bereich } from "./eigenschaften";
@@ -620,7 +622,7 @@ zeigeLegende(null);
 // ------------------------------------------------------------------ Zeitachse
 // Zwei Modi:
 //   "nah"      ±300 000 Jahre, jeder Stern geradlinig (genau; Ruhesystem der Sonne)
-//   "kosmisch" ±1 Mrd. Jahre, Bahnen um das galaktische Zentrum (Epizykel-Modell, siehe physik.py)
+//   "kosmisch" ±1 Mrd. Jahre, Bahnen um das galaktische Zentrum (numerisch im Potential von McMillan 2017, siehe bahnfeld.ts)
 // Beide Regler sind LINEAR: gleiche Strecke = gleiche Zeit. (Früher war der kosmische Regler
 // logarithmisch – beim Abspielen sprang der Knopf in der ersten Sekunde auf die halbe Strecke
 // und kroch dann; das sah nach "viel zu schnell vorspulen" aus, obwohl die Zeit gleichmäßig lief.)
@@ -839,6 +841,21 @@ function richteStatischEin(): void {
   }).catch((e) => meldung((e as Error).message, true));
 }
 
+/** Kraftfeld der Milchstraße laden und die kosmische Zeitachse freischalten; sonst Knopf sperren und den Grund zeigen. */
+async function ladeZeitachse(): Promise<void> {
+  const knopf = $('[data-zeitmodus="kosmisch"]');
+  try {
+    const antwort = await fetch(KRAFTFELD_URL);
+    if (!antwort.ok) throw new Error(`HTTP ${antwort.status}`);
+    const lage = galaxis.sonnenlage;
+    if (lage && karte.setzeKraftfeld(liesKraftfeld(await antwort.arrayBuffer()), lage)) return;
+    knopf.title = t("zeit.grafikFehlt");
+  } catch (e) {
+    knopf.title = t("zeit.feldFehlt", { fehler: (e as Error).message });
+  }
+  knopf.setAttribute("disabled", "");
+}
+
 // ------------------------------------------------------------------ Start
 $("#w-galaxis").addEventListener("click", () => starteGalaxis());
 $("#w-demo").addEventListener("click", () => { galaxis.setzeQuelle("demo"); starteGalaxis(); });
@@ -854,9 +871,7 @@ if (STATISCH) document.body.classList.add("statisch");      // Server-Knöpfe so
   }
   $("#zitierhinweis").textContent = zustand.konfig.zitierhinweis;
   await galaxis.init(zustand.konfig.detektoren);
-  const bahnmodell = galaxis.bahnmodell;
-  if (bahnmodell) karte.setzeBahnmodell(bahnmodell);
-  else $('[data-zeitmodus="kosmisch"]').setAttribute("disabled", "");
+  await ladeZeitachse();
   if (STATISCH) {
     richteStatischEin();
   } else {

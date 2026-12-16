@@ -14,7 +14,10 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GpuPicker, PICK_FRAGMENT } from "./picking";
 import { fuehreNach, winkelUm } from "./kamera";
-import { PC_PRO_MYR_PRO_KMS, aufBahn, bahnParameter, bahnPunkt, type Bahnmodell as BahnDaten } from "./bahn";
+import { PC_PRO_MYR_PRO_KMS, aufBahn } from "./bahn";
+import { TEXTUR_BREITE } from "./bahngpu";
+import type { Kraftfeld, Sonnenlage } from "./bahnfeld";
+import { Zeitachse } from "./zeitachse";
 import { bloomStaerke, fokusAnteil, korrigiere, mindestGroesse, NAEHE_MAX, NAEHE_MIN, naehere, sterneImKreis, ringDarstellung, schaetzeBedeckung, STAUCHUNG, zielHelligkeit } from "./belichtung";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
@@ -25,8 +28,6 @@ import { gebietsschema, t } from "./i18n";
 /** km/s -> Parsec pro Jahr */
 const PC_PRO_JAHR_PRO_KMS = PC_PRO_MYR_PRO_KMS * 1e-6;
 
-/** Parameter des Bahnmodells (siehe bahn.ts); das Zentrum als three.js-Vektor. */
-export interface Bahnmodell extends BahnDaten { sgra: THREE.Vector3 }
 /** Ende einer Verbindungslinie: geladener Stern (index) oder feste Position. */
 export interface Linienpunkt { index: number | null; pos: [number, number, number] }
 
@@ -64,15 +65,9 @@ const STERN_VERTEX = /* glsl */ `
   varying float vFokus;
   uniform float uGroesse;     // Regler "Sterngröße"
   uniform float uRef;         // Bezugsabstand (wächst mit dem Kamera-Abstand)
-  uniform float uModus;       // 0 = "nah" (geradlinig, Ruhesystem der Sonne), 1 = "kosmisch" (Bahnmodell)
-  uniform float uZeitMyr;     // Zeit in Millionen Jahren (für das Bahnmodell)
-  uniform vec3 uSgra;         // Position des galaktischen Zentrums
-  uniform float uZSonne;      // Höhe der Sonne über der Mittelebene (die Ebene ist leicht gekippt)
-  uniform vec2 uAusblenden;   // nicht darstellbare Bahnen zwischen diesen Zeiten (Myr) ausblenden
+  uniform float uModus;       // 0 = "nah" (geradlinig, Ruhesystem der Sonne), 1 = "kosmisch" (Orte aus uOrte)
+  uniform highp sampler2D uOrte;  // Ort jedes Sterns zur gezeigten Zeit, berechnet in bahngpu.ts
   attribute vec3 aVel;        // km/s
-  attribute vec4 aBahnA;      // Rg, Winkel des Führungszentrums, Omega (mit Drehsinn), kappa
-  attribute vec4 aBahnB;      // a, b (radiale Schwingung), z0, zv (vertikale Schwingung)
-  attribute vec3 aBahnC;      // vertikale Frequenz, gamma (tangentiale/radiale Auslenkung), darstellbar (1/0)
   attribute vec3 aFarbe;
   attribute float aHell;      // Grundgröße aus der absoluten Helligkeit
   attribute float aMarker;    // -1 = kein Ring, sonst Index der Ringfarbe
@@ -85,18 +80,7 @@ const STERN_VERTEX = /* glsl */ `
     vec3 p;
     float sicht = aSicht;
     if (uModus > 0.5) {
-      // Halo-/rückläufige Sterne: die Näherung gilt nicht -> lieber ausblenden als falsch zeigen
-      if (aBahnC.z < 0.5) sicht *= 1.0 - smoothstep(uAusblenden.x, uAusblenden.y, abs(uZeitMyr));
-      // Epizykel-Näherung (gleiche Formeln wie physik.epizykel_position)
-      float kt = aBahnA.w * uZeitMyr;
-      float xr = aBahnB.x * cos(kt) + aBahnB.y * sin(kt);
-      float yr = -aBahnC.y * (aBahnB.x * sin(kt) - aBahnB.y * cos(kt));
-      float R = aBahnA.x + xr;
-      float phi = aBahnA.y + aBahnA.z * uZeitMyr + sign(aBahnA.z) * yr / aBahnA.x;
-      float nt = aBahnC.x * uZeitMyr;
-      float gx = R * cos(phi) + uSgra.x;
-      float mitte = -uZSonne + gx * (uSgra.z + uZSonne) / uSgra.x;      // Mittelebene an dieser Stelle
-      p = vec3(gx, R * sin(phi) + uSgra.y, aBahnB.z * cos(nt) + aBahnB.w * sin(nt) + mitte);
+      p = texelFetch(uOrte, ivec2(gl_VertexID % ${TEXTUR_BREITE}, gl_VertexID / ${TEXTUR_BREITE}), 0).xyz;
     } else {
       p = position + aVel * (uZeit * ${PC_PRO_JAHR_PRO_KMS.toExponential()});
     }
@@ -374,12 +358,8 @@ export class SternKarte {
   // Kopien der Daten für die Auswahl per Maus (CPU-Seite)
   private pos = new Float32Array(0);
   private vel = new Float32Array(0);
-  private bahnA = new Float32Array(0);
-  private bahnB = new Float32Array(0);
-  private bahnC = new Float32Array(0);
-  private bahnmodell: Bahnmodell | null = null;
+  private zeitachse: Zeitachse | null = null;      // kosmische Zeitachse (null, solange das Kraftfeld fehlt)
   zeitModus: ZeitModus = "nah";
-  private sonneBahn: { a: Float32Array; b: Float32Array; c: Float32Array } | null = null;
   private rasterFolgtSonne = true;
   private sicht = new Float32Array(0);
   private marker = new Float32Array(0);
@@ -472,7 +452,7 @@ export class SternKarte {
         uZeit: { value: 0 }, uPixelRatio: { value: this.renderer.getPixelRatio() },
         uGroesse: { value: 1.0 }, uRef: { value: 25 }, uHell: { value: 1.0 }, uMinPx: { value: 1.1 },
         uFokusPx: { value: 0 }, uFokusAnteil: { value: 1 }, uMaus: { value: new THREE.Vector2(-1e6, -1e6) }, uAufloesung: { value: new THREE.Vector2(1, 1) }, uRingPx: { value: 15 }, uRingDeckkraft: { value: 0.9 },
-        uModus: { value: 0 }, uZeitMyr: { value: 0 }, uSgra: { value: new THREE.Vector3(8178, -8, -6.6) }, uZSonne: { value: 20.8 }, uAusblenden: { value: new THREE.Vector2(2, 8) },
+        uModus: { value: 0 }, uOrte: { value: null },
         uMarkerFarben: { value: Array.from({ length: 6 }, () => new THREE.Color()) },
       },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -483,7 +463,7 @@ export class SternKarte {
       this.ringMaterial = new THREE.ShaderMaterial({
         vertexShader: STERN_VERTEX, fragmentShader: RING_FRAGMENT,
         uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
-          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uZSonne: u.uZSonne, uAusblenden: u.uAusblenden, uMarkerFarben: u.uMarkerFarben,
+          uModus: u.uModus, uOrte: u.uOrte, uMarkerFarben: u.uMarkerFarben,
           uRingPx: u.uRingPx, uMinPx: u.uMinPx, uRingDeckkraft: u.uRingDeckkraft,
           uFokusPx: { value: 0 }, uFokusAnteil: u.uFokusAnteil, uMaus: u.uMaus, uAufloesung: u.uAufloesung },
         transparent: true, depthWrite: false, depthTest: false, blending: THREE.NormalBlending,
@@ -495,7 +475,7 @@ export class SternKarte {
       this.picker = new GpuPicker(this.renderer, new THREE.ShaderMaterial({
         vertexShader: PICK_VERTEX, fragmentShader: PICK_FRAGMENT,
         uniforms: { uZeit: u.uZeit, uPixelRatio: u.uPixelRatio, uGroesse: u.uGroesse, uRef: u.uRef,
-          uModus: u.uModus, uZeitMyr: u.uZeitMyr, uSgra: u.uSgra, uZSonne: u.uZSonne, uAusblenden: u.uAusblenden, uRingPx: u.uRingPx, uMinPx: u.uMinPx,
+          uModus: u.uModus, uOrte: u.uOrte, uRingPx: u.uRingPx, uMinPx: u.uMinPx,
           uFokusPx: { value: 0 }, uFokusAnteil: u.uFokusAnteil, uMaus: u.uMaus, uAufloesung: u.uAufloesung },
         depthTest: true, depthWrite: true, blending: THREE.NoBlending,
       }));
@@ -666,10 +646,7 @@ export class SternKarte {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
     geo.setAttribute("aVel", new THREE.BufferAttribute(this.vel, 3));
-    this.berechneBahnen();
-    geo.setAttribute("aBahnA", new THREE.BufferAttribute(this.bahnA, 4));
-    geo.setAttribute("aBahnB", new THREE.BufferAttribute(this.bahnB, 4));
-    geo.setAttribute("aBahnC", new THREE.BufferAttribute(this.bahnC, 3));
+    this.zeitachse?.setzeSterne(this.pos, this.vel);
     geo.setAttribute("aFarbe", new THREE.BufferAttribute(farben, 3));
     geo.setAttribute("aHell", new THREE.BufferAttribute(hell, 1));
     geo.setAttribute("aMarker", new THREE.BufferAttribute(this.marker, 1));
@@ -706,40 +683,15 @@ export class SternKarte {
     }
   }
 
-  // ---------------------------------------------------------------- Bahnmodell
-  setzeBahnmodell(m: Bahnmodell): void {
-    this.bahnmodell = m;
-    this.material.uniforms.uSgra.value.copy(m.sgra);
-    this.material.uniforms.uZSonne.value = m.zSonne;
-    (this.material.uniforms.uAusblenden.value as THREE.Vector2).set(m.ausblenden[0], m.ausblenden[1]);
-    if (this.punkte) {
-      this.berechneBahnen();
-      for (const n of ["aBahnA", "aBahnB", "aBahnC"]) {
-        const attr = this.punkte.geometry.getAttribute(n) as THREE.BufferAttribute;
-        (attr.array as Float32Array).set(n === "aBahnA" ? this.bahnA : n === "aBahnB" ? this.bahnB : this.bahnC);
-        attr.needsUpdate = true;
-      }
-    }
-  }
-
-  /** Bahnparameter je Stern (bahn.ts – identisch zu physik.epizykel_parameter, dort getestet). */
-  private berechneBahnen(): void {
-    const n = this.anzahl;
-    this.bahnA = new Float32Array(n * 4);
-    this.bahnB = new Float32Array(n * 4);
-    this.bahnC = new Float32Array(n * 3);
-    const m = this.bahnmodell;
-    if (!m) return;
-    for (let i = 0; i < n; i++) {
-      const q = bahnParameter(m, this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2],
-        this.vel[i * 3], this.vel[i * 3 + 1], this.vel[i * 3 + 2]);
-      this.bahnA.set(q.slice(0, 4), i * 4);
-      this.bahnB.set(q.slice(4, 8), i * 4);
-      this.bahnC.set(q.slice(8, 11), i * 3);
-    }
-    // Die Sonne selbst (Position 0, Geschwindigkeit 0 relativ zu sich) bewegt sich mit
-    const sq = bahnParameter(m, 0, 0, 0, 0, 0, 0);
-    this.sonneBahn = { a: Float32Array.from(sq.slice(0, 4)), b: Float32Array.from(sq.slice(4, 8)), c: Float32Array.from(sq.slice(8, 11)) };
+  // ---------------------------------------------------------------- Kosmische Zeitachse
+  /** Schaltet die kosmische Zeitachse frei. false = diese Grafikkarte kann nicht in 32-Bit-Texturen rechnen. */
+  setzeKraftfeld(feld: Kraftfeld, sonne: Sonnenlage): boolean {
+    if (!Zeitachse.moeglich(this.renderer)) return false;
+    this.zeitachse?.entsorge();
+    this.zeitachse = new Zeitachse(this.renderer, feld, sonne);
+    this.zeitachse.setzeSterne(this.pos, this.vel);
+    this.zeitachse.setzeZeit(this.zeitJahre / 1e6);
+    return true;
   }
 
   setzeKameraAnker(anker: KameraAnker): void {
@@ -767,7 +719,7 @@ export class SternKarte {
       this.ankerAlt = null;
       return;
     }
-    const zentrum = this.bahnmodell?.sgra ?? new THREE.Vector3();
+    const zentrum = this.zeitachse?.zentrum ?? new THREE.Vector3();
     const winkel = winkelUm(a, zentrum);
     const alt = this.ankerAlt;
     if (alt && alt.schluessel === schluessel) {
@@ -779,15 +731,18 @@ export class SternKarte {
 
   setzeZeitModus(modus: ZeitModus): void {
     this.zeitModus = modus;
-    this.material.uniforms.uModus.value = modus === "kosmisch" && this.bahnmodell ? 1 : 0;
+    this.material.uniforms.uModus.value = this.kosmisch ? 1 : 0;
   }
 
-  private get kosmisch(): boolean { return this.zeitModus === "kosmisch" && !!this.bahnmodell; }
+  private get kosmisch(): boolean { return this.zeitModus === "kosmisch" && !!this.zeitachse; }
+
+  /** Zeit, die im Bild zu sehen ist. Nach einem großen Sprung am Regler rechnet die Grafikkarte einige Bilder lang dorthin. */
+  private get bildJahre(): number { return this.kosmisch ? this.zeitachse!.sichtbareZeit * 1e6 : this.zeitJahre; }
 
   /** Wo steht die Sonne zur aktuellen Zeit? (im Modus "nah" immer im Ursprung) */
   sonnePosition(ziel = new THREE.Vector3()): THREE.Vector3 {
-    if (!this.kosmisch || !this.sonneBahn) return ziel.set(0, 0, 0);
-    const p = bahnPunkt(this.sonneBahn.a, this.sonneBahn.b, 0, this.sonneBahn.c, 0, this.zeitJahre / 1e6, this.bahnmodell!);
+    if (!this.kosmisch) return ziel.set(0, 0, 0);
+    const p = this.zeitachse!.sonne();
     return ziel.set(p.x, p.y, p.z);
   }
 
@@ -831,7 +786,7 @@ export class SternKarte {
       pos: this.pos, hell: this.hell, sicht: this.sicht, marker: this.marker, anzahl: this.anzahl, kamera: this.kamera,
       uRef: u.uRef.value, uGroesse: u.uGroesse.value, pixelRatio: u.uPixelRatio.value,
       breite: this.behaelter.clientWidth, hoehe: this.behaelter.clientHeight,
-      ort: this.zeitJahre !== 0 ? (i: number, ziel: THREE.Vector3) => this.positionVon(i, ziel) : undefined,
+      ort: this.ortVieler(this.kosmisch ? this.zeitachse!.letzteOrte() : null),
     };
   }
 
@@ -841,9 +796,10 @@ export class SternKarte {
     this.kamera.updateMatrixWorld();
     const m = new THREE.Matrix4().multiplyMatrices(this.kamera.projectionMatrix, this.kamera.matrixWorldInverse).elements;
     const p = new THREE.Vector3(), gefunden: number[] = [];
+    const ort = this.ortVieler(this.kosmisch ? this.zeitachse!.alleOrte() : null)!;
     for (let i = 0; i < this.anzahl; i++) {
       if (this.sicht[i] < 0.5) continue;
-      this.positionVon(i, p);
+      ort(i, p);
       const w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
       if (w <= 0) continue;
       const x = ((m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]) / w + 1) * breite / 2;
@@ -907,7 +863,7 @@ export class SternKarte {
   private fuehreBahnPunktNach(): void {
     const b = this.genaueBahn;
     if (!b) return;
-    const p = this.kosmisch ? aufBahn(b.punkte, this.zeitJahre / 1e6) : null;
+    const p = this.kosmisch ? aufBahn(b.punkte, this.bildJahre / 1e6) : null;
     b.punkt.visible = !!p;
     if (p) {
       (b.punkt.geometry.getAttribute("position") as THREE.BufferAttribute).setXYZ(0, p.x, p.y, p.z);
@@ -1016,7 +972,7 @@ export class SternKarte {
   setzeZeit(jahre: number): void {
     this.zeitJahre = jahre;
     this.material.uniforms.uZeit.value = jahre;
-    this.material.uniforms.uZeitMyr.value = jahre / 1e6;
+    this.zeitachse?.setzeZeit(jahre / 1e6);
   }
   get ziel(): THREE.Vector3 { return this.steuerung.target.clone(); }
   get kameraAbstand(): number { return this.kamera.position.distanceTo(this.steuerung.target); }
@@ -1024,13 +980,19 @@ export class SternKarte {
   /** Position eines Sterns zur aktuellen Animationszeit. */
   positionVon(i: number, ziel = new THREE.Vector3()): THREE.Vector3 {
     if (this.kosmisch) {
-      const p = bahnPunkt(this.bahnA, this.bahnB, i * 4, this.bahnC, i * 3, this.zeitJahre / 1e6, this.bahnmodell!);
+      const p = this.zeitachse!.ort(i);
       return ziel.set(p.x, p.y, p.z);
     }
     const k = this.zeitJahre * PC_PRO_JAHR_PRO_KMS;
     return ziel.set(this.pos[i * 3] + this.vel[i * 3] * k,
       this.pos[i * 3 + 1] + this.vel[i * 3 + 1] * k,
       this.pos[i * 3 + 2] + this.vel[i * 3 + 2] * k);
+  }
+
+  /** Ortsfunktion für Schleifen über viele Sterne. 'orte' (je 4 Zahlen) kommt auf der kosmischen Zeitachse von der Grafikkarte. */
+  private ortVieler(orte: Float32Array | null): (i: number, ziel: THREE.Vector3) => THREE.Vector3 {
+    if (orte) return (i, ziel) => ziel.fromArray(orte, i * 4);
+    return this.kosmisch ? (i, ziel) => ziel.fromArray(this.pos, i * 3) : (i, ziel) => this.positionVon(i, ziel);   // noch nichts gelesen: heutige Orte
   }
 
   // ---------------------------------------------------------------- Auswahl & Kamera
@@ -1248,10 +1210,11 @@ export class SternKarte {
   findeSternCpu(mx: number, my: number,
     bildschirm: (x: number, y: number, z: number) => [number, number, number] | null): { index: number; abstand2: number } | null {
     const hilfe = new THREE.Vector3();
+    const ort = this.ortVieler(this.kosmisch ? this.zeitachse!.alleOrte() : null);
     let beste = -1, besteWert = Infinity;
     for (let i = 0; i < this.anzahl; i++) {
       if (this.sicht[i] < 0.5) continue;
-      this.positionVon(i, hilfe);
+      ort(i, hilfe);
       const p = bildschirm(hilfe.x, hilfe.y, hilfe.z);
       if (!p) continue;
       const d2 = (p[0] - mx) ** 2 + (p[1] - my) ** 2;
@@ -1310,6 +1273,7 @@ export class SternKarte {
   private zeichne(): void {
     const dt = Math.min(this.uhr.getDelta(), 0.1);
     const jetzt = performance.now();
+    if (this.kosmisch) { this.zeitachse!.rechne(dt); this.material.uniforms.uOrte.value = this.zeitachse!.textur; }
 
     if (this.flug) {
       const f = Math.min(1, (jetzt - this.flug.t0) / this.flug.dauer);
@@ -1333,7 +1297,7 @@ export class SternKarte {
     this.objektMaterial.uniforms.uRef.value = Math.max(abstand * 0.2, 0.05);
     this.himmel.position.copy(this.kamera.position);
     this.regleBelichtung(jetzt, dt);
-    if (this.verbindungen && this.verbindungsZeit !== this.zeitJahre) { this.verbindungsZeit = this.zeitJahre; this.fuehreVerbindungenNach(); }
+    if (this.verbindungen && this.verbindungsZeit !== this.bildJahre) { this.verbindungsZeit = this.bildJahre; this.fuehreVerbindungenNach(); }
     this.fuehreBahnPunktNach();
 
     // Kosmische Zeitachse: Sonne wandert um das Zentrum; Objektkataloge haben keine
@@ -1341,7 +1305,7 @@ export class SternKarte {
     const sonne = this.sonnePosition();
     this.sonne.position.copy(sonne);
     if (this.rasterFolgtSonne) this.raster.position.copy(sonne);
-    if (this.objektPunkte) this.objektPunkte.visible = !(this.kosmisch && Math.abs(this.zeitJahre) > 1e6);
+    if (this.objektPunkte) this.objektPunkte.visible = !(this.kosmisch && Math.abs(this.bildJahre) > 1e6);
     this.himmel.scale.setScalar(this.kamera.far * 0.5);
 
     const p = new THREE.Vector3();

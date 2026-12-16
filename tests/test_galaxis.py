@@ -620,6 +620,10 @@ def test_status_zeigt_nur_dr4_und_demo(api):
     assert set(s["downloads"]) == {"dr4"} and set(s["kataloge"]) == {"dr4", "demo"} == set(s["spektren"]["kataloge"])
     assert "DR3" not in json.dumps(s["downloads"]) + json.dumps(s["kataloge"])
     assert s["downloads"]["dr4"]["tabelle"] == "gaiadr4.gaia_source"
+    # kosmische Zeitachse und „Bahn berechnen“ müssen mit derselben Sonne rechnen
+    from tests.bahnreferenz import sonnenlage
+    hoehe, pekuliar = sonnenlage()
+    assert s["sonnenlage"] == {"hoehe_pc": hoehe, "pekuliar_kms": pekuliar}
     assert api.post("/api/galaxis/download", json={"aktion": "start", "release": "dr9"}).status_code == 422
 
 

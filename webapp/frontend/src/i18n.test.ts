@@ -1,4 +1,5 @@
 // Beide Sprachen müssen vollständig und gleich gebaut sein.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { de } from "./texte/de";
 import { en } from "./texte/en";
@@ -18,6 +19,13 @@ describe("Sprachpaket", () => {
       expect(platzhalter(en[k]), k).toEqual(platzhalter(de[k]));
       expect(tags(en[k]), k).toEqual(tags(de[k]));
     }
+  });
+
+  it("jeder in index.html benutzte Schlüssel existiert", () => {
+    const html = new TextDecoder().decode(readFileSync(new URL("../index.html", import.meta.url)));
+    const benutzt = [...html.matchAll(/data-i18n(?:-\w+)?="([^"]+)"/g)].map((m) => m[1]);
+    expect(benutzt.length).toBeGreaterThan(50);
+    expect(benutzt.filter((k) => !(k in de))).toEqual([]);
   });
 
   it("t() setzt Werte ein und lässt unbekannte Platzhalter stehen", () => {

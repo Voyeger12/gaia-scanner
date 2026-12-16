@@ -209,14 +209,9 @@ class GalaxisDienst(DownloadMixin, WerkzeugMixin):
                            | {"planetensystem": sprache.text(_z("Planetensysteme (NASA Exoplanet Archive)", "Planetary systems (NASA Exoplanet Archive)"))},
             "sgra": {"x": r0 * np.cos(b) * np.cos(l), "y": r0 * np.cos(b) * np.sin(l), "z": r0 * np.sin(b)},
             "r0_pc": r0,
-            # Für die kosmische Zeitachse (gleiche Formeln wie physik.epizykel_parameter)
-            "bahnmodell": {"v_kreis_kms": self.g["v_kreis_kms"], "sonne_geschw_kms": self.g["sonne_geschw_kms"],
-                           "nu_sonne_pro_myr": self.g["nu_sonne_pro_myr"],
-                           "skalenlaenge_pc": self.g["scheiben_skalenlaenge_pc"],
-                           "steigung_kms_pro_pc": float(self.g.get("rotationskurve_steigung_kms_pro_kpc", 0.0)) / 1000.0,
-                           "z_sonne_pc": float(self.g["z_sonne_pc"]),
-                           "max_hoehe_pc": float(self.g["bahnmodell_max_hoehe_pc"]),
-                           "ausblenden_myr": list(self.g["bahnmodell_ausblenden_myr"])},
+            # Für die kosmische Zeitachse: gleiche Sonne wie bei „Bahn berechnen“ (physik.integriere_bahn)
+            "sonnenlage": {"hoehe_pc": float(self.g["z_sonne_pc"]),
+                           "pekuliar_kms": [float(v) for v in self.konfig["geschwindigkeit"]["sonne_pekuliar_kms"]]},
             "mitbeweger": {"radius_pc": self.konfig["mitbeweger"]["radius_pc"],
                            "max_dv_kms": self.konfig["mitbeweger"]["max_dv_kms"]},
             "haufen": {"radius_pc": self.konfig["haufen"]["radius_pc"], "max_radius_pc": self.konfig["haufen"]["max_radius_pc"]},

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prozentZahl, dauerText } from "./format";
+import { prozentZahl, dauerText, jahrText } from "./format";
 
 describe("Restzeit lesbar", () => {
   it("Minuten, Stunden, Tage", () => {
@@ -17,5 +17,12 @@ describe("prozentZahl", () => {
     const punkt = (s: string) => s.replace(",", ".");
     expect([0, 0.0004, 0.5, 0.9995, 1].map((x) => punkt(prozentZahl(x)))).toEqual(["< 0.1", "< 0.1", "50.0", "> 99.9", "> 99.9"]);
     expect(prozentZahl(NaN)).toBe("–");
+  });
+});
+
+describe("Zeitangaben", () => {
+  it("in jeder Größenordnung, lang und kurz", () => {
+    expect([-1.25e9, 6e7, 1.5e6, -20_000, 0].map((j) => jahrText(j))).toEqual(["−1,25 Mrd. Jahre", "+60 Mio. Jahre", "+1,5 Mio. Jahre", "−20.000 Jahre", "±0 Jahre"]);
+    expect([-1.25e9, 6e7, 1.5e6, -20_000].map((j) => jahrText(j, true))).toEqual(["−1,25 Mrd.", "+60 Mio.", "+1,5 Mio.", "−20.000"]);
   });
 });

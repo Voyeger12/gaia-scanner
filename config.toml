@@ -40,7 +40,7 @@ spalten_entfallen = ["phot_bp_rp_excess_factor", "astrometric_params_solved"]
 # Dafür neu. Farbgüte C*: offizielle Archiv-Funktion mit der DR4-Eichung (Riellos DR3-Formel läge 13–15 σ daneben).
 zusatz_spalten = [
     "gaia_phot_bp_rp_excess_factor_corr(g.phot_g_mean_flux, g.phot_bp_mean_flux, g.phot_rp_mean_flux, g.bp_rp, 'DR4') AS farbguete_c_stern",
-    "g.tentative_parallax_bias", "g.astrometry_origin",
+    "g.tentative_parallax_bias", "g.astrometry_origin", "g.astrometric_excess_noise",
 ]
 
 # Suchradius um die Sonne in Parsec (1 pc = 3,26 Lichtjahre) – für die Kommandozeile.
@@ -213,7 +213,10 @@ staub_korrektur    = true
 av_je_e            = 2.8      # A_V je Karten-Einheit E (Edenhofer et al. 2024, Abschn. 7)
 a_ks_je_av         = 0.078
 a_w1_je_av         = 0.039
-a_w3_je_av         = 0.040    # W4: kein Wert veröffentlicht -> unkorrigiert
+a_w3_je_av         = 0.040
+# W4 steht dort nicht: A_W4 = 0,364 · A_Ks, gemessen an 2 008 roten Riesen (Xue et al. 2016, ApJS 224, 23). Unabhängig dazu Gordon et al. 2021
+# (ApJ 916, 33): 0,029 ± 0,011 bei 23,4 µm und 0,036 ± 0,005 bei 22,7 µm.
+a_w4_je_av         = 0.028
 # Suche nach Infrarot-Überschuss (Abwärme, wie bei einer Dyson-Sphäre erwartet).
 # Ein Stern wird markiert, wenn seine Farbe W1-W3 bzw. W1-W4 um mehr als
 # 'sigma_schwelle' robuste Standardabweichungen über dem Normalwert
@@ -242,6 +245,21 @@ fenster_sterne     = 401
 verschmolzene_ausschliessen = true
 wise_max_abstand_bogensek   = 1.5
 nachbar_min_bogensek        = 6.0   # nächste andere 2MASS-Quelle näher als der WISE-Bildpunkt (W3: 6,5″) -> verschmolzen
+# Bei schwächeren Sternen (Ks ab dieser Helligkeit) stört ein Nachbar noch etwas weiter außen: in 6–8″ 0,6–0,9 % Treffer statt 0,15 %; bei
+# helleren ist kein Unterschied messbar (16.12.2026, |b| > 15°)
+nachbar_schwach_ks_mag      = 10.0
+nachbar_schwach_bogensek    = 8.0
+# Bewertet wird ein Stern nur, wenn WISE schon seine nackte Oberfläche sicher sieht. Schwächere erscheinen nur, WENN etwas Fremdes
+# mitleuchtet: Bis zum 16.12.2026 waren darum 13–35 % der Sterne mit erwartetem W3 > 13 „Treffer“ (helle: 0,6 %), insgesamt die Hälfte aller.
+# Grenzen: mindestens 99 % der Sterne dieser Helligkeit haben eine Messung der Güte A/B (gemessen an 1,1 Mio. Sternen, |b| > 10°), je nach
+# Abstand von der Ekliptik, denn zu den Ekliptikpolen hin hat WISE länger belichtet.
+sichtbar_ekliptik_grad      = [0, 30, 60, 75]
+w3_sichtbar_mag             = [11.25, 11.5, 11.75, 12.0]
+w4_sichtbar_mag             = [7.75, 8.0, 8.25, 8.5]
+# Schwächere Sterne werden nur gemeldet, wenn höchstens dieser Anteil solcher Fälle zufällig sein kann (detektoren/infrarot_schwach.py)
+schwach_max_zufall          = 0.05
+# Kommt das Licht nach der örtlichen Messung eher von einer fremden Quelle als vom Stern (detektoren/infrarot_umgebung.py), ist es kein Treffer
+fremd_max                   = 0.5
 
 [ruwe]
 # RUWE > 1.4 deutet auf einen unsichtbaren Begleiter hin (Doppelstern, Brauner Zwerg,
@@ -265,16 +283,18 @@ max_ipd_mehrgipflig_prozent = 10.0     # ipd_frac_multi_peak: Anteil der Durchg�
 # An APOGEE geprüft: 132 von 136 bestätigt (detektoren.spektroskopische_bahn). 0 = aus.
 sb1_min_signifikanz         = 10.0
 sb1_periode_tage            = [1.0, 200.0]
-dunkel_min_mag              = 0.3      # „dunkler Begleiter“: ein normaler Stern dieser Masse müsste so viel mitleuchten (mag)
+# „Dunkler Begleiter“ (detektoren/begleitermasse.py): höchstens dieser Anteil der so bezeichneten darf durch Messfehler falsch sein
+dunkel_max_falsch           = 0.01
+# … und nur Bahnen, die gut zu den Messungen passen (nss_gof, bei richtigem Modell um 0 mit Streuung 1). Gemessen an 39 715 Bahnen (16.12.2026):
+# Bis 5 haben 64 % der dunklen Begleiter die Masse eines typischen Weißen Zwergs (0,45–0,75 Sonnenmassen), darüber 2 von 9; die beiden
+# angeblichen Neutronensterne lagen bei 13,5 und 13,9.
+dunkel_max_gof              = 5.0
 # ipd_gof_harmonic_amplitude: Unrundheit des Bildes (in DR4: Schwankung von ln GoF). Sie hängt stark von Helligkeit und
 # Beobachtungszahl ab; darum gilt je Klasse die Grenze, über der nur 1 % der ruhigen Sterne (RUWE < 1,1) liegen. Gemessen an
 # 283 734 ruhigen Sternen und 15 999 Sternen mit Gaia-Bahn (15.12.2026): Die feste Grenze 0,3 verdächtigte bei G = 11,5–12 34 %
 # der ruhigen Sterne und schlösse 33 % der nachgewiesenen Bahnen aus, diese Regel überall 1 % und 17 %.
 ipd_harmonisch_quantil      = 0.99
 max_ipd_harmonisch          = 0.3      # nur für Klassen mit zu wenigen ruhigen Sternen
-# Einzelmessungen je Stern im Verhältnis zur Tabelle in detektoren/begleiter.py (Median 633 statt 326, gleiche Testkachel) – für
-# die Größe des Wackelns.
-einzelmessungen_faktor      = 1.94
 
 [geschwindigkeit]
 # Tangentialgeschwindigkeit in km/s. Sterne der Scheibe: meist < 100 km/s.
@@ -334,7 +354,13 @@ farbguete_sigma    = 3.0
 # (PARSEC-Isochronen, scanner/isochronen.py). Kleinster plausibler Metallgehalt je Population, nach der Bewegung
 # eingeordnet (Bensby et al. 2014) – großzügig gewählt: lieber ein echter Unterzwerg zu wenig als ein Fehlalarm.
 verdunkelung              = true
-verdunkelung_sigma        = 5.0    # so viele Messfehler (Parallaxe + Farbe) unter der tiefsten Hauptreihe
+verdunkelung_sigma        = 5.0    # so viele Messfehler (Parallaxe + Farbe + Modell) unter der tiefsten Hauptreihe
+# So genau sind die Sternmodelle selbst: Von 40 840 Sternen mit hochaufgelöstem Spektrum liegen 99 % höchstens 0,19 mag unter der tiefsten
+# Hauptreihe ihres GEMESSENEN Metallgehalts (16.12.2026); bei einer Normalverteilung sind das 2,33 · 0,085 mag
+modell_sigma_mag          = 0.085
+# Leuchtet ein zu dunkler Stern in Ks so viele Messfehler UND mag zu rot, steckt ein Paar aus Weißem und rotem Zwerg dahinter
+paar_ks_sigma             = 5.0
+paar_ks_min_mag           = 0.3
 population_schwelle       = 0.01   # ab dieser Wahrscheinlichkeit gilt die metallärmere Population
 min_metall_duenne_scheibe = -0.8   # [M/H]
 min_metall_dicke_scheibe  = -1.4

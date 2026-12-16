@@ -45,7 +45,7 @@ Infrared excess, invisible companions, high-velocity stars and rare stars in the
 
 ![G 203-47 with a dark companion](docs/bilder/03_doppelstern.webp)
 
-Orbits, periods and masses from the Gaia DR4 binary tables. Companions are classified as planet, brown dwarf, star, or “massive but dark”. Shown: G 203-47 at 7.5 pc, a 0.27 solar-mass star with a dark companion of 0.60 solar masses.
+Orbits, periods and masses from the Gaia DR4 binary tables. Companions are classified as planet, brown dwarf, star, close pair of stars, or “massive but dark”. A companion counts as dark only if neither a star nor a pair of stars can explain the measured orbit. Shown: G 203-47 at 7.5 pc, a 0.27 solar-mass star with a dark companion of 0.60 solar masses.
 
 ### Orbits through the Milky Way
 
@@ -179,25 +179,30 @@ The solar neighbourhood contains all stars within 250 pc with parallax/error abo
 
 | Detector | Criterion | Most common cause |
 |---|---|---|
-| Infrared excess | Ks−W3 or Ks−W4 more than 5 σ above stars of the same colour; per-star errors, dust removed, blended WISE sources excluded | Dust disc, young star, background galaxy |
+| Infrared excess | Ks−W3 or Ks−W4 more than 5 σ above stars of the same colour; per-star errors, dust removed, neighbouring stars, stars too faint for WISE and unrelated light marked as “origin open” | Dust disc, young star, background galaxy |
 | Invisible companion | RUWE above max(1.4; median + 5 σ) per magnitude bin, or an orbit solution from Gaia DR4; excluding stars above the main sequence and SB2 systems | Red dwarf, white dwarf, brown dwarf |
 | High-velocity star | More than 200 km/s relative to the local standard of rest | Halo star |
-| HR outlier | Fewer than 3 in a million stars are similar, or 5 σ below every possible main sequence (PARSEC) | Subdwarf, close binary |
+| HR outlier | Fewer than 3 in a million stars are similar, or 5 σ below every possible main sequence (PARSEC) | White dwarf with red dwarf, subdwarf |
 
 ### Results
 
-As of 16 December 2026: 2,165,793 stars from 114 of 192 tiles.
+As of 16 December 2026: 2,802,920 stars from 148 of 192 tiles.
 
-| Detector | Hits | Expected false alarms |
+| Detector | Hits | Of these expected to be false |
 |---|---:|---:|
-| Infrared excess | 10,019 | 224 from noise, 552 ± 84 from background galaxies |
-| Invisible companion | 93,023 | 4 |
-| High-velocity star | 6,213 | 124 |
-| HR outlier | 630 | 376 |
+| Infrared excess, confirmed | 1,570 | 91 from noise, 236 from unrelated light |
+| Infrared excess, origin open | 26,656 | cannot be decided individually |
+| Invisible companion | 120,553 | 6 |
+| High-velocity star | 8,023 | 156 |
+| HR outlier | 778 | see below |
 
-79,532 of the companion hits have an orbit or acceleration solution from Gaia DR4. These include 386 planets, 998 brown dwarfs and 1,155 dark, massive companions.
+**Infrared:** as in published catalogues, two questions are answered separately: is there an excess (more than 5 σ)? And does it come from the star? “Confirmed” means both are settled. For the rest the app states the reservation: 19,995 stars would be invisible to WISE without the extra light, 2,865 have a second star in the same pixel, for 2,137 the image does not match a point, and for 1,659 the surroundings glow themselves. This is measured on the 300 nearest stars that should be invisible at 12 µm.
 
-5,518 Gaia radial velocities are treated as mismeasured and ignored. Without this check, four out of ten high-velocity stars would be false.
+**Companions:** 462 are demonstrably dark, 1,354 are either a close pair of stars or dark. There are also 482 planets and 1,318 brown dwarfs. The rest are ordinary stars or have no mass estimate yet.
+
+**HR diagram:** 29 stars are too faint for any main sequence while having normal colours. For 251 the infrared light reveals a white dwarf with a red companion, 96 remain open without an infrared measurement. 168 stand alone in the diagram, 234 are rare types at its edge.
+
+6,979 Gaia radial velocities are treated as mismeasured and ignored. Without this check, four out of ten high-velocity stars would be false.
 
 ### Sensitivity
 
@@ -205,10 +210,10 @@ Synthetic anomalies of known strength in 400,000 real stars, 1,000 test cases pe
 
 | Detector | 50 % recovered from | Base rate |
 |---|---|---:|
-| High-velocity star | +195 ± 2 km/s transverse motion | 0.28 % |
+| High-velocity star | +195 km/s transverse motion | 0.28 % |
 | Invisible companion | RUWE between 1.4 and 1.6 | 4.30 % |
-| Infrared excess | 0.94 ± 0.05 mag | 0.47 % |
-| HR outlier | 2.35 ± 0.03 mag below normal | 0.05 % |
+| Infrared excess | at most 49 %, the other stars are too faint for WISE or have disturbing neighbours. Sun-like stars at 25–150 pc: 73–77 % at 0.5 mag | 0.05 % |
+| HR outlier | 2.60 mag below normal | 0.05 % |
 
 Measured on 16 December 2026 with 89 tiles. The app shows a map by distance and star colour under **Layers → How good are the detectors?**
 
@@ -216,9 +221,9 @@ Measured on 16 December 2026 with 89 tiles. The app shows a map by distance and 
 
 | Comparison | Result |
 |---|---|
-| Project Hephaistos, 7 Dyson candidates (Suazo et al. 2024) | 6 reported; JWST identified D and E as background galaxies |
-| Cotten & Song (2016), debris discs | 195 of 526 stars with usable data (37 ± 2 %) |
-| Hipparcos–Gaia anomaly (Kervella et al. 2022) | 537 of 912 stars (59 ± 2 %) |
+| Project Hephaistos, 7 Dyson candidates (Suazo et al. 2024) | all 7 with a clear excess (14 to 55 σ), origin open. For D and E JWST found a galaxy behind the star |
+| Cotten & Song (2016), debris discs | 298 of 525 assessable stars recorded with an excess: 157 confirmed, 141 with open origin. For 227 WISE measures no excess above 5 σ. 42 % of our bright confirmed hits (G < 11) are known discs |
+| Hipparcos–Gaia anomaly (Kervella et al. 2022) | 535 of 911 stars (59 ± 2 %) |
 | Gold standard, single objects (`goldstandard.toml`) | 4 of 6 reported (TW Hydrae, V4046 Sgr, Kapteyn's Star, HD 84937) |
 | Gold standard, control objects | 2 of 2 without a hit (Barnard's Star, Tau Ceti) |
 | Group search, synthetic clusters from 40 stars | 86–100 % recovered, depending on distance |
@@ -293,13 +298,13 @@ All thresholds, table names and paths are in `config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest          # 455 tests, offline
+python -m tests.parallel_lauf   # 531 tests on all cores, offline (one by one: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # checks the tests with planted faults (~25 min)
 
 cd webapp/frontend        # Node.js 22
 npm ci
-npm test                  # 86 tests
+npm test                  # 97 tests
 npm run dev               # development server, plus python -m webapp
 npm run build             # to webapp/static/
 npm run build:demo        # online demo, run python -m webapp.statisch first
@@ -335,7 +340,7 @@ GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12
 - **Gaia DR4:** Gaia Collaboration 2026 (arXiv:2612.02808) and catalogue validation (arXiv:2612.02792); parallax zero point Lindegren et al. 2026 according to the DR4 documentation. **Light curves:** asymmetry M from Cody et al. 2014, AJ 147, 82.
 - **Infrared comparison:** Cotten & Song 2016, ApJS 225, 15; Ren et al. 2024 (radio sources next to the Hephaistos candidates); Zackrisson et al. 2026, arXiv:2607.09460 (JWST). **Distance prior:** Bailer-Jones 2015, PASP 127, 994. **Isochrones:** PARSEC, Bressan et al. 2012, MNRAS 427, 127. **Selection function:** Cantat-Gaudin et al. 2023, A&A 669, A55. **Proper-motion anomaly:** Kervella et al. 2022, A&A 657, A7.
 - **Parallax zero-point:** Lindegren et al. 2021, A&A 649, A4 (`gaiadr3-zeropoint` package). **Extinction (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.
-- **3D dust map:** Edenhofer et al. 2024, A&A 685, A82; extinction curve Zhang, Green & Rix 2023, MNRAS 524, 1855; model spectra BT-Settl, Allard et al. 2012. **Colour quality C\*:** Riello et al. 2021, A&A 649, A3. **RUWE wobble:** Belokurov et al. 2020, MNRAS 496, 1922. **IPD values:** Lindegren et al. 2021, A&A 649, A2.
+- **3D dust map:** Edenhofer et al. 2024, A&A 685, A82; extinction curve Zhang, Green & Rix 2023, MNRAS 524, 1855; model spectra BT-Settl, Allard et al. 2012. **Colour quality C\*:** Riello et al. 2021, A&A 649, A3. **Dark companions:** Shahaf et al. 2019, MNRAS 487, 5610; 2023, MNRAS 518, 2991. **Dust at 22 µm:** Xue et al. 2016, ApJS 224, 23. **RUWE wobble (DR3):** Belokurov et al. 2020, MNRAS 496, 1922. **IPD values:** Lindegren et al. 2021, A&A 649, A2.
 
 <div align="center">
 

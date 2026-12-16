@@ -1,5 +1,6 @@
 // Programme für die Grafikkarte (GLSL) – nur Text, keine Logik. Wer sie benutzt, steht jeweils darüber.
 
+import { MARKER_FARBEN } from "../ansicht";
 import { NAEHE_MAX, NAEHE_MIN, STAUCHUNG } from "../belichtung";
 import { PC_PRO_MYR_PRO_KMS } from "../bahn";
 import { TEXTUR_BREITE } from "../bahngpu";
@@ -100,7 +101,7 @@ export const STERN_FRAGMENT = /* glsl */ `
 // einem weißen Fleck zu addieren. Darum brauchen sie keine Abdunklung und bleiben immer gut sichtbar.
 // Positionen/Größen kommen aus demselben Vertex-Shader wie die Sterne (gleiche Geometrie-Daten).
 export const RING_FRAGMENT = /* glsl */ `
-  uniform vec3 uMarkerFarben[6];
+  uniform vec3 uMarkerFarben[${MARKER_FARBEN.length}];
   uniform float uRingDeckkraft;
   varying float vMarker;
   varying float vSicht;

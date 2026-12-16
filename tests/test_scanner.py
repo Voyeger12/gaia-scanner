@@ -242,14 +242,18 @@ def test_detektoren_finden_eingebaute_anomalien(demo, konfig):
     assert set(verdunkelt) <= set(hr["source_id"])
     # So viele Sterne stehen bei glatter Verteilung zufällig allein (Vorhersage des Detektors, Poisson): höchstens 3 σ mehr
     erwartet = hr.attrs["fehlalarme"]["erwartet"]
-    assert (hr["hr_grund"] != "verdunkelt").sum() <= erwartet + 3 * np.sqrt(erwartet)
-    assert (hr["hr_grund"] != "selten").sum() - ANZAHL_VERDUNKELTE <= 0.001 * len(demo)      # zweites Kriterium: echt 0,03 %
+    assert hr["hr_grund"].isin(["selten", "beides"]).sum() - ANZAHL_VERDUNKELTE <= erwartet + 3 * np.sqrt(erwartet)
+    assert hr["hr_grund"].isin(["verdunkelt", "beides"]).sum() - ANZAHL_VERDUNKELTE <= 0.001 * len(demo)      # zweites Kriterium: echt 0,03 %
     assert (hr[hr["source_id"].isin(verdunkelt)]["richtung"] == "unter jeder Hauptreihe").all()
     assert (erg["schnelllaeufer"]["p_schnell"].isna() | (erg["schnelllaeufer"]["p_schnell"] > 0.99)).all()
     assert (erg["unsichtbare_begleiter"]["ruwe"] > konfig["ruwe"]["schwelle"]).all()
 
     mehrfach = detektoren.mehrfach_auffaellige(erg, demo)
-    assert len(mehrfach) >= ANZAHL_VERDUNKELTE
+    # Verdunkelte Sterne strahlen im Infrarot unverändert weiter und fallen dort ebenfalls auf. Ausnahme: nahe der Milchstraßenebene, wo im ganzen
+    # Feld 0,14 ebenso helle fremde Quellen hinter einem schwachen Stern zu erwarten sind – das beweist keinen Überschuss (Grenze 0,05)
+    orte = demo.set_index("source_id").loc[verdunkelt, "b"].abs()
+    assert (orte > 10).sum() == ANZAHL_VERDUNKELTE - 1
+    assert set(orte.index[orte > 10]) <= set(mehrfach["source_id"]) and not set(orte.index[orte < 10]) & set(erg["infrarot_ueberschuss"]["source_id"])
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])

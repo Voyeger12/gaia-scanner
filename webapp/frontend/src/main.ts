@@ -7,12 +7,12 @@
 import "./style.css";
 import * as THREE from "three";
 import { liesAdresse, schreibeAdresse, type Adresse } from "./adresse";
-import { DETEKTOR_REIHE, FARBE_UNZUVERLAESSIG, QUALITAET_BIT, hrFarbe, markiere, type Ansicht, type AnsichtOptionen } from "./ansicht";
+import { EBENEN_BITS, FARBE_UNZUVERLAESSIG, MARKER_FARBEN, QUALITAET_BIT, hrFarbe, markiere, type Ansicht, type AnsichtOptionen } from "./ansicht";
 import { api, kandidatenApi, type Kandidat, type Konfig, type Objekt, type Planet, type SternFeld } from "./api";
 import { richteStatischEin } from "./demohinweis";
 import { $, $$, meldung, reglerFuellung } from "./dom";
 import { baueEbenen, richteInfoKnoepfeEin, zeigeLegende } from "./ebenenreiter";
-import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, sternFarbe } from "./farben";
+import { DETEKTOR_FARBEN, PLANETEN_FARBE, sternFarbe } from "./farben";
 import { esc, ganz, zahl } from "./format";
 import { setzeSprache, sprache, t, uebersetzeSeite } from "./i18n";
 import { richteAnmeldungEin } from "./anmeldung";
@@ -56,7 +56,7 @@ uebersetzeSeite();                                   // statische Texte (data-i1
 $("#sprache-knopf").addEventListener("click", () => setzeSprache(sprache === "de" ? "en" : "de"));
 
 const karte = new SternKarte($("#karte"));
-karte.setzeMarkerFarben([...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRFACH_FARBE, PLANETEN_FARBE]);
+karte.setzeMarkerFarben(MARKER_FARBEN);
 const zeit = new Zeitleiste(karte);
 const hr = new HrDiagramm($<HTMLCanvasElement>("#hr"));
 
@@ -85,7 +85,7 @@ function indexVon(id: string): number | undefined {
 
 // ------------------------------------------------------------------ Ansicht anzeigen
 function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
-  const altId = !opt.kamera && zustand.auswahl >= 0 && zustand.ansicht ? zustand.ansicht.feld.id[zustand.auswahl] : null;
+  const altId = !opt.kamera && zustand.auswahl >= 0 && zustand.ansicht ? zustand.ansicht.feld.id.at(zustand.auswahl) : null;
   const herkunftNeu = zustand.ansicht?.demo !== a.demo || zustand.ansicht?.release !== a.release;
   zustand.ansicht = a;
   if (herkunftNeu) pruef.ansichtGewechselt();       // Prüfliste passend zur Datenquelle filtern
@@ -149,7 +149,7 @@ const pruef = new PruefUI({
     const a = zustand.ansicht;
     if (!a) return null;
     const ids: string[] = [];
-    for (let i = 0; i < a.feld.anzahl; i++) if (a.feld.flags[i] & 1) ids.push(a.feld.id[i]);   // Bit 1 = Infrarot
+    for (let i = 0; i < a.feld.anzahl; i++) if (a.feld.flags[i] & 1) ids.push(a.feld.id.at(i));   // Bit 1 = Infrarot
     return { ids, quelle: a.kandidatQuelle };
   },
   waehleId: (id) => {
@@ -219,8 +219,8 @@ function aktualisiereMarker(): void {
 // ------------------------------------------------------------------ Auswahl & Details
 function sternTitel(i: number): string {
   const a = zustand.ansicht!;
-  const ps = zustand.planetenJeStern.get(a.feld.id[i]);
-  return ps?.length ? ps[0].hostname : `Gaia ${a.release.toUpperCase()} ${a.feld.id[i]}`;
+  const ps = zustand.planetenJeStern.get(a.feld.id.at(i));
+  return ps?.length ? ps[0].hostname : `Gaia ${a.release.toUpperCase()} ${a.feld.id.at(i)}`;
 }
 
 async function waehleStern(i: number, fliegen: boolean, planetName?: string): Promise<void> {
@@ -231,9 +231,9 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
   const token = ++zustand.auswahlToken;   // schützt vor "veralteten" Antworten bei schnellem Klicken
   karte.waehle(i);
   hr.setzeAuswahl(i);
-  $$(".zeile").forEach((z) => z.classList.toggle("aktiv", z.dataset.id === d.id[i]));
+  $$(".zeile").forEach((z) => z.classList.toggle("aktiv", z.dataset.id === d.id.at(i)));
 
-  const planeten = zustand.planetenJeStern.get(d.id[i]) ?? [];
+  const planeten = zustand.planetenJeStern.get(d.id.at(i)) ?? [];
   if (planeten.length) karte.zeigeSystem(i, planeten, sternFarbe(d.bp_rp[i]));
   else karte.versteckeSystem();
   if (fliegen) karte.fliegeZu(i, planeten.length ? karte.systemGroesse * 3 : undefined);
@@ -242,7 +242,7 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
   panel.innerHTML = `<div class="kopfbereich"><div class="objekt-art">${t("panel.stern")}</div><div class="objekt-name">${esc(sternTitel(i))}</div><div class="lade-text">${t("panel.ladeDetails")}</div></div>`;
 
   try {
-    const details = await a.stern(d.id[i]);
+    const details = await a.stern(d.id.at(i));
     if (token !== zustand.auswahlToken) return;
     const setzeLive = zeigeStern(panel, details, sternTitel(i), {
       schliessen: schliessePanel,
@@ -255,7 +255,7 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
       const p = planeten.find((x) => x.pl_name.toLowerCase() === planetName.toLowerCase());
       if (p) waehlePlanet(p);
     }
-    a.live(d.id[i])
+    a.live(d.id.at(i))
       .then((live) => { if (token === zustand.auswahlToken) setzeLive(live); })
       .catch((e) => { if (token === zustand.auswahlToken) setzeLive(e as Error); });
   } catch (e) {
@@ -272,7 +272,7 @@ function zeigeWerkzeugeNurLokal(panel: HTMLElement): void {
 
 /** Prüfung, Mitbeweger, Gruppensuche und Bahn in der Infotafel einrichten. */
 function zeigeWerkzeuge(panel: HTMLElement, d: SternFeld, i: number, token: number, a: Ansicht, hatTreffer: boolean): void {
-    pruef.imPanel(panel.querySelector<HTMLElement>("#p-pruefung"), d.id[i], hatTreffer, a.kandidatQuelle);
+    pruef.imPanel(panel.querySelector<HTMLElement>("#p-pruefung"), d.id.at(i), hatTreffer, a.kandidatQuelle);
     const werkzeug: WerkzeugKontext = {
       hebeHervor, meldung,
       verbinde: (mitte, andere) => karte.zeigeVerbindungen({ mitte, andere }),
@@ -282,15 +282,15 @@ function zeigeWerkzeuge(panel: HTMLElement, d: SternFeld, i: number, token: numb
       },
     };
     const mb = panel.querySelector<HTMLElement>("#p-mitbeweger");
-    if (mb) mitbewegerAbschnitt(mb, d, i, { standard: a.mitbeweger.standard, suche: (r, dv) => a.mitbeweger.suche(d.id[i], r, dv) }, werkzeug);
+    if (mb) mitbewegerAbschnitt(mb, d, i, { standard: a.mitbeweger.standard, suche: (r, dv) => a.mitbeweger.suche(d.id.at(i), r, dv) }, werkzeug);
     const gr = panel.querySelector<HTMLElement>("#p-gruppen");
     if (gr) gruppenAbschnitt(gr, d, {
-      standard: a.gruppen.standard, suche: (r) => a.gruppen.suche(d.id[i], r), aktiv: () => token === zustand.auswahlToken,
+      standard: a.gruppen.standard, suche: (r) => a.gruppen.suche(d.id.at(i), r), aktiv: () => token === zustand.auswahlToken,
     }, werkzeug);
     const lk = panel.querySelector<HTMLElement>("#p-lichtkurve");
-    if (lk && !a.demo) lichtkurveAbschnitt(lk, () => a.lichtkurve(d.id[i]), () => token === zustand.auswahlToken);
+    if (lk && !a.demo) lichtkurveAbschnitt(lk, () => a.lichtkurve(d.id.at(i)), () => token === zustand.auswahlToken);
     const bahnEl = panel.querySelector<HTMLElement>("#p-bahn");
-    if (bahnEl) bahnAbschnitt(bahnEl, () => a.bahn(d.id[i]), {
+    if (bahnEl) bahnAbschnitt(bahnEl, () => a.bahn(d.id.at(i)), {
       zeige: (punkte) => karte.zeigeBahn(punkte),
       zeigeFaecher: (spuren) => karte.zeigeFaecher(spuren),
       aktiv: () => token === zustand.auswahlToken,
@@ -356,8 +356,8 @@ function zeigeTooltip(html: string, x: number, y: number): void {
 karte.onHover = (i, x, y) => {
   const d = zustand.ansicht?.feld;
   if (i < 0 || !d) { tooltip.classList.add("versteckt"); return; }
-  const treffer = DETEKTOR_REIHE.filter((_, k) => d.flags[i] & (1 << k))
-    .map((n) => `<span style="color:${DETEKTOR_FARBEN[n]}">● ${esc(zustand.konfig!.detektoren[n].titel)}</span>`).join("<br>");
+  const treffer = EBENEN_BITS.filter(([, bit]) => d.flags[i] & bit)
+    .map(([n]) => `<span style="color:${DETEKTOR_FARBEN[n]}">● ${esc(zustand.konfig!.detektoren[n].titel)}</span>`).join("<br>");
   const dist = d.dist[i] >= 1000 ? `${zahl(d.dist[i] / 1000, 2)} kpc` : `${zahl(d.dist[i], 1)} pc`;
   zeigeTooltip(`<b>${esc(sternTitel(i))}</b><br>
     <span class="mono">${dist} · M<sub>G</sub> ${zahl(d.abs_g[i], 1)} · BP−RP ${zahl(d.bp_rp[i], 2)}</span>
@@ -441,7 +441,7 @@ function ansichtsLink(): string {
   const { quelle, zentrum } = galaxis.stand;
   return `${location.origin}${location.pathname}?${schreibeAdresse({
     quelle, zentrum, sprache,
-    suche: zustand.ansicht && zustand.auswahl >= 0 ? zustand.ansicht.feld.id[zustand.auswahl] : null,
+    suche: zustand.ansicht && zustand.auswahl >= 0 ? zustand.ansicht.feld.id.at(zustand.auswahl) : null,
     zeitmodus: zeit.modus, zeit: karte.zeitJahre,
     reiter: $$("[data-reiter]").find((b) => b.classList.contains("aktiv"))?.dataset.reiter ?? null,
     drehen: $<HTMLInputElement>("#s-rotation").checked,
@@ -462,7 +462,7 @@ const lasso = new Lasso($("#buehne"), $("#lasso-knopf"), (vieleck) => {
   hebeHervor(new Set(indizes));
   auswahlTafel(oeffnePanel(), a.feld, indizes, {
     unzuverlaessigBit: QUALITAET_BIT,
-    titelVon: (b) => ({ id: DETEKTOR_REIHE[b], titel: zustand.konfig?.detektoren[DETEKTOR_REIHE[b]]?.titel ?? DETEKTOR_REIHE[b] }),
+    titelVon: (b) => ({ id: EBENEN_BITS[b][0], titel: zustand.konfig?.detektoren[EBENEN_BITS[b][0]]?.titel ?? EBENEN_BITS[b][0] }),
     zurPruefliste: async (ids) => {
       try {
         const r = await kandidatenApi.hinzufuegen(ids, a.kandidatQuelle);

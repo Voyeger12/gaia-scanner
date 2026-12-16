@@ -60,7 +60,10 @@ KATALOG_SPALTEN = {
     # Nur DR4 (scanner/kachel_dr4.py): Sternwerte aus Gaias Spektren, Doppelstern-Lösung, Massen beider Sterne (Sonnenmassen)
     "teff": "float64", "logg": "float64", "mh": "float64", "ap_origin": "string",
     "nss_typ": "string", "nss_periode": "float64", "nss_exzentrizitaet": "float64", "nss_signifikanz": "float64",
-    "nss_gof": "float64", "nss_beschleunigung": "float64", "m1": "float64", "m1_lo": "float64", "m1_hi": "float64",
+    "nss_gof": "float64", "nss_beschleunigung": "float64",
+    "nss_a0_mas": "float64",                  # Größe der Bahn des Lichtschwerpunkts (mas)
+    "astrometric_excess_noise": "float64",    # gemessenes Wackeln je Einzelmessung (mas)
+    "m1": "float64", "m1_lo": "float64", "m1_hi": "float64",
     "m2": "float64", "m2_lo": "float64", "m2_hi": "float64", "begleiter_licht": "float64", "masse_methode": "string",
     "distanz_pc": "float64", "distanz_lo": "float64", "distanz_hi": "float64",
     "distanz_quelle": "string", "x": "float32", "y": "float32", "z": "float32",
@@ -386,6 +389,11 @@ class Katalog:
     def hat_daten(self) -> bool:
         return any(self.ordner.glob("*/kachel_*.parquet"))
 
+    def stand(self) -> tuple:
+        """Fingerabdruck aller Dateien, aus denen die Sterne der Karte entstehen. Gleich geblieben = Ergebnisse von vorhin gelten noch."""
+        dateien = sorted([*self.ordner.glob("*/kachel_*.parquet"), *self.ordner.glob("*.parquet")])
+        return tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in dateien)
+
     def statistik(self) -> dict:
         schichten = {}
         for s in self.schichten:
@@ -396,8 +404,7 @@ class Katalog:
         if self.hat_daten():
             # Das Zählen (mit Entfernen der Doppelten) ist bei vielen Sternen teuer und der
             # Status wird alle 2 s abgefragt -> nur neu zählen, wenn sich Dateien geändert haben.
-            dateien = sorted(self.ordner.glob("*/kachel_*.parquet")) + sorted(self.ordner.glob("flags.parquet"))
-            fingerabdruck = tuple((str(p), p.stat().st_mtime_ns) for p in dateien)
+            fingerabdruck = self.stand()
             if getattr(self, "_statistik_cache", (None,))[0] != fingerabdruck:
                 gesamt = int(self._zeilen("SELECT count(*) FROM sterne")[0][0])
                 pro = dict(self._zeilen("SELECT schicht, count(*) FROM sterne GROUP BY schicht"))

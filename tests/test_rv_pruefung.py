@@ -19,7 +19,7 @@ def sterne(n=60_000, anteil_falsch=0.05, seed=1) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     pop = list(physik.POPULATIONEN.values())
     wahl = rng.choice(len(pop), n, p=np.array([p[0] for p in pop]) / sum(p[0] for p in pop))
-    uvw = np.array([[0, pop[k][4], 0] for k in wahl]) + rng.standard_normal((n, 3)) * np.array([pop[k][1:4] for k in wahl]) - np.array(SONNE)
+    uvw = np.array([[pop[k][4], pop[k][5], 0] for k in wahl]) + rng.standard_normal((n, 3)) * np.array([pop[k][1:4] for k in wahl]) - np.array(SONNE)
     l, b = rng.uniform(0, 360, n), np.degrees(np.arcsin(rng.uniform(-1, 1, n)))
     r = np.column_stack(physik.galaktisch_kartesisch(l, b, np.ones(n)))
     schwach = rng.random(n) < 0.5

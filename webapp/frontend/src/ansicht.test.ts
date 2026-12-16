@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MARKER_MEHRFACH, MARKER_PLANET, hrFarbe, markiere, type Anzeige } from "./ansicht";
+import { EBENEN_BITS, MARKER_FARBEN, MARKER_MEHRFACH, MARKER_OFFEN, MARKER_PLANET, OFFEN_BIT, hrFarbe, markiere, type Anzeige } from "./ansicht";
 import { DETEKTOR_FARBEN } from "./farben";
 
 // Sterne: 0 unauffällig | 1 Infrarot | 2 RUWE | 3 Infrarot + Schnellläufer | 4 nur Planeten | 5 HR-Sonderling, unzuverlässig
@@ -18,6 +18,14 @@ describe("Ringe und Sichtbarkeit", () => {
     expect([...markiere(FELD, anzeige({ ebenen: new Set() })).marker]).toEqual(Array(6).fill(-1));
   });
 
+  it("Infrarot mit offener Herkunft: eigener Ring, aber nie Teil von „mehrfach“ und nie vor einem belegten Treffer", () => {
+    const feld = { anzahl: 4, flags: Uint8Array.of(OFFEN_BIT, OFFEN_BIT | 4, OFFEN_BIT, 0), planeten: Uint8Array.of(0, 0, 1, 1) };
+    const mit = anzeige({ ebenen: new Set([...ALLES, "infrarot_offen"]) });
+    expect([...markiere(feld, mit).marker]).toEqual([MARKER_OFFEN, 2, MARKER_OFFEN, MARKER_PLANET]);
+    expect([...markiere(feld, anzeige()).marker]).toEqual([-1, 2, MARKER_PLANET, MARKER_PLANET]);
+    expect(EBENEN_BITS.map(([, b]) => b)).toEqual([1, 2, 4, 8, 32]);
+  });
+
   it("nur markierte, hervorgehobene und unzuverlässige Sterne", () => {
     expect(rund(markiere(FELD, anzeige()).sicht)).toEqual([1, 1, 1, 1, 1, 1]);
     expect(rund(markiere(FELD, anzeige({ nurMarkierte: true })).sicht)).toEqual([0.1, 1, 1, 1, 1, 1]);
@@ -31,4 +39,14 @@ describe("Ringe und Sichtbarkeit", () => {
     expect(hrFarbe(1, 2)).toBe(hrFarbe(1, 0));
     expect(hrFarbe(0, 0)).not.toBe(hrFarbe(3, 0));
   });
+});
+
+it("jede Markierung hat eine Ringfarbe, und Shader und Sternschicht haben dafür Platz", async () => {
+  // Anlass (16.12.2026): siebte Markierung, aber nur sechs Plätze – die Seite brach beim Start ab und kein Knopf reagierte
+  const { neueRegler } = await import("./karte/sternschicht"), { RING_FRAGMENT } = await import("./karte/shader");
+  expect(MARKER_FARBEN[MARKER_OFFEN]).toBe(DETEKTOR_FARBEN.infrarot_offen);
+  expect(MARKER_FARBEN.every((f) => /^#[0-9a-f]{6}$/.test(f))).toBe(true);
+  expect(Math.max(MARKER_MEHRFACH, MARKER_PLANET, MARKER_OFFEN)).toBe(MARKER_FARBEN.length - 1);
+  expect(neueRegler(1).uMarkerFarben.value).toHaveLength(MARKER_FARBEN.length);
+  expect(RING_FRAGMENT).toContain(`uMarkerFarben[${MARKER_FARBEN.length}]`);
 });

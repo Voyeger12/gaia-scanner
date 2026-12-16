@@ -241,11 +241,38 @@ def test_detektor_meldet_so_viele_gewuerfelte_galaxien_wie_vorhergesagt():
     Fassung dieses Tests vervielfachte die Dichte – das verschob den Vergleichswert des Detektors und verdeckte einen Formelfehler."""
     rng = np.random.default_rng(5)
     df = _sterne(400_000, 4)
-    ohne = detektoren.finde_infrarot_ueberschuss(df, K["infrarot"])
+    alles = {**K["infrarot"], "fremd_max": 1.0}                                # die Vorhersage gilt vor dem Aussortieren fremden Lichts
+    ohne = detektoren.finde_infrarot_ueberschuss(df, alles)
     mit = df.assign(w3mpro=-2.5 * np.log10(10 ** (-0.4 * df["w3mpro"]) + _licht_dahinter(rng, len(df))))
-    gemeldet = len(detektoren.finde_infrarot_ueberschuss(mit, K["infrarot"])) - len(ohne)
+    gemeldet = len(detektoren.finde_infrarot_ueberschuss(mit, alles)) - len(ohne)
     vorhersage = ohne.attrs["fehlalarme"]["hintergrund_erwartet"]
     assert vorhersage > 100 and abs(gemeldet - vorhersage) < 3 * np.sqrt(vorhersage) + 0.02 * vorhersage, (gemeldet, vorhersage)
+    # Es gibt hier keinen einzigen echten Überschuss: Danach darf fast nichts übrig bleiben
+    uebrig = len(detektoren.finde_infrarot_ueberschuss(mit, K["infrarot"]))
+    assert uebrig < 0.25 * gemeldet, (uebrig, gemeldet)
+
+
+def test_summe_ueber_ein_feld_ist_die_summe_der_sterne():
+    rng = np.random.default_rng(3)
+    lo, b = rng.uniform(0, 360, 3000), np.degrees(np.arcsin(rng.uniform(-1, 1, 3000)))
+    mag = np.array([7.0, 10.3, 12.9])
+    for band in ("w3", "w4"):
+        soll = [hintergrund.zahl_je_stern(band, np.full(3000, m), lo, b).sum() for m in mag]
+        assert hintergrund.zahl_im_feld(band, mag, lo, b) == pytest.approx(soll, rel=1e-12)
+    assert hintergrund.zahl_im_feld("w3", mag, [], []).tolist() == [0.0, 0.0, 0.0]
+
+
+def test_verteilte_rechnung_behaelt_die_reihenfolge_und_meldet_fehler():
+    import time
+
+    from scanner.parallel import verteile
+
+    def langsam(i):                                                              # spätere Aufträge sind früher fertig
+        time.sleep(0.002 * (20 - i))
+        return i * i
+    assert verteile(langsam, range(20)) == [i * i for i in range(20)] and verteile(langsam, []) == []
+    with pytest.raises(ZeroDivisionError):
+        verteile(lambda i: 1 / i, [2, 1, 0])
 
 
 # ------------------------------------------------------------------ Auswertung der Zählung

@@ -11,8 +11,8 @@ def _gauss_ueber(x: np.ndarray) -> np.ndarray:
     return ndtr(-x)
 
 
-def _scheiben_anteile() -> list[tuple[float, float, float, float, float]]:
-    """(Anteil, σU, σV, σW, Nachlauf) der Scheiben-Populationen, Anteile auf 1 gebracht. Ohne Halo – er ist ja die Alternative."""
+def _scheiben_anteile() -> list[tuple[float, float, float, float, float, float]]:
+    """(Anteil, σU, σV, σW, mittleres U, mittleres V) der Scheiben-Populationen, Anteile auf 1 gebracht. Ohne Halo – er ist ja die Alternative."""
     p = [POPULATIONEN[n] for n in POPULATIONEN if n != "halo"]
     summe = sum(x[0] for x in p)
     return [(x[0] / summe, *x[1:]) for x in p]  # type: ignore[misc]
@@ -31,23 +31,23 @@ def p_scheibenstern(tempo_lsr, voll_3d, richtung) -> np.ndarray:
     r = np.atleast_2d(np.asarray(richtung, float))
     p = np.full(s.shape, np.nan)
     wurzel = np.sqrt(2.0 * np.pi)
-    # 3D: wegen der Spiegelung in U und W genügt ein Viertel der Kugel; Polachse = V (dort liegt der Nachlauf)
+    # 3D: wegen der Spiegelung in W genügt die halbe Kugel; Polachse = V (dort liegt der Nachlauf)
     i3 = np.flatnonzero(voll & np.isfinite(s))
     if len(i3):
         x, gx = np.polynomial.legendre.leggauss(64)                               # cos(Winkel zur V-Achse)
-        f, gf = np.polynomial.legendre.leggauss(24)
-        f, gf = (f + 1.0) * np.pi / 4.0, gf * np.pi / 4.0                          # 0 … π/2
+        f, gf = np.polynomial.legendre.leggauss(48)
+        f, gf = (f + 1.0) * np.pi / 2.0, gf * np.pi / 2.0                          # 0 … π
         sin = np.sqrt(1.0 - x ** 2)
         eu, ev, ew = (sin[:, None] * np.cos(f)).ravel(), np.repeat(x, len(f)), (sin[:, None] * np.sin(f)).ravel()
-        gewicht = 4.0 * np.outer(gx, gf).ravel()
+        gewicht = 2.0 * np.outer(gx, gf).ravel()
         for teil in np.array_split(i3, max(1, len(i3) // 2000)):
             summe = np.zeros(len(teil))
-            for anteil, su, sv, sw, v0 in _scheiben_anteile():
+            for anteil, su, sv, sw, u0, v0 in _scheiben_anteile():
                 a = (eu / su) ** 2 + (ev / sv) ** 2 + (ew / sw) ** 2
-                m, tau = ev * v0 / sv ** 2 / a, 1.0 / np.sqrt(a)
+                m, tau = (eu * u0 / su ** 2 + ev * v0 / sv ** 2) / a, 1.0 / np.sqrt(a)
                 z = (s[teil][:, None] - m) / tau
                 radial = tau * wurzel * (m ** 2 + tau ** 2) * _gauss_ueber(z) + tau ** 2 * (s[teil][:, None] + m) * np.exp(-0.5 * z ** 2)
-                summe += anteil * (np.exp(0.5 * (m ** 2 * a - (v0 / sv) ** 2)) * radial) @ gewicht / (wurzel ** 3 * su * sv * sw)
+                summe += anteil * (np.exp(0.5 * (m ** 2 * a - (u0 / su) ** 2 - (v0 / sv) ** 2)) * radial) @ gewicht / (wurzel ** 3 * su * sv * sw)
             p[teil] = summe
     # 2D: Verteilung auf die Himmelsebene des Sterns projiziert
     i2 = np.flatnonzero(~voll & np.isfinite(s) & np.isfinite(r).all(axis=1))
@@ -56,11 +56,11 @@ def p_scheibenstern(tempo_lsr, voll_3d, richtung) -> np.ndarray:
     for teil in np.array_split(i2, max(1, len(i2) // 5000)) if len(i2) else []:
         e1, e2 = himmelsebene(r[teil])
         summe = np.zeros(len(teil))
-        for anteil, su, sv, sw, v0 in _scheiben_anteile():
+        for anteil, su, sv, sw, u0, v0 in _scheiben_anteile():
             var = np.array([su ** 2, sv ** 2, sw ** 2])
             s11, s22, s12 = (e1 ** 2 @ var), (e2 ** 2 @ var), ((e1 * e2) @ var)
             det = s11 * s22 - s12 ** 2
-            m1, m2 = e1[:, 1] * v0, e2[:, 1] * v0
+            m1, m2 = e1[:, 0] * u0 + e1[:, 1] * v0, e2[:, 0] * u0 + e2[:, 1] * v0
             i11, i22, i12 = s22 / det, s11 / det, -s12 / det                          # inverse Kovarianz
             a = i11[:, None] * c ** 2 + i22[:, None] * sn ** 2 + 2.0 * i12[:, None] * c * sn
             b = (i11 * m1 + i12 * m2)[:, None] * c + (i12 * m1 + i22 * m2)[:, None] * sn
@@ -126,12 +126,12 @@ def zufalls_mitbeweger(pos, vel, rv_bekannt, v_ref, ref_rv_bekannt: bool, max_dv
 
 
 # Kinematische Einordnung nach Bensby, Feltzing & Oey (2014, A&A 562, A71, Tabelle A.1):
-# Anteil X der Sterne in der Sonnenumgebung, Streuungen σU, σV, σW und Nachlauf V_asym (km/s, gegen LSR)
+# Anteil X der Sterne in der Sonnenumgebung, Streuungen σU, σV, σW und mittlere Bewegung U_asym, V_asym (km/s, gegen LSR)
 POPULATIONEN = {
-    "duenne_scheibe": (0.85, 35.0, 20.0, 16.0, -15.0),
-    "dicke_scheibe": (0.09, 67.0, 38.0, 35.0, -46.0),
-    "halo": (0.0015, 160.0, 90.0, 90.0, -220.0),
-    "hercules_strom": (0.06, 26.0, 9.0, 17.0, -48.0),
+    "duenne_scheibe": (0.85, 35.0, 20.0, 16.0, 0.0, -15.0),
+    "dicke_scheibe": (0.09, 67.0, 38.0, 35.0, 0.0, -46.0),
+    "halo": (0.0015, 160.0, 90.0, 90.0, 0.0, -220.0),
+    "hercules_strom": (0.06, 26.0, 9.0, 17.0, -40.0, -50.0),
 }
 
 
@@ -149,9 +149,9 @@ def populations_wahrscheinlichkeit(u_lsr, v_lsr, w_lsr) -> dict[str, np.ndarray]
     """
     u_, v_, w_ = (np.asarray(a, float) for a in (u_lsr, v_lsr, w_lsr))
     dichte = {}
-    for name, (anteil, su, sv, sw, vasym) in POPULATIONEN.items():
+    for name, (anteil, su, sv, sw, u0, v0) in POPULATIONEN.items():
         k = 1.0 / ((2 * np.pi) ** 1.5 * su * sv * sw)
-        dichte[name] = anteil * k * np.exp(-u_ ** 2 / (2 * su ** 2) - (v_ - vasym) ** 2 / (2 * sv ** 2) - w_ ** 2 / (2 * sw ** 2))
+        dichte[name] = anteil * k * np.exp(-(u_ - u0) ** 2 / (2 * su ** 2) - (v_ - v0) ** 2 / (2 * sv ** 2) - w_ ** 2 / (2 * sw ** 2))
     summe = sum(dichte.values())
     with np.errstate(invalid="ignore", divide="ignore"):
         return {n: d / summe for n, d in dichte.items()}
@@ -173,8 +173,8 @@ def populations_wahrscheinlichkeit_quer(v_lsr, richtung, rv_bekannt) -> dict[str
     E = np.stack([e1, e2], axis=2)                                   # (n, 3, 2)
     y = np.einsum("nij,ni->nj", E, v)                                # gemessene Querbewegung (n, 2)
     dichte = {}
-    for name, (anteil, su, sv, sw, vasym) in POPULATIONEN.items():
-        mu = np.einsum("nij,i->nj", E, np.array([0.0, vasym, 0.0]))
+    for name, (anteil, su, sv, sw, u0, v0) in POPULATIONEN.items():
+        mu = np.einsum("nij,i->nj", E, np.array([u0, v0, 0.0]))
         sigma = np.einsum("nia,ij,njb->nab", E, np.diag([su ** 2, sv ** 2, sw ** 2]), E)   # (n, 2, 2)
         d = y - mu
         inv = np.linalg.inv(sigma)

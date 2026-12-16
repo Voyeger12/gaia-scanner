@@ -165,9 +165,11 @@ def test_herkunft_jedes_ergebnisses():
 
 def test_infrarot_roetung_nach_wang_und_chen():
     r = detektoren.infrarot_roetung([0.0, 1.0], KONFIG["infrarot"], 2)
-    # E = 1 -> A_V = 2,8; E(Ks−W3) = (0,078 − 0,040) · 2,8 = 0,1064 mag; W1−W3 praktisch 0; W4 unkorrigiert
+    # E = 1 -> A_V = 2,8; E(Ks−W3) = (0,078 − 0,040) · 2,8 = 0,1064 mag; W1−W3 praktisch 0
     assert r["ks_w3"].tolist() == pytest.approx([0.0, 0.1064]) and abs(r["w1_w3"][1]) < 0.01
-    assert r["ks_w4"].tolist() == [0.0, 0.0]
+    # W4 nach Xue et al. (2016): A_W4 = 0,364 · A_Ks, also E(Ks−W4) = 0,636 · 0,078 · 2,8 = 0,139 mag (config.toml auf drei Stellen gerundet)
+    assert r["ks_w4"].tolist() == pytest.approx([0.0, 0.636 * 0.078 * 2.8], abs=0.0015)
+    assert r["w1_w4"][1] == pytest.approx((0.039 - 0.364 * 0.078) * 2.8, abs=0.0015)
     assert not detektoren.infrarot_roetung([1.0], {**KONFIG["infrarot"], "staub_korrektur": False}, 1)["ks_w3"].any()
 
 

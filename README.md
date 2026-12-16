@@ -45,7 +45,7 @@ Infrarot-Überschuss, unsichtbare Begleiter, Schnellläufer und seltene Sterne i
 
 ![G 203-47 mit dunklem Begleiter](docs/bilder/03_doppelstern.webp)
 
-Bahnen, Umlaufzeiten und Massen aus den Doppelstern-Tabellen von Gaia DR4. Begleiter werden als Planet, Brauner Zwerg, Stern oder „schwer, aber dunkel“ eingeordnet. Im Bild: G 203-47 in 7,5 pc Entfernung, ein Stern mit 0,27 Sonnenmassen und einem dunklen Begleiter von 0,60 Sonnenmassen.
+Bahnen, Umlaufzeiten und Massen aus den Doppelstern-Tabellen von Gaia DR4. Begleiter werden als Planet, Brauner Zwerg, Stern, enges Sternpaar oder „schwer, aber dunkel“ eingeordnet. Als dunkel gilt ein Begleiter nur, wenn weder ein Stern noch ein Sternpaar die gemessene Bahn erklären kann. Im Bild: G 203-47 in 7,5 pc Entfernung, ein Stern mit 0,27 Sonnenmassen und einem dunklen Begleiter von 0,60 Sonnenmassen.
 
 ### Bahnen durch die Milchstraße
 
@@ -179,25 +179,30 @@ Die Sonnenumgebung umfasst alle Sterne bis 250 pc mit Parallaxe/Fehler über 10.
 
 | Detektor | Kriterium | Häufigste Ursache |
 |---|---|---|
-| Infrarot-Überschuss | Ks−W3 oder Ks−W4 mehr als 5 σ über Sternen gleicher Farbe; Messfehler je Stern, Staub abgezogen, verschmolzene WISE-Quellen ausgeschlossen | Staubscheibe, junger Stern, Hintergrundgalaxie |
+| Infrarot-Überschuss | Ks−W3 oder Ks−W4 mehr als 5 σ über Sternen gleicher Farbe; Messfehler je Stern, Staub abgezogen, Nachbarsterne, zu schwache Sterne und fremdes Licht als „Herkunft offen“ gekennzeichnet | Staubscheibe, junger Stern, Hintergrundgalaxie |
 | Unsichtbarer Begleiter | RUWE über max(1,4; Median + 5 σ) je Helligkeitsklasse, oder eine Bahnlösung aus Gaia DR4; ohne Sterne über der Hauptreihe und ohne SB2-Systeme | Roter Zwerg, Weißer Zwerg, Brauner Zwerg |
 | Schnellläufer | Über 200 km/s gegen den lokalen Ruhestandard | Halo-Stern |
-| HR-Sonderling | Unter 3 von einer Million Sternen ähnlich, oder 5 σ unter jeder möglichen Hauptreihe (PARSEC) | Unterzwerg, enger Doppelstern |
+| HR-Sonderling | Unter 3 von einer Million Sternen ähnlich, oder 5 σ unter jeder möglichen Hauptreihe (PARSEC) | Weißer Zwerg mit rotem Zwerg, Unterzwerg |
 
 ### Auswertung
 
-Stand 16.12.2026: 2 165 793 Sterne aus 114 von 192 Kacheln.
+Stand 16.12.2026: 2 802 920 Sterne aus 148 von 192 Kacheln.
 
-| Detektor | Treffer | Erwartete Fehlalarme |
+| Detektor | Treffer | Davon als falsch zu erwarten |
 |---|---:|---:|
-| Infrarot-Überschuss | 10 019 | 224 durch Rauschen, 552 ± 84 durch Hintergrundgalaxien |
-| Unsichtbarer Begleiter | 93 023 | 4 |
-| Schnellläufer | 6 213 | 124 |
-| HR-Sonderling | 630 | 376 |
+| Infrarot-Überschuss, belegt | 1 570 | 91 durch Rauschen, 236 durch fremdes Licht |
+| Infrarot-Überschuss, Herkunft offen | 26 656 | nicht einzeln entscheidbar |
+| Unsichtbarer Begleiter | 120 553 | 6 |
+| Schnellläufer | 8 023 | 156 |
+| HR-Sonderling | 778 | siehe unten |
 
-79 532 der Begleiter-Treffer haben eine Bahn- oder Beschleunigungslösung aus Gaia DR4. Darunter sind 386 Planeten, 998 Braune Zwerge und 1 155 dunkle, schwere Begleiter.
+**Infrarot:** Wie in den Fachkatalogen werden zwei Fragen getrennt beantwortet: Gibt es einen Überschuss (mehr als 5 σ)? Und kommt er vom Stern? „Belegt“ heißt, beides ist geklärt. Bei den übrigen nennt die App den Grund für den Vorbehalt: 19 995 Sterne wären ohne das zusätzliche Licht für WISE unsichtbar, bei 2 865 steht ein zweiter Stern im selben Bildpunkt, bei 2 137 passt das Bild nicht zu einem Punkt, und bei 1 659 leuchtet die Umgebung selbst. Das wird an den 300 nächsten Sternen gemessen, die bei 12 µm unsichtbar sein müssten.
 
-5 518 Radialgeschwindigkeiten aus Gaia gelten als Fehlmessung und zählen nicht mit. Ohne diese Prüfung wären vier von zehn Schnellläufern falsch.
+**Begleiter:** 462 sind nachweislich dunkel, 1 354 entweder ein enges Sternpaar oder dunkel. Dazu kommen 482 Planeten und 1 318 Braune Zwerge. Die übrigen sind gewöhnliche Sterne oder noch ohne Massenangabe.
+
+**HR-Diagramm:** 29 Sterne sind zu dunkel für jede Hauptreihe und haben dabei normale Farben. Bei 251 verrät das Infrarotlicht einen Weißen Zwerg mit rotem Begleiter, 96 sind ohne Infrarotmessung offen. 168 stehen allein im Diagramm, 234 sind seltene Typen an seinem Rand.
+
+6 979 Radialgeschwindigkeiten aus Gaia gelten als Fehlmessung und zählen nicht mit. Ohne diese Prüfung wären vier von zehn Schnellläufern falsch.
 
 ### Empfindlichkeit
 
@@ -205,10 +210,10 @@ Künstliche Auffälligkeiten bekannter Stärke in 400 000 echten Sternen, 1 000 
 
 | Detektor | 50 % gefunden ab | Grundrate |
 |---|---|---:|
-| Schnellläufer | +195 ± 2 km/s Querbewegung | 0,28 % |
+| Schnellläufer | +195 km/s Querbewegung | 0,28 % |
 | Unsichtbarer Begleiter | RUWE zwischen 1,4 und 1,6 | 4,30 % |
-| Infrarot-Überschuss | 0,94 ± 0,05 mag | 0,47 % |
-| HR-Sonderling | 2,35 ± 0,03 mag unter Normal | 0,05 % |
+| Infrarot-Überschuss | höchstens 49 %, die übrigen Sterne sind für WISE zu schwach oder haben störende Nachbarn. Sonnenähnliche Sterne in 25–150 pc: 73–77 % bei 0,5 mag | 0,05 % |
+| HR-Sonderling | 2,60 mag unter Normal | 0,05 % |
 
 Gemessen am 16.12.2026 auf 89 Kacheln. Eine Karte nach Entfernung und Sternfarbe zeigt die App unter **Ebenen → Wie gut sind die Detektoren?**
 
@@ -216,9 +221,9 @@ Gemessen am 16.12.2026 auf 89 Kacheln. Eine Karte nach Entfernung und Sternfarbe
 
 | Vergleich | Ergebnis |
 |---|---|
-| Project Hephaistos, 7 Dyson-Kandidaten (Suazo et al. 2024) | 6 gemeldet; D und E sind laut JWST Hintergrundgalaxien |
-| Cotten & Song (2016), Trümmerscheiben | 195 von 526 auswertbaren Sternen (37 ± 2 %) |
-| Hipparcos–Gaia-Anomalie (Kervella et al. 2022) | 537 von 912 Sternen (59 ± 2 %) |
+| Project Hephaistos, 7 Dyson-Kandidaten (Suazo et al. 2024) | alle 7 mit klarem Überschuss (14 bis 55 σ), Herkunft offen. Bei D und E hat JWST eine Galaxie dahinter gefunden |
+| Cotten & Song (2016), Trümmerscheiben | 298 von 525 auswertbaren Sternen mit Überschuss erfasst: 157 belegt, 141 mit offener Herkunft. Bei 227 misst WISE keinen Überschuss über 5 σ. Von unseren hellen belegten Treffern (G < 11) sind 42 % bekannte Scheiben |
+| Hipparcos–Gaia-Anomalie (Kervella et al. 2022) | 535 von 911 Sternen (59 ± 2 %) |
 | Goldstandard, Einzelobjekte (`goldstandard.toml`) | 4 von 6 gemeldet (TW Hydrae, V4046 Sgr, Kapteyns Stern, HD 84937) |
 | Goldstandard, Gegenproben | 2 von 2 ohne Treffer (Barnards Stern, Tau Ceti) |
 | Gruppensuche, künstliche Haufen ab 40 Sternen | 86–100 % gefunden, je nach Entfernung |
@@ -294,13 +299,13 @@ Alle Schwellen, Tabellennamen und Pfade stehen in `config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest          # 455 Tests, ohne Internet
+python -m tests.parallel_lauf   # 531 Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # prüft die Tests mit eingebauten Fehlern (~25 min)
 
 cd webapp/frontend        # Node.js 22
 npm ci
-npm test                  # 86 Tests
+npm test                  # 97 Tests
 npm run dev               # Entwicklungsserver, dazu python -m webapp
 npm run build             # nach webapp/static/
 npm run build:demo        # Online-Demo, vorher python -m webapp.statisch
@@ -336,7 +341,7 @@ GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12
 - **Bahnen:** galpy – Bovy 2015, ApJS 216, 29; Potential McMillan 2017, MNRAS 465, 76; Rechenverfahren Omelyan, Mryglod & Folk 2002, Comput. Phys. Commun. 146, 188; Sonnenbewegung Schönrich et al. 2010, MNRAS 403, 1829. **Populationen:** Bensby et al. 2014, A&A 562, A71.
 - **Weite Doppelsterne:** El-Badry et al. 2021, MNRAS 506, 2269; Gezeitenradius Jiang & Tremaine 2010, MNRAS 401, 977; Massen nach Mann et al. 2019, ApJ 871, 63. **Positionen zu anderen Epochen:** Butkevich & Lindegren 2014, A&A 570, A62. **Gaia-Doppelsternbahnen:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
 - **Parallaxen-Nullpunkt:** Lindegren et al. 2021, A&A 649, A4 (Paket `gaiadr3-zeropoint`). **Staubwerte (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.
-- **3D-Staubkarte:** Edenhofer et al. 2024, A&A 685, A82; Extinktionskurve Zhang, Green & Rix 2023, MNRAS 524, 1855; Sternspektren BT-Settl, Allard et al. 2012. **Farbgüte C\*:** Riello et al. 2021, A&A 649, A3. **RUWE-Wackeln:** Belokurov et al. 2020, MNRAS 496, 1922. **IPD-Werte:** Lindegren et al. 2021, A&A 649, A2.
+- **3D-Staubkarte:** Edenhofer et al. 2024, A&A 685, A82; Extinktionskurve Zhang, Green & Rix 2023, MNRAS 524, 1855; Sternspektren BT-Settl, Allard et al. 2012. **Farbgüte C\*:** Riello et al. 2021, A&A 649, A3. **Dunkle Begleiter:** Shahaf et al. 2019, MNRAS 487, 5610; 2023, MNRAS 518, 2991. **Staub bei 22 µm:** Xue et al. 2016, ApJS 224, 23. **RUWE-Wackeln (DR3):** Belokurov et al. 2020, MNRAS 496, 1922. **IPD-Werte:** Lindegren et al. 2021, A&A 649, A2.
 
 ---
 

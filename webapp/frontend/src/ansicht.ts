@@ -3,11 +3,17 @@
 
 import type * as THREE from "three";
 import type { Bahn, Haufensuche, KandidatQuelle, Lichtkurve, LiveDaten, Mitbeweger, Planet, SternDetails, SternFeld } from "./api";
-import { DETEKTOR_FARBEN, sternFarbe } from "./farben";
+import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, sternFarbe } from "./farben";
 
 // Reihenfolge = Index der Ringfarbe im Shader
 export const DETEKTOR_REIHE = ["infrarot_ueberschuss", "unsichtbare_begleiter", "schnelllaeufer", "hr_sonderlinge"];
-export const MARKER_MEHRFACH = 4, MARKER_PLANET = 5;
+export const MARKER_MEHRFACH = 4, MARKER_PLANET = 5, MARKER_OFFEN = 6;
+/** Infrarot-Überschuss klar gemessen, Herkunft offen: eigene Ebene, aber kein Detektor (zählt nicht für „mehrfach“). Wie OFFEN_BIT auf dem Server. */
+export const OFFEN_BIT = 32;
+/** Ringfarbe je Markierung (Index = Wert in markiere). Einzige Quelle: Shader und Sternschicht richten sich nach der Länge dieser Liste. */
+export const MARKER_FARBEN = [...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRFACH_FARBE, PLANETEN_FARBE, DETEKTOR_FARBEN.infrarot_offen];
+/** Alle Ebenen mit Markierung: Name -> Bit im Flag-Byte. */
+export const EBENEN_BITS: [string, number][] = [...DETEKTOR_REIHE.map((n, k): [string, number] => [n, 1 << k]), ["infrarot_offen", OFFEN_BIT]];
 /** Bit im Flag-Byte: Messung unzuverlässig (kein Detektor, wie QUALITAET_BIT auf dem Server). */
 export const QUALITAET_BIT = 16;
 export const DETEKTOR_MASKE = 15;
@@ -48,10 +54,12 @@ export interface Anzeige {
 export function markiere(d: Pick<SternFeld, "anzahl" | "flags" | "planeten">, a: Anzeige): { marker: Float32Array; sicht: Float32Array } {
   const marker = new Float32Array(d.anzahl), sicht = new Float32Array(d.anzahl);
   const aktiveBits = DETEKTOR_REIHE.reduce((s, n, k) => (a.ebenen.has(n) ? s | (1 << k) : s), 0);
+  const offenAn = a.ebenen.has("infrarot_offen");
   for (let i = 0; i < d.anzahl; i++) {
     const f = d.flags[i] & aktiveBits;
     let m = -1;
     if (f) m = f & (f - 1) ? MARKER_MEHRFACH : Math.log2(f);        // mehr als ein Bit -> "mehrfach"
+    else if (offenAn && d.flags[i] & OFFEN_BIT) m = MARKER_OFFEN;
     else if (a.ebenen.has("planeten") && d.planeten[i] > 0) m = MARKER_PLANET;
     marker[i] = m;
     const voll = a.hervorgehoben ? a.hervorgehoben.has(i) : !a.nurMarkierte || m >= 0;

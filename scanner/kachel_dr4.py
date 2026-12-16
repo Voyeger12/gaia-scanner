@@ -28,7 +28,7 @@ Lader = Callable[..., pd.DataFrame]      # lade(adql, hochladen=None | Tabelle "
 
 AP_SPALTEN = ["g.teff", "g.logg", "g.mh", "g.ap_origin"]
 # Spalten der Doppelstern-Ergebnisse im Katalog
-NSS_SPALTEN = ["nss_typ", "nss_periode", "nss_exzentrizitaet", "nss_signifikanz", "nss_gof", "nss_beschleunigung",
+NSS_SPALTEN = ["nss_typ", "nss_periode", "nss_exzentrizitaet", "nss_signifikanz", "nss_gof", "nss_beschleunigung", "nss_a0_mas",
                "m1", "m1_lo", "m1_hi", "m2", "m2_lo", "m2_hi", "begleiter_licht", "masse_methode"]
 
 
@@ -73,7 +73,7 @@ def baue_nss(konfig_abfrage: dict, von: int, bis: int) -> dict[str, str]:
     n = konfig_abfrage["nss_dr4"]
     return {
         "bahnen": "SELECT o.source_id, o.solution_type AS nss_typ, o.period AS nss_periode, o.eccentricity AS nss_exzentrizitaet, "
-                  f"o.significance AS nss_signifikanz, o.gof AS nss_gof\nFROM {n['bahnen']} AS o\n"
+                  f"o.significance AS nss_signifikanz, o.gof AS nss_gof, o.semi_major_axis AS nss_a0_mas\nFROM {n['bahnen']} AS o\n"
                   f"WHERE {_bereich('o', von, bis)} AND (o.parallax > 2.0 OR o.parallax IS NULL)",
         "beschleunigung": "SELECT o.source_id, o.solution_type AS nss_typ, o.acceleration_ra, o.acceleration_dec, "
                           f"o.significance AS nss_signifikanz, o.gof AS nss_gof\nFROM {n['beschleunigung']} AS o\n"
@@ -100,6 +100,22 @@ def fasse_nss(bahnen: pd.DataFrame, beschleunigung: pd.DataFrame, massen: pd.Dat
         m = m.sort_values("_m2", ascending=False, kind="stable").drop_duplicates("source_id").drop(columns="_m2")
     ergebnis = alle.merge(m, on="source_id", how="outer") if len(alle) and len(m) else (alle if len(alle) else m)
     return ergebnis.reindex(columns=["source_id", *NSS_SPALTEN])
+
+
+def lade_wackeln(schicht: dict, konfig_abfrage: dict, von: int, bis: int, kachel: pd.DataFrame, lader: Lader) -> pd.DataFrame:
+    """Für Kacheln von früher: gemessenes Wackeln je Einzelmessung und Bahngröße. Die Bahngröße gilt nur für dieselbe Bahn, die schon
+    in der Kachel steht (gleiche Periode)."""
+    rauschen, bahnen = _gleichzeitig([
+        lambda: _im_bereich(lader, lambda a, b: (f"SELECT g.source_id, g.astrometric_excess_noise\nFROM {konfig_abfrage['gaia_tabelle']} AS g\n"
+                                                 f"WHERE {_bereich('g', a, b)}\n  AND ({schicht['bedingung']})"), von, bis),
+        lambda: _im_bereich(lader, lambda a, b: baue_nss(konfig_abfrage, a, b)["bahnen"], von, bis)])
+    for t in (rauschen, bahnen):
+        t["source_id"] = archiv.als_ganzzahl(t["source_id"]).astype("int64")
+    gleich = bahnen.merge(kachel[["source_id", "nss_periode"]], on="source_id", suffixes=("", "_kachel"))
+    periode, soll = (pd.to_numeric(gleich[s], errors="coerce").to_numpy(float) for s in ("nss_periode", "nss_periode_kachel"))
+    gleich = gleich[np.abs(periode - soll) <= 1e-6 * np.abs(soll)].drop_duplicates("source_id")
+    return (kachel[["source_id"]].merge(rauschen.drop_duplicates("source_id"), on="source_id", how="left")
+            .merge(gleich[["source_id", "nss_a0_mas"]], on="source_id", how="left"))
 
 
 def _gleichzeitig(auftraege: list[Callable[..., pd.DataFrame]]) -> list[pd.DataFrame]:

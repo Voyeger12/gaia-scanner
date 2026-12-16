@@ -33,7 +33,7 @@ def test_wahrscheinlichkeiten():
 
 def test_wise_verschmelzung_und_gaia_doppelbild():
     df = pd.DataFrame({"wise_mates": [0, 1, 0, np.nan], "wise_abstand": [0.2, 0.2, 3.0, np.nan], "ext_flag": [0, 0, 0, np.nan]})
-    assert list(detektoren.wise_verschmolzen(df, {"wise_max_abstand_bogensek": 1.5})) == [False, True, True, False]
+    assert list(detektoren.wise_verschmolzen(df, KONFIG["infrarot"])) == [False, True, True, False]
     d = pd.DataFrame({"ipd_frac_multi_peak": [0, 30, 0, np.nan], "ipd_gof_harmonic_amplitude": [0.01, 0.0, 0.5, np.nan]})
     assert list(detektoren.ruwe_doppelbild(d, KONFIG["ruwe"])) == [False, True, True, False]
     # Wackelweite: RUWE 1 = kein Wackeln; größer bei größerem RUWE und lichtschwächeren Sternen
@@ -179,10 +179,10 @@ def test_p_scheibenstern_ist_exakt():
     wo jede Ziehung versagt."""
     rng = np.random.default_rng(3)
     anteile = np.array([0.85, 0.09, 0.06]); anteile /= anteile.sum()
-    streuung, nachlauf = np.array([[35, 20, 16], [67, 38, 35], [26, 9, 17]], float), np.array([-15.0, -46.0, -48.0])
+    streuung, mittel = np.array([[35, 20, 16], [67, 38, 35], [26, 9, 17]], float), np.array([[0, -15, 0], [0, -46, 0], [-40, -50, 0]], float)      # Bensby et al. 2014, Tab. A.1
     n = 2_000_000
     w = rng.choice(3, n, p=anteile)
-    v = rng.normal(size=(n, 3)) * streuung[w]; v[:, 1] += nachlauf[w]
+    v = rng.normal(size=(n, 3)) * streuung[w] + mittel[w]
     s = np.array([0.0, 40.0, 80.0, 120.0, 180.0])
 
     def passt(p, tempo):

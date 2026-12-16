@@ -36,9 +36,9 @@ def dichte_wenn_echt(v_laengs, v_quer, richtung, fehler) -> np.ndarray:
     s, q, r = np.asarray(v_laengs, float), np.asarray(v_quer, float), np.asarray(richtung, float)
     e2 = np.asarray(fehler, float) ** 2
     gewicht, summe = np.zeros(len(s)), np.zeros(len(s))
-    for anteil, su, sv, sw, nachlauf in POPULATIONEN.values():
+    for anteil, su, sv, sw, u0, v0 in POPULATIONEN.values():
         inv = 1.0 / np.array([su, sv, sw], float) ** 2
-        d = q - np.array([0.0, nachlauf, 0.0])
+        d = q - np.array([u0, v0, 0.0])
         a, b, c = (r * r * inv).sum(axis=1), (r * d * inv).sum(axis=1), (d * d * inv).sum(axis=1)
         rand = anteil * np.sqrt(np.prod(inv) / a) * np.exp(-0.5 * (c - b * b / a))
         streuung2 = 1.0 / a + e2

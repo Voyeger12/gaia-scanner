@@ -56,3 +56,18 @@ def test_vorhersage_trifft_die_zahl_einsamer_sterne():
     fehler = np.std(differenz, ddof=1) / np.sqrt(8)
     erlaubt = 0.10 * np.mean(gefunden) + 2 * fehler
     assert abs(np.mean(differenz)) < erlaubt < 0.20 * np.mean(gefunden)       # rechts: Der Test ist scharf genug für die alten Fehler
+
+
+def test_abgekuerztes_zaehlen_aendert_keine_kleine_zahl():
+    """Mit genau_bis dürfen nur Sterne eine Untergrenze bekommen, die wirklich mehr Nachbarn haben; p_zufaellig_allein bleibt gleich."""
+    from scanner import diagramm
+    rng = np.random.default_rng(1)
+    f = np.r_[rng.normal(1, 0.1, 20_000), rng.uniform(-1, 4, 2_000), np.nan]
+    h = np.r_[rng.normal(5, 0.4, 20_000), rng.uniform(-5, 15, 2_000), 1.0]
+    genau = diagramm.nachbarn_im_diagramm(f, h, 0.08, 0.3)
+    kurz = diagramm.nachbarn_im_diagramm(f, h, 0.08, 0.3, genau_bis=300)
+    anders = kurz != genau
+    assert anders.sum() > 2_000 and (kurz[anders] > 300).all() and (kurz <= genau).all() and genau[-1] == kurz[-1] == -1
+    p = diagramm.p_zufaellig_allein(f, h, 0.08, 0.3, 4)
+    viele = diagramm.p_zufaellig_allein(f, h, 0.08, 0.3, 4, max_zahl=10 ** 9)       # ohne jede Abkürzung
+    assert np.nanmax(np.abs(p - viele)) < 1e-12

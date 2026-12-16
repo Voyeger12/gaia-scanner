@@ -19,7 +19,7 @@ from scanner import detektoren, herkunft
 from scanner.detektoren import HINTERGRUND_SPALTEN
 from scanner.katalog import Katalog
 
-from .dienst import DETEKTOR_BITS, QUALITAET_BIT
+from .dienst import DETEKTOR_BITS, OFFEN_BIT, QUALITAET_BIT
 
 log = logging.getLogger(__name__)
 
@@ -27,10 +27,10 @@ log = logging.getLogger(__name__)
 # Zusatzwerte der Detektoren, die pro Stern gespeichert werden (für die Infotafel)
 DETEKTOR_WERTE = ["staerke_sigma", "w1_w3", "z_w1_w3", "w1_w4", "z_w1_w4", "ks_w3", "z_ks_w3", "ks_w4", "z_ks_w4",
                   "ir_basis", "auf_hauptreihe", "hr_z", "nachbarn_im_diagramm", "richtung", "kategorie",
-                  "v_lsr_kms", "v_lsr_3d", "gaia_bahn", "begleiter_art", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
-                  "p_infrarot", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
+                  "v_lsr_kms", "v_lsr_3d", "gaia_bahn", "begleiter_art", "begleiter_falsch", "ruwe_schwelle", "hoehe_ueber_hauptreihe", "wackel_mas", "wackel_ae",
+                  "p_infrarot", "p_fremd", "ir_vorbehalt", "p_schnell", "p_hr", "wise_verschmolzen", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe",
                   "ks_w3_ueber_photosphaere", "photosphaere_bestaetigt", *HINTERGRUND_SPALTEN,
-                  "hr_grund", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall",
+                  "hr_grund", "hr_erklaerung", "ks_abweichung_mag", "unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall",
                   "p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr",
                   "q_gesamt", "p_kombiniert", "anzahl_detektoren"]
 
@@ -77,7 +77,7 @@ class AuswertungMixin:
         ohne_wert = int(roh["fidelity"].isna().sum()) if "fidelity" in roh else len(roh)
         if schlecht.all():
             # Nichts Glaubwürdiges zum Auswerten – trotzdem speichern, sonst blieben alte Markierungen stehen
-            daten, ergebnisse = pd.DataFrame({"source_id": pd.Series(dtype="int64"), "hr_z": pd.Series(dtype=float)}), {}
+            daten, ergebnisse = pd.DataFrame({"source_id": pd.Series(dtype="int64"), "hr_z": pd.Series(dtype=float)}), detektoren.Ergebnisse()
         else:
             daten = detektoren.bereite_vor(roh[~schlecht], self.konfig["hr_diagramm"], self.nullpunkt(quelle), self.fehler_faktor(quelle),
                                              self.konfig["geschwindigkeit"])
@@ -87,11 +87,15 @@ class AuswertungMixin:
         werte = pd.DataFrame({"source_id": daten["source_id"].astype("int64"), "hr_z": daten["hr_z"]})
         if "rv_fehlmessung" in daten:         # für ALLE Sterne: Der Katalog blendet falsche Radialgeschwindigkeiten danach überall aus
             werte["rv_fehlmessung"] = daten["rv_fehlmessung"]
+        offen: pd.DataFrame = ergebnisse.infrarot_offen
         for name, tabelle in ergebnisse.items():
+            if not tabelle.empty:
+                flags.loc[flags["source_id"].isin(tabelle["source_id"]), "flags"] |= DETEKTOR_BITS[name]
+            if name == "infrarot_ueberschuss" and len(offen):           # dieselben Werte auch für Überschüsse mit offener Herkunft
+                flags.loc[flags["source_id"].isin(offen["source_id"]), "flags"] |= OFFEN_BIT
+                tabelle = offen if tabelle.empty else pd.concat([tabelle, offen], ignore_index=True)
             if tabelle.empty:
                 continue
-            treffer = flags["source_id"].isin(tabelle["source_id"])
-            flags.loc[treffer, "flags"] |= DETEKTOR_BITS[name]
             doppelt = [c for c in DETEKTOR_WERTE if c in tabelle.columns and c in werte.columns and c != "hr_z"]
             if doppelt:      # zwei Detektoren mit gleich benannter Spalte: der zweite ginge verloren
                 raise ValueError(f"Spalte(n) {doppelt} von {name} gibt es schon von einem anderen Detektor")
@@ -103,7 +107,7 @@ class AuswertungMixin:
         if len(gesamt):
             werte = werte.merge(gesamt, on="source_id", how="left")
         ergebnis = flags.merge(werte, on="source_id", how="left")
-        for spalte in ("richtung", "kategorie", "ir_basis", "hr_grund", "begleiter_art"):
+        for spalte in ("richtung", "kategorie", "ir_basis", "ir_vorbehalt", "hr_grund", "hr_erklaerung", "begleiter_art"):
             if spalte in ergebnis:
                 ergebnis[spalte] = ergebnis[spalte].astype("string")
         for spalte in ("auf_hauptreihe", "v_lsr_3d", "wise_verschmolzen", "photosphaere_bestaetigt", "gaia_bahn"):
@@ -145,7 +149,7 @@ class AuswertungMixin:
             "staub_korrigiert": int(pd.to_numeric(daten.get("a_g"), errors="coerce").notna().sum())
                                 if "a_g" in daten and self.konfig["hr_diagramm"].get("staub_korrektur") else 0,
         })
-        return int((flags["flags"] > 0).sum())      # Detektor-Treffer
+        return int(((flags["flags"] & ~OFFEN_BIT) > 0).sum())      # Detektor-Treffer
 
     def _anteile(self, daten: pd.DataFrame, ergebnisse: dict) -> dict:
         """Je Detektor: Anteil der Treffer an allen ausgewerteten Sternen, roh und gewichtet mit 1/Vollständigkeit

@@ -31,12 +31,19 @@ function ladeJson<T>(datei: string): Promise<T> {
   return json.get(datei) as Promise<T>;
 }
 
+/** gzip auspacken – mit dem Entpacker des Browsers. Manche Server packen .gz-Dateien schon selbst aus; dann bleibt alles, wie es ist. */
+export async function entpacke(puffer: ArrayBuffer): Promise<ArrayBuffer> {
+  const [a, b] = new Uint8Array(puffer, 0, Math.min(2, puffer.byteLength));
+  if (a !== 0x1f || b !== 0x8b) return puffer;
+  return new Response(new Blob([puffer]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+}
+
 /** Die Sterndatei (einmal geladen, danach im Speicher). */
 export function sterneLaden(): Promise<Bestand> {
   if (!bestand) {
-    bestand = fetch(BASIS + "sterne.bin").then(async (a) => {
-      if (!a.ok) throw new Error(`sterne.bin: ${a.status}`);
-      const { kopf, spalten } = dekodiere(await a.arrayBuffer());
+    bestand = fetch(BASIS + "sterne.bin.gz").then(async (a) => {
+      if (!a.ok) throw new Error(`sterne.bin.gz: ${a.status}`);
+      const { kopf, spalten } = dekodiere(await entpacke(await a.arrayBuffer()));
       const ids = spalten.id as BigInt64Array;
       const index = new Map<string, number>();
       for (let i = 0; i < ids.length; i++) index.set(ids[i].toString(), i);

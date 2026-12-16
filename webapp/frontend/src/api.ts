@@ -1,5 +1,6 @@
 // Verbindung zum Python-Server. NUR diese Datei schickt Anfragen (wie archiv.py im Backend).
 
+import { Sternnummern } from "./nummern";
 import { dekodiere, pruefeSterne } from "./binaer";
 import { sprache } from "./i18n";
 import { NurLokal, STATISCH, statischeAntwort, sterneLaden } from "./statisch";
@@ -94,7 +95,7 @@ export const api = {
 // Fehlende Werte sind NaN (statt null) – so passen sie in schnelle Float32Arrays.
 export interface SternFeld {
   anzahl: number;
-  id: string[];
+  id: Sternnummern;
   x: Float32Array; y: Float32Array; z: Float32Array;
   vx: Float32Array; vy: Float32Array; vz: Float32Array;
   bp_rp: Float32Array; abs_g: Float32Array; dist: Float32Array; ruwe: Float32Array;
@@ -105,14 +106,14 @@ export interface SternFeld {
 
 /** Zwei Sternfelder zusammenfügen; doppelte IDs werden nur einmal übernommen. */
 export function verbinde(a: SternFeld, b: SternFeld): SternFeld {
-  const schon = new Set(a.id);
+  const schon = new Set(a.id.werte);
   const neu: number[] = [];
-  for (let i = 0; i < b.anzahl; i++) if (!schon.has(b.id[i])) neu.push(i);
+  for (let i = 0; i < b.anzahl; i++) if (!schon.has(b.id.werte[i])) neu.push(i);
   const n = a.anzahl + neu.length;
   const f = (x: Float32Array, y: Float32Array) => { const r = new Float32Array(n); r.set(x); neu.forEach((j, k) => (r[a.anzahl + k] = y[j])); return r; };
   const u = (x: Uint8Array, y: Uint8Array) => { const r = new Uint8Array(n); r.set(x); neu.forEach((j, k) => (r[a.anzahl + k] = y[j])); return r; };
   return {
-    anzahl: n, id: [...a.id, ...neu.map((j) => b.id[j])],
+    anzahl: n, id: a.id.ergaenzt(b.id, neu),
     x: f(a.x, b.x), y: f(a.y, b.y), z: f(a.z, b.z), vx: f(a.vx, b.vx), vy: f(a.vy, b.vy), vz: f(a.vz, b.vz),
     bp_rp: f(a.bp_rp, b.bp_rp), abs_g: f(a.abs_g, b.abs_g), dist: f(a.dist, b.dist), ruwe: f(a.ruwe, b.ruwe),
     ir_farbe: f(a.ir_farbe, b.ir_farbe), fidelity: f(a.fidelity, b.fidelity),
@@ -142,7 +143,7 @@ export interface Auswertung {
   ohne_vertrauenswert?: number;    // Sterne, deren Qualitätswert noch fehlt
   treffer: Record<string, number>;
   /** je Detektor: wie viele Treffer schon durch Zufall/Messfehler zu erwarten sind */
-  fehlalarme?: Record<string, { erwartet: number | null; bewertet?: number; methode: string; hintergrund_erwartet?: number; hintergrund_ebene?: number; hintergrund_fehler?: number }>;
+  fehlalarme?: Record<string, { erwartet: number | null; bewertet?: number; methode: string; hintergrund_erwartet?: number; hintergrund_ebene?: number; hintergrund_fehler?: number; fremd_erwartet?: number; arten?: Record<string, number> }>;
   /** Detektoren, die mit einem Fehler abgebrochen sind (Name -> Fehlermeldung) */
   fehlgeschlagen?: Record<string, string>;
 }
@@ -294,7 +295,7 @@ export const galaxisApi = {
     const g = pruefeSterne(kopf, s);
     const feld: SternFeld = {
       anzahl: kopf.anzahl,
-      id: Array.from(g.id, (v) => v.toString()),     // BigInt -> Text: alle 19 Stellen exakt
+      id: new Sternnummern(g.id),
       x: g.x, y: g.y, z: g.z, vx: g.vx, vy: g.vy, vz: g.vz, bp_rp: g.bp_rp, abs_g: g.abs_g, dist: g.distanz_pc, ruwe: g.ruwe,
       ir_farbe: g.ir_farbe, fidelity: g.fidelity, flags: g.flags, planeten: g.planeten, rv_bekannt: g.rv_bekannt,
     };

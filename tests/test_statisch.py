@@ -1,5 +1,6 @@
 """Test für den Export der Online-Demo (webapp/statisch.py) – ohne Internet."""
 
+import gzip
 import json
 import sys
 from pathlib import Path
@@ -53,7 +54,8 @@ def test_export_der_online_demo(tmp_path, monkeypatch):
     konfig_de = json.loads((tmp_path / "demo" / "konfig_de.json").read_text(encoding="utf-8"))
     assert konfig_en["detektoren"]["infrarot_ueberschuss"]["titel"] != konfig_de["detektoren"]["infrarot_ueberschuss"]["titel"]
 
-    kopf, spalten = binaer.dekodiere((tmp_path / "demo" / "sterne.bin").read_bytes())
+    kopf, spalten = binaer.dekodiere(gzip.decompress((tmp_path / "demo" / "sterne.bin.gz").read_bytes()))
+    assert not (tmp_path / "demo" / "sterne.bin").exists()
     assert kopf["statisch"] and kopf["anzahl"] == 50 and kopf["regeln"]["min_vertrauen"] == k["qualitaet"]["min_vertrauen"]
     assert set(ids[:2]) <= set(spalten["id"])                        # seltene Treffer immer dabei
     assert spalten["ra"].dtype == np.float64 and {"x", "parallax", "w3mpro", "hr_z", "rv_quelle"} <= set(spalten)
@@ -130,3 +132,13 @@ def test_export_liest_nur_und_veroeffentlicht_nichts_ungeprueftes(tmp_path, monk
     with pytest.raises(RuntimeError, match="persönlich"):
         statisch.exportiere(k, "dr4", 20, ziel)
     assert not ziel.exists() and gestartet == []
+
+
+def test_persoenliches_wird_auch_in_gepackten_dateien_gefunden(tmp_path):
+    from webapp.statisch import pruefe_ohne_persoenliches
+    heim = Path("C:/Users/Erika")
+    (tmp_path / "sterne.bin.gz").write_bytes(gzip.compress(b"x" * 500 + b"alles gut"))
+    pruefe_ohne_persoenliches(tmp_path, heim=heim)
+    (tmp_path / "sterne.bin.gz").write_bytes(gzip.compress(b"x" * 500 + b"C:/Users/Erika/daten"))
+    with pytest.raises(RuntimeError, match="persönliche Angaben"):
+        pruefe_ohne_persoenliches(tmp_path, heim=heim)

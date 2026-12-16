@@ -1,5 +1,7 @@
 // Die Sterne: ihre Daten, das Zeichnen (Punkte und Detektor-Ringe), ihr Ort zur gezeigten Zeit und das Finden unter der Maus.
 
+import { MARKER_FARBEN } from "../ansicht";
+import { Sternnummern } from "../nummern";
 import * as THREE from "three";
 import type { SternFeld } from "../api";
 import type { Kraftfeld, Sonnenlage } from "../bahnfeld";
@@ -16,12 +18,12 @@ export interface SternTreffer { index: number; abstand2: number }
 const WEIT_WEG = -1e6;                  // Mausposition, wenn der Zeiger nicht über der Karte ist
 
 /** Stellgrößen der Shader. Sterne, Ringe und Picking teilen sich diese Objekte und sind darum immer synchron. */
-const neueRegler = (pixelRatio: number) => ({
+export const neueRegler = (pixelRatio: number) => ({
   uZeit: { value: 0 }, uPixelRatio: { value: pixelRatio }, uGroesse: { value: 1.0 }, uRef: { value: 25 },
   uHell: { value: 1.0 }, uMinPx: { value: 1.1 }, uRingPx: { value: 15 }, uRingDeckkraft: { value: 0.9 },
   uFokusPx: { value: 0 }, uFokusAnteil: { value: 1 }, uMaus: { value: new THREE.Vector2(WEIT_WEG, WEIT_WEG) },
   uAufloesung: { value: new THREE.Vector2(1, 1) }, uModus: { value: 0 }, uOrte: { value: null as THREE.Texture | null },
-  uMarkerFarben: { value: Array.from({ length: 6 }, () => new THREE.Color()) },
+  uMarkerFarben: { value: MARKER_FARBEN.map(() => new THREE.Color()) },
 });
 
 export class Sternschicht {
@@ -38,7 +40,7 @@ export class Sternschicht {
   private sicht: Float32Array = new Float32Array(0);
   private marker: Float32Array = new Float32Array(0);
   private hell: Float32Array = new Float32Array(0);
-  private ids: string[] = [];
+  private ids = new Sternnummern(new BigInt64Array(0));
   anzahl = 0;
   zeitJahre = 0;
 
@@ -63,7 +65,7 @@ export class Sternschicht {
     }
   }
 
-  nummer(i: number): string { return this.ids[i]; }
+  nummer(i: number): string { return this.ids.at(i); }
   indexVon(nummer: string): number { return this.ids.indexOf(nummer); }
 
   // ---------------------------------------------------------------- Daten

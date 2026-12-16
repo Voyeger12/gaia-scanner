@@ -1,6 +1,6 @@
 // Reiter "Ebenen": Liste der Detektoren mit Zähler und Schalter, Farblegende und die ausklappbaren Erklärungen (ⓘ).
 
-import { DETEKTOR_MASKE, DETEKTOR_REIHE, QUALITAET_BIT } from "./ansicht";
+import { DETEKTOR_MASKE, EBENEN_BITS, QUALITAET_BIT } from "./ansicht";
 import { galaxisApi, type Konfig, type SternFeld } from "./api";
 import { $, $$ } from "./dom";
 import { eigenschaft, type Bereich } from "./eigenschaften";
@@ -42,7 +42,7 @@ export function baueEbenen(k: Konfig, d: SternFeld, planetensterne: number, eben
   const anzahl = (bit: number) => { let n = 0; for (let i = 0; i < d.anzahl; i++) if (d.flags[i] & bit) n++; return n; };
   const mehrfach = (() => { let n = 0; for (let i = 0; i < d.anzahl; i++) { const f = d.flags[i] & DETEKTOR_MASKE; if (f & (f - 1)) n++; } return n; })();
   const eintraege = [
-    ...DETEKTOR_REIHE.map((n, b) => ({ id: n, titel: k.detektoren[n].titel, farbe: DETEKTOR_FARBEN[n], anzahl: anzahl(1 << b), info: k.detektoren[n].natuerlich })),
+    ...EBENEN_BITS.map(([n, bit]) => ({ id: n, titel: k.detektoren[n].titel, farbe: DETEKTOR_FARBEN[n], anzahl: anzahl(bit), info: k.detektoren[n].natuerlich })),
     { id: "planeten", titel: t("ebenen.planeten"), farbe: PLANETEN_FARBE, anzahl: planetensterne, info: t("ebenen.planetenInfo") },
   ];
   $("#ebenen-liste").innerHTML = eintraege.map((e) => `

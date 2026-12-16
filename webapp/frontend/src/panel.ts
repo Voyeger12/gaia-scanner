@@ -35,7 +35,7 @@ function kachel(k: string, v: string, einheit = ""): string {
 function trefferKennzahl(tr: Treffer): string {
   const w = tr.werte;
   switch (tr.detektor) {
-    case "infrarot_ueberschuss":
+    case "infrarot_ueberschuss": case "infrarot_offen":
       return `${zahl(w.staerke_sigma, 1)} σ`;
     case "unsichtbare_begleiter":
       return w.gaia_bahn && typeof w.ruwe !== "number" ? t("treffer.gaiaBahnKurz") : `RUWE ${zahl(w.ruwe, 2)}`;
@@ -52,8 +52,11 @@ function trefferKennzahl(tr: Treffer): string {
 
 /** Art des Begleiters aus Gaias Massen (Server: detektoren.begleiter_art) */
 const BEGLEITER: Record<string, Schluessel> = {
-  planet: "begleiter.planet", brauner_zwerg: "begleiter.brauner_zwerg", stern: "begleiter.stern", dunkel: "begleiter.dunkel", kompakt: "begleiter.kompakt",
+  planet: "begleiter.planet", brauner_zwerg: "begleiter.brauner_zwerg", stern: "begleiter.stern", paar: "begleiter.paar", dunkel: "begleiter.dunkel", kompakt: "begleiter.kompakt",
 };
+
+/** Warum ein Stern zu dunkel wirkt (Server: detektoren.hr_sonderlinge) */
+const HR_ERKLAERUNG: Record<string, Schluessel> = { zwergenpaar: "treffer.hrPaar", farbe_normal: "treffer.hrFarbeNormal", ohne_ks: "treffer.hrOhneKs" };
 
 /** Gaias Doppelstern-Lösung aus dem geladenen Katalog (DR4): Umlauf oder Beschleunigung, Massen beider Sterne. */
 export function doppelsternAusKatalog(w: Record<string, unknown>): string {
@@ -71,9 +74,9 @@ export function doppelsternAusKatalog(w: Record<string, unknown>): string {
 }
 
 /** Sicherheit des Treffers (Wahrscheinlichkeit aus Messfehlern, Server: detektoren.py) und Zusatzangaben. */
-const P_SPALTE: Record<string, string> = { infrarot_ueberschuss: "p_infrarot", schnelllaeufer: "p_schnell", hr_sonderlinge: "p_hr" };
-const FDR_SPALTE: Record<string, string> = { infrarot_ueberschuss: "fdr_infrarot", unsichtbare_begleiter: "fdr_ruwe" };
-const Q_SPALTE: Record<string, string> = { infrarot_ueberschuss: "q_infrarot", unsichtbare_begleiter: "q_ruwe" };
+const P_SPALTE: Record<string, string> = { infrarot_ueberschuss: "p_infrarot", infrarot_offen: "p_infrarot", schnelllaeufer: "p_schnell", hr_sonderlinge: "p_hr" };
+const FDR_SPALTE: Record<string, string> = { infrarot_ueberschuss: "fdr_infrarot", infrarot_offen: "fdr_infrarot", unsichtbare_begleiter: "fdr_ruwe" };
+const Q_SPALTE: Record<string, string> = { infrarot_ueberschuss: "q_infrarot", infrarot_offen: "q_infrarot", unsichtbare_begleiter: "q_ruwe" };
 
 /** Kann eine Galaxie hinter dem Stern den Überschuss vortäuschen? (Server: scanner/hintergrund.py) */
 export function hintergrundText(w: Record<string, unknown>): string {
@@ -88,15 +91,22 @@ export function hintergrundText(w: Record<string, unknown>): string {
   return teile.join(" · ");
 }
 
+const istInfrarot = (tr: Treffer): boolean => tr.detektor === "infrarot_ueberschuss" || tr.detektor === "infrarot_offen";
+/** Warum die Herkunft eines Infrarot-Überschusses offen ist (Server: detektoren.infrarot.vorbehalte) */
+const VORBEHALT: Record<string, Schluessel> = {
+  nachbar: "vorbehalt.nachbar", bild: "vorbehalt.bild", unter_nachweisgrenze: "vorbehalt.nachweisgrenze", fremdes_licht: "vorbehalt.fremdesLicht",
+};
+
 function trefferDetails(tr: Treffer): string {
   const basis = trefferDetailsOhneSicherheit(tr);
   const p = tr.werte[P_SPALTE[tr.detektor] ?? ""];
   const teile = [basis];
   if (typeof p === "number") teile.push(t("treffer.sicherheit", { p: prozentZahl(p) }));
   const ph = tr.werte.ks_w3_ueber_photosphaere;
-  if (tr.detektor === "infrarot_ueberschuss" && typeof ph === "number")
+  if (istInfrarot(tr) && typeof ph === "number")
     teile.push(t(tr.werte.photosphaere_bestaetigt ? "treffer.photosphaereJa" : "treffer.photosphaereNein", { m: zahl(ph, 2) }));
-  if (tr.detektor === "infrarot_ueberschuss") teile.push(hintergrundText(tr.werte));
+  if (istInfrarot(tr)) teile.push(hintergrundText(tr.werte));
+  if (istInfrarot(tr) && typeof tr.werte.p_fremd === "number") teile.push(t("treffer.fremd", { p: prozentZahl(tr.werte.p_fremd) }));
   // Fehlalarm-Wahrscheinlichkeit je Detektor eigene Spalte (Infrarot und RUWE werden getrennt bewertet)
   const fdr = tr.werte[FDR_SPALTE[tr.detektor] ?? ""], q = tr.werte[Q_SPALTE[tr.detektor] ?? ""];
   if (typeof fdr === "number")
@@ -121,8 +131,9 @@ function prozentText(x: number): string {
 
 function trefferDetailsOhneSicherheit(tr: Treffer): string {
   const w = tr.werte;
-  if (tr.detektor === "infrarot_ueberschuss") {
-    const teile = [];
+  if (istInfrarot(tr)) {
+    const teile: string[] = [];
+    if (typeof w.ir_vorbehalt === "string" && w.ir_vorbehalt in VORBEHALT) teile.push(t(VORBEHALT[w.ir_vorbehalt]));
     if (w.z_ks_w3 !== null && w.z_ks_w3 !== undefined) teile.push(`Ks−W3 = ${zahl(w.ks_w3)} mag (${zahl(w.z_ks_w3, 1)} σ)`);
     if (w.z_ks_w4 !== null && w.z_ks_w4 !== undefined) teile.push(`Ks−W4 = ${zahl(w.ks_w4)} mag (${zahl(w.z_ks_w4, 1)} σ)`);
     if (w.z_w1_w3 !== null && w.z_w1_w3 !== undefined) teile.push(`W1−W3 = ${zahl(w.w1_w3)} mag (${zahl(w.z_w1_w3, 1)} σ)`);
@@ -137,7 +148,7 @@ function trefferDetailsOhneSicherheit(tr: Treffer): string {
   if (tr.detektor === "unsichtbare_begleiter" && w.ruwe_schwelle) {
     const teile = [w.gaia_bahn ? t("treffer.gaiaBahn") : t("treffer.ruweSchwelle", { s: zahl(w.ruwe_schwelle, 2) })];
     if (typeof w.hoehe_ueber_hauptreihe === "number") teile.push(t("treffer.ruweHoehe", { h: zahl(w.hoehe_ueber_hauptreihe, 2) }));
-    if (typeof w.begleiter_art === "string" && w.begleiter_art in BEGLEITER) teile.push(t(BEGLEITER[w.begleiter_art]));
+    if (typeof w.begleiter_art === "string" && w.begleiter_art in BEGLEITER) teile.push(t(BEGLEITER[w.begleiter_art]) + (typeof w.begleiter_falsch === "number" ? t("begleiter.falsch", { p: prozentZahl(w.begleiter_falsch) }) : ""));
     return teile.join(" · ");
   }
   if (tr.detektor === "hr_sonderlinge") {
@@ -145,6 +156,8 @@ function trefferDetailsOhneSicherheit(tr: Treffer): string {
     // Verdunkelungs-Test: tiefer als jede Hauptreihe, die Metallgehalt (nach der Bewegung) und Alter erlauben
     if ((w.hr_grund === "verdunkelt" || w.hr_grund === "beides") && typeof w.unter_hauptreihe_mag === "number")
       teile.push(t("treffer.hrVerdunkelt", { m: zahl(w.unter_hauptreihe_mag, 2), s: zahl(w.verdunkelt_sigma, 1), mh: zahl(w.min_metall, 1) }));
+    if (typeof w.hr_erklaerung === "string" && w.hr_erklaerung in HR_ERKLAERUNG) teile.push(t(HR_ERKLAERUNG[w.hr_erklaerung], { m: zahl(w.ks_abweichung_mag, 2) }));
+    if (w.hr_grund === "rand") teile.push(t("treffer.hrRand"));
     if (w.hr_grund !== "verdunkelt")
       teile.push(w.nachbarn_im_diagramm !== null && w.nachbarn_im_diagramm !== undefined
         ? t("treffer.hrDichte", { richtung: esc(wertText(w.richtung)), n: ganz(w.nachbarn_im_diagramm) })

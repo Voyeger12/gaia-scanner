@@ -31,7 +31,7 @@ def test_dr4_fragt_keine_spalten_ab_die_es_dort_nicht_gibt(schicht):
 
 def test_dr4_zusatzspalten_kommen_im_katalog_an():
     namen = {archiv.spalten_name(s) for s in DR4["abfrage"]["zusatz_spalten"]}
-    assert namen == {"farbguete_c_stern", "tentative_parallax_bias", "astrometry_origin"} <= set(KATALOG_SPALTEN)
+    assert namen == {"farbguete_c_stern", "tentative_parallax_bias", "astrometry_origin", "astrometric_excess_noise"} <= set(KATALOG_SPALTEN)
 
 
 def test_gaias_eigener_nullpunkt_wird_abgezogen():

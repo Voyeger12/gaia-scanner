@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import type { SternFeld } from "./api";
+import { Sternnummern } from "./nummern";
 import { FOKUS_STERNE, fokusAnteil, sterneImKreis } from "./belichtung";
 import { alsCsv, kennzahlen, punktInVieleck, stellenVon } from "./auswahl";
 import { anteil, bereichVon, eigenschaft, EIGENSCHAFTEN, FARBE_UNBEKANNT, farbenFuer, groessenFuer, leuchtGroesse } from "./eigenschaften";
@@ -10,7 +11,7 @@ function feld(n: number): SternFeld {
   const f = (w: (i: number) => number) => Float32Array.from({ length: n }, (_, i) => w(i));
   const u = (w: (i: number) => number) => Uint8Array.from({ length: n }, (_, i) => w(i));
   return {
-    anzahl: n, id: Array.from({ length: n }, (_, i) => `44728321309425759${10 + i}`),
+    anzahl: n, id: Sternnummern.aus(Array.from({ length: n }, (_, i) => `44728321309425759${String(10 + i).padStart(2, "0").slice(-2)}`)),
     x: f((i) => i), y: f(() => 0), z: f((i) => i - n / 2),
     vx: f((i) => (i === 3 ? NaN : 10)), vy: f(() => 0), vz: f(() => 0),
     bp_rp: f(() => 1), abs_g: f((i) => i), dist: f((i) => 10 + i), ruwe: f(() => 1),
@@ -65,7 +66,7 @@ describe("Lasso-Auswahl", () => {
     expect(k.anzahl).toBe(4);
     expect(k.distMedian).toBeCloseTo(12.5);
     expect([k.distMin, k.distMax]).toEqual([11, 14]);
-    expect(k.detektoren).toEqual([1, 1, 0, 1]);
+    expect(k.detektoren).toEqual([1, 1, 0, 1, 0]);             // zuletzt: Infrarot mit offener Herkunft
     expect(k.unzuverlaessig).toBe(1);
     expect(k.mitRadialgeschwindigkeit).toBe(2);
     expect(k.tempoMedian).toBeCloseTo(10);                // Stern ohne Bewegung zählt nicht
@@ -77,7 +78,7 @@ describe("Lasso-Auswahl", () => {
     expect(zeilen).toHaveLength(3);
     expect(zeilen[1].startsWith("4472832130942575910,")).toBe(true);
     expect(zeilen[1].split(",")[11]).toBe("");            // unbekannte Infrarot-Farbe bleibt leer
-    expect([...stellenVon(d, [d.id[3], "gibtsnicht"])]).toEqual([[d.id[3], 3]]);
+    expect([...stellenVon(d, [d.id.at(3), "gibtsnicht"])]).toEqual([[d.id.at(3), 3]]);
   });
 });
 

@@ -11,7 +11,9 @@ import {
 import { PLANETEN_FARBE } from "./farben";
 import { dauerText, esc, ganz } from "./format";
 import { gebietsschema, t } from "./i18n";
+import type { Schluessel } from "./texte/de";
 import { infoKnopf } from "./info";
+import { Sternnummern } from "./nummern";
 import type { Sonnenlage } from "./bahnfeld";
 import type { SternKarte } from "./karte";
 import type { Ansicht, AnsichtOptionen } from "./ansicht";
@@ -68,20 +70,31 @@ export function vertrauenZeile(a: Auswertung): string {
     + (a.ohne_vertrauenswert ? t("galaxis.ungeprueft", { n: ganz(a.ohne_vertrauenswert) }) : "") + "<br>";
 }
 
+const ARTEN: Record<string, Schluessel> = {
+  kompakt: "art.kompakt", dunkel: "art.dunkel", paar: "art.paar", planet: "art.planet", brauner_zwerg: "art.braunerZwerg", stern: "art.stern",
+  farbe_normal: "art.farbeNormal", ohne_ks: "art.ohneKs", selten: "art.selten", zwergenpaar: "art.zwergenpaar", rand: "art.rand",
+};
+/** Was sich hinter den Treffern eines Detektors verbirgt, das Seltene zuerst. */
+export function artenZeile(arten: Record<string, number> | undefined): string {
+  const teile = Object.entries(arten ?? {}).filter(([a, n]) => n > 0 && a in ARTEN).map(([a, n]) => `${ganz(n)} ${t(ARTEN[a])}`);
+  return teile.length ? `<br>↳ ${t("galaxis.darunter")} ${teile.join(" · ")}` : "";
+}
+
 /** Je Detektor: Treffer und wie viele davon durch Zufall/Messfehler zu erwarten sind (Server: detektoren.py). */
 export function fehlalarmZeilen(a: Auswertung, detektoren: Record<string, DetektorInfo>): string {
   const eintraege = Object.entries(a.fehlalarme ?? {}).filter(([, f]) => f && f.erwartet !== null && f.erwartet !== undefined);
   if (!eintraege.length) return "";
   return `<p class="kleingedruckt"><b>${t("galaxis.zufallErwartet")}</b><br>` + eintraege.map(([n, f]) =>
     t("galaxis.zufallZeile", { titel: esc(detektoren[n]?.titel ?? n), erwartet: ganz(f.erwartet ?? 0), treffer: ganz(a.treffer[n] ?? 0) })
-    + (typeof f.hintergrund_erwartet === "number"
+    + artenZeile(f.arten)
+    + (typeof f.fremd_erwartet === "number" ? `<br>${t("galaxis.fremdZeile", { erwartet: ganz(f.fremd_erwartet) })}` : typeof f.hintergrund_erwartet === "number"
       ? `<br>${t("galaxis.hintergrundZeile", { erwartet: ganz(f.hintergrund_erwartet), fehler: ganz(Math.max(1, f.hintergrund_fehler ?? 0)) })}` : ""))
     .join("<br>") + `</p>`;
 }
 
 function leeresFeld(): SternFeld {
   const f = () => new Float32Array(0), u = () => new Uint8Array(0);
-  return { anzahl: 0, id: [], x: f(), y: f(), z: f(), vx: f(), vy: f(), vz: f(), bp_rp: f(), abs_g: f(), dist: f(), ruwe: f(), flags: u(), planeten: u(), rv_bekannt: u(), ir_farbe: f(), fidelity: f() };
+  return { anzahl: 0, id: new Sternnummern(new BigInt64Array(0)), x: f(), y: f(), z: f(), vx: f(), vy: f(), vz: f(), bp_rp: f(), abs_g: f(), dist: f(), ruwe: f(), flags: u(), planeten: u(), rv_bekannt: u(), ir_farbe: f(), fidelity: f() };
 }
 
 function mb(bytes: number): string { return `${(bytes / 1e6).toLocaleString(gebietsschema(), { maximumFractionDigits: 1 })} MB`; }
@@ -427,9 +440,9 @@ export class GalaxisModus {
     const q = this.quelle;
     this.k.plakette(`<span class="punkt" style="background:var(--signal)"></span>${t("galaxis.ladeSterne")}`, q === "demo");
     try {
-      // Planeten je Katalog neu holen
-      this.planeten = q === "demo" ? [] : await galaxisApi.planeten(q).catch(() => []);
-      const r = await galaxisApi.sterne(q, this.filter);
+      // Planeten je Katalog neu holen – gleichzeitig mit den Sternen, nicht davor
+      const [planeten, r] = await Promise.all([q === "demo" ? [] : galaxisApi.planeten(q).catch(() => []), galaxisApi.sterne(q, this.filter)]);
+      this.planeten = planeten;
       this.global = r.feld; this.grenze = r.grenze; this.gesamt = r.gesamt; this.rest = r.rest;
       this.detailBox = null;
       this.geladenFuer = `${q}|${JSON.stringify(this.filter)}`;

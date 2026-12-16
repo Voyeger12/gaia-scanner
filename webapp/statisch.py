@@ -6,8 +6,8 @@ Die Online-Demo ist dieselbe Oberfläche, nur ohne Python-Server: Sie liest fest
   konfig_de.json / konfig_en.json    wie /api/konfig
   status_de.json / status_en.json    wie /api/galaxis/status (Download-Teile entfernt)
   objekte.json, planeten.json        wie /api/galaxis/objekte bzw. /planeten
-  sterne.bin                         eine Auswahl echter Sterne MIT allen Werten der Infotafel
-                                     (Binärformat aus binaer.py; der Browser baut die Details selbst)
+  sterne.bin.gz                      eine Auswahl echter Sterne MIT allen Werten der Infotafel (Binärformat aus binaer.py,
+                                     verlustfrei gepackt: ein Drittel der Größe; der Browser packt aus und baut die Details selbst)
 Auswahl: alle Sterne mit seltenem Detektor-Treffer oder Planeten, dazu eine gleichmäßige Zufallsstichprobe
 (fester Zufallswert je Stern, siehe katalog.zufallswert) bis zur gewünschten Anzahl.
 
@@ -17,6 +17,7 @@ Nur LESEN: Der Katalog wird nicht verändert, darum darf der Server dabei weiter
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import logging
 from datetime import datetime, timezone
@@ -44,7 +45,7 @@ F4_SPALTEN = ["x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "
               # Doppelstern-Lösung und Massen (Gaia DR4)
               "nss_periode", "nss_exzentrizitaet", "nss_signifikanz", "nss_beschleunigung", "m1", "m1_lo", "m1_hi", "m2", "m2_lo", "m2_hi"]
 # Detektor-Zusatzwerte (Zahlen) aus flags.parquet
-KEINE_ZAHL = ("ir_basis", "richtung", "kategorie", "hr_grund", "begleiter_art", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
+KEINE_ZAHL = ("ir_basis", "ir_vorbehalt", "richtung", "kategorie", "hr_grund", "hr_erklaerung", "begleiter_art", "auf_hauptreihe", "v_lsr_3d", "gaia_bahn", "wise_verschmolzen",
               "photosphaere_bestaetigt")
 F4_DETEKTOR = [s for s in DETEKTOR_WERTE if s not in KEINE_ZAHL]
 # Text- und Ja/Nein-Werte als Kennziffer (Liste der Werte im Kopf; 0 = leer)
@@ -64,15 +65,15 @@ def waehle_sterne(dienst: GalaxisDienst, quelle: str, anzahl: int) -> pd.DataFra
     spalten = ", ".join(sorted(set(F8_SPALTEN + F4_SPALTEN + ["source_id", "dr3_source_id", "flags", "zufall",
                                                                "distanz_quelle", "rv_quelle", "nss_typ"]) - {"ir_farbe"}))
     planeten = dienst._planeten_je_stern(quelle)
-    # Vollständig: die SELTENEN Treffer (Infrarot, Schnellläufer, HR = Bits 1, 4, 8). RUWE-Treffer (Bit 2) sind
+    # Vollständig: die SELTENEN Treffer (Infrarot belegt und offen, Schnellläufer, HR = Bits 1, 32, 4, 8). RUWE-Treffer (Bit 2) sind
     # so häufig (~9 % aller Sterne), dass sie die Auswahl überschwemmen würden – sie kommen anteilig über die Stichprobe.
-    wichtig = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE (flags & 13) <> 0")
+    wichtig = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE (flags & 45) <> 0")
     if planeten:
         mit_planet = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE dr3_source_id IN "
                                  f"(SELECT unnest(?::BIGINT[]))", [list(planeten)])
         wichtig = pd.concat([wichtig, mit_planet]).drop_duplicates("source_id")
     rest = max(0, int(anzahl) - len(wichtig))
-    stichprobe = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE (flags & 13) = 0 "
+    stichprobe = katalog._df(f"SELECT {spalten}, (w1mpro - w3mpro) AS ir_farbe FROM sterne WHERE (flags & 45) = 0 "
                              f"ORDER BY zufall LIMIT ?", [rest])
     df = pd.concat([wichtig, stichprobe]).drop_duplicates("source_id").sort_values("zufall").reset_index(drop=True)
     # Detektor-Zusatzwerte (hr_z, Infrarot-Kennzahlen …) aus der Auswertung
@@ -114,7 +115,10 @@ def pruefe_ohne_persoenliches(ordner: Path, heim: Path | None = None) -> None:
     verboten = {v for v in verboten if len(v) >= 3}
     for datei in ordner.rglob("*"):
         if datei.is_file():
-            inhalt = datei.read_bytes().decode("utf-8", errors="ignore").lower()
+            roh = datei.read_bytes()
+            if datei.suffix == ".gz":                       # auch in gepackte Dateien hineinsehen
+                roh = gzip.decompress(roh)
+            inhalt = roh.decode("utf-8", errors="ignore").lower()
             treffer = [v for v in verboten if v in inhalt]
             if treffer:
                 raise RuntimeError(f"{datei.name} enthält persönliche Angaben (Benutzerordner/-name) – Export abgebrochen.")
@@ -130,6 +134,7 @@ def exportiere(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict:
         bericht = _schreibe_export(konfig, quelle, anzahl, Path(tmp))
         pruefe_ohne_persoenliches(Path(tmp))
         ziel.mkdir(parents=True, exist_ok=True)
+        (ziel / "sterne.bin").unlink(missing_ok=True)       # ungepackter Vorgänger
         for datei in sorted(Path(tmp).iterdir()):
             (ziel / datei.name).write_bytes(datei.read_bytes())
     return bericht
@@ -177,9 +182,10 @@ def _schreibe_export(konfig: dict, quelle: str, anzahl: int, ziel: Path) -> dict
     hr = konfig["hr_diagramm"]
     daten = kodiere_sterne(df, quelle, stand, {"wd_steigung": hr["wd_steigung"], "wd_achsenabschnitt": hr["wd_achsenabschnitt"],
                                                "min_vertrauen": konfig["qualitaet"]["min_vertrauen"]})
-    (ziel / "sterne.bin").write_bytes(daten)
+    gepackt = gzip.compress(daten, 9, mtime=0)              # ohne Uhrzeit: gleiche Sterne ergeben dieselbe Datei
+    (ziel / "sterne.bin.gz").write_bytes(gepackt)
     return {"sterne": int(len(df)), "mit_treffer": int((df["flags"].fillna(0).astype(int) & 15).astype(bool).sum()),
-            "planeten": len(planeten), "megabyte": round(len(daten) / 1e6, 1), "stand": stand,
+            "planeten": len(planeten), "megabyte": round(len(gepackt) / 1e6, 1), "stand": stand,
             "bits": DETEKTOR_BITS}
 
 

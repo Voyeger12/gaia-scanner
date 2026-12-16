@@ -69,13 +69,27 @@ def einstellungen_fuer(name: str, konfig: dict) -> dict:
     return e
 
 
-def fuehre_alle_aus(df: pd.DataFrame, konfig: dict) -> dict[str, pd.DataFrame]:
+class Ergebnisse(dict[str, pd.DataFrame]):
+    """Treffer je Detektor. infrarot_offen: klar gemessene Infrarot-Überschüsse, deren Herkunft offen ist (Spalte ir_vorbehalt) – bewusst kein
+    eigener Detektor: Sie zählen weder in die gemeinsame Bewertung noch als „mehrfach auffällig“."""
+    infrarot_offen: pd.DataFrame
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.infrarot_offen = pd.DataFrame()
+
+
+def fuehre_alle_aus(df: pd.DataFrame, konfig: dict) -> Ergebnisse:
     """Startet alle Detektoren; ein Fehler in einem stoppt nicht die anderen. df kommt aus vorbereitung.bereite_vor."""
     vertraege.DETEKTOR_EINGANG.pruefe(df)
-    ergebnisse: dict[str, pd.DataFrame] = {}
+    ergebnisse = Ergebnisse()
     for name, (funktion, _abschnitt) in DETEKTOREN.items():
         try:
-            ergebnisse[name] = vertraege.pruefe_ergebnis(funktion(df, einstellungen_fuer(name, konfig)), df)
+            offen: list[pd.DataFrame] = []
+            zusatz: dict[str, Any] = {"offen_aus": offen} if name == "infrarot_ueberschuss" else {}
+            ergebnisse[name] = vertraege.pruefe_ergebnis(funktion(df, einstellungen_fuer(name, konfig), **zusatz), df)
+            if offen:
+                ergebnisse.infrarot_offen = vertraege.pruefe_ergebnis(offen[0], df)
             log.info("Detektor %-22s: %d Treffer", name, len(ergebnisse[name]))
         except Exception as fehler:
             log.exception("Detektor %s ist fehlgeschlagen – wird übersprungen.", name)

@@ -5,6 +5,7 @@ In Kopien des Projekts (Temp-Ordner, nie im Original) wird jeweils EIN Fehler ei
 
     python -m tests.mutationspruefung                      alle Module aus PLAN, 12 Fehler je Modul (~25 Minuten)
     python -m tests.mutationspruefung 30 physik/massen     30 Fehler, nur Module, deren Pfad so endet
+    python -m tests.mutationspruefung schnell 400 begleiter     ohne die langsamen Tests: zeigt, was nur diese (oder keine) bemerken
 
 Nicht jeder überlebende Fehler ist eine Lücke: Manche ändern das Ergebnis nicht (z. B. < statt <= bei Kommazahlen, ein weiterer Vorfilter).
 Die Auswahl ist zufällig, aber fest (gleicher Code -> gleiche Fehler). Wird nicht mit pytest ausgeführt.
@@ -42,12 +43,20 @@ PLAN = {
     "scanner/rv_pruefung.py": "rv_pruefung",
     "scanner/vertraege.py": "vertraege unabhaengig",
     "scanner/katalog.py": "vertraege entfernung kachel_dr4 dr4 galaxis",
-    "scanner/detektoren/vorbereitung.py": "tiefe dr4 scanner",
-    "scanner/detektoren/infrarot.py": "infrarot hintergrund tiefe scanner",
-    "scanner/detektoren/begleiter.py": "dr4 tiefe sicherheit scanner",
-    "scanner/detektoren/schnelllaeufer.py": "unabhaengig rv_pruefung sicherheit dr4 scanner",
-    "scanner/detektoren/hr_sonderlinge.py": "unabhaengig tiefe validierung sicherheit scanner",
-    "scanner/detektoren/auswertung.py": "vertraege sicherheit dr4",
+    "scanner/detektoren/vorbereitung.py": "detektorkerne tiefe dr4 scanner",
+    "scanner/isochronen.py": "validierung begleitermasse",
+    "scanner/detektoren/infrarot_messung.py": "detektorkerne infrarot hintergrund tiefe scanner kachel_dr4",
+    "scanner/detektoren/infrarot_hintergrund.py": "detektorkerne hintergrund",
+    "scanner/detektoren/infrarot_umgebung.py": "detektorkerne",
+    "scanner/detektoren/infrarot_schwach.py": "detektorkerne scanner",
+    "scanner/detektoren/infrarot.py": "detektorkerne infrarot hintergrund tiefe scanner",
+    "scanner/detektoren/begleitermasse.py": "detektorkerne begleitermasse",
+    "scanner/detektoren/begleiter.py": "detektorkerne dr4 tiefe sicherheit scanner begleitermasse",
+    "scanner/detektoren/schnelllaeufer.py": "detektorkerne unabhaengig rv_pruefung sicherheit dr4 scanner",
+    "scanner/detektoren/hr_stichprobe.py": "detektorkerne unabhaengig tiefe validierung dr4",
+    "scanner/detektoren/verdunkelungstest.py": "detektorkerne unabhaengig validierung dr4",
+    "scanner/detektoren/hr_sonderlinge.py": "detektorkerne unabhaengig tiefe validierung sicherheit scanner",
+    "scanner/detektoren/auswertung.py": "detektorkerne vertraege sicherheit dr4",
     "webapp/schutz.py": "schutz unabhaengig",
 }
 # Dauern je über 3 Sekunden: laufen nur für Fehler, die alle anderen Tests übersehen haben
@@ -119,8 +128,10 @@ def tests_bestehen(ordner: Path, tests: str, schnell: bool) -> bool:
 
 
 def main() -> int:
-    je = int(sys.argv[1]) if len(sys.argv) > 1 else 12
-    plan = {m: t for m, t in PLAN.items() if len(sys.argv) < 3 or any(m.removesuffix(".py").endswith(a) for a in sys.argv[2:])}
+    nur_schnell = "schnell" in sys.argv[1:]
+    argumente = [a for a in sys.argv[1:] if a != "schnell"]
+    je = int(argumente[0]) if argumente else 12
+    plan = {m: t for m, t in PLAN.items() if len(argumente) < 2 or any(m.removesuffix(".py").endswith(a) for a in argumente[1:])}
     beginn, zufall = time.time(), random.Random(11)
     auftraege = [(m, nr) for m in plan for nr in _auswahl(m, je, zufall)]
     with tempfile.TemporaryDirectory(prefix="mutanten_", ignore_cleanup_errors=True) as basis, ThreadPoolExecutor(ARBEITER) as pool:
@@ -157,8 +168,9 @@ def main() -> int:
         print(f"Gegenprobe bestanden ({time.time() - beginn:.0f} s). {len(auftraege)} Fehler in {len(plan)} Modulen …", flush=True)
         ergebnis = dict(zip(auftraege, pool.map(lambda a: lauf(a, True), auftraege)))
         offen = [a for a, (_, _, entdeckt) in ergebnis.items() if not entdeckt]
-        print(f"{len(auftraege) - len(offen)} entdeckt ({time.time() - beginn:.0f} s). {len(offen)} laufen auch gegen die langsamen Tests …", flush=True)
-        ergebnis |= dict(zip(offen, pool.map(lambda a: lauf(a, False), offen)))
+        if not nur_schnell:
+            print(f"{len(auftraege) - len(offen)} entdeckt ({time.time() - beginn:.0f} s). {len(offen)} laufen auch gegen die langsamen Tests …", flush=True)
+            ergebnis |= dict(zip(offen, pool.map(lambda a: lauf(a, False), offen)))
     for m in plan:
         hier = [e for (modul, _), e in ergebnis.items() if modul == m]
         print(f"{m}: {sum(e[2] for e in hier)} von {len(hier)} entdeckt")

@@ -222,7 +222,7 @@ Measured on 16 December 2026 with 89 tiles. The app shows a map by distance and 
 |---|---|
 | Project Hephaistos, 7 Dyson candidates (Suazo et al. 2024) | 0 reported: without extra light WISE would not see these stars, so a source behind them cannot be ruled out. For D and E JWST found a galaxy |
 | Cotten & Song (2016), debris discs | 158 of 569 assessable stars (28 ± 2 %); 42 % of our bright hits (G < 11) are known discs |
-| Hipparcos–Gaia anomaly (Kervella et al. 2022) | 537 of 912 stars (59 ± 2 %) |
+| Hipparcos–Gaia anomaly (Kervella et al. 2022) | 535 of 911 stars (59 ± 2 %) |
 | Gold standard, single objects (`goldstandard.toml`) | 4 of 6 reported (TW Hydrae, V4046 Sgr, Kapteyn's Star, HD 84937) |
 | Gold standard, control objects | 2 of 2 without a hit (Barnard's Star, Tau Ceti) |
 | Group search, synthetic clusters from 40 stars | 86–100 % recovered, depending on distance |

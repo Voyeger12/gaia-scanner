@@ -222,7 +222,7 @@ Gemessen am 16.12.2026 auf 89 Kacheln. Eine Karte nach Entfernung und Sternfarbe
 |---|---|
 | Project Hephaistos, 7 Dyson-Kandidaten (Suazo et al. 2024) | 0 gemeldet: WISE sähe diese Sterne ohne fremdes Licht nicht, eine Quelle dahinter ist nicht auszuschließen. Bei D und E hat JWST eine Galaxie gefunden |
 | Cotten & Song (2016), Trümmerscheiben | 158 von 569 auswertbaren Sternen (28 ± 2 %); von unseren hellen Treffern (G < 11) sind 42 % bekannte Scheiben |
-| Hipparcos–Gaia-Anomalie (Kervella et al. 2022) | 537 von 912 Sternen (59 ± 2 %) |
+| Hipparcos–Gaia-Anomalie (Kervella et al. 2022) | 535 von 911 Sternen (59 ± 2 %) |
 | Goldstandard, Einzelobjekte (`goldstandard.toml`) | 4 von 6 gemeldet (TW Hydrae, V4046 Sgr, Kapteyns Stern, HD 84937) |
 | Goldstandard, Gegenproben | 2 von 2 ohne Treffer (Barnards Stern, Tau Ceti) |
 | Gruppensuche, künstliche Haufen ab 40 Sternen | 86–100 % gefunden, je nach Entfernung |

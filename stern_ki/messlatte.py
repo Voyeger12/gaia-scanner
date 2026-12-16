@@ -1,0 +1,64 @@
+"""Die einfachen Verfahren, die das Netz schlagen muss (python -m stern_ki.messlatte, normale Umgebung).
+
+1. Isolation Forest (Liu et al. 2008): das übliche Verfahren zur Suche nach Auffälligem in Tabellen.
+2. Entscheidungsbäume (HistGradientBoosting): sagen wie das Netz jeden verdeckten Wert voraus, samt Streuung.
+"""
+
+import time
+from pathlib import Path
+
+import numpy as np
+from sklearn.ensemble import HistGradientBoostingRegressor, IsolationForest
+
+from stern_ki.merkmale import GRUPPEN, MERKMALE, PAARE
+from stern_ki.pruefaufgaben import ORDNER, SAMEN
+
+TABELLEN = ["eichen", "normal"]
+
+
+def pruefdateien() -> list[str]:
+    return TABELLEN + sorted(p.stem for p in Path(ORDNER).glob("fall_*.npy"))
+
+
+def baeume(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Auffälligkeit je Stern und Paar: Abstand zur Vorhersage, gemessen in der vorhergesagten Streuung."""
+    aus = {n: np.full((len(t), len(PAARE)), np.nan, np.float32) for n, t in pruefen.items()}
+    halb = len(lernen) // 2
+    for p, (gruppe, ziel) in enumerate(PAARE):
+        z = MERKMALE.index(ziel)
+        sichtbar = [i for i, m in enumerate(MERKMALE) if m not in GRUPPEN[gruppe]]
+        da = np.isfinite(lernen[:, z])
+        a, b = np.flatnonzero(da[:halb]), halb + np.flatnonzero(da[halb:])
+        mitte = HistGradientBoostingRegressor(loss="absolute_error", max_iter=300, max_leaf_nodes=63, random_state=SAMEN)
+        mitte.fit(lernen[a][:, sichtbar], lernen[a, z])
+        # Streuung an der anderen Hälfte lernen: an den eigenen Lernsternen wäre sie zu klein
+        rest = np.abs(lernen[b, z] - mitte.predict(lernen[b][:, sichtbar]))
+        streuung = HistGradientBoostingRegressor(max_iter=200, max_leaf_nodes=31, random_state=SAMEN)
+        streuung.fit(lernen[b][:, sichtbar], np.log(rest + 1e-4))
+        for n, t in pruefen.items():
+            x = t[:, sichtbar]
+            aus[n][:, p] = np.abs(t[:, z] - mitte.predict(x)) / np.exp(streuung.predict(x))
+        print(f"{p + 1}/{len(PAARE)} {ziel} (Gruppe {gruppe})", flush=True)
+    return aus
+
+
+def wald(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Isolation Forest kennt keine Lücken: Fehlendes bekommt den mittleren Wert und ein Lücken-Merkmal."""
+    mitte = np.nanmedian(lernen, axis=0)
+    fuelle = lambda t: np.hstack([np.where(np.isfinite(t), t, mitte), ~np.isfinite(t)])  # noqa: E731
+    f = IsolationForest(n_estimators=300, max_samples=4096, random_state=SAMEN, n_jobs=-1).fit(fuelle(lernen))
+    return {n: -f.score_samples(fuelle(t))[:, None].astype(np.float32) for n, t in pruefen.items()}
+
+
+def main() -> None:
+    lernen = np.load(ORDNER / "lernen.npy")
+    pruefen = {n: np.load(ORDNER / f"{n}.npy") for n in pruefdateien()}
+    for name, verfahren in (("wald", wald), ("baeume", baeume)):
+        start = time.time()
+        for n, werte in verfahren(lernen, pruefen).items():
+            np.save(ORDNER / f"punkte_{name}_{n}.npy", werte)
+        print(f"{name}: {time.time() - start:.0f} s", flush=True)
+
+
+if __name__ == "__main__":
+    main()

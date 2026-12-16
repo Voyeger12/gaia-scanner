@@ -1,0 +1,70 @@
+"""Stern-KI: Merkmale, künstliche Sonderfälle und der faire Vergleich (ohne PyTorch, läuft überall)."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from stern_ki.merkmale import BEWERTET, GRUPPEN, MERKMALE, PAARE, berechne
+from stern_ki.pruefaufgaben import heller, vertauscht
+from stern_ki.vergleich import seltenheit
+
+
+def sterne(n: int = 3) -> pd.DataFrame:
+    werte = dict(source_id=0, abs_g=5.0, phot_g_mean_mag=10.0, bp_rp=0.9, j_m=8.8, h_m=8.5, ks_m=8.4, w1mpro=8.35, w2mpro=8.4,
+                 w3mpro=8.3, w4mpro=8.2, ph_qual="AABU", ruwe=1.0, astrometric_excess_noise=0.0, v_tan_kms=10.0,
+                 farbguete_c_stern=0.01, phot_g_mean_flux_over_error=1000.0, parallax_over_error=100.0)
+    return pd.DataFrame([werte] * n)
+
+
+def wert(tabelle: np.ndarray, name: str) -> np.ndarray:
+    return tabelle[:, MERKMALE.index(name)]
+
+
+def test_merkmale_stimmen_und_obergrenzen_gelten_als_nicht_gemessen():
+    t = berechne(sterne())
+    assert wert(t, "g_w3") == pytest.approx(1.7) and wert(t, "lg_tempo") == pytest.approx(1.0)
+    assert np.isnan(wert(t, "g_w4")).all()            # ph_qual "U": nur eine Obergrenze
+
+
+def test_position_und_detektorergebnisse_sieht_die_ki_nicht():
+    from stern_ki.merkmale import SPALTEN
+    assert not {"ra", "dec", "l", "b", "ecl_lat", "flags", "teff", "logg", "mh"} & set(SPALTEN)
+
+
+def test_zusaetzlicher_staub_aendert_nur_das_infrarot():
+    vorher, nachher = berechne(sterne()), berechne(heller(sterne(), ["w3mpro", "w4mpro"], 1.0))
+    assert wert(nachher, "g_w3") - wert(vorher, "g_w3") == pytest.approx(1.0)
+    anders = [m for m in MERKMALE if not np.array_equal(wert(vorher, m), wert(nachher, m), equal_nan=True)]
+    assert anders == ["g_w3"]
+
+
+def test_verdunkelung_laesst_das_echte_infrarotlicht_gleich():
+    vorher, nachher = berechne(sterne()), berechne(heller(sterne(), ["phot_g_mean_mag", "abs_g"], -0.5))
+    for m in ("g_j", "g_ks", "g_w3"):                 # G ist 0,5 mag schwächer, das Infrarot unverändert
+        assert wert(nachher, m) - wert(vorher, m) == pytest.approx(0.5, abs=1e-5)
+    assert wert(nachher, "abs_g") - wert(vorher, "abs_g") == pytest.approx(0.5)
+
+
+def test_vertauschen_aendert_hoechstens_einen_gemessenen_wert():
+    rng = np.random.default_rng(1)
+    t = rng.normal(size=(50, len(MERKMALE))).astype(np.float32)
+    t[::2, MERKMALE.index("g_w4")] = np.nan
+    v = vertauscht(t, rng)
+    assert ((v != t) & ~(np.isnan(v) & np.isnan(t))).sum(axis=1).max() == 1
+    assert np.array_equal(np.isnan(v), np.isnan(t))   # aus einer Lücke wird nie ein Messwert
+
+
+def test_jedes_bewertete_merkmal_wird_auch_einzeln_verdeckt():
+    assert {m for g, m in PAARE if len(GRUPPEN[g]) == 1} == set(BEWERTET)
+    assert ["g_w3", "g_w4"] in GRUPPEN                # sonst verriete W4 den Überschuss in W3
+
+
+def test_gewoehnliche_sterne_loesen_die_versprochene_quote_aus():
+    rng = np.random.default_rng(7)
+    e, t = rng.normal(size=(20000, 5)), rng.normal(size=(20000, 5))
+    t[rng.random(t.shape) < 0.3] = np.nan             # Lücken dürfen die Quote nicht verschieben
+    p = seltenheit(t, e)
+    assert (p <= 0.01).mean() == pytest.approx(0.01, abs=0.004)
+    auffaellig = np.full((1, 5), 0.0)
+    auffaellig[0, 3] = 9.0
+    assert seltenheit(auffaellig, e)[0] == pytest.approx(5 / 20001)

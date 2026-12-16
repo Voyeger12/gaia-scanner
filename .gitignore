@@ -18,6 +18,7 @@ ergebnisse_*/
 
 # Python
 .venv/
+.venv-ki/
 venv/
 __pycache__/
 *.pyc

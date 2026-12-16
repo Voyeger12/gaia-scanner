@@ -7,12 +7,12 @@
 import "./style.css";
 import * as THREE from "three";
 import { liesAdresse, schreibeAdresse, type Adresse } from "./adresse";
-import { DETEKTOR_REIHE, EBENEN_BITS, FARBE_UNZUVERLAESSIG, QUALITAET_BIT, hrFarbe, markiere, type Ansicht, type AnsichtOptionen } from "./ansicht";
+import { EBENEN_BITS, FARBE_UNZUVERLAESSIG, MARKER_FARBEN, QUALITAET_BIT, hrFarbe, markiere, type Ansicht, type AnsichtOptionen } from "./ansicht";
 import { api, kandidatenApi, type Kandidat, type Konfig, type Objekt, type Planet, type SternFeld } from "./api";
 import { richteStatischEin } from "./demohinweis";
 import { $, $$, meldung, reglerFuellung } from "./dom";
 import { baueEbenen, richteInfoKnoepfeEin, zeigeLegende } from "./ebenenreiter";
-import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, sternFarbe } from "./farben";
+import { DETEKTOR_FARBEN, PLANETEN_FARBE, sternFarbe } from "./farben";
 import { esc, ganz, zahl } from "./format";
 import { setzeSprache, sprache, t, uebersetzeSeite } from "./i18n";
 import { richteAnmeldungEin } from "./anmeldung";
@@ -56,7 +56,7 @@ uebersetzeSeite();                                   // statische Texte (data-i1
 $("#sprache-knopf").addEventListener("click", () => setzeSprache(sprache === "de" ? "en" : "de"));
 
 const karte = new SternKarte($("#karte"));
-karte.setzeMarkerFarben([...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRFACH_FARBE, PLANETEN_FARBE, DETEKTOR_FARBEN.infrarot_offen]);
+karte.setzeMarkerFarben(MARKER_FARBEN);
 const zeit = new Zeitleiste(karte);
 const hr = new HrDiagramm($<HTMLCanvasElement>("#hr"));
 

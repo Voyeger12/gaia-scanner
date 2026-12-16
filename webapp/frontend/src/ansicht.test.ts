@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EBENEN_BITS, MARKER_MEHRFACH, MARKER_OFFEN, MARKER_PLANET, OFFEN_BIT, hrFarbe, markiere, type Anzeige } from "./ansicht";
+import { EBENEN_BITS, MARKER_FARBEN, MARKER_MEHRFACH, MARKER_OFFEN, MARKER_PLANET, OFFEN_BIT, hrFarbe, markiere, type Anzeige } from "./ansicht";
 import { DETEKTOR_FARBEN } from "./farben";
 
 // Sterne: 0 unauffällig | 1 Infrarot | 2 RUWE | 3 Infrarot + Schnellläufer | 4 nur Planeten | 5 HR-Sonderling, unzuverlässig
@@ -39,4 +39,14 @@ describe("Ringe und Sichtbarkeit", () => {
     expect(hrFarbe(1, 2)).toBe(hrFarbe(1, 0));
     expect(hrFarbe(0, 0)).not.toBe(hrFarbe(3, 0));
   });
+});
+
+it("jede Markierung hat eine Ringfarbe, und Shader und Sternschicht haben dafür Platz", async () => {
+  // Anlass (16.12.2026): siebte Markierung, aber nur sechs Plätze – die Seite brach beim Start ab und kein Knopf reagierte
+  const { neueRegler } = await import("./karte/sternschicht"), { RING_FRAGMENT } = await import("./karte/shader");
+  expect(MARKER_FARBEN[MARKER_OFFEN]).toBe(DETEKTOR_FARBEN.infrarot_offen);
+  expect(MARKER_FARBEN.every((f) => /^#[0-9a-f]{6}$/.test(f))).toBe(true);
+  expect(Math.max(MARKER_MEHRFACH, MARKER_PLANET, MARKER_OFFEN)).toBe(MARKER_FARBEN.length - 1);
+  expect(neueRegler(1).uMarkerFarben.value).toHaveLength(MARKER_FARBEN.length);
+  expect(RING_FRAGMENT).toContain(`uMarkerFarben[${MARKER_FARBEN.length}]`);
 });

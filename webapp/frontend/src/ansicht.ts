@@ -3,13 +3,15 @@
 
 import type * as THREE from "three";
 import type { Bahn, Haufensuche, KandidatQuelle, Lichtkurve, LiveDaten, Mitbeweger, Planet, SternDetails, SternFeld } from "./api";
-import { DETEKTOR_FARBEN, sternFarbe } from "./farben";
+import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, sternFarbe } from "./farben";
 
 // Reihenfolge = Index der Ringfarbe im Shader
 export const DETEKTOR_REIHE = ["infrarot_ueberschuss", "unsichtbare_begleiter", "schnelllaeufer", "hr_sonderlinge"];
 export const MARKER_MEHRFACH = 4, MARKER_PLANET = 5, MARKER_OFFEN = 6;
 /** Infrarot-Überschuss klar gemessen, Herkunft offen: eigene Ebene, aber kein Detektor (zählt nicht für „mehrfach“). Wie OFFEN_BIT auf dem Server. */
 export const OFFEN_BIT = 32;
+/** Ringfarbe je Markierung (Index = Wert in markiere). Einzige Quelle: Shader und Sternschicht richten sich nach der Länge dieser Liste. */
+export const MARKER_FARBEN = [...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRFACH_FARBE, PLANETEN_FARBE, DETEKTOR_FARBEN.infrarot_offen];
 /** Alle Ebenen mit Markierung: Name -> Bit im Flag-Byte. */
 export const EBENEN_BITS: [string, number][] = [...DETEKTOR_REIHE.map((n, k): [string, number] => [n, 1 << k]), ["infrarot_offen", OFFEN_BIT]];
 /** Bit im Flag-Byte: Messung unzuverlässig (kein Detektor, wie QUALITAET_BIT auf dem Server). */

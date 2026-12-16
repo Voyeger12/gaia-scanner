@@ -179,29 +179,30 @@ The solar neighbourhood contains all stars within 250 pc with parallax/error abo
 
 | Detector | Criterion | Most common cause |
 |---|---|---|
-| Infrared excess | Ks−W3 or Ks−W4 more than 5 σ above stars of the same colour; per-star errors, dust removed, blended WISE sources, stars too faint for WISE and unrelated light excluded | Dust disc, young star, background galaxy |
+| Infrared excess | Ks−W3 or Ks−W4 more than 5 σ above stars of the same colour; per-star errors, dust removed, neighbouring stars, stars too faint for WISE and unrelated light marked as “origin open” | Dust disc, young star, background galaxy |
 | Invisible companion | RUWE above max(1.4; median + 5 σ) per magnitude bin, or an orbit solution from Gaia DR4; excluding stars above the main sequence and SB2 systems | Red dwarf, white dwarf, brown dwarf |
 | High-velocity star | More than 200 km/s relative to the local standard of rest | Halo star |
 | HR outlier | Fewer than 3 in a million stars are similar, or 5 σ below every possible main sequence (PARSEC) | White dwarf with red dwarf, subdwarf |
 
 ### Results
 
-As of 16 December 2026: 2,653,574 stars from 140 of 192 tiles.
+As of 16 December 2026: 2,802,920 stars from 148 of 192 tiles.
 
 | Detector | Hits | Of these expected to be false |
 |---|---:|---:|
-| Infrared excess | 1,518 | 90 from noise, 234 from unrelated light |
-| Invisible companion | 114,010 | 6 |
-| High-velocity star | 7,580 | 150 |
-| HR outlier | 698 | see below |
+| Infrared excess, confirmed | 1,570 | 91 from noise, 236 from unrelated light |
+| Infrared excess, origin open | 26,656 | cannot be decided individually |
+| Invisible companion | 120,553 | 6 |
+| High-velocity star | 8,023 | 156 |
+| HR outlier | 778 | see below |
 
-**Infrared:** a star is only assessed if WISE reliably sees its bare surface. Unrelated light is measured locally, on the 300 nearest stars that should be invisible at 12 µm. 1,603 excesses are more likely due to such light and are not reported.
+**Infrared:** as in published catalogues, two questions are answered separately: is there an excess (more than 5 σ)? And does it come from the star? “Confirmed” means both are settled. For the rest the app states the reservation: 19,995 stars would be invisible to WISE without the extra light, 2,865 have a second star in the same pixel, for 2,137 the image does not match a point, and for 1,659 the surroundings glow themselves. This is measured on the 300 nearest stars that should be invisible at 12 µm.
 
-**Companions:** 439 are demonstrably dark, 1,285 are either a close pair of stars or dark. There are also 463 planets and 1,245 brown dwarfs. The rest are ordinary stars or have no mass estimate yet.
+**Companions:** 462 are demonstrably dark, 1,354 are either a close pair of stars or dark. There are also 482 planets and 1,318 brown dwarfs. The rest are ordinary stars or have no mass estimate yet.
 
-**HR diagram:** 28 stars are too faint for any main sequence while having normal colours. For 239 the infrared light reveals a white dwarf with a red companion, 93 remain open without an infrared measurement. 144 stand alone in the diagram, 194 are rare types at its edge.
+**HR diagram:** 29 stars are too faint for any main sequence while having normal colours. For 251 the infrared light reveals a white dwarf with a red companion, 96 remain open without an infrared measurement. 168 stand alone in the diagram, 234 are rare types at its edge.
 
-6,581 Gaia radial velocities are treated as mismeasured and ignored. Without this check, four out of ten high-velocity stars would be false.
+6,979 Gaia radial velocities are treated as mismeasured and ignored. Without this check, four out of ten high-velocity stars would be false.
 
 ### Sensitivity
 
@@ -220,8 +221,8 @@ Measured on 16 December 2026 with 89 tiles. The app shows a map by distance and 
 
 | Comparison | Result |
 |---|---|
-| Project Hephaistos, 7 Dyson candidates (Suazo et al. 2024) | 0 reported: without extra light WISE would not see these stars, so a source behind them cannot be ruled out. For D and E JWST found a galaxy |
-| Cotten & Song (2016), debris discs | 158 of 569 assessable stars (28 ± 2 %); 42 % of our bright hits (G < 11) are known discs |
+| Project Hephaistos, 7 Dyson candidates (Suazo et al. 2024) | all 7 with a clear excess (14 to 55 σ), origin open. For D and E JWST found a galaxy behind the star |
+| Cotten & Song (2016), debris discs | 298 of 525 assessable stars recorded with an excess: 157 confirmed, 141 with open origin. For 227 WISE measures no excess above 5 σ. 42 % of our bright confirmed hits (G < 11) are known discs |
 | Hipparcos–Gaia anomaly (Kervella et al. 2022) | 535 of 911 stars (59 ± 2 %) |
 | Gold standard, single objects (`goldstandard.toml`) | 4 of 6 reported (TW Hydrae, V4046 Sgr, Kapteyn's Star, HD 84937) |
 | Gold standard, control objects | 2 of 2 without a hit (Barnard's Star, Tau Ceti) |
@@ -297,13 +298,13 @@ All thresholds, table names and paths are in `config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m tests.parallel_lauf   # 529 tests on all cores, offline (one by one: python -m pytest)
+python -m tests.parallel_lauf   # 531 tests on all cores, offline (one by one: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # checks the tests with planted faults (~25 min)
 
 cd webapp/frontend        # Node.js 22
 npm ci
-npm test                  # 95 tests
+npm test                  # 97 tests
 npm run dev               # development server, plus python -m webapp
 npm run build             # to webapp/static/
 npm run build:demo        # online demo, run python -m webapp.statisch first

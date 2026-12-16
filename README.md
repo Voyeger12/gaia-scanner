@@ -179,29 +179,30 @@ Die Sonnenumgebung umfasst alle Sterne bis 250 pc mit Parallaxe/Fehler über 10.
 
 | Detektor | Kriterium | Häufigste Ursache |
 |---|---|---|
-| Infrarot-Überschuss | Ks−W3 oder Ks−W4 mehr als 5 σ über Sternen gleicher Farbe; Messfehler je Stern, Staub abgezogen, verschmolzene WISE-Quellen, zu schwache Sterne und fremdes Licht ausgeschlossen | Staubscheibe, junger Stern, Hintergrundgalaxie |
+| Infrarot-Überschuss | Ks−W3 oder Ks−W4 mehr als 5 σ über Sternen gleicher Farbe; Messfehler je Stern, Staub abgezogen, Nachbarsterne, zu schwache Sterne und fremdes Licht als „Herkunft offen“ gekennzeichnet | Staubscheibe, junger Stern, Hintergrundgalaxie |
 | Unsichtbarer Begleiter | RUWE über max(1,4; Median + 5 σ) je Helligkeitsklasse, oder eine Bahnlösung aus Gaia DR4; ohne Sterne über der Hauptreihe und ohne SB2-Systeme | Roter Zwerg, Weißer Zwerg, Brauner Zwerg |
 | Schnellläufer | Über 200 km/s gegen den lokalen Ruhestandard | Halo-Stern |
 | HR-Sonderling | Unter 3 von einer Million Sternen ähnlich, oder 5 σ unter jeder möglichen Hauptreihe (PARSEC) | Weißer Zwerg mit rotem Zwerg, Unterzwerg |
 
 ### Auswertung
 
-Stand 16.12.2026: 2 653 574 Sterne aus 140 von 192 Kacheln.
+Stand 16.12.2026: 2 802 920 Sterne aus 148 von 192 Kacheln.
 
 | Detektor | Treffer | Davon als falsch zu erwarten |
 |---|---:|---:|
-| Infrarot-Überschuss | 1 518 | 90 durch Rauschen, 234 durch fremdes Licht |
-| Unsichtbarer Begleiter | 114 010 | 6 |
-| Schnellläufer | 7 580 | 150 |
-| HR-Sonderling | 698 | siehe unten |
+| Infrarot-Überschuss, belegt | 1 570 | 91 durch Rauschen, 236 durch fremdes Licht |
+| Infrarot-Überschuss, Herkunft offen | 26 656 | nicht einzeln entscheidbar |
+| Unsichtbarer Begleiter | 120 553 | 6 |
+| Schnellläufer | 8 023 | 156 |
+| HR-Sonderling | 778 | siehe unten |
 
-**Infrarot:** Ein Stern wird nur bewertet, wenn WISE schon seine nackte Oberfläche sicher sieht. Fremdes Licht misst der Scanner örtlich: an den 300 nächsten Sternen, die bei 12 µm unsichtbar sein müssten. 1 603 Überschüsse gehen eher auf solches Licht zurück und werden nicht gemeldet.
+**Infrarot:** Wie in den Fachkatalogen werden zwei Fragen getrennt beantwortet: Gibt es einen Überschuss (mehr als 5 σ)? Und kommt er vom Stern? „Belegt“ heißt, beides ist geklärt. Bei den übrigen nennt die App den Grund für den Vorbehalt: 19 995 Sterne wären ohne das zusätzliche Licht für WISE unsichtbar, bei 2 865 steht ein zweiter Stern im selben Bildpunkt, bei 2 137 passt das Bild nicht zu einem Punkt, und bei 1 659 leuchtet die Umgebung selbst. Das wird an den 300 nächsten Sternen gemessen, die bei 12 µm unsichtbar sein müssten.
 
-**Begleiter:** 439 sind nachweislich dunkel, 1 285 entweder ein enges Sternpaar oder dunkel. Dazu kommen 463 Planeten und 1 245 Braune Zwerge. Die übrigen sind gewöhnliche Sterne oder noch ohne Massenangabe.
+**Begleiter:** 462 sind nachweislich dunkel, 1 354 entweder ein enges Sternpaar oder dunkel. Dazu kommen 482 Planeten und 1 318 Braune Zwerge. Die übrigen sind gewöhnliche Sterne oder noch ohne Massenangabe.
 
-**HR-Diagramm:** 28 Sterne sind zu dunkel für jede Hauptreihe und haben dabei normale Farben. Bei 239 verrät das Infrarotlicht einen Weißen Zwerg mit rotem Begleiter, 93 sind ohne Infrarotmessung offen. 144 stehen allein im Diagramm, 194 sind seltene Typen an seinem Rand.
+**HR-Diagramm:** 29 Sterne sind zu dunkel für jede Hauptreihe und haben dabei normale Farben. Bei 251 verrät das Infrarotlicht einen Weißen Zwerg mit rotem Begleiter, 96 sind ohne Infrarotmessung offen. 168 stehen allein im Diagramm, 234 sind seltene Typen an seinem Rand.
 
-6 581 Radialgeschwindigkeiten aus Gaia gelten als Fehlmessung und zählen nicht mit. Ohne diese Prüfung wären vier von zehn Schnellläufern falsch.
+6 979 Radialgeschwindigkeiten aus Gaia gelten als Fehlmessung und zählen nicht mit. Ohne diese Prüfung wären vier von zehn Schnellläufern falsch.
 
 ### Empfindlichkeit
 
@@ -220,8 +221,8 @@ Gemessen am 16.12.2026 auf 89 Kacheln. Eine Karte nach Entfernung und Sternfarbe
 
 | Vergleich | Ergebnis |
 |---|---|
-| Project Hephaistos, 7 Dyson-Kandidaten (Suazo et al. 2024) | 0 gemeldet: WISE sähe diese Sterne ohne fremdes Licht nicht, eine Quelle dahinter ist nicht auszuschließen. Bei D und E hat JWST eine Galaxie gefunden |
-| Cotten & Song (2016), Trümmerscheiben | 158 von 569 auswertbaren Sternen (28 ± 2 %); von unseren hellen Treffern (G < 11) sind 42 % bekannte Scheiben |
+| Project Hephaistos, 7 Dyson-Kandidaten (Suazo et al. 2024) | alle 7 mit klarem Überschuss (14 bis 55 σ), Herkunft offen. Bei D und E hat JWST eine Galaxie dahinter gefunden |
+| Cotten & Song (2016), Trümmerscheiben | 298 von 525 auswertbaren Sternen mit Überschuss erfasst: 157 belegt, 141 mit offener Herkunft. Bei 227 misst WISE keinen Überschuss über 5 σ. Von unseren hellen belegten Treffern (G < 11) sind 42 % bekannte Scheiben |
 | Hipparcos–Gaia-Anomalie (Kervella et al. 2022) | 535 von 911 Sternen (59 ± 2 %) |
 | Goldstandard, Einzelobjekte (`goldstandard.toml`) | 4 von 6 gemeldet (TW Hydrae, V4046 Sgr, Kapteyns Stern, HD 84937) |
 | Goldstandard, Gegenproben | 2 von 2 ohne Treffer (Barnards Stern, Tau Ceti) |
@@ -298,13 +299,13 @@ Alle Schwellen, Tabellennamen und Pfade stehen in `config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m tests.parallel_lauf   # 529 Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
+python -m tests.parallel_lauf   # 531 Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # prüft die Tests mit eingebauten Fehlern (~25 min)
 
 cd webapp/frontend        # Node.js 22
 npm ci
-npm test                  # 95 Tests
+npm test                  # 97 Tests
 npm run dev               # Entwicklungsserver, dazu python -m webapp
 npm run build             # nach webapp/static/
 npm run build:demo        # Online-Demo, vorher python -m webapp.statisch

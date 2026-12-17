@@ -27,3 +27,21 @@ def rang_in_klasse(werte: np.ndarray, klasse: np.ndarray) -> np.ndarray:
             w = werte[reihe[a:b]]
             aus[reihe[a:b]] = (b - a - np.searchsorted(w, w, "left")) / (b - a)
     return aus
+
+
+def kontextgrenzen(lernsterne: np.ndarray) -> np.ndarray:
+    """Bereich der Begleitwerte, den die Lernsterne abdecken (0,01 % bis 99,99 %)."""
+    return np.nanquantile(lernsterne[:, len(BEWERTET):], [0.0001, 0.9999], axis=0)
+
+
+def beurteilbar(m: np.ndarray, grenzen: np.ndarray) -> dict[str, np.ndarray]:
+    """Je Frage: Darf Argus hier ein Urteil abgeben? Sonst lautet die Antwort "nicht beurteilbar", nicht "gewöhnlich".
+
+    Voraussetzung für alle: Begleitwerte im gelernten Bereich, BP−RP und mindestens drei Infrarotfarben gemessen. Die
+    Entfernung (bis 250 pc) ist schon durch die Auswahl des Katalogs erfüllt."""
+    da = lambda *namen: np.isfinite(m[:, [BEWERTET.index(x) for x in namen]])  # noqa: E731
+    k = m[:, len(BEWERTET):]
+    bekannt = ~((k < grenzen[0]) | (k > grenzen[1])).any(1)
+    grund = bekannt & da("bp_rp")[:, 0] & (da("g_j", "g_h", "g_ks", "g_w1", "g_w2").sum(1) >= 3)
+    return {"Staub": grund & da("g_w3", "g_w4").any(1), "Infrarot": grund, "Licht": grund & da("abs_g")[:, 0],
+            "Bewegung": grund & da("lg_ruwe", "lg_rauschen", "lg_tempo").any(1), "Seltenheit": grund}

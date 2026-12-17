@@ -15,24 +15,44 @@ Attention Pooling mit drei Kontextbausteinen, Muon, Lernrate 0,003 mit 5 % Aufw�
 
 ## Beurteilung
 
+- Geprüft wird genau das System, das die App später benutzt: ein festes Netzpaar je Stern, nie alle zehn Netze und nie das beste.
 - Jeden Stern beurteilt genau ein Netzpaar, das weder ihn noch seine Verwandten kennt. Schlusssterne werden den fünf Paaren über ihre Nummer zugeteilt.
-- Die Vorhersagen beider Netze werden zu einer Verteilung gemischt. Die Staubfrage nutzt beide Auffälligkeitsmaße.
+- Die Vorhersagen beider Netze eines Paares werden zu einer Verteilung gemischt. Die Staubfrage nutzt beide Auffälligkeitsmaße.
 - Geeicht wird je Netzpaar an dessen eigener Sterngruppe, jeder Stern gegen alle übrigen. Budget: 0,1 % je Frage.
 - Seltenheit: Abstand zum 20. Nachbarn auf der inneren Karte (32 Richtungen), Rang unter Sternen gleicher Messlage, geometrisches Mittel der Ränge beider Netze.
+
+## Gültigkeitsbereich
+
+Argus urteilt nur, wenn die Begleitwerte im gelernten Bereich liegen (0,01 bis 99,99 % der Lernsterne) und BP−RP sowie mindestens drei Infrarotfarben gemessen sind. Die Staubfrage braucht zusätzlich W3 oder W4, die Seltenheit mindestens 1 000 Sterne gleicher Messlage. Sonst lautet die Antwort „nicht beurteilbar“, weder „gewöhnlich“ noch „auffällig“. Der Bericht nennt den Anteil je Frage.
 
 ## Verbindliche Kriterien
 
 | Kriterium | Grenze | Berechnung |
 |---|---:|---|
 | Treffer bei den neun künstlichen Aufgaben | mindestens 60 % | ungewichtetes Mittel; je Aufgabe die ersten 20 000 geeigneten Schlusssterne, Staub-, Infrarot- oder alle vier Fragen wie bisher |
-| Meldungen insgesamt, vier Fragen | höchstens 0,5 % | alle Schlusssterne |
-| Meldungen bei 30 % fehlenden Werten | höchstens 1,5 % | vier Fragen, 20 000 Sterne |
+| Meldungen insgesamt, vier Fragen | höchstens 0,5 % | beurteilbare Schlusssterne; der Wert für alle Schlusssterne steht daneben |
+| Meldungen bei 30 % fehlenden Werten | höchstens 1,5 % | vier Fragen, 20 000 Sterne, auch nicht beurteilbare |
 | Meldungen bei doppeltem Messfehler | höchstens 1,5 % | vier Fragen, 20 000 Sterne |
 | ROC-Fläche bei Staubscheiben mit WISE-Überschuss | mindestens 0,95 | Cotten & Song (2016), Rang der Staubfrage gegen je 200 ähnliche gewöhnliche Schlusssterne |
 
 Entscheidend ist der gemessene Wert. Der 95-%-Bereich wird mit angegeben; gezogen werden dafür ganze Verwandtschaften. Weniger als 30 echte Objekte gelten als nicht ausreichend beurteilbar. In der Schlussprüfung liegen 46 geeignete Staubscheiben.
 
-Schlusssterne sind nicht vollständig klassifiziert. Der Anteil gemeldeter Schlusssterne ist darum eine Meldequote und enthält auch echte Auffälligkeiten.
+Schlusssterne sind nicht vollständig klassifiziert. Der Anteil gemeldeter Schlusssterne ist darum eine Meldequote und enthält auch echte Auffälligkeiten; die tatsächliche Fehlalarmquote liegt höchstens so hoch.
+
+Der Bericht nennt außerdem alle neun Aufgaben einzeln, je Sterngruppe, für jedes Netz allein, für das Paar und für das mehrstufige Verfahren. Liegt eine Aufgabe mehr als 10 Prozentpunkte unter dem Entwicklungswert, wird sie ausdrücklich genannt. Zum Vergleich lösen Entscheidungsbäume dieselben Aufgaben mit demselben Budget; sie lernen dieselben Sterne wie die Netze der ersten Sterngruppe und werden an dieser geeicht.
+
+## Folgen
+
+| Ergebnis | Folge |
+|---|---|
+| Alle Kriterien erfüllt | Argus 1.0 kommt vollständig in die App |
+| Nur die Staubprüfung verfehlt oder nicht beurteilbar | kommt in die App, die Staubfrage ist dort sichtbar als experimentell gekennzeichnet |
+| Nur der fünfte Blick verfehlt oder nicht beurteilbar | kommt in die App, die Seltenheit ist dort sichtbar als experimentell gekennzeichnet |
+| Staubprüfung und fünfter Blick verfehlt | kommt in die App, beide sind sichtbar als experimentell gekennzeichnet |
+| Treffer, Meldequote, fehlende Werte oder Messrauschen verfehlt | keine Veröffentlichung, erst die Ursache suchen |
+| Leck oder Methodenfehler gefunden | die betroffene Prüfung ist ungültig, ihre Schlussfolgerungen ruhen |
+
+Ein knapp verfehltes Kriterium ist verfehlt. Der 95-%-Bereich steht daneben, weil ein verfehlter Grenzwert bei wenigen Sternen nicht beweist, dass Argus darunter liegt.
 
 ## Ergänzende Ziele
 
@@ -43,15 +63,24 @@ Schlusssterne sind nicht vollständig klassifiziert. Der Anteil gemeldeter Schlu
 | Seltenheit: kataklysmische Veränderliche | ROC-Fläche mindestens 0,90 |
 | Verwandte in Training und Prüfung | keine |
 
-Für die Seltenheit liegen nur 17 geeignete Schlusssterne vor. Bestätigt wird sie darum getrennt, mit 132 kataklysmischen Veränderlichen und 18 heißen Unterzwergen aus den Sterngruppen (`argus/seltene_sterne.json`), die bei der Wahl des Verfahrens nicht benutzt wurden. Verfehlt sie das Ziel, wird sie in der App als experimentell gekennzeichnet.
+Unter den Schlusssternen gibt es zu wenige bekannte seltene Sterne. Die Seltenheit wird darum getrennt bestätigt, mit 90 kataklysmischen Veränderlichen und 16 heißen Unterzwergen aus den Sterngruppen (`argus/seltene_sterne.json`). Sie wurden bei der Wahl des Verfahrens nicht benutzt, sind mit keinem Entwicklungsstern verwandt, und es urteilt immer ein Netzpaar, das sie nicht kennt. Verbindlich sind die Veränderlichen, denn 16 Unterzwerge sind zu wenige. Wird das Verfahren nach dieser Bestätigung noch geändert, verliert sie ihren Wert als unabhängige Prüfung.
 
 ## Ablauf
 
-1. `.venv-ki: python -m argus.endgueltig trainieren`, dann `bewerten`
-2. Generalprobe mit Ersatzsternen aus den Sterngruppen: `schluss vorbereiten ersatz`, `endgueltig schluss ersatz`, `schluss auswerten ersatz`
-3. `python -m argus.schluss seltenheit`
-4. Einmalige Schlussprüfung: dieselben drei Schritte mit `schluss`
+**Freigabe A: Training.** Die Schlusssterne bleiben unberührt.
 
-Die Bewertung der Schlusssterne läuft nur einmal; das Programm verweigert einen zweiten Versuch. Wird ein Kriterium verfehlt, steht das im Ergebnis. Änderungen an Argus gehören danach in eine neue Version mit neuen Prüfsternen.
+1. `.venv-ki: python -m argus.endgueltig trainieren`, dann `bewerten`
+2. `python -m argus.schluss baeume`
+3. Generalprobe mit Ersatzsternen aus den Sterngruppen: `schluss vorbereiten ersatz`, `.venv-ki: endgueltig schluss ersatz`, `schluss auswerten ersatz`
+4. `python -m argus.schluss seltenheit`
+5. `python -m argus.schluss einfrieren`: Prüfsummen von Netzen, Eichung, Meldegrenzen, inneren Karten, Daten, Programm und diesem Plan
+
+**Freigabe B: einmalige Schlussprüfung**, nach gemeinsamer Auswertung der Generalprobe.
+
+6. `python -m argus.schluss vorbereiten schluss FREIGABE-B`
+7. `.venv-ki: python -m argus.endgueltig schluss schluss`
+8. `python -m argus.schluss auswerten schluss`
+
+Ohne eingefrorenen Stand, ohne Freigabe B oder nach der Änderung irgendeiner eingefrorenen Datei bricht das Programm ab. Die Bewertung der Schlusssterne läuft nur einmal. Der eingefrorene Stand bleibt die Referenz für Argus Research. Änderungen an Argus gehören danach in eine neue Version mit neuen Prüfsternen.
 
 Nicht Teil der Schlussprüfung sind die Literaturfälle, die schon in der Entwicklung benutzt wurden: Dyson-Kandidaten, Weiße Zwerge mit Staubscheibe und Detektor-Treffer.

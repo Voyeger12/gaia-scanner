@@ -20,14 +20,12 @@ def pruefdateien(pruefung: str) -> list[str]:
     return ["eichen", pruefung, *(p.stem[2:] for muster in (f"m_{pruefung}_*.npy", f"m_plus-{pruefung}_*.npy") for p in sorted(Path(ORDNER).glob(muster)))]
 
 
-def baeume(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
-    """Auffälligkeit je Stern und Paar: Abstand zur Vorhersage, gemessen in der vorhergesagten Streuung."""
-    aus = {n: np.full((len(t), len(PAARE)), np.nan, np.float32) for n, t in pruefen.items()}
-    halb = len(lernen) // 2
-    fehler = np.full(len(PAARE), np.nan)
+def lerne_baeume(lernen: np.ndarray) -> list[tuple]:
+    """Je Paar (sichtbare Spalten, Ziel, Modell der Mitte, Modell der Streuung)."""
+    modelle, halb = [], len(lernen) // 2
     for p, (gruppe, ziel) in enumerate(PAARE):
         z = MERKMALE.index(ziel)
-        sichtbar = [i for i, m in enumerate(MERKMALE) if m not in GRUPPEN[gruppe]]
+        sichtbar = [i for i, m in enumerate(MERKMALE[:lernen.shape[1]]) if m not in GRUPPEN[gruppe]]
         da = np.isfinite(lernen[:, z])
         a, b = np.flatnonzero(da[:halb]), halb + np.flatnonzero(da[halb:])
         mitte = HistGradientBoostingRegressor(loss="absolute_error", max_iter=1000, early_stopping=True, max_leaf_nodes=63, random_state=SAMEN)
@@ -36,14 +34,24 @@ def baeume(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.n
         rest = np.abs(lernen[b, z] - mitte.predict(lernen[b][:, sichtbar]))
         streuung = HistGradientBoostingRegressor(max_iter=1000, early_stopping=True, max_leaf_nodes=31, random_state=SAMEN)
         streuung.fit(lernen[b][:, sichtbar], np.log(rest + 1e-4))
-        for n, t in pruefen.items():
-            x = t[:, sichtbar]
-            roh = np.abs(t[:, z] - mitte.predict(x))
-            aus[n][:, p] = roh / np.exp(streuung.predict(x))
-            if n in ("probe", "schluss"):
-                fehler[p] = np.nanmedian(roh)
+        modelle.append((sichtbar, z, mitte, streuung))
         print(f"{p + 1}/{len(PAARE)} {ziel} (Gruppe {gruppe})", flush=True)
-    np.save(ORDNER / "fehler_baeume.npy", fehler)
+    return modelle
+
+
+def beurteile_baeume(modelle: list[tuple], t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(Auffälligkeit, Vorhersagefehler) je Stern und Paar: Abstand zur Vorhersage, gemessen in der vorhergesagten Streuung."""
+    roh = np.column_stack([np.abs(t[:, z] - mitte.predict(t[:, sichtbar])) for sichtbar, z, mitte, _ in modelle])
+    breite = np.column_stack([np.exp(streuung.predict(t[:, sichtbar])) for sichtbar, _, _, streuung in modelle])
+    return (roh / breite).astype(np.float32), roh
+
+
+def baeume(lernen: np.ndarray, pruefen: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    modelle, aus = lerne_baeume(lernen), {}
+    for n, t in pruefen.items():
+        aus[n], roh = beurteile_baeume(modelle, t)
+        if n in ("probe", "schluss"):
+            np.save(ORDNER / "fehler_baeume.npy", np.nanmedian(roh, axis=0))
     return aus
 
 

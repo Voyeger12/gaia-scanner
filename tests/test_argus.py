@@ -289,4 +289,49 @@ def test_bestaetigungssterne_des_fuenften_blicks_wurden_nicht_zur_auswahl_benutz
     from pathlib import Path
     liste = json.loads((Path(__file__).parents[1] / "argus/seltene_sterne.json").read_text(encoding="utf-8"))
     a, b = ({x for k in liste[s].values() for x in k} for s in ("entwicklung", "bestaetigung"))
-    assert not a & b and len(liste["bestaetigung"]["CV"]) == 132 and len(liste["bestaetigung"]["SDB"]) == 18
+    assert not a & b and len(liste["bestaetigung"]["CV"]) == 90 and len(liste["bestaetigung"]["SDB"]) == 16
+    assert all(len(v) == len(set(v)) for s in ("entwicklung", "bestaetigung") for v in liste[s].values())   # das Archiv führt Sterne doppelt
+
+
+def test_folgen_der_schlusspruefung():
+    from argus.schluss import KRITERIEN, folgen
+    gut = dict.fromkeys(KRITERIEN, True)
+    assert folgen(gut) == {"veroeffentlichen": True, "ursachen_suchen": [], "experimentell": []}
+    for staub in (False, None):                                  # verfehlt oder nicht ausreichend beurteilbar: sichtbar als experimentell
+        assert folgen(gut | {"roc_staubscheiben": staub}) == {"veroeffentlichen": True, "ursachen_suchen": [], "experimentell": ["Staub"]}
+    for k in KRITERIEN:
+        if k != "roc_staubscheiben":
+            assert folgen(gut | {k: False})["veroeffentlichen"] is False and folgen(gut | {k: False})["ursachen_suchen"] == [k]
+
+
+def test_nicht_beurteilbar_ist_nicht_gewoehnlich():
+    from argus.messlage import beurteilbar, kontextgrenzen
+    from argus.merkmale import FREMDLICHT
+    lern = np.random.default_rng(1).normal(size=(20000, len(MERKMALE) - len(FREMDLICHT))).astype(np.float32)
+    t = np.zeros((4, lern.shape[1]), dtype=np.float32)
+    t[1, [BEWERTET.index("g_w3"), BEWERTET.index("g_w4")]] = np.nan   # kein W3 und W4: keine Aussage über Staub, sonst schon
+    t[2, BEWERTET.index("bp_rp")] = np.nan                             # ohne Farbe gar keine Aussage
+    t[3, len(BEWERTET)] = 99                                           # Begleitwert weit außerhalb des Gelernten
+    b = beurteilbar(t, kontextgrenzen(lern))
+    assert b["Staub"].tolist() == [True, False, False, False] and b["Bewegung"].tolist() == [True, True, False, False]
+
+
+def test_schlusspruefung_ist_ohne_freigabe_und_nach_aenderungen_gesperrt(tmp_path, monkeypatch):
+    import json
+    from argus import schluss
+    from argus.aufteilung_pruefen import pruefe_eingefroren, pruefsumme
+    monkeypatch.setattr(schluss, "ZIEL", tmp_path)
+    monkeypatch.setattr(schluss.sys, "argv", ["x", "vorbereiten", "schluss"])
+    with pytest.raises(SystemExit, match="Freigabe B"):
+        schluss.vorbereiten("schluss")
+    monkeypatch.setattr(schluss.sys, "argv", ["x", "vorbereiten", "schluss", "FREIGABE-B"])
+    with pytest.raises(SystemExit, match="noch nicht eingefroren"):
+        schluss.vorbereiten("schluss")
+    assert not (tmp_path / "schluss").exists()                   # nichts angelegt, kein Schlussstern gelesen
+    netz = tmp_path / "netz.pt"
+    netz.write_bytes(b"gewichte")
+    (tmp_path / "argus1.json").write_text(json.dumps({"sha256": {netz.as_posix(): pruefsumme(netz)}}), encoding="utf-8")
+    pruefe_eingefroren(tmp_path / "argus1.json")
+    netz.write_bytes(b"andere gewichte")
+    with pytest.raises(SystemExit, match="geändert"):
+        pruefe_eingefroren(tmp_path / "argus1.json")

@@ -8,7 +8,6 @@ Sterne mit gemeinsamer Infrarotquelle (auch über Dritte) liegen immer im selben
 """
 
 import glob
-import hashlib
 import json
 import subprocess
 import sys
@@ -19,7 +18,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from argus.aufteilung_pruefen import ANZAHL, GESPERRT, SCHLUSS, eigene_zeilen, lernzeilen
+from argus.aufteilung_pruefen import ANZAHL, GESPERRT, SCHLUSS, eigene_zeilen, lernzeilen, pruefsumme
 from argus.merkmale import BEWERTET, FREMDLICHT, GRUPPEN, MERKMALE, PAARE, SPALTEN, berechne, messfehler
 from argus.pruefaufgaben import SAMEN
 from argus.verwandte import MESSUNGEN, gruppen
@@ -72,14 +71,6 @@ def pruefe_lecks(teil: np.ndarray, gruppe: np.ndarray, nummer: np.ndarray) -> No
         for name, ziel in (("eigene Gruppe", eigene_zeilen(teil, k)), ("Schlussprüfung", np.flatnonzero(teil == SCHLUSS))):
             if np.intersect1d(gruppe[lernzeilen(teil, k)], gruppe[ziel]).size:
                 raise RuntimeError(f"Leck: Netze der Gruppe {k} kennen Verwandte aus: {name}")
-
-
-def pruefsumme(datei: Path) -> str:
-    h = hashlib.sha256()
-    with datei.open("rb") as f:
-        while block := f.read(1 << 24):
-            h.update(block)
-    return h.hexdigest()
 
 
 def main() -> None:

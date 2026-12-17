@@ -22,7 +22,7 @@ import torch  # noqa: E402
 
 from argus import seltenheit as S  # noqa: E402
 from argus import training as T  # noqa: E402
-from argus.aufteilung_pruefen import ANZAHL, eigene_zeilen, lernzeilen  # noqa: E402
+from argus.aufteilung_pruefen import ANZAHL, eigene_zeilen, lernzeilen, pruefe_eingefroren  # noqa: E402
 
 NETZE_JE_GRUPPE = 2
 ZIEL = T.ORDNER / "probe" if PROBE else T.ORDNER
@@ -139,6 +139,8 @@ def schluss(satz: str) -> None:
     ordner, geraet = ZIEL / satz, T.groesste_karte()
     if (ordner / "fertig.txt").exists():
         raise SystemExit(f"{satz} wurde schon bewertet. Die Schlussprüfung gibt es nur einmal.")
+    if satz == "schluss":
+        pruefe_eingefroren(ZIEL / "argus1.json")
     urteil = np.load(ordner / "urteilsgruppe.npy")
     for gruppe in range(ANZAHL):
         netze = [lade(gruppe, nr, geraet) for nr in range(NETZE_JE_GRUPPE)]
@@ -146,7 +148,7 @@ def schluss(satz: str) -> None:
             name = datei.stem[2:]
             mein = np.flatnonzero(urteil[np.load(ordner / f"basis_{name}.npy")] == gruppe)
             sterne = netze[0][1].genormt(np.load(datei)[mein], np.load(ordner / f"f_{name}.npy")[mein])
-            for wer, team in (("a", [netze[0][0]]), ("team", [n for n, _ in netze])):
+            for wer, team in (("a", [netze[0][0]]), ("b", [netze[1][0]]), ("team", [n for n, _ in netze])):
                 for mass, w in T.bewerte(team, *sterne).items():
                     if mass != "fehler":
                         np.save(ordner / f"p_{name}_g{gruppe}_{wer}_{mass}.npy", w)

@@ -100,6 +100,7 @@ export interface SternFeld {
   vx: Float32Array; vy: Float32Array; vz: Float32Array;
   bp_rp: Float32Array; abs_g: Float32Array; dist: Float32Array; ruwe: Float32Array;
   flags: Uint8Array; planeten: Uint8Array; rv_bekannt: Uint8Array;
+  argus: Uint8Array;               // Meldungen von Argus, ein Bit je Frage
   ir_farbe: Float32Array;          // W1 − W3
   fidelity: Float32Array;          // Vertrauen in die Messung 0..1
 }
@@ -117,7 +118,7 @@ export function verbinde(a: SternFeld, b: SternFeld): SternFeld {
     x: f(a.x, b.x), y: f(a.y, b.y), z: f(a.z, b.z), vx: f(a.vx, b.vx), vy: f(a.vy, b.vy), vz: f(a.vz, b.vz),
     bp_rp: f(a.bp_rp, b.bp_rp), abs_g: f(a.abs_g, b.abs_g), dist: f(a.dist, b.dist), ruwe: f(a.ruwe, b.ruwe),
     ir_farbe: f(a.ir_farbe, b.ir_farbe), fidelity: f(a.fidelity, b.fidelity),
-    flags: u(a.flags, b.flags), planeten: u(a.planeten, b.planeten), rv_bekannt: u(a.rv_bekannt, b.rv_bekannt),
+    flags: u(a.flags, b.flags), planeten: u(a.planeten, b.planeten), rv_bekannt: u(a.rv_bekannt, b.rv_bekannt), argus: u(a.argus, b.argus),
   };
 }
 
@@ -297,7 +298,7 @@ export const galaxisApi = {
       anzahl: kopf.anzahl,
       id: new Sternnummern(g.id),
       x: g.x, y: g.y, z: g.z, vx: g.vx, vy: g.vy, vz: g.vz, bp_rp: g.bp_rp, abs_g: g.abs_g, dist: g.distanz_pc, ruwe: g.ruwe,
-      ir_farbe: g.ir_farbe, fidelity: g.fidelity, flags: g.flags, planeten: g.planeten, rv_bekannt: g.rv_bekannt,
+      ir_farbe: g.ir_farbe, fidelity: g.fidelity, flags: g.flags, planeten: g.planeten, rv_bekannt: g.rv_bekannt, argus: g.argus,
     };
     return { feld, gesamt: kopf.gesamt, grenze: kopf.zufall_grenze, rest: kopf.rest_vorhanden };
   },
@@ -312,6 +313,29 @@ export const galaxisApi = {
     const passend = Number(antwort.headers.get("X-Export-Passend") ?? NaN);
     return { datei: await antwort.blob(), geliefert, passend };
   },
+};
+
+// ====================================================================== Argus (Server: webapp/galaxis_argus.py)
+export interface ArgusStatus {
+  vorhanden: boolean; version?: string; sterne?: number; beurteilbar?: number; max_pc?: number;
+  fragen?: { id: string; bit: number; gemeldet: number; beurteilbar: number }[];
+  guete?: { pruefsterne: number; treffer: number; meldequote_vier: number; luecken: number; rauschen: number; baeume: number; aufgaben: Record<string, number>;
+    verdunkelung_nachgeprueft: Record<string, number>; staubscheiben: { anzahl: number; roc: number; von: number; bis: number } };
+}
+export interface ArgusBegruendung { merkmal: string; gemessen: number; erwartet: number; von: number; bis: number; hoeher: boolean; verdeckt: string[] }
+export interface ArgusFrage { id: string; beurteilbar: boolean; gemeldet: boolean; anteil: number | null; platz: number | null; begruendung: ArgusBegruendung | null }
+export interface ArgusStern { vorhanden: boolean; beurteilt: boolean; gruende: string[]; fragen: ArgusFrage[]; stoerungen: string[] }
+export interface ArgusZeile {
+  source_id: string; x: number; y: number; z: number; distanz_pc: number; phot_g_mean_mag: number | null; abs_g: number | null; bp_rp: number | null; detektoren: string[];
+}
+export interface ArgusListe { frage: string; durchsucht: number; passend: number; sterne: (ArgusZeile & { platz: number; anteil: number; gemeldet: boolean; merkmal: string | null; abweichung: number | null; stoerungen: string[] })[] }
+
+export const argusApi = {
+  status: () => hole<ArgusStatus>("/api/argus"),
+  rangliste: (frage: string, anzahl: number, nurNeue: boolean, ohneStoerung: boolean, nurHeller: boolean) =>
+    hole<ArgusListe>(`/api/argus/rangliste?frage=${frage}&anzahl=${anzahl}&nur_neue=${nurNeue}&ohne_stoerung=${ohneStoerung}&nur_heller=${nurHeller}`),
+  stern: (q: Quelle, id: string) => hole<ArgusStern>(`/api/argus/stern/${id}?quelle=${q}`),
+  aehnliche: (id: string) => hole<{ verglichen: number; sterne: (ArgusZeile & { abstand: number; argus: number })[] }>(`/api/argus/aehnliche/${id}`),
 };
 
 // ====================================================================== Anmeldung beim Gaia-Archiv

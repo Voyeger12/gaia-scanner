@@ -7,7 +7,7 @@ import type { ZeitModus } from "./karte/sternschicht";
 
 export type Quelle = "dr4" | "demo";
 export type Zentrum = "sonne" | "sgra";
-export const REITER = ["g-daten", "g-filter", "ebenen", "pruefung"] as const;
+export const REITER = ["g-daten", "g-filter", "ebenen", "argus", "pruefung"] as const;
 
 export interface Adresse {
   quelle?: Quelle; zentrum?: Zentrum; suche?: string; reiter?: string;

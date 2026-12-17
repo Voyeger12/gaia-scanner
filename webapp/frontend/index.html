@@ -49,6 +49,7 @@
       <button data-reiter="g-daten" class="aktiv" data-i18n="reiter.g-daten">Daten</button>
       <button data-reiter="g-filter" class="nur-lokal" data-i18n="reiter.g-filter">Filter</button>
       <button data-reiter="ebenen" data-i18n="reiter.ebenen">Ebenen</button>
+      <button data-reiter="argus" class="nur-lokal" data-i18n="reiter.argus">Argus</button>
       <button data-reiter="pruefung" class="nur-lokal" data-i18n="reiter.pruefung">Prüfung</button>
     </nav>
 
@@ -127,6 +128,24 @@
       <label class="schalter"><input id="s-raster" type="checkbox" checked /><span></span><span data-i18n="ebenen.ringe">Entfernungsringe</span></label>
       <label class="schalter"><input id="s-rotation" type="checkbox" checked /><span></span><span data-i18n="ebenen.drehen">Automatisch drehen</span></label>
       <label class="schalter" title="Sterne mit unglaubwürdiger Messung (grau) ganz ausblenden" data-i18n-title="ebenen.unzuverlTitel"><input id="s-unzuverlaessig" type="checkbox" /><span></span><span data-i18n="ebenen.unzuverl">Unzuverlässige Messungen ausblenden</span></label>
+    </section>
+
+    <section data-inhalt="argus" class="reiter-inhalt">
+      <div id="ar-inhalt">
+        <h3 class="abschnitt-titel"><i>01</i><span data-i18n="argus.frage">Frage an Argus</span> <span class="wert-rechts dim" data-i18n="argus.meldungen">Meldungen</span></h3>
+        <div id="ar-fragen" class="ebenen"></div>
+        <p id="ar-info" class="kleingedruckt"></p>
+        <div id="ar-grenze" class="hinweis versteckt" data-i18n="argus.lichtGrenze"></div>
+        <label class="schalter"><input id="ar-karte" type="checkbox" /><span></span><span data-i18n="argus.inKarte">Alle Meldungen in der Karte zeigen</span></label>
+        <h3 class="abschnitt-titel"><i>02</i><span data-i18n="argus.rangliste">Rangliste</span> <span id="ar-zahl" class="wert-rechts dim" data-i18n-title="argus.zahlInfo"></span></h3>
+        <label class="schalter"><input id="ar-neu" type="checkbox" /><span></span><span data-i18n="argus.nurNeue">Nur, was kein Detektor meldet</span></label>
+        <label id="ar-heller-zeile" class="schalter"><input id="ar-heller" type="checkbox" checked /><span></span><span data-i18n="argus.nurHeller">Nur, was heller ist als erwartet</span></label>
+        <label id="ar-sauber-zeile" class="schalter"><input id="ar-sauber" type="checkbox" /><span></span><span data-i18n="argus.ohneStoerung">Ohne mögliche Bildstörung</span></label>
+        <div id="ar-liste" class="liste"></div>
+        <button id="ar-hervor" class="knopf breit" data-i18n="argus.hervor">Liste in der Karte hervorheben</button>
+        <details class="erweitert"><summary data-i18n="argus.guete">Wie gut ist Argus?</summary><div id="ar-guete"></div></details>
+        <details class="erweitert"><summary data-i18n="argus.wasFrage">Wie arbeitet Argus?</summary><p class="kleingedruckt" data-i18n="argus.wasText"></p></details>
+      </div>
     </section>
 
     <section data-inhalt="pruefung" class="reiter-inhalt">

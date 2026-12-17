@@ -39,7 +39,7 @@ export function dekodiere(puffer: ArrayBuffer): { kopf: BinaerKopf; spalten: Rec
 /** Vertrag "Katalog → Oberfläche": Name und Datentyp je Stern-Spalte. Dieselbe Liste steht in scanner/vertraege.py (STERNE_BINAER). */
 export const STERN_SPALTEN = {
   id: "i8", x: "f4", y: "f4", z: "f4", vx: "f4", vy: "f4", vz: "f4", bp_rp: "f4", abs_g: "f4", distanz_pc: "f4", ruwe: "f4",
-  ir_farbe: "f4", fidelity: "f4", flags: "u1", rv_bekannt: "u1", planeten: "u1",
+  ir_farbe: "f4", fidelity: "f4", flags: "u1", rv_bekannt: "u1", planeten: "u1", argus: "u1",
 } as const;
 
 type Feld<K extends Kuerzel> = K extends "f4" ? Float32Array : K extends "u1" ? Uint8Array : K extends "i8" ? BigInt64Array : never;

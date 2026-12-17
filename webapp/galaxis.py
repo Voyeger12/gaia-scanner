@@ -11,6 +11,7 @@ Alles andere steht in einem Teil je Aufgabe; jeder nennt oben, was er von hier b
   galaxis_download    Kacheln laden                galaxis_objekte   Objektkataloge und Exoplaneten
   galaxis_spektren    Spektroskopie, Hipparcos     galaxis_suche     Namen und Nummern finden
   galaxis_auswertung  Detektoren laufen lassen     galaxis_werkzeuge Mitbeweger, Bahnen, Gruppen
+  galaxis_argus       Urteile des neuronalen Netzes
 Datenfluss: Download -> Katalog (Kacheln) -> Auswertung (+ Spektroskopie) -> Flags -> sterne_binaer / stern_json.
 """
 
@@ -47,6 +48,7 @@ from .dienst import (EBENEN_BITS, ZITIERHINWEIS, TessKatalog, json_wert, links, 
 log = logging.getLogger(__name__)
 
 
+from .galaxis_argus import ArgusMixin
 from .galaxis_auswertung import DETEKTOR_WERTE, AuswertungMixin  # noqa: F401
 from .galaxis_download import DownloadMixin, DownloadZustand, _titel, _z
 from .galaxis_objekte import ObjekteMixin
@@ -58,7 +60,7 @@ from .galaxis_werkzeuge import WerkzeugMixin
 SICHTBAR = ("dr4", "demo")                      # was Status und Oberfläche zeigen
 
 
-class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin, SucheMixin, WerkzeugMixin):
+class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin, SucheMixin, WerkzeugMixin, ArgusMixin):
     def __init__(self, konfig: dict):
         self.konfig = konfig
         self.g = konfig["galaxis"]
@@ -75,6 +77,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         n = anzahl_kacheln(int(self.g["kachel_stufe"]))
         self.downloads = {r: DownloadZustand(gesamt_kacheln=n) for r in self.abfrage}
         self.demo_status = "bereit"
+        self._argus_anlegen()
         self._objekte: dict | None = None
         self._objekte_zeit = 0.0      # wann zuletzt (ggf. unvollständig) geladen
         self._planeten: pd.DataFrame | None = None
@@ -289,6 +292,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
             "flags": ("u1", df["flags"].to_numpy(dtype=np.uint8)),
             "rv_bekannt": ("u1", df["rv_bekannt"].to_numpy(dtype=np.uint8)),
             "planeten": ("u1", np.asarray(anzahl_planeten, dtype=np.uint8)),
+            "argus": ("u1", self.argus_bits(quelle, df["source_id"].to_numpy(dtype=np.int64))),
         }
         return binaer.kodiere(meta, vertraege.pruefe_sterne_binaer(spalten))
 

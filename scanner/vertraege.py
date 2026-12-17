@@ -151,7 +151,7 @@ def pruefe_ergebnis(tabelle: pd.DataFrame, eingang: pd.DataFrame) -> pd.DataFram
 # Sterne für die Karte: Name -> Datentyp im Binärformat (webapp/binaer.py). Dieselbe Liste steht in frontend/src/api.ts (STERN_SPALTEN);
 # tests/test_vertraege.py vergleicht beide. Die Online-Demo (webapp/statisch.py) liefert diese Spalten und weitere für die Infotafel.
 STERNE_BINAER = {"id": "i8", **{s: "f4" for s in ("x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe", "ir_farbe", "fidelity")},
-                 "flags": "u1", "rv_bekannt": "u1", "planeten": "u1"}
+                 "flags": "u1", "rv_bekannt": "u1", "planeten": "u1", "argus": "u1"}
 
 
 def pruefe_sterne_binaer(spalten: dict[str, tuple[str, np.ndarray]]) -> dict[str, tuple[str, np.ndarray]]:

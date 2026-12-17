@@ -94,7 +94,7 @@ export function fehlalarmZeilen(a: Auswertung, detektoren: Record<string, Detekt
 
 function leeresFeld(): SternFeld {
   const f = () => new Float32Array(0), u = () => new Uint8Array(0);
-  return { anzahl: 0, id: new Sternnummern(new BigInt64Array(0)), x: f(), y: f(), z: f(), vx: f(), vy: f(), vz: f(), bp_rp: f(), abs_g: f(), dist: f(), ruwe: f(), flags: u(), planeten: u(), rv_bekannt: u(), ir_farbe: f(), fidelity: f() };
+  return { anzahl: 0, id: new Sternnummern(new BigInt64Array(0)), x: f(), y: f(), z: f(), vx: f(), vy: f(), vz: f(), bp_rp: f(), abs_g: f(), dist: f(), ruwe: f(), flags: u(), planeten: u(), rv_bekannt: u(), argus: u(), ir_farbe: f(), fidelity: f() };
 }
 
 function mb(bytes: number): string { return `${(bytes / 1e6).toLocaleString(gebietsschema(), { maximumFractionDigits: 1 })} MB`; }

@@ -220,6 +220,8 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
           <p><b>${t("panel.natuerlich")}</b> ${esc(tr.natuerlich)}</p>
         </div>`).join("")}</div>` : ""}
 
+      <div class="abschnitt ohne-statisch" id="p-argus"></div>
+
       <div class="abschnitt" id="p-pruefung"></div>
 
       <div class="abschnitt" id="p-mitbeweger"></div>

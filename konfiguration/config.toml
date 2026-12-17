@@ -572,3 +572,8 @@ max_kandidaten_pro_lauf = 50     # so viele werden pro automatischem Prüflauf a
 # Liegt Ks − W3 darunter, ist der "Überschuss" vermutlich ein W1-Problem, kein echtes Infrarot-Licht.
 ks_w3_ueberschuss_mag = 0.5
 tmass_erlaubte_qualitaet = ["A", "B"]   # 2MASS ph_qual des Ks-Bandes (3. Zeichen)
+
+[argus]
+# Datenpaket von Argus 1.0: fertige Urteile für alle Sterne bis 250 pc, innere Sternkarte und Gewichte (python -m argus.paket).
+# Fehlt der Ordner, läuft die App ohne Argus.
+ordner = "daten/argus_app"

@@ -21,6 +21,11 @@ Galaxis (quelle = "dr4" oder "demo"):
   GET  /galaxis/validierung          Güte der Detektoren (Injection-Recovery, Goldstandard, Gruppensuche)
   GET  /galaxis/suche?q=…            Suche (Nummer, Objekt, Planet, SIMBAD)
   POST /galaxis/export?quelle=…      gefilterte Sterne als ZIP
+Argus (neuronales Netz, echte Sterne bis 250 pc):
+  GET  /argus                        Stand des Datenpakets, Fragen, Prüfergebnisse
+  GET  /argus/rangliste?frage=…      die auffälligsten Sterne einer Frage
+  GET  /argus/stern/{sid}            Urteil mit Begründung
+  GET  /argus/aehnliche/{sid}        Sterne mit der ähnlichsten inneren Darstellung
 Die interaktive Dokumentation gibt es automatisch unter /docs.
 """
 
@@ -216,6 +221,23 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
                                  # damit die Oberfläche warnen kann, wenn nicht alles hineinpasste
                                  "X-Export-Geliefert": str(info["geliefert"]), "X-Export-Passend": str(info["passend"]),
                                  "Access-Control-Expose-Headers": "X-Export-Geliefert, X-Export-Passend"})
+
+    # ---- Argus
+    @app.get("/api/argus")
+    def argus_status():
+        return galaxis.argus_status()
+
+    @app.get("/api/argus/rangliste")
+    async def argus_rangliste(frage: str, anzahl: int = 100, nur_neue: bool = False, ohne_stoerung: bool = False, nur_heller: bool = False):
+        return await run_in_threadpool(pruefe, galaxis.argus_rangliste, frage, anzahl, nur_neue, ohne_stoerung, nur_heller)
+
+    @app.get("/api/argus/stern/{source_id}")
+    async def argus_stern(source_id: int, quelle: str = "dr4"):
+        return await run_in_threadpool(pruefe, galaxis.argus_stern, quelle, source_id)
+
+    @app.get("/api/argus/aehnliche/{source_id}")
+    async def argus_aehnliche(source_id: int, anzahl: int = 20):
+        return await run_in_threadpool(pruefe, galaxis.argus_aehnliche, source_id, anzahl)
 
     # ---- Anmeldung beim Gaia-Archiv (Anmeldefenster der Oberfläche)
     # Das Passwort kommt nur im Inhalt der Anfrage (nie in der Adresse), wird nicht

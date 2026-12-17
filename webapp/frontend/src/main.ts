@@ -10,9 +10,10 @@ import { liesAdresse, schreibeAdresse, type Adresse } from "./adresse";
 import { EBENEN_BITS, FARBE_UNZUVERLAESSIG, MARKER_FARBEN, QUALITAET_BIT, hrFarbe, markiere, type Ansicht, type AnsichtOptionen } from "./ansicht";
 import { api, kandidatenApi, type Kandidat, type Konfig, type Objekt, type Planet, type SternFeld } from "./api";
 import { richteStatischEin } from "./demohinweis";
+import { ArgusUI } from "./argus";
 import { $, $$, meldung, reglerFuellung } from "./dom";
 import { baueEbenen, richteInfoKnoepfeEin, zeigeLegende } from "./ebenenreiter";
-import { DETEKTOR_FARBEN, PLANETEN_FARBE, sternFarbe } from "./farben";
+import { ARGUS_FARBE, DETEKTOR_FARBEN, PLANETEN_FARBE, sternFarbe } from "./farben";
 import { esc, ganz, zahl } from "./format";
 import { setzeSprache, sprache, t, uebersetzeSeite } from "./i18n";
 import { richteAnmeldungEin } from "./anmeldung";
@@ -71,6 +72,7 @@ $$("[data-reiter]").forEach((knopf) => knopf.addEventListener("click", () => zei
 function zeigeReiter(name: string): void {
   $$("[data-reiter]").forEach((k) => k.classList.toggle("aktiv", k.dataset.reiter === name));
   $$("[data-inhalt]").forEach((k) => k.classList.toggle("aktiv", k.dataset.inhalt === name));
+  if (name === "argus") argus.geoeffnet();
 }
 
 /**
@@ -127,7 +129,12 @@ function zeigeAnsicht(a: Ansicht, opt: AnsichtOptionen): void {
   let ohneRv = 0;
   for (let i = 0; i < d.anzahl; i++) if (!d.rv_bekannt[i]) ohneRv++;
   zeit.setzeOhneRv(Math.round((ohneRv / Math.max(1, d.anzahl)) * 100));
-  baueEbenen(zustand.konfig!, d, zustand.planetenJeStern.size, zustand.ebenen, aktualisiereMarker);
+  zeigeEbenen();
+}
+
+function zeigeEbenen(): void {
+  const d = zustand.ansicht?.feld;
+  if (d) baueEbenen(zustand.konfig!, d, zustand.planetenJeStern.size, zustand.ebenen, aktualisiereMarker, argus.vorhanden);
 }
 
 // ------------------------------------------------------------------ Galaxis
@@ -169,6 +176,29 @@ const pruef = new PruefUI({
   },
   meldung,
   detektorTitel: (n) => zustand.konfig?.detektoren[n]?.titel ?? n,
+});
+
+// Argus (Reiter "Argus" + Abschnitt in der Infotafel)
+const argus = new ArgusUI({
+  oeffne: async (id) => {
+    const i = indexVon(id);
+    if (i !== undefined) await waehleStern(i, true); else await suche(id);      // nicht in der Ansicht (Filter): über die Suche nachladen
+  },
+  hebeHervor: (ids) => {
+    const d = zustand.ansicht?.feld;
+    if (!d) return 0;
+    const gesucht = new Set(ids.map(BigInt)), menge = new Set<number>();
+    for (let i = 0; i < d.anzahl && menge.size < gesucht.size; i++) if (gesucht.has(d.id.werte[i])) menge.add(i);
+    if (menge.size) hebeHervor(menge);
+    return menge.size;
+  },
+  ebene: {
+    an: () => zustand.ebenen.has("argus"),
+    schalte: (an) => { if (an) zustand.ebenen.add("argus"); else zustand.ebenen.delete("argus"); zeigeEbenen(); aktualisiereMarker(); },
+  },
+  demo: () => zustand.ansicht?.demo === true,
+  detektorTitel: (n) => zustand.konfig?.detektoren[n]?.titel ?? n,
+  meldung,
 });
 
 function starteGalaxis(): Promise<void> {
@@ -241,6 +271,7 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
   const panel = oeffnePanel();
   panel.innerHTML = `<div class="kopfbereich"><div class="objekt-art">${t("panel.stern")}</div><div class="objekt-name">${esc(sternTitel(i))}</div><div class="lade-text">${t("panel.ladeDetails")}</div></div>`;
 
+  const urteil = STATISCH ? null : argus.lade(d.id.at(i), a.demo ? "demo" : "dr4");
   try {
     const details = await a.stern(d.id.at(i));
     if (token !== zustand.auswahlToken) return;
@@ -250,7 +281,10 @@ async function waehleStern(i: number, fliegen: boolean, planetName?: string): Pr
       planet: (p) => waehlePlanet(p),
     });
     if (STATISCH) zeigeWerkzeugeNurLokal(panel);
-    else zeigeWerkzeuge(panel, d, i, token, a, details.treffer.length > 0);
+    else {
+      argus.imPanel(panel.querySelector<HTMLElement>("#p-argus"), d.id.at(i), urteil, details.treffer.map((x) => x.detektor), () => token === zustand.auswahlToken, d);
+      zeigeWerkzeuge(panel, d, i, token, a, details.treffer.length > 0);
+    }
     if (planetName) {
       const p = planeten.find((x) => x.pl_name.toLowerCase() === planetName.toLowerCase());
       if (p) waehlePlanet(p);
@@ -362,7 +396,7 @@ karte.onHover = (i, x, y) => {
   zeigeTooltip(`<b>${esc(sternTitel(i))}</b><br>
     <span class="mono">${dist} · M<sub>G</sub> ${zahl(d.abs_g[i], 1)} · BP−RP ${zahl(d.bp_rp[i], 2)}</span>
     ${d.planeten[i] ? `<br><span style="color:${PLANETEN_FARBE}">● ${t(d.planeten[i] > 1 ? "tooltip.planeten" : "tooltip.planet", { n: d.planeten[i] })}</span>` : ""}
-    ${treffer ? "<br>" + treffer : ""}`, x, y);
+    ${treffer ? "<br>" + treffer : ""}${d.argus[i] && zustand.ebenen.has("argus") ? `<br><span style="color:${ARGUS_FARBE}">● ${t("argus.gemeldet")}</span>` : ""}`, x, y);
 };
 karte.onHoverPlanet = (p, x, y) => {
   if (!p) return;
@@ -572,7 +606,7 @@ if (STATISCH) document.body.classList.add("statisch");      // Server-Knöpfe so
     // Nach An-/Abmeldung NUR den Status auffrischen – vorher wurde hier die ganze Ansicht
     // neu geladen und die Kamera sprang zurück (Fehler aus der Code-Prüfung).
     richteAnmeldungEin(() => { galaxis.statusAuffrischen(); }, meldung);
-    await pruef.init();
+    await Promise.all([pruef.init(), argus.init()]);
   }
 
   const adresse = liesAdresse(location.search);      // teilbare Ansicht, z. B.  ?quelle=demo&zentrum=sgra&suche=Hyades

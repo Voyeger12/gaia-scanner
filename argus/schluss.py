@@ -279,11 +279,23 @@ def staubscheiben(sterne: pd.DataFrame) -> dict:
             "median_g": {"scheiben": float(np.median(g[ja])), "kontrolle": float(np.median(g[k]))}}
 
 
+def pruefe_unbekannt(zeilen: np.ndarray, teil: np.ndarray, verwandt: np.ndarray) -> None:
+    """Bricht ab, wenn das urteilende Netzpaar einen dieser Sterne oder einen seiner Verwandten gelernt hat."""
+    for z in zeilen:
+        if teil[z] >= ANZAHL:
+            raise RuntimeError(f"Zeile {z} gehört zu keiner Sterngruppe")
+        familie = np.flatnonzero(verwandt == verwandt[z])
+        if np.isin(familie, lernzeilen(teil, teil[z])).any():
+            raise RuntimeError(f"Zeile {z}: das Netzpaar kennt einen Verwandten")
+
+
 def seltenheit_bestaetigen() -> dict:
     """Erkennt der fünfte Blick seltene Sterne, die über Helligkeitsschwankungen gefunden wurden? Nur mit Sternen, die bei der
     Auswahl des Verfahrens nicht benutzt wurden, und jeder beurteilt von einem Netzpaar, das ihn nicht kennt."""
     liste = json.loads(Path(__file__).with_name("seltene_sterne.json").read_text(encoding="utf-8"))
     nummer = pd.read_parquet(ORDNER / "sterne.parquet", columns=["source_id"])["source_id"].to_numpy()
+    teil, verwandt = np.load(ORDNER / "teil.npy"), np.load(ORDNER / "gruppe.npy")
+    pruefe_unbekannt(np.flatnonzero(np.isin(nummer, [x for k in liste["bestaetigung"].values() for x in k])), teil, verwandt)
     rang, stern = [], []
     for g in range(ANZAHL):
         rang.append(Gruppe(g, ZIEL).rang["team"]["Seltenheit"])

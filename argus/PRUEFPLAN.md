@@ -37,7 +37,7 @@ Argus urteilt nur, wenn die Begleitwerte im gelernten Bereich liegen (0,01 bis 9
 
 Entscheidend ist der gemessene Wert. Der 95-%-Bereich wird mit angegeben; gezogen werden dafür ganze Verwandtschaften. Weniger als 30 echte Objekte gelten als nicht ausreichend beurteilbar. In der Schlussprüfung liegen 46 geeignete Staubscheiben.
 
-Schlusssterne sind nicht vollständig klassifiziert. Der Anteil gemeldeter Schlusssterne ist darum eine Meldequote und enthält auch echte Auffälligkeiten; die tatsächliche Fehlalarmquote liegt höchstens so hoch.
+Schlusssterne sind nicht vollständig klassifiziert. Der Anteil gemeldeter Schlusssterne ist darum eine Meldequote und enthält auch echte Auffälligkeiten. Sie begrenzt nach oben, wie viele Sterne der gesamten Population fälschlich gemeldet werden. Die False Positive Rate bezieht sich dagegen nur auf die tatsächlich gewöhnlichen Sterne, deren Zahl unbekannt ist; sie wird nicht angegeben.
 
 Der Bericht nennt außerdem alle neun Aufgaben einzeln, je Sterngruppe, für jedes Netz allein, für das Paar und für das mehrstufige Verfahren. Liegt eine Aufgabe mehr als 10 Prozentpunkte unter dem Entwicklungswert, wird sie ausdrücklich genannt. Zum Vergleich lösen Entscheidungsbäume dieselben Aufgaben mit demselben Budget; sie lernen dieselben Sterne wie die Netze der ersten Sterngruppe und werden an dieser geeicht.
 
@@ -63,7 +63,7 @@ Ein knapp verfehltes Kriterium ist verfehlt. Der 95-%-Bereich steht daneben, wei
 | Seltenheit: kataklysmische Veränderliche | ROC-Fläche mindestens 0,90 |
 | Verwandte in Training und Prüfung | keine |
 
-Unter den Schlusssternen gibt es zu wenige bekannte seltene Sterne. Die Seltenheit wird darum getrennt bestätigt, mit 90 kataklysmischen Veränderlichen und 16 heißen Unterzwergen aus den Sterngruppen (`argus/seltene_sterne.json`). Sie wurden bei der Wahl des Verfahrens nicht benutzt, sind mit keinem Entwicklungsstern verwandt, und es urteilt immer ein Netzpaar, das sie nicht kennt. Verbindlich sind die Veränderlichen, denn 16 Unterzwerge sind zu wenige. Wird das Verfahren nach dieser Bestätigung noch geändert, verliert sie ihren Wert als unabhängige Prüfung.
+Unter den Schlusssternen gibt es zu wenige bekannte seltene Sterne. Die Seltenheit wird darum getrennt bestätigt, mit 90 kataklysmischen Veränderlichen und 16 heißen Unterzwergen aus den Sterngruppen (`argus/seltene_sterne.json`). Sie wurden bei der Wahl des Verfahrens nicht benutzt, sind mit keinem Entwicklungsstern verwandt, und es urteilt immer das Netzpaar der eigenen Sterngruppe, das weder sie noch ihre Verwandten kennt; das Programm prüft das für jeden dieser Sterne und bricht sonst ab. Verbindlich sind die Veränderlichen, denn 16 Unterzwerge sind zu wenige. Wird das Verfahren nach dieser Bestätigung noch geändert, verliert sie ihren Wert als unabhängige Prüfung.
 
 ## Ablauf
 
@@ -75,6 +75,8 @@ Unter den Schlusssternen gibt es zu wenige bekannte seltene Sterne. Die Seltenhe
 4. `python -m argus.schluss seltenheit`
 5. `python -m argus.schluss einfrieren`: Prüfsummen von Netzen, Eichung, Meldegrenzen, inneren Karten, Daten, Programm und diesem Plan
 
+**Generalprobe nicht bestanden?** Verfehlt Argus bei Treffern, Meldequote, fehlenden Werten oder Messrauschen eine Grenze, gibt es keine Schlussprüfung, sondern zuerst eine Suche nach der Ursache. Programmfehler dürfen behoben und die Generalprobe wiederholt werden; beides wird dokumentiert. Die Entwicklungswerte von 64 bis 67 % sind eine Erwartung, die verbindliche Grenze ist 60 %.
+
 **Freigabe B: einmalige Schlussprüfung**, nach gemeinsamer Auswertung der Generalprobe.
 
 6. `python -m argus.schluss vorbereiten schluss FREIGABE-B`
@@ -84,3 +86,7 @@ Unter den Schlusssternen gibt es zu wenige bekannte seltene Sterne. Die Seltenhe
 Ohne eingefrorenen Stand, ohne Freigabe B oder nach der Änderung irgendeiner eingefrorenen Datei bricht das Programm ab. Die Bewertung der Schlusssterne läuft nur einmal. Der eingefrorene Stand bleibt die Referenz für Argus Research. Änderungen an Argus gehören danach in eine neue Version mit neuen Prüfsternen.
 
 Nicht Teil der Schlussprüfung sind die Literaturfälle, die schon in der Entwicklung benutzt wurden: Dyson-Kandidaten, Weiße Zwerge mit Staubscheibe und Detektor-Treffer.
+
+## Veröffentlichung
+
+Nach bestandener Prüfung und mit Duncans Zustimmung als versionierter GitHub-Release „Argus 1.0“: zehn Modellgewichte mit Konfiguration und Normalisierung, Merkmale und Verdeckungsplan, Eichung oder die nötigen Referenzstatistiken, Versionsangaben und SHA-256-Prüfsummen, Trainings- und Prüfbericht, Gültigkeitsbereich und bekannte Einschränkungen, Anleitung zur lokalen Nutzung, Lizenz der Gewichte und Herkunft der Daten.

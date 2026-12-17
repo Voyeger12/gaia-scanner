@@ -335,3 +335,13 @@ def test_schlusspruefung_ist_ohne_freigabe_und_nach_aenderungen_gesperrt(tmp_pat
     netz.write_bytes(b"andere gewichte")
     with pytest.raises(SystemExit, match="geändert"):
         pruefe_eingefroren(tmp_path / "argus1.json")
+
+
+def test_bestaetigungssterne_mit_bekannten_verwandten_werden_abgelehnt():
+    from argus.schluss import pruefe_unbekannt
+    teil, verwandt = np.array([0, 0, 1, 2, 5]), np.array([7, 7, 8, 9, 10])
+    pruefe_unbekannt(np.array([0, 2, 3]), teil, verwandt)
+    with pytest.raises(RuntimeError, match="Verwandten"):
+        pruefe_unbekannt(np.array([0]), np.array([0, 3, 1, 2, 5]), verwandt)   # der Verwandte liegt in Gruppe 3, also in den Lernsternen
+    with pytest.raises(RuntimeError, match="keiner Sterngruppe"):
+        pruefe_unbekannt(np.array([4]), teil, verwandt)                        # ein Schlussstern hat hier nichts zu suchen

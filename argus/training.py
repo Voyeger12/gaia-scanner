@@ -67,17 +67,22 @@ class Daten:
 
     def __init__(self, rezept: Rezept, geraet: torch.device) -> None:
         self.rezept, self.geraet = rezept, geraet
-        roh = np.load(ORDNER / "m_lernen.npy", mmap_mode="r")[:500_000]
-        q = np.nanquantile(roh, [0.16, 0.5, 0.84], axis=0)
+        self.norme(np.load(ORDNER / "m_lernen.npy", mmap_mode="r")[:500_000])
+
+    def norme(self, lernsterne: np.ndarray) -> None:
+        q = np.nanquantile(lernsterne, [0.16, 0.5, 0.84], axis=0)
         # Halbe 68-%-Spanne statt Standardabweichung: wenige Ausreißer sollen den Maßstab nicht bestimmen
         breit = (q[2] - q[0]) / 2
-        self.mitte, self.breite = q[1], np.where(breit > 0.01, breit, np.nanstd(roh, axis=0))
+        self.mitte, self.breite = q[1], np.where(breit > 0.01, breit, np.nanstd(lernsterne, axis=0))
 
     def lade(self, name: str, grenze: int | None = None) -> tuple[Tensor, Tensor, Tensor]:
-        m = np.load(ORDNER / f"m_{name}.npy")[:grenze]
+        return self.genormt(np.load(ORDNER / f"m_{name}.npy")[:grenze], np.load(ORDNER / f"f_{name}.npy")[:grenze])
+
+    def genormt(self, m: np.ndarray, messfehler: np.ndarray) -> tuple[Tensor, Tensor, Tensor]:
+        """(Werte, gemessen?, Messfehler) auf der Grafikkarte."""
         f = np.zeros_like(m)
         if "fehler" not in self.rezept.ohne:
-            f[:, :BEWERTET] = np.load(ORDNER / f"f_{name}.npy")[:grenze]
+            f[:, :BEWERTET] = messfehler
         x = torch.from_numpy(((m - self.mitte) / self.breite).astype(np.float32)).to(self.geraet)
         da = torch.isfinite(x)
         if "umgebung" in self.rezept.ohne:

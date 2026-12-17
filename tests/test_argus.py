@@ -192,3 +192,55 @@ def test_moeglicher_nachbar_verschiebt_den_schwerpunkt_passend_zu_seinem_licht()
     heller_um = s["w1mpro"] - n["w1mpro"]
     assert len(n) > 250 and n["wise_abstand"].max() < 1.5
     assert fremdlicht(n["wise_abstand"].to_numpy(), n["ir_nachbar_abstand"].to_numpy())["fremdlicht_mag"] == pytest.approx(heller_um.to_numpy(), abs=1e-6)
+
+
+def zufallskatalog(n: int = 6000):
+    """Sternnummern, Gruppen (viele Paare, einige Ketten), Schlusssterne und Sorten."""
+    rng = np.random.default_rng(11)
+    nummer = rng.choice(2**60, n, replace=False)
+    gruppe = np.arange(n)
+    gruppe[1:1200:2] = gruppe[0:1199:2]                          # 600 Paare
+    gruppe[2000:2300] = np.repeat(np.arange(2000, 2300, 5), 5)   # 60 Fünfer (indirekte Ketten)
+    gruppe = np.unique(gruppe, return_inverse=True)[1]
+    misch = rng.permutation(n)
+    return nummer[misch], gruppe[misch], (rng.random(n) < 0.07)[misch], rng.integers(0, 6, n)[misch]
+
+
+def test_aufteilung_haelt_verwandte_zusammen_und_schliesst_schlusssterne_aus():
+    from argus.aufteilung import ANZAHL, GESPERRT, SCHLUSS, pruefe_lecks, teile
+    nummer, gruppe, schluss, sorte = zufallskatalog()
+    t = teile(nummer, gruppe, schluss, sorte)
+    assert (t[schluss] == SCHLUSS).all() and (t[~schluss] != SCHLUSS).all()
+    for g in np.unique(gruppe):
+        mit = t[gruppe == g]
+        # Entweder alle in derselben Sterngruppe, oder die Gruppe berührt die Schlussprüfung und niemand lernt sie
+        assert (len(set(mit)) == 1 and mit[0] < ANZAHL) or set(mit) <= {SCHLUSS, GESPERRT}
+    pruefe_lecks(t, gruppe, nummer)
+
+
+def test_lecks_werden_wirklich_erkannt():
+    from argus.aufteilung import SCHLUSS, pruefe_lecks, teile
+    nummer, gruppe, schluss, sorte = zufallskatalog()
+    gut = teile(nummer, gruppe, schluss, sorte)
+    paar = np.flatnonzero((np.bincount(gruppe)[gruppe] == 2) & (gut < 5))[0]
+    for falsch in ((gut[paar] + 1) % 5, SCHLUSS):                # Verwandter in anderer Gruppe, Verwandter in der Schlussprüfung
+        t = gut.copy()
+        t[paar] = falsch
+        with pytest.raises(RuntimeError, match="Leck"):
+            pruefe_lecks(t, gruppe, nummer)
+    doppelt = nummer.copy()
+    doppelt[1] = doppelt[0]
+    with pytest.raises(RuntimeError, match="doppelt"):
+        pruefe_lecks(gut, gruppe, doppelt)
+
+
+def test_aufteilung_ist_ausgewogen_und_haengt_nicht_von_der_reihenfolge_ab():
+    from argus.aufteilung import teile
+    nummer, gruppe, schluss, sorte = zufallskatalog()
+    t = teile(nummer, gruppe, schluss, sorte)
+    for s in range(6):
+        je = np.bincount(t[(sorte == s) & (t < 5)], minlength=5)
+        assert je.max() - je.min() < 0.12 * je.mean()
+    um = np.random.default_rng(3).permutation(len(nummer))
+    andere_namen = np.random.default_rng(4).permutation(gruppe.max() + 1)[gruppe]   # gleiche Gruppen, andere Nummerierung
+    assert np.array_equal(teile(nummer[um], andere_namen[um], schluss[um], sorte[um]), t[um])

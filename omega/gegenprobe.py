@@ -24,7 +24,7 @@ def gegenprobe(tor: Datentor, rolle: str = "training", anzahl: int = 200_000) ->
     if anzahl < len(nummern):
         nummern = np.sort(np.random.default_rng(ZUFALL).choice(nummern, anzahl, replace=False))
     roh_katalog = sorted({s for ein, _, _ in H.KATALOG.values() for e in ein if (s := H.spalte(e)) is not None} - set(H.KATALOG))
-    spalten = list(dict.fromkeys([*(s for s in M.SPALTEN if s != "source_id"), *roh_katalog, *H.KATALOG]))
+    spalten = list(dict.fromkeys([*(s for s in M.SPALTEN if s != "source_id"), *roh_katalog, *H.KATALOG, "tmass_ph_qual"]))
     df = tor.lade(nummern, spalten, "eingabe")
     # Zeilen derselben Sterne in den Dateien von Argus 1.0
     zeile = {n: i for i, n in enumerate(tor._zeilen_nummer)}
@@ -35,6 +35,16 @@ def gegenprobe(tor: Datentor, rolle: str = "training", anzahl: int = 200_000) ->
     gleich_spalte = {n: bool(np.array_equal(m[:, i], a1[:, i], equal_nan=True)) for i, n in enumerate(H.EINGABE)}
     aus: dict = {"rolle": rolle, "sterne": len(df), "merkmale_bitgleich": bool(m.dtype == a1.dtype and m.tobytes() == a1.tobytes()),
                  "merkmale_bitgleich_je_spalte": gleich_spalte, "katalog": {}}
+    # Belege in neutraler Schalterstellung -> genau die Eingaben und Messfehler von Argus 1.0
+    from omega import belege as B
+    b = B.aus_sterne(df)
+    x, _, _, f = B.fuer_argus1(b)
+    f1 = tor.lade_zeilen("argus1/f_alle.npy", zeilen)
+    aus["belege_neutral_bitgleich"] = bool(x.tobytes() == a1.tobytes() and f.dtype == f1.dtype and f.tobytes() == f1.tobytes())
+    aus["zustaende"] = {k.name: {B.ZUSTAENDE[z]: int(n) for z, n in zip(*np.unique(b.zustand[:, j], return_counts=True))}
+                        for j, k in enumerate(B.KANAELE) if (b.zustand[:, j] != B.GEMESSEN).any()}
+    aus["messfehler_unbekannt_aber_gemessen"] = {k.name: int(((b.zustand[:, j] == B.GEMESSEN) & np.isnan(b.fehler[:, j])).sum())
+                                                 for j, k in enumerate(B.KANAELE) if k.fehler}
     neu, _, offen = H.neu_berechnen(df, H.roh())
     aus["nur_im_archiv_berechenbar"] = offen
     for s in H.KATALOG:

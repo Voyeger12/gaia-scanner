@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 CMD_URL = "https://stev.oapd.inaf.it/cgi-bin/cmd_3.9"
-TABELLE = Path(__file__).with_name("isochronen_parsec.json")
+TABELLE = Path(__file__).parent / "tabellen" / "isochronen_parsec.json"
 ALTER_LOG = (7.5, 8.0, 8.5, 9.0, 9.5, 10.0)    # 30 / 100 / 300 Mio. / 1 / 3 / 10 Milliarden Jahre (heiße Sterne gibt es nur jung)
 METALL = tuple(round(-2.0 + 0.2 * i, 1) for i in range(12))     # [M/H] = −2,0 … +0,2 (metallreichere stehen höher – für die Untergrenze egal)
 METALL_REICH = (0.3, 0.4, 0.5)                 # nur für schwaechste_helligkeit: Bei gleicher MASSE sind metallreiche Sterne die schwächsten
@@ -105,7 +105,7 @@ def tiefste_hauptreihe(farbe0, min_mh: float = -2.0, isochronen: list[dict] | No
     (z. B. röter als die leichtesten Sterne, also Braune Zwerge)."""
     iso = isochronen or lade()
     if iso is None:
-        raise FileNotFoundError("scanner/isochronen_parsec.json fehlt – python -m scanner.isochronen")
+        raise FileNotFoundError("scanner/tabellen/isochronen_parsec.json fehlt – python -m scanner.isochronen")
     f = np.asarray(farbe0, float)
     tiefste = np.full(f.shape, -np.inf)
     abgedeckt = np.zeros(f.shape, bool)

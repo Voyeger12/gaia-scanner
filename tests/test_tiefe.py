@@ -13,7 +13,7 @@ sys.path.insert(0, str(PROJEKT))
 from scanner import archiv, detektoren, extinktion, goldstandard, physik, staubkarte  # noqa: E402
 from scanner.konfiguration import lade_konfiguration  # noqa: E402
 
-KONFIG = lade_konfiguration(PROJEKT / "config.toml")
+KONFIG = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
 
 
 # ---------------------------------------------------------------- D6 Nullpunkt je Stern
@@ -142,7 +142,7 @@ def test_goldstandard_bewertung():
     z = goldstandard.zusammenfassung(tab)
     assert z["infrarot_ueberschuss"] == {"gefunden": 1, "geprueft": 2, "fehlalarme": 0, "gegenproben": 0, "nicht_im_katalog": 0}
     assert z["schnelllaeufer"]["fehlalarme"] == 1 and z["schnelllaeufer"]["gegenproben"] == 2
-    assert len(goldstandard.lade_liste(PROJEKT / "goldstandard.toml")) >= 15
+    assert len(goldstandard.lade_liste(PROJEKT / "konfiguration" / "goldstandard.toml")) >= 15
 
 
 def test_bahn_gegenprobe():

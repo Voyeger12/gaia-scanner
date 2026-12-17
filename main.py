@@ -19,9 +19,7 @@ from scanner import archiv
 from scanner.bericht import erstelle_bericht
 from scanner.pipeline import analysiere
 from scanner.demo_daten import erzeuge_demo_daten
-from scanner.konfiguration import KonfigurationsFehler, lade_konfiguration
-
-STANDARD_KONFIG = Path(__file__).resolve().parent / "config.toml"
+from scanner.konfiguration import STANDARD_KONFIG, KonfigurationsFehler, lade_konfiguration
 
 
 def lies_argumente(argv=None) -> argparse.Namespace:

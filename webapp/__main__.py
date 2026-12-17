@@ -31,7 +31,7 @@ def main() -> None:
     from webapp.server import erstelle_app
 
     parser = argparse.ArgumentParser(description="Gaia-Scanner Web-Oberfläche")
-    parser.add_argument("--config", default=str(PROJEKT / "config.toml"))
+    parser.add_argument("--config", default=str(PROJEKT / "konfiguration" / "config.toml"))
     parser.add_argument("--port", type=int, default=None, help="Port (Standard: aus config.toml)")
     parser.add_argument("--browser", action="store_true", help="Browser automatisch öffnen")
     args = parser.parse_args()

@@ -60,10 +60,10 @@ def lade(pfad: str) -> dict | None:
 
 
 def main() -> None:
-    from .konfiguration import lade_konfiguration
+    from .konfiguration import STANDARD_KONFIG, lade_konfiguration
 
     p = argparse.ArgumentParser(description="3D-Staubkarte (Edenhofer et al. 2024) für die Sonnenumgebung erzeugen")
-    p.add_argument("--konfig", default="config.toml")
+    p.add_argument("--konfig", default=str(STANDARD_KONFIG))
     p.add_argument("--max-pc", type=float, default=1250.0)
     p.add_argument("--nside", type=int, default=128, help="Himmelsauflösung (128 ≈ 0,46°; Original 256)")
     p.add_argument("--unsicherheit", action="store_true", help="zusätzlich die Unsicherheit erzeugen (weitere ~1,6 GB)")

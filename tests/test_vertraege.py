@@ -18,7 +18,7 @@ SCHICHT = {"name": "nah", "entfernung": "parallaxe", "mit_wise": True}
 
 @pytest.fixture(scope="module")
 def konfig():
-    return lade_konfiguration(PROJEKT / "config.toml")
+    return lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
 
 
 @pytest.fixture(scope="module")

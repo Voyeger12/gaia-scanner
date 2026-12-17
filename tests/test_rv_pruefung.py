@@ -9,7 +9,7 @@ from scanner.katalog import Katalog, bereite_kachel_auf
 from scanner.konfiguration import lade_konfiguration
 from tests.test_webapp import PROJEKT
 
-KONFIG = lade_konfiguration(PROJEKT / "config.toml")
+KONFIG = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
 SONNE = KONFIG["geschwindigkeit"]["sonne_pekuliar_kms"]
 SCHICHT = {"name": "nah", "entfernung": "parallaxe", "mit_wise": True}
 

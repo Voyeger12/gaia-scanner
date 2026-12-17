@@ -105,9 +105,9 @@ def main() -> None:
     import requests
     from astropy.table import Table
 
-    from .konfiguration import lade_konfiguration
+    from .konfiguration import STANDARD_KONFIG, lade_konfiguration
     p = argparse.ArgumentParser(description="Gaia-Auswahlfunktion (Cantat-Gaudin et al. 2023) einmal laden")
-    p.add_argument("--konfig", default="config.toml")
+    p.add_argument("--konfig", default=str(STANDARD_KONFIG))
     a = p.parse_args()
     ziel = Path(lade_konfiguration(a.konfig)["galaxis"]["auswahlfunktion"])
     antwort = requests.get(URL, timeout=600)

@@ -29,12 +29,13 @@ from webapp import binaer  # noqa: E402
 
 def konfig_mit_tmp(tmp_path: Path, kachel_stufe: int | None = None) -> Path:
     """config.toml kopieren, aber Katalog und Cache in den Test-Ordner umleiten."""
-    text = (PROJEKT / "config.toml").read_text(encoding="utf-8")
+    text = (PROJEKT / "konfiguration" / "config.toml").read_text(encoding="utf-8")
+    text = text.replace('grundordner = ".."', 'grundordner = "."')
     text = text.replace('katalog_ordner     = "daten/katalog"', f'katalog_ordner = "{(tmp_path / "katalog").as_posix()}"')
     text = text.replace('cache_ordner           = "daten/cache"', f'cache_ordner = "{(tmp_path / "cache").as_posix()}"')
     text = text.replace('releases               = { dr4 = "config.toml", dr3 = "config_dr3.toml" }',
-                        f'releases = {{ dr4 = "{(PROJEKT / "config.toml").as_posix()}", '
-                        f'dr3 = "{(PROJEKT / "config_dr3.toml").as_posix()}" }}')
+                        f'releases = {{ dr4 = "{(PROJEKT / "konfiguration" / "config.toml").as_posix()}", '
+                        f'dr3 = "{(PROJEKT / "konfiguration" / "config_dr3.toml").as_posix()}" }}')
     # Tests laufen ohne Internet: kein Laden der Spektroskopie-Kataloge beim Start
     text = text.replace("aktiv              = true", "aktiv              = false")
     if kachel_stufe is not None:
@@ -46,7 +47,7 @@ def konfig_mit_tmp(tmp_path: Path, kachel_stufe: int | None = None) -> Path:
 
 @pytest.fixture(scope="module")
 def konfig():
-    return lade_konfiguration(PROJEKT / "config.toml")
+    return lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
 
 
 def schicht(konfig, name):
@@ -608,7 +609,7 @@ def test_namen_normierung():
 @pytest.fixture(scope="module")
 def konfig_dr3():
     """Alte DR3-Kacheln: config_dr3.toml nennt nur die Abweichungen von config.toml."""
-    return lade_konfiguration(PROJEKT / "config_dr3.toml")
+    return lade_konfiguration(PROJEKT / "konfiguration" / "config_dr3.toml")
 
 
 def test_dr4_kachel_abfrage_ueber_bruecke(konfig, konfig_dr3):

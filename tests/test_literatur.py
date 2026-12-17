@@ -29,7 +29,7 @@ def test_zuordnung_rechnet_die_eigenbewegung_zurueck(epoche):
 
 
 def test_bewertung_stimmt_mit_dem_detektor_ueberein():
-    konfig = lade_konfiguration("config.toml")
+    konfig = lade_konfiguration()
     d = detektoren.bereite_vor(erzeuge_demo_daten(), konfig["hr_diagramm"])
     b = literatur.infrarot_bewertung(d, konfig["infrarot"])
     offen: list = []
@@ -63,7 +63,7 @@ def test_hephaistos_sterne_auf_dem_weg_einer_dr4_kachel(tmp_path, monkeypatch):
     """Die sieben Kandidaten müssen dieselben Schritte durchlaufen wie eine Kachel – sonst vergliche man zwei Verfahren."""
     from scanner import archiv
     from tests.test_galaxis import SimuliertesArchiv, bj_kachel
-    k = lade_konfiguration("config.toml")
+    k = lade_konfiguration()
     nah = next(s for s in k["galaxis"]["schichten"] if s.get("mit_wise"))
     nummern = {h["dr3"]: h["dr3"] + 5 for h in literatur.HEPHAISTOS}
     monkeypatch.setattr(archiv, "finde_dr4_nummer", lambda alt, bruecke: nummern[alt])

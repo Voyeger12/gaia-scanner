@@ -13,7 +13,7 @@ from webapp.server import erstelle_app
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     ordner = tmp_path_factory.mktemp("schutz")
-    (ordner / "config.toml").write_text(ohne_echte_daten((PROJEKT / "config.toml").read_text(encoding="utf-8"), ordner), encoding="utf-8")
+    (ordner / "config.toml").write_text(ohne_echte_daten((PROJEKT / "konfiguration" / "config.toml").read_text(encoding="utf-8"), ordner), encoding="utf-8")
     return erstelle_app(str(ordner / "config.toml"))
 
 

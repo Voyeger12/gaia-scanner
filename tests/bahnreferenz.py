@@ -28,7 +28,7 @@ SCHRITTE = 40_001                                          # alle 0,05 Myr; jede
 
 
 def sonnenlage() -> tuple[float, list[float]]:
-    konfig = lade_konfiguration("config.toml")
+    konfig = lade_konfiguration()
     return float(konfig["galaxis"]["z_sonne_pc"]), [float(v) for v in konfig["geschwindigkeit"]["sonne_pekuliar_kms"]]
 
 

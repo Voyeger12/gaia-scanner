@@ -13,7 +13,7 @@ from scanner import detektoren, hintergrund
 from scanner.detektoren import infrarot_hintergrund
 from scanner.konfiguration import lade_konfiguration
 
-K = lade_konfiguration(Path(__file__).resolve().parent.parent / "config.toml")
+K = lade_konfiguration(Path(__file__).resolve().parent.parent / "konfiguration" / "config.toml")
 IR, RUWE, TEMPO, HR = K["infrarot"], K["ruwe"], K["geschwindigkeit"], K["hr_diagramm"]
 
 

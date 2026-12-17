@@ -15,7 +15,7 @@ from scanner import isochronen
 from scanner.detektoren import begleiter_art, begleitermasse as bm, wackeln_mas
 from scanner.konfiguration import lade_konfiguration
 
-K = lade_konfiguration(Path(__file__).resolve().parent.parent / "config.toml")["ruwe"]
+K = lade_konfiguration(Path(__file__).resolve().parent.parent / "konfiguration" / "config.toml")["ruwe"]
 
 
 def doppelstern(m1, m2, licht1, licht2, periode_tage=400.0, parallaxe=8.0, fehler=0.01):

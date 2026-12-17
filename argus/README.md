@@ -126,6 +126,8 @@ Messlücken haben 19 % aller Sterne. Für 2,0 % gibt es weniger als 1 000 Sterne
 | eine Karte, 16 Richtungen, 8 Bit | 28,7 K | 0,047 dex | 76 % |
 | zwei Karten, Ranglisten vereint (Reciprocal Rank Fusion) | 24,9 K | 0,035 dex | 80 % |
 
+**Einordnung der Doppelstern-Spalte** (auch in „Echte Sterne“): Bei 77 % der Sterne mit Gaia-Bahnlösung fehlt der RUWE in DR4, bei den übrigen nur bei 0,1 % (gemessen an 255 546 Sternen). Ein Teil dieser Werte kommt also daher, dass Argus und die rohen Messwerte die Lücke sehen. Als Beleg für erkannte Doppelsterne taugt die Spalte deshalb nicht.
+
 Eine exakte Suche in 3,64 Mio. Sternen dauert auf dem Prozessor 81 ms. Speicher mit 32 Richtungen und 8 Bit: 117 MB.
 
 ## Argus 1.0
@@ -179,7 +181,7 @@ Bei den drei Verdunkelungs-Aufgaben zählt eine Meldung aus irgendeiner der vier
 
 Voraussetzung sind die fertigen Läufe in `daten/argus1` ([PRUEFPLAN.md](PRUEFPLAN.md)).
 
-Einsatz, Gültigkeitsbereich, Lizenz und Datenherkunft stehen in der [Modellkarte](MODELLKARTE.md). `python -m argus.release` packt und prüft die Dateien für eine Veröffentlichung.
+Einsatz, Gültigkeitsbereich, Lizenz und Datenherkunft stehen in der [Modellkarte](MODELLKARTE.md) ([English](MODELLKARTE.en.md)). `python -m argus.release` packt und prüft die Dateien für eine Veröffentlichung.
 
 ## Argus Research
 

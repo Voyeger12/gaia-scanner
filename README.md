@@ -41,6 +41,14 @@ Alle geladenen Sterne gleichzeitig in WebGL2, ohne Obergrenze. Ein Lasttest mit 
 
 Infrarot-Überschuss, unsichtbare Begleiter, Schnellläufer und seltene Sterne im HR-Diagramm. Die Infotafel nennt zu jedem Treffer Messwerte, Fehlalarm-Wahrscheinlichkeit und die wahrscheinlichste natürliche Erklärung. Im Bild: TW Hydrae, 60 pc entfernt, Staubscheibe mit 58,7 σ.
 
+### Argus
+
+![Argus beurteilt TW Hydrae](docs/bilder/14_argus.webp)
+
+Argus besteht aus zehn eigenen neuronalen Netzen. Jedes hat an 2,7 Millionen Sternen gelernt, welche Messwerte zusammenpassen, und sagt verdeckte Werte aus den übrigen voraus. Einen Stern beurteilen nur die zwei Netze, die ihn nicht gelernt haben. Der Reiter **Argus** stellt fünf Fragen: Staub, nahes Infrarot, sichtbares Licht, Bewegung und seltener Typ. Zu jeder gibt es eine Rangliste, auf Wunsch ohne die Treffer der vier Detektoren. Die Infotafel nennt den gemessenen und den erwarteten Wert, mögliche Bildstörungen und den Grund, falls ein Stern nicht beurteilbar ist. **Ähnliche Sterne finden** vergleicht einen Stern mit allen anderen auf der inneren Sternkarte des Netzes. Im Bild: TW Hydrae, bei 22 µm 5,72 mag heller als erwartet.
+
+Die App rechnet ohne Grafikkarte und ohne PyTorch. Sie liest das Datenpaket aus `daten/argus_app` (265 MB). Aufbau, Prüfung und Bau des Pakets: [argus/README.md](argus/README.md).
+
 ### Doppelsterne und Begleitermassen
 
 ![G 203-47 mit dunklem Begleiter](docs/bilder/03_doppelstern.webp)
@@ -256,6 +264,7 @@ flowchart LR
 | Ordner | Inhalt |
 |---|---|
 | `scanner/` | Rechnungen, Katalog, Archivzugriff, Messprogramme |
+| `argus/` | [Argus](argus/README.md): Netz, Training, Prüfung, Datenpaket für die App |
 | `webapp/` | Server, Download, Werkzeuge, Prüfliste |
 | `webapp/frontend/` | Oberfläche in TypeScript und GLSL |
 | `webapp/static/` | Gebaute Oberfläche |
@@ -293,6 +302,7 @@ Alle Schwellen, Tabellennamen und Pfade stehen in `konfiguration/config.toml`.
 | `[haufen]`, `[mitbeweger]`, `[bahnen]` | Gruppensuche, Nachbarn, Bahnintegration |
 | `[galaxis]` | Himmelsschichten, Download, Lage der Sonne, Objektkataloge |
 | `[pruefung]`, `[lichtkurve]` | Kandidaten-Prüfung, Suche nach Einbrüchen |
+| `[argus]` | Ordner des Datenpakets |
 
 ---
 
@@ -300,13 +310,13 @@ Alle Schwellen, Tabellennamen und Pfade stehen in `konfiguration/config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m tests.parallel_lauf   # 534 Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
+python -m tests.parallel_lauf   # 582 Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # prüft die Tests mit eingebauten Fehlern (~25 min)
 
 cd webapp/frontend        # Node.js 22
 npm ci
-npm test                  # 97 Tests
+npm test                  # 104 Tests
 npm run dev               # Entwicklungsserver, dazu python -m webapp
 npm run build             # nach webapp/static/
 npm run build:demo        # Online-Demo, vorher python -m webapp.statisch

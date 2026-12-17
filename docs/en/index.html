@@ -94,6 +94,7 @@
     <div class="zelle"><b>Galaxy map</b><span>Gaia DR4 (or a demo with identical features), centred on the Sun or Sgr A*, all loaded stars at once (load test: 4.9 M).</span></div>
     <div class="zelle"><b>More wavelengths</b><span>AllWISE W1–W4, 2MASS J/H/Ks, Bailer-Jones distances and TESS planet candidates at the position of every star.</span></div>
     <div class="zelle"><b>Four detectors</b><span>Infrared excess (Ks − W3), invisible companions (RUWE per magnitude), high-velocity stars (relative to the local standard of rest), rare stars in the HR diagram – each with its natural explanation.</span></div>
+    <div class="zelle"><b>Argus</b><span>Neural network built for this project: predicts each measurement from the others. Five questions with ranking and reasoning, search for similar stars. Installed app only.</span></div>
     <div class="zelle"><b>Light curves (Gaia DR4)</b><span>Does a star get fainter now and then? Individual measurements 2014–2020, counting only what the BP and RP colour channels show as well: 20 of 20 known eclipsing systems recognised, no false dip among 60 quiet stars.</span></div>
     <div class="zelle"><b>Gravity</b><span>Exact orbit of a star over ±500 Myr (galpy, McMillan 2017), thin/thick disc or halo (Bensby 2014), bound binaries (El-Badry 2021), Gaia's own binary orbits.</span></div>
     <div class="zelle"><b>Candidate vetting</b><span>SIMBAD type, extended WISE source, ambiguous match, signal strength, bright neighbours, Gaia classification, 2MASS cross-check – plus status and notes.</span></div>
@@ -121,7 +122,7 @@
     <div class="zelle"><b>Exposure &amp; tone mapping</b><span>Screen grid, luminous area per cell from a sample, 97 % quantile → brightness per star; Khronos PBR Neutral preserves colour in dense regions. Detector rings as a separate pass on the same GPU buffers.</span></div>
     <div class="zelle"><b>Camera anchors</b><span>For videos: the camera co-rotates with the orbit around the centre, the anchor stays still in the frame; your own camera moves are kept as an offset.</span></div>
     <div class="zelle"><b>Internationalisation</b><span>Typed dictionaries (<code>Record&lt;Key, string&gt;</code> – TypeScript reports missing strings), language per request on the server via a <code>ContextVar</code>, vetting results stored bilingually and localised on display.</span></div>
-    <div class="zelle"><b>Quality</b><span>534 pytest + 97 Vitest tests (physics invariants, stellar orbits against galpy, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
+    <div class="zelle"><b>Quality</b><span>582 pytest + 104 Vitest tests (physics invariants, stellar orbits against galpy, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
   </div>
   <p class="hinweis" style="margin-top:12px">In depth with an architecture diagram: <a href="https://github.com/Voyeger12/gaia-scanner/blob/main/docs/technical.md">technical deep dive in the README</a>.</p>
 
@@ -139,6 +140,7 @@
     <figure><img class="bild" src="../bilder/10_farben.webp" alt="Coloured by velocity" loading="lazy" /><figcaption>Coloured by velocity</figcaption></figure>
     <figure><img class="bild" src="../bilder/11_pruefung.webp" alt="Review list for candidates" loading="lazy" /><figcaption>Review list for candidates</figcaption></figure>
     <figure><img class="bild" src="../bilder/12_lichtkurve.webp" alt="Light curve from Gaia DR4" loading="lazy" /><figcaption>Light curve from Gaia DR4</figcaption></figure>
+    <figure><img class="bild" src="../bilder/14_argus.webp" alt="Argus judging TW Hydrae" loading="lazy" /><figcaption>Argus judging TW Hydrae</figcaption></figure>
   </div>
   <p style="color:var(--text-3);font-size:13px">The screenshots show the German UI; the app switches to English with the DE/EN button.</p>
 

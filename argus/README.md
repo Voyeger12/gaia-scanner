@@ -1,8 +1,8 @@
 # Argus
 
-Ein kleiner Transformer (0,86 Mio. Parameter) lernt aus den Messwerten im Katalog, welche Werte zusammenpassen. Ein Wert wird verdeckt und aus den übrigen vorhergesagt. Liegt die Messung weit daneben, ist der Stern auffällig, und der verdeckte Wert nennt den Grund.
+Ein kleiner Transformer (0,92 Mio. Parameter) lernt aus den Messwerten im Katalog, welche Werte zusammenpassen. Ein Wert wird verdeckt und aus den übrigen vorhergesagt. Liegt die Messung weit daneben, ist der Stern auffällig, und der verdeckte Wert nennt den Grund.
 
-Stand: Versuchsreihen vom 16. und 17.12.2026. In die App ist noch nichts eingebaut.
+Stand: Argus 1.0, geprüft am 17.12.2026. In der App steht Argus im gleichnamigen Reiter und in der Infotafel jedes Sterns.
 
 ## Eingaben
 
@@ -154,6 +154,30 @@ Zehn Netze, zwei je Sterngruppe. Aufteilung, Kriterien und Ablauf stehen in [PRU
 Bei den drei Verdunkelungs-Aufgaben zählt eine Meldung aus irgendeiner der vier Fragen; nur mit der Frage „Licht“ beträgt das Mittel aller neun Aufgaben 59,4 %. Ohne diese drei Aufgaben beträgt das Mittel 60,4 %.
 
 **Nachprüfung der Verdunkelung** (`python -m argus.nachpruefung`, 20 000 andere Sterne je Aufgabe): Die künstlich verdunkelten Sterne behielten ihre ursprüngliche Messschärfe. Mit der Messschärfe, die so schwache Sterne im Katalog haben, sinken die Treffer bei 0,2 / 0,5 / 1 mag von 52,8 / 82,9 / 91,7 auf 49,0 / 76,6 / 79,9 %. Argus schließt aus Helligkeit und Parallaxenschärfe auf die Entfernung und damit auf die absolute Helligkeit, die er prüfen soll. Die Frage „Licht“ erkennt deshalb ungewöhnliche Farben, aber nur unzuverlässig, ob ein Stern für seine Farbe zu schwach ist.
+
+## In der App
+
+`anwenden.py` liest das Datenpaket `daten/argus_app` und braucht nur NumPy, pandas und PyArrow.
+
+| Datei | Inhalt |
+|---|---|
+| `urteile.parquet` | Urteil je Stern und Frage für 3 641 552 Sterne, immer vom Netzpaar, das weder den Stern noch seine Verwandten gelernt hat |
+| `modelle.npz` | Gewichte und Maßstab der zehn Netze, für die Begründung beim Anklicken |
+| `karte.npy`, `karte.json` | innere Sternkarte eines Netzes, 32 Richtungen, 8 Bit |
+| `meta.json` | Herkunft, Prüfsummen, Ergebnisse der Schlussprüfung |
+
+- **Beurteilbar** sind 3 335 807 Sterne, bei der Staubfrage 1 950 170 (nur mit gemessenem W3 oder W4). Gemeldet sind 16 261.
+- **Staub:** 675 der 3 436 Meldungen sind bei W3 oder W4 *schwächer* als erwartet. Die Rangliste zeigt sie nur, wenn „Nur, was heller ist als erwartet“ abgeschaltet ist.
+- **Ähnliche Sterne:** Die zehn ähnlichsten unterscheiden sich im Median um 40 K, 0,059 dex im Metallgehalt und 0,12 mag.
+- **Genauigkeit:** Das Netz in NumPy stimmt mit PyTorch (64 Bit, Prozessor) auf 1,5 · 10⁻¹³ überein. Die Urteile stammen von der Grafikkarte, deren schneller Rechenweg die GELU-Funktion annähert; das ändert höchstens 5 von 150 000 Meldungen.
+
+```
+.venv\Scripts\python -m argus.paket rest       # Zuteilung der übrigen Verwandten
+.venv-ki\Scripts\python -m argus.paket netze   # Gewichte, Sternkarte
+.venv\Scripts\python -m argus.paket urteile    # Urteile, Ranglisten, Prüfsummen
+```
+
+Voraussetzung sind die fertigen Läufe in `daten/argus1` ([PRUEFPLAN.md](PRUEFPLAN.md)).
 
 ## Argus Research
 

@@ -108,7 +108,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         threading.Thread(target=self._lade_spektren, name="spektren", daemon=True).start()
         # Hipparcos–Gaia-Eigenbewegungsanomalie (zweiter Begleiter-Nachweis), ebenfalls einmal im Hintergrund
         self._pma: pd.DataFrame | None = None
-        if konfig.get("pma", {}).get("aktiv", True):
+        if konfig.get("pma", {}).get("aktiv", True) and not nur_lesen:
             threading.Thread(target=self._lade_pma, args=(Path(self.g["katalog_ordner"]).parent / "spektren",),
                              name="pma", daemon=True).start()
 

@@ -41,6 +41,14 @@ All loaded stars at once in WebGL2, with no upper limit. A load test with 4.9 mi
 
 Infrared excess, invisible companions, high-velocity stars and rare stars in the HR diagram. For every hit the info panel lists measurements, false-alarm probability and the most likely natural explanation. Shown: TW Hydrae at 60 pc, dust disc at 58.7 σ.
 
+### Argus
+
+![Argus judging TW Hydrae](bilder/14_argus.webp)
+
+Argus consists of ten neural networks built for this project. Each learned from 2.7 million stars which measurements belong together and predicts hidden values from the others. A star is judged only by the two networks that did not learn it. The **Argus** tab asks five questions: dust, near infrared, visible light, motion and rare type. Each has a ranking, optionally without the hits of the four detectors. The info panel shows the measured and the expected value, possible image artefacts and, if a star cannot be judged, the reason. **Find similar stars** compares a star with all others on the network's internal star map. Shown: TW Hydrae, 5.72 mag brighter than expected at 22 µm.
+
+The app needs neither a graphics card nor PyTorch for this. It reads the data package from `daten/argus_app` (265 MB). Design, tests and how to build the package: [argus/README.md](../argus/README.md) (in German).
+
 ### Binary stars and companion masses
 
 ![G 203-47 with a dark companion](bilder/03_doppelstern.webp)
@@ -256,6 +264,7 @@ flowchart LR
 | Folder | Content |
 |---|---|
 | `scanner/` | Calculations, catalogue, archive access, measurement programs |
+| `argus/` | [Argus](../argus/README.md): network, training, tests, data package for the app |
 | `webapp/` | Server, download, tools, review list |
 | `webapp/frontend/` | Interface in TypeScript and GLSL |
 | `webapp/static/` | Built interface |
@@ -292,6 +301,7 @@ All thresholds, table names and paths are in `konfiguration/config.toml`.
 | `[haufen]`, `[mitbeweger]`, `[bahnen]` | Group search, neighbours, orbit integration |
 | `[galaxis]` | Sky layers, download, position of the Sun, object catalogues |
 | `[pruefung]`, `[lichtkurve]` | Candidate vetting, dip search |
+| `[argus]` | Folder of the data package |
 
 ---
 
@@ -299,13 +309,13 @@ All thresholds, table names and paths are in `konfiguration/config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m tests.parallel_lauf   # 534 tests on all cores, offline (one by one: python -m pytest)
+python -m tests.parallel_lauf   # 582 tests on all cores, offline (one by one: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # checks the tests with planted faults (~25 min)
 
 cd webapp/frontend        # Node.js 22
 npm ci
-npm test                  # 97 tests
+npm test                  # 104 tests
 npm run dev               # development server, plus python -m webapp
 npm run build             # to webapp/static/
 npm run build:demo        # online demo, run python -m webapp.statisch first

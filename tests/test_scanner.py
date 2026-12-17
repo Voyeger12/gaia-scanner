@@ -17,7 +17,7 @@ from scanner.demo_daten import (ANZAHL_IR_ANOMALIEN, ANZAHL_SCHNELLE,  # noqa: E
                                 ANZAHL_VERDUNKELTE, erzeuge_demo_daten)
 from scanner.konfiguration import KonfigurationsFehler, lade_konfiguration  # noqa: E402
 
-KONFIG_PFAD = PROJEKT / "config.toml"
+KONFIG_PFAD = PROJEKT / "konfiguration" / "config.toml"
 
 
 @pytest.fixture(scope="module")
@@ -149,14 +149,14 @@ def test_adql_waehlt_alle_erwarteten_spalten(konfig):
 
 def test_adql_dr3_ohne_bruecke():
     # In der DR3-Konfiguration ist keine Brückentabelle eingetragen
-    abfrage = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config_dr3.toml")["abfrage"])
+    abfrage = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "konfiguration" / "config_dr3.toml")["abfrage"])
     assert "dr3_neighbourhood" not in abfrage
     assert "g.source_id = x.source_id" in abfrage
 
 
 def test_adql_dr4_mit_bruecke():
     # DR4 hat keine eigene AllWISE-Tabelle -> Umweg über den DR3-Partner
-    konfig_dr4 = lade_konfiguration(PROJEKT / "config.toml")
+    konfig_dr4 = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
     abfrage = archiv.baue_adql_abfrage(konfig_dr4["abfrage"])
     assert "FROM gaiadr4.gaia_source AS g" in abfrage
     assert "gaiadr4.dr3_neighbourhood AS n" in abfrage
@@ -164,7 +164,7 @@ def test_adql_dr4_mit_bruecke():
     assert "n.dr3_source_id = x.source_id" in abfrage
     assert "g.source_id = x.source_id" not in abfrage     # direkter Weg wäre falsch
     # Cache und Ergebnisse dürfen die DR3-Dateien nicht überschreiben (Cache: Dateiname aus der Abfrage selbst)
-    konfig_dr3 = lade_konfiguration(PROJEKT / "config_dr3.toml")
+    konfig_dr3 = lade_konfiguration(PROJEKT / "konfiguration" / "config_dr3.toml")
     assert archiv.cache_schluessel(abfrage) != archiv.cache_schluessel(archiv.baue_adql_abfrage(konfig_dr3["abfrage"]))
     assert konfig_dr4["ausgabe"]["ordner"].endswith("ergebnisse_dr4")
 
@@ -285,7 +285,7 @@ def test_wise_qualitaet_wird_beachtet():
 
 # ---------------------------------------------------------------- Gesamtlauf
 def test_kompletter_demo_lauf(tmp_path):
-    text = KONFIG_PFAD.read_text(encoding="utf-8").replace(
+    text = KONFIG_PFAD.read_text(encoding="utf-8").replace('grundordner = ".."', 'grundordner = "."').replace(
         'ordner = "ergebnisse"', f'ordner = "{(tmp_path / "ergebnisse").as_posix()}"')
     datei = tmp_path / "config.toml"
     datei.write_text(text, encoding="utf-8")
@@ -514,9 +514,9 @@ def test_netzwerkfehler_ist_kein_falsches_passwort(tmp_path, ersatz_archiv):
 
 def test_dr4_qualitaetsbedingung():
     from scanner.konfiguration import lade_konfiguration
-    dr4 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config.toml")["abfrage"])
+    dr4 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")["abfrage"])
     assert "unreliable_astrometry = 'False'" in dr4 and "winning_source_id_astro = g.source_id" in dr4
-    dr3 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "config_dr3.toml")["abfrage"])
+    dr3 = archiv.baue_adql_abfrage(lade_konfiguration(PROJEKT / "konfiguration" / "config_dr3.toml")["abfrage"])
     assert "unreliable_astrometry" not in dr3                 # DR3 hat diese Spalte nicht
 
 
@@ -571,8 +571,8 @@ def test_laufender_auftrag_wird_sofort_abgebrochen(monkeypatch):
 
 def test_2mass_join_in_abfragen():
     """2MASS hängt über die offizielle Zuordnung an – bei DR4 über die DR3-Nummer."""
-    k3 = lade_konfiguration(PROJEKT / "config_dr3.toml")
-    k4 = lade_konfiguration(PROJEKT / "config.toml")
+    k3 = lade_konfiguration(PROJEKT / "konfiguration" / "config_dr3.toml")
+    k4 = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
     scan = archiv.baue_adql_abfrage(k3["abfrage"])
     assert "t.ks_m" in scan and "tmass_ph_qual" in scan
     assert "ON g.source_id = tx.source_id" in scan
@@ -614,7 +614,7 @@ def test_partner_im_umkreis_sortiert_nach_abstand():
 def test_tess_zuordnung_braucht_die_eigenbewegung():
     """Schneller Nachbarstern: Ohne Rückrechnung auf 2000 läge der TOI 16" daneben."""
     from webapp.dienst import TessKatalog
-    k = lade_konfiguration(PROJEKT / "config.toml")
+    k = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
     tess = TessKatalog(k, "unbenutzt")
     # TOI-Position (Epoche 2000) = Gaia-Position (2016) minus 16 Jahre Bewegung
     ra0, dec0 = physik.position_zur_epoche(200.0, 15.0, 0.0, -1000.0, -16.0)
@@ -676,7 +676,7 @@ def test_abgelaufene_sitzung_wird_genau_einmal_erneuert(monkeypatch):
 
 def test_unzuverlaessige_messungen_werden_ausgeklammert():
     from scanner.pipeline import analysiere
-    k = lade_konfiguration(PROJEKT / "config.toml")
+    k = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
     roh = archiv.normalisiere(erzeuge_demo_daten(30))
     schlecht = detektoren.ist_unzuverlaessig(roh, k["qualitaet"]["min_vertrauen"])
     assert 0 < schlecht.sum() < 0.1 * len(roh)

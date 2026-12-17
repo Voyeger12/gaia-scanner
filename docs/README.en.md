@@ -1,6 +1,6 @@
 <div align="center">
 
-[Deutsch](README.md) · **English**
+[Deutsch](../README.md) · **English**
 
 # Gaia Scanner
 
@@ -15,9 +15,9 @@
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
 ![Languages](https://img.shields.io/badge/UI-Deutsch%20%7C%20English-555)
 
-<a href="https://voyeger12.github.io/gaia-scanner/en/#video"><img src="docs/video/vorschau.webp" alt="Camera flight: solar neighbourhood, TW Hydrae, planetary system HD 110067, cosmic timeline" width="100%"></a>
+<a href="https://voyeger12.github.io/gaia-scanner/en/#video"><img src="video/vorschau.webp" alt="Camera flight: solar neighbourhood, TW Hydrae, planetary system HD 110067, cosmic timeline" width="100%"></a>
 
-**[Online demo](https://voyeger12.github.io/gaia-scanner/demo/?lang=en)** · **[Video (27 s)](https://voyeger12.github.io/gaia-scanner/en/#video)** · **[Installation](#installation)** · **[Technical documentation](docs/technical.md)**
+**[Online demo](https://voyeger12.github.io/gaia-scanner/demo/?lang=en)** · **[Video (27 s)](https://voyeger12.github.io/gaia-scanner/en/#video)** · **[Installation](#installation)** · **[Technical documentation](technical.md)**
 
 </div>
 
@@ -31,57 +31,57 @@
 
 ### 3D map of the solar neighbourhood
 
-![Overview with 1.8 million stars](docs/bilder/01_uebersicht.webp)
+![Overview with 1.8 million stars](bilder/01_uebersicht.webp)
 
 All loaded stars at once in WebGL2, with no upper limit. A load test with 4.9 million stars ran at about 150 frames per second. Optional layers: 7,167 star clusters, 145 globular clusters, 199 masers, 2,475 pulsars and 4,840 planetary systems.
 
 ### Four detectors
 
-![TW Hydrae with infrared excess](docs/bilder/02_infrarot.webp)
+![TW Hydrae with infrared excess](bilder/02_infrarot.webp)
 
 Infrared excess, invisible companions, high-velocity stars and rare stars in the HR diagram. For every hit the info panel lists measurements, false-alarm probability and the most likely natural explanation. Shown: TW Hydrae at 60 pc, dust disc at 58.7 σ.
 
 ### Binary stars and companion masses
 
-![G 203-47 with a dark companion](docs/bilder/03_doppelstern.webp)
+![G 203-47 with a dark companion](bilder/03_doppelstern.webp)
 
 Orbits, periods and masses from the Gaia DR4 binary tables. Companions are classified as planet, brown dwarf, star, close pair of stars, or “massive but dark”. A companion counts as dark only if neither a star nor a pair of stars can explain the measured orbit. Shown: G 203-47 at 7.5 pc, a 0.27 solar-mass star with a dark companion of 0.60 solar masses.
 
 ### Orbits through the Milky Way
 
-![Orbit of Kapteyn's Star](docs/bilder/04_bahn.webp)
+![Orbit of Kapteyn's Star](bilder/04_bahn.webp)
 
 Numerical orbit over ±500 million years in the McMillan (2017) potential, computed with galpy. 200 Monte Carlo orbits show the uncertainty from measurement errors. Shown: Kapteyn's Star, a halo star that comes within 0.8 kpc of the centre.
 
 ### Cosmic timeline
 
-![Milky Way after 120 million years](docs/bilder/08_zeitachse.webp)
+![Milky Way after 120 million years](bilder/08_zeitachse.webp)
 
 ±300,000 years in straight lines or ±1 billion years around the centre of the Milky Way. The graphics card solves the equation of motion for every star in the mass model of McMillan (2017).
 
 ### Planetary systems
 
-![HD 110067 with six planets](docs/bilder/05_planetensystem.webp)
+![HD 110067 with six planets](bilder/05_planetensystem.webp)
 
 Known planets from the NASA Exoplanet Archive and TESS candidates at the position of the star. Planets are clickable.
 
 ### Star clusters and co-moving stars
 
-![Group search around a Pleiades star](docs/bilder/06_gruppen.webp)
+![Group search around a Pleiades star](bilder/06_gruppen.webp)
 
 Group search around any star with HDBSCAN and the convergent-point method, matched against the Hunt & Reffert (2023) catalogue. Co-moving stars get a probability, neighbours a check for gravitational binding. Shown: the search around HD 23514 recovers the Pleiades (Melotte 22) with 1,276 stars.
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/bilder/12_lichtkurve.webp" alt="Light curve from Gaia DR4"><br><b>Light curves</b><br>Individual measurements 2014–2020 from Gaia DR4 with a search for dips. A dip counts when BP and RP confirm it.</td>
-<td width="50%" valign="top"><img src="docs/bilder/11_pruefung.webp" alt="Review list"><br><b>Candidate vetting</b><br>Automatic cross-check with Gaia, AllWISE, 2MASS and SIMBAD. Status, notes and CSV export per candidate.</td>
+<td width="50%" valign="top"><img src="bilder/12_lichtkurve.webp" alt="Light curve from Gaia DR4"><br><b>Light curves</b><br>Individual measurements 2014–2020 from Gaia DR4 with a search for dips. A dip counts when BP and RP confirm it.</td>
+<td width="50%" valign="top"><img src="bilder/11_pruefung.webp" alt="Review list"><br><b>Candidate vetting</b><br>Automatic cross-check with Gaia, AllWISE, 2MASS and SIMBAD. Status, notes and CSV export per candidate.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/bilder/09_filter.webp" alt="Filters"><br><b>Filters and export</b><br>Presets, layers, value ranges and detector hits. ZIP export with settings, code version and data version.</td>
-<td width="50%" valign="top"><img src="docs/bilder/10_farben.webp" alt="Stars coloured by velocity"><br><b>Colouring</b><br>Colour and size by distance, velocity, luminosity, colour index, infrared, height or RUWE.</td>
+<td width="50%" valign="top"><img src="bilder/09_filter.webp" alt="Filters"><br><b>Filters and export</b><br>Presets, layers, value ranges and detector hits. ZIP export with settings, code version and data version.</td>
+<td width="50%" valign="top"><img src="bilder/10_farben.webp" alt="Stars coloured by velocity"><br><b>Colouring</b><br>Colour and size by distance, velocity, luminosity, colour index, infrared, height or RUWE.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/bilder/07_galaxis.webp" alt="Galaxy centred on Sgr A*"><br><b>Galaxy view</b><br>Centred on Sgr A*, with star clusters, pulsars and masers. Optional spiral-arm scheme.</td>
+<td width="50%" valign="top"><img src="bilder/07_galaxis.webp" alt="Galaxy centred on Sgr A*"><br><b>Galaxy view</b><br>Centred on Sgr A*, with star clusters, pulsars and masers. Optional spiral-arm scheme.</td>
 <td width="50%" valign="top"><b>More features</b><br>
 Search by name (SIMBAD) and Gaia number<br>
 Lasso selection with its own HR diagram<br>
@@ -224,7 +224,7 @@ Measured on 16 December 2026 with 89 tiles. The app shows a map by distance and 
 | Project Hephaistos, 7 Dyson candidates (Suazo et al. 2024) | all 7 with a clear excess (14 to 55 σ), origin open. For D and E JWST found a galaxy behind the star |
 | Cotten & Song (2016), debris discs | 298 of 525 assessable stars recorded with an excess: 157 confirmed, 141 with open origin. For 227 WISE measures no excess above 5 σ. 42 % of our bright confirmed hits (G < 11) are known discs |
 | Hipparcos–Gaia anomaly (Kervella et al. 2022) | 535 of 911 stars (59 ± 2 %) |
-| Gold standard, single objects (`goldstandard.toml`) | 4 of 6 reported (TW Hydrae, V4046 Sgr, Kapteyn's Star, HD 84937) |
+| Gold standard, single objects (`konfiguration/goldstandard.toml`) | 4 of 6 reported (TW Hydrae, V4046 Sgr, Kapteyn's Star, HD 84937) |
 | Gold standard, control objects | 2 of 2 without a hit (Barnard's Star, Tau Ceti) |
 | Group search, synthetic clusters from 40 stars | 86–100 % recovered, depending on distance |
 
@@ -260,7 +260,8 @@ flowchart LR
 | `webapp/frontend/` | Interface in TypeScript and GLSL |
 | `webapp/static/` | Built interface |
 | `tests/` | Python tests |
-| `docs/` | Project page, online demo, [technical documentation](docs/technical.md) |
+| `konfiguration/` | Settings, differences for Gaia DR3, known stars for checking |
+| `docs/` | Project page, online demo, [technical documentation](technical.md) |
 
 ---
 
@@ -282,7 +283,7 @@ flowchart LR
 
 ## Configuration
 
-All thresholds, table names and paths are in `config.toml`.
+All thresholds, table names and paths are in `konfiguration/config.toml`.
 
 | Section | Content |
 |---|---|
@@ -298,7 +299,7 @@ All thresholds, table names and paths are in `config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m tests.parallel_lauf   # 531 tests on all cores, offline (one by one: python -m pytest)
+python -m tests.parallel_lauf   # 534 tests on all cores, offline (one by one: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # checks the tests with planted faults (~25 min)
 
@@ -344,6 +345,6 @@ GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12
 
 <div align="center">
 
-[MIT licence](LICENSE) · Developed with AI assistance (Claude Code)
+[MIT licence](../LICENSE) · Developed with AI assistance (Claude Code)
 
 </div>

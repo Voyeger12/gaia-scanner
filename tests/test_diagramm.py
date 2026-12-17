@@ -45,7 +45,7 @@ def test_vorhersage_trifft_die_zahl_einsamer_sterne():
     """Am echten Verlauf der Demo-Hauptreihe (gekrümmt, mit Rändern, Weißen Zwergen): Summe der Wahrscheinlichkeiten gegen die Zahl
     der Sterne, die wirklich weniger als 4 Nachbarn haben. Gemessener Restfehler 3 %, erlaubt sind 10 % plus Zählfehler. Die früheren
     Verfahren lagen um −58 % und +24 % daneben und fielen hier durch."""
-    hr = {**lade_konfiguration("config.toml")["hr_diagramm"], "staub_korrektur": False}
+    hr = {**lade_konfiguration()["hr_diagramm"], "staub_korrektur": False}
     differenz, gefunden = [], []
     for seed in range(200, 208):
         d = detektoren.bereite_vor(erzeuge_demo_daten(60, seed=seed), hr)

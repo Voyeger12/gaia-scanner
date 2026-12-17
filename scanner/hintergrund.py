@@ -33,7 +33,7 @@ import pandas as pd
 
 from .parallel import verteile
 
-DATEI = Path(__file__).with_name("hintergrund_dichte.json")
+DATEI = Path(__file__).parent / "tabellen" / "hintergrund_dichte.json"
 BILDPUNKT_FWHM = {"w3": 6.5, "w4": 12.0}       # Unschärfe in Bogensekunden (AllWISE Explanatory Supplement)
 EBENE_GRAD = 10.0                              # näher an der Milchstraßenebene gilt das örtliche Gitter
 _R = np.linspace(0.0, 30.0, 601)               # Abstände für die Summe über den Bildpunkt (″)

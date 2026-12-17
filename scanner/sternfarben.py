@@ -45,7 +45,7 @@ _TABELLE = np.array([
 _TEFF_BP_RP = np.array([(4440, 1.43), (4300, 1.53), (4100, 1.70), (3990, 1.73), (3930, 1.79), (3850, 1.84),
                         (3770, 1.97), (3660, 2.09), (3620, 2.13), (3560, 2.23), (3470, 2.39), (3430, 2.50),
                         (3270, 2.78), (3210, 2.94), (3110, 3.16), (3060, 3.35), (2930, 3.71), (2810, 4.16)])
-MODELL_TABELLE = Path(__file__).with_name("sternfarben_btsettl.json")
+MODELL_TABELLE = Path(__file__).parent / "tabellen" / "sternfarben_btsettl.json"
 MODELL_TEFF = (4500, 4400, 4000, 3800, 3600, 3400, 3200, 3000, 2800)  # K, log g = 5, [M/H] = 0 (4500: nur Anschluss)
 
 

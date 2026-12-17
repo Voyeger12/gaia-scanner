@@ -90,7 +90,7 @@ def test_detektoren_ueberstehen_luecken(fall):
     from scanner import archiv, detektoren
     from scanner.demo_daten import erzeuge_demo_daten
     from scanner.konfiguration import lade_konfiguration
-    KONFIG = lade_konfiguration(Path(__file__).resolve().parents[1] / "config.toml")
+    KONFIG = lade_konfiguration(Path(__file__).resolve().parents[1] / "konfiguration" / "config.toml")
     df = archiv.normalisiere(erzeuge_demo_daten(25, seed=3))
     df = {"ohne_wise": df.assign(w1mpro=np.nan, w2mpro=np.nan, w3mpro=np.nan, w4mpro=np.nan, ph_qual=None, cc_flags=None),
           "ohne_2mass": df.assign(ks_m=np.nan, tmass_ph_qual=None), "leer": df.iloc[0:0], "ein_stern": df.iloc[:1]}[fall]

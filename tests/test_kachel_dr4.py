@@ -11,8 +11,8 @@ from scanner.katalog import KATALOG_SPALTEN, bereite_kachel_auf
 from scanner.konfiguration import lade_konfiguration
 
 PROJEKT = Path(__file__).resolve().parent.parent
-K = lade_konfiguration(PROJEKT / "config.toml")
-DR4 = lade_konfiguration(PROJEKT / "config.toml")["abfrage"]
+K = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
+DR4 = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")["abfrage"]
 NAH = next(s for s in K["galaxis"]["schichten"] if s.get("mit_wise"))
 BASIS = 5404333000000000000                     # 19 Stellen: Rundung über Kommazahlen würde auffallen
 

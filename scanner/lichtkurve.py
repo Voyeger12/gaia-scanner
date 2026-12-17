@@ -168,10 +168,10 @@ def finde_dr4(dr3_id: int, bruecke: str) -> int | None:
 def main() -> None:
     import argparse
 
-    from .konfiguration import lade_konfiguration
+    from .konfiguration import STANDARD_KONFIG, lade_konfiguration
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     p.add_argument("nummern", nargs="+", type=int, help="Gaia-Nummern")
-    p.add_argument("--config", default="config.toml")
+    p.add_argument("--config", default=str(STANDARD_KONFIG))
     p.add_argument("--release", choices=["dr3", "dr4"], default="dr4", help="Zu welchem Release gehören die Nummern?")
     a = p.parse_args()
     k = lade_konfiguration(a.config)

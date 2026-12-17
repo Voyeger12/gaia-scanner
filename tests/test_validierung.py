@@ -14,7 +14,7 @@ from scanner import detektoren, physik, validierung  # noqa: E402
 from scanner.demo_daten import erzeuge_demo_daten  # noqa: E402
 from scanner.konfiguration import lade_konfiguration  # noqa: E402
 
-KONFIG = lade_konfiguration(PROJEKT / "config.toml")
+KONFIG = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
 
 
 def test_farbguete_nach_riello():
@@ -270,7 +270,7 @@ def test_goldstandard_findet_sterne_ueber_die_alte_nummer(tmp_path, monkeypatch)
     from scanner.demo_daten import erzeuge_demo_daten
     from scanner.katalog import Katalog, bereite_kachel_auf
     from scanner.konfiguration import lade_konfiguration
-    k = lade_konfiguration(PROJEKT / "config.toml")
+    k = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
     k["galaxis"]["katalog_ordner"] = str(tmp_path / "katalog")
     kat = Katalog(tmp_path / "katalog_dr4", k["galaxis"]["schichten"])
     roh = erzeuge_demo_daten(60, seed=3).head(400).reset_index(drop=True)

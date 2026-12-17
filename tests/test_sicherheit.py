@@ -14,7 +14,7 @@ from scanner import detektoren, physik  # noqa: E402
 from scanner.demo_daten import erzeuge_demo_daten  # noqa: E402
 from scanner.konfiguration import lade_konfiguration  # noqa: E402
 
-KONFIG = lade_konfiguration(PROJEKT / "config.toml")
+KONFIG = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
 
 
 def test_gespiegelte_fehlalarme_schaetzen_den_zufall():

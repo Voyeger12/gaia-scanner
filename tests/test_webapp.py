@@ -27,10 +27,11 @@ def ohne_echte_daten(text: str, ordner: Path) -> str:
     echten config.toml würde ein Testlauf das am echten Katalog tun – parallel zu einem laufenden Download.
     """
     ersetzen = {
+        'grundordner = ".."': 'grundordner = "."',        # Datenpfade gelten ab dem Testordner
         'katalog_ordner     = "daten/katalog"': f'katalog_ordner = "{(ordner / "katalog").as_posix()}"',
         'datenbank             = "daten/pruefliste.sqlite"': f'datenbank = "{(ordner / "pruefliste.sqlite").as_posix()}"',
         'releases               = { dr4 = "config.toml", dr3 = "config_dr3.toml" }':
-            f'releases = {{ dr4 = "{(PROJEKT / "config.toml").as_posix()}", dr3 = "{(PROJEKT / "config_dr3.toml").as_posix()}" }}',
+            f'releases = {{ dr4 = "{(PROJEKT / "konfiguration" / "config.toml").as_posix()}", dr3 = "{(PROJEKT / "konfiguration" / "config_dr3.toml").as_posix()}" }}',
         "aktiv              = true": "aktiv              = false",      # kein Laden der Spektroskopie-Kataloge
     }
     for a, n in ersetzen.items():
@@ -42,7 +43,7 @@ def ohne_echte_daten(text: str, ordner: Path) -> str:
 @pytest.fixture(scope="module")
 def client(tmp_path_factory):
     ordner = tmp_path_factory.mktemp("webapp")
-    (ordner / "config.toml").write_text(ohne_echte_daten((PROJEKT / "config.toml").read_text(encoding="utf-8"), ordner),
+    (ordner / "config.toml").write_text(ohne_echte_daten((PROJEKT / "konfiguration" / "config.toml").read_text(encoding="utf-8"), ordner),
                                         encoding="utf-8")
     return TestClient(erstelle_app(str(ordner / "config.toml")), base_url="http://localhost")
 
@@ -65,7 +66,7 @@ def test_nachbarschafts_scan_gibt_es_nicht_mehr(client):
 def test_anmeldefenster_api(tmp_path, monkeypatch):
     """Anmelden über die App: falsch -> 401 + nichts gespeichert; richtig -> gespeichert; abmelden -> gelöscht."""
     from tests.test_scanner import ErsatzGaia
-    text = (PROJEKT / "config.toml").read_text(encoding="utf-8").replace(
+    text = (PROJEKT / "konfiguration" / "config.toml").read_text(encoding="utf-8").replace(
         'zugangsdaten_datei = "zugang_gaia.txt"', f'zugangsdaten_datei = "{(tmp_path / "zugang.txt").as_posix()}"')
     (tmp_path / "config.toml").write_text(ohne_echte_daten(text, tmp_path), encoding="utf-8")
     client = TestClient(erstelle_app(str(tmp_path / "config.toml")), base_url="http://localhost")
@@ -105,7 +106,7 @@ def test_doppelstern_bahn_in_den_live_daten(monkeypatch):
     """G3: Gaias eigene Doppelstern-Bahn kommt (über die DR3-Nummer) in die Live-Daten; Ausfall stört nichts."""
     from scanner.konfiguration import lade_konfiguration
     from webapp.dienst import live_daten
-    k = lade_konfiguration(PROJEKT / "config_dr3.toml")
+    k = lade_konfiguration(PROJEKT / "konfiguration" / "config_dr3.toml")
     adql = archiv.baue_doppelstern_abfrage(4373465352415301632, k["abfrage"])
     assert "gaiadr3.nss_two_body_orbit AS o" in adql and "LEFT OUTER JOIN gaiadr3.binary_masses AS m" in adql
     assert "WHERE o.source_id = 4373465352415301632" in adql and "m.m2_lower" in adql

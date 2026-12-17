@@ -11,9 +11,9 @@ from scanner.katalog import KATALOG_SPALTEN, bereite_kachel_auf
 from scanner.konfiguration import lade_konfiguration
 
 PROJEKT = Path(__file__).resolve().parent.parent
-K = lade_konfiguration(PROJEKT / "config.toml")
+K = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
 DR4 = K
-DR3 = lade_konfiguration(PROJEKT / "config_dr3.toml")
+DR3 = lade_konfiguration(PROJEKT / "konfiguration" / "config_dr3.toml")
 
 
 # ---------------------------------------------------------------- Abfrage
@@ -172,7 +172,7 @@ def test_abweichungen_gelten_nur_wo_sie_stehen(tmp_path):
     from scanner.konfiguration import KonfigurationsFehler
     assert DR3["infrarot"] == K["infrarot"] and DR3["galaxis"]["schichten"] == K["galaxis"]["schichten"]
     assert DR3["abfrage"]["max_distanz_pc"] == K["abfrage"]["max_distanz_pc"] and DR3["abfrage"]["gaia_tabelle"] == "gaiadr3.gaia_source"
-    (tmp_path / "config.toml").write_text((PROJEKT / "config.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "config.toml").write_text((PROJEKT / "konfiguration" / "config.toml").read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "x.toml").write_text('basis = "config.toml"\n[ruwee]\nschwelle = 2.0\n', encoding="utf-8")
     with pytest.raises(KonfigurationsFehler, match="ruwee"):                # Tippfehler fällt auf, statt still nichts zu tun
         lade_konfiguration(tmp_path / "x.toml")

@@ -167,7 +167,7 @@ def _treffer_aus_flags(kat) -> tuple[set[int], dict[str, set[int]]]:
     return ids, {n: set(flags.loc[(flags["flags"] & b) > 0, "source_id"].astype("int64")) for n, b in bits.items()}
 
 
-def goldstandard_pruefen(konfig: dict, kat, pfad: str, cache: Path) -> dict:
+def goldstandard_pruefen(konfig: dict, kat, pfad: str | Path, cache: Path) -> dict:
     """Bekannte Objekte (goldstandard.toml) + Gaia-Bahnlösungen gegen die aktuellen Detektor-Treffer."""
     from . import archiv, goldstandard
 
@@ -364,10 +364,10 @@ def haufen_einschleusen(konfig: dict, kat, felder: int = 12, groessen=(20, 40, 8
 def main() -> None:
     from . import archiv
     from .katalog import Katalog, release_ordner
-    from .konfiguration import lade_konfiguration
+    from .konfiguration import GOLDSTANDARD, STANDARD_KONFIG, lade_konfiguration
 
     p = argparse.ArgumentParser(description="Empfindlichkeit der Detektoren mit eingeschleusten Testfällen messen")
-    p.add_argument("--konfig", default="config.toml")
+    p.add_argument("--konfig", default=str(STANDARD_KONFIG))
     p.add_argument("--katalog", default=None, help="Katalogordner (Standard: daten/katalog_dr4)")
     p.add_argument("--sterne", type=int, default=300_000, help="Stichprobe aus dem Katalog (feste Auswahl)")
     p.add_argument("--anzahl", type=int, default=500, help="Testfälle je Stärke")
@@ -405,7 +405,7 @@ def main() -> None:
         from .herkunft import herkunft
         bericht: dict = {"herkunft": herkunft(k, stand, kat.ordner)}
         if a.goldstandard:
-            bericht["goldstandard"] = goldstandard_pruefen(k, kat, "goldstandard.toml",
+            bericht["goldstandard"] = goldstandard_pruefen(k, kat, GOLDSTANDARD,
                                                            Path(k["galaxis"]["katalog_ordner"]) / "goldstandard_namen.json")
             print(json.dumps({"zusammenfassung": bericht["goldstandard"]["zusammenfassung"],
                               "bahnloesungen": bericht["goldstandard"]["bahnloesungen"]}, indent=2, ensure_ascii=False))

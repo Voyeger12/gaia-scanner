@@ -10,7 +10,7 @@ from scanner import detektoren, hintergrund
 from scanner import hintergrund_zaehlung as zaehlung
 from scanner.konfiguration import lade_konfiguration
 
-K = lade_konfiguration(Path(__file__).resolve().parent.parent / "config.toml")
+K = lade_konfiguration(Path(__file__).resolve().parent.parent / "konfiguration" / "config.toml")
 
 
 # ------------------------------------------------------------------ Bausteine der Rechnung

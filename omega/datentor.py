@@ -106,6 +106,7 @@ class Datentor:
         holdout = pd.read_parquet(self._datei("holdout/holdout.parquet"), columns=["source_id"])["source_id"].to_numpy(np.int64)
         a1 = pd.read_parquet(self._datei("argus1/sterne.parquet"), columns=["source_id", "gruppe", "teil"])
         self._zeilen_nummer = a1["source_id"].to_numpy(np.int64)        # Zeile in den .npy-Dateien von Argus 1.0 -> Sternnummer
+        self._teil = a1["teil"].to_numpy()
         t = a1.merge(rollen, on="source_id", how="left", validate="one_to_one")
         rolle = t["rolle"].astype(object).to_numpy().copy()
         teil = t["teil"].to_numpy()
@@ -184,6 +185,37 @@ class Datentor:
         aus = np.load(self._datei(name), mmap_mode="r")[z]
         self._protokolliere({"art": "zeilen", "datei": name, "anzahl": len(z), "zeilen_sha256": _sha(z.tobytes())}, np.ascontiguousarray(aus).tobytes())
         return np.asarray(aus)
+
+    def zeilen_der_gruppe(self, gruppe: int, rolle: str) -> tuple[np.ndarray, np.ndarray]:
+        """(Positionen in den Gruppendateien von Argus 1.0, Zeilen in m_alle) der Sterne einer offenen Rolle.
+
+        Die Gruppendateien (p_g*_*.npy) enthalten nur Sterne der eigenen Sterngruppe; das wird hier nachgeprüft. So beurteilt jedes
+        Netzpaar nur Sterne, die es nie gelernt hat (Plan, Abschnitt 13: Regel für vorhandene Modelle)."""
+        zeilen = np.load(self._datei(f"argus1/zeilen_g{gruppe}.npy"))
+        if not (self._teil[zeilen] == gruppe).all():
+            raise Gesperrt(f"zeilen_g{gruppe}.npy enthält Sterne anderer Gruppen")
+        offen = np.flatnonzero(np.isin(self._zeilen_nummer[zeilen], self.nummern(rolle)))
+        self.pruefe(self._zeilen_nummer[zeilen[offen]], "dr4", f"Gruppe {gruppe}")
+        return offen, zeilen[offen]
+
+    def lade_gruppenwerte(self, name: str, gruppe: int, positionen) -> np.ndarray:
+        """Zeilen einer Gruppendatei (zum Beispiel argus1/p_g3_team_wahrsch.npy) an Positionen aus zeilen_der_gruppe."""
+        if f"_g{gruppe}_" not in name and not name.endswith(f"_g{gruppe}.npy"):
+            raise Gesperrt(f"{name} gehört nicht zu Gruppe {gruppe}")
+        pos = np.asarray(positionen, np.int64)
+        zeilen = np.load(self._datei(f"argus1/zeilen_g{gruppe}.npy"))
+        if (pos < 0).any() or (pos >= len(zeilen)).any():
+            raise Gesperrt("Position außerhalb der Gruppendatei")
+        self.pruefe(self._zeilen_nummer[zeilen[pos]], "dr4", f"Gruppendatei {name}")
+        aus = np.asarray(np.load(self._datei(name), mmap_mode="r")[pos])
+        self._protokolliere({"art": "gruppenwerte", "datei": name, "anzahl": len(pos), "positionen_sha256": _sha(pos.tobytes())}, np.ascontiguousarray(aus).tobytes())
+        return aus
+
+    def datei(self, name: str) -> Path:
+        """Pfad einer geprüften Datei ohne Sternwerte (Netze, Pläne, Literaturlisten). Sterndaten gibt es nur über lade*."""
+        if not name.endswith((".pt", ".json")) and not name.startswith("spektren/"):
+            raise Gesperrt(f"{name}: Sterndaten nur über das Tor")
+        return self._datei(name)
 
     # ------------------------------------------------------------------ Kataloge
     def _lies_kacheln(self, katalog: str, spalten: list[str], nummern: np.ndarray | None = None) -> pd.DataFrame:

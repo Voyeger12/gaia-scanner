@@ -93,6 +93,47 @@ def einfrieren(daten: Path, holdout: Path, ziel: Path = ZIEL) -> dict:
     return stand
 
 
+# Spätere Ergänzungen: Name -> {Ziel: (Ort, Pfad)}. Bestehende Dateien werden nie ersetzt; jede Ergänzung steht mit Datum im Manifest.
+# Gruppe 4 (Research-Vergleich) fehlt absichtlich: sie wird erst in einer Stufe mit eigener Nutzung gebraucht.
+ERGAENZUNGEN: dict[str, dict[str, tuple[str, str]]] = {
+    "argus1_netze_und_bewertungen": {
+        "argus1/argus1.json": ("daten", "argus1/argus1.json"),
+        "spektren/cotten_song2016.parquet": ("daten", "spektren/cotten_song2016.parquet"),
+        **{f"argus1/netz_argus1_g{g}{n}.pt": ("daten", f"argus1/netz_argus1_g{g}{n}.pt") for g in range(4) for n in "ab"},
+        **{f"argus1/zeilen_g{g}.npy": ("daten", f"argus1/zeilen_g{g}.npy") for g in range(4)},
+        **{f"argus1/p_g{g}_{w}_{m}.npy": ("daten", f"argus1/p_g{g}_{w}_{m}.npy") for g in range(4) for w in ("a", "b", "team")
+           for m in ("wahrsch", "abstand")}},
+}
+
+
+def ergaenzen(name: str, daten: Path, holdout: Path, ziel: Path = ZIEL, liste: dict[str, tuple[str, str]] | None = None) -> dict:
+    """Fügt eine benannte Ergänzung hinzu. Bricht ab, wenn sie schon da ist, eine Datei fehlt, schon existiert oder sich beim Kopieren ändert."""
+    m = lies_manifest(ziel)
+    if name in m.get("ergaenzungen", {}):
+        raise DatenstandFehler(f"Ergänzung {name} gibt es schon")
+    liste = ERGAENZUNGEN[name] if liste is None else liste
+    basis = {"daten": Path(daten), "holdout": Path(holdout)}
+    quellen = {z: basis[wo] / pfad for z, (wo, pfad) in liste.items()}
+    schlecht = [z for z, q in quellen.items() if not q.exists()] + [z for z in quellen if z in m["dateien"]]
+    if schlecht:
+        raise DatenstandFehler(f"Fehlt oder schon im Stand: {schlecht}")
+    for z, q in quellen.items():
+        vorher = pruefsumme(q)
+        ort = ziel / z
+        ort.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(q, ort)
+        if not vorher == pruefsumme(q) == pruefsumme(ort):
+            raise DatenstandFehler(f"{z} hat sich beim Kopieren verändert")
+        os.chmod(ort, stat.S_IREAD)
+        m["dateien"][z] = {"sha256": pruefsumme(ort), "bytes": ort.stat().st_size}
+    m.setdefault("ergaenzungen", {})[name] = {"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "dateien": sorted(quellen)}
+    datei = ziel / MANIFEST
+    os.chmod(datei, stat.S_IREAD | stat.S_IWRITE)
+    datei.write_text(json.dumps(m, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.chmod(datei, stat.S_IREAD)
+    return m
+
+
 def lies_manifest(ziel: Path = ZIEL) -> dict:
     datei = Path(ziel) / MANIFEST
     if not datei.exists():
@@ -126,7 +167,10 @@ def pruefen(ziel: Path = ZIEL) -> list[str]:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "einfrieren":
+    if sys.argv[1] == "ergaenzen":         # ergaenzen NAME DATEN HOLDOUT
+        s = ergaenzen(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]))
+        print(sys.argv[2], len(s["ergaenzungen"][sys.argv[2]]["dateien"]), "Dateien ergänzt")
+    elif sys.argv[1] == "einfrieren":
         s = einfrieren(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]) if len(sys.argv) > 4 else ZIEL)
         print(json.dumps(s["anzahl"]), sum(d["bytes"] for d in s["dateien"].values()) / 1e9, "GB")
     else:

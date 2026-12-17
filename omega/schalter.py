@@ -30,6 +30,8 @@ REGISTER: dict[str, Schalter] = {s.name: s for s in (
              "Künstliche Anomalien: Messschärfe wie in Argus 1.0 festhalten oder über das Fehlermodell nachführen", "omega/herkunft.py"),
     Schalter("obergrenzen_2mass", "als_messung", ("als_messung", "keine_messung"),
              "2MASS-Gütezeichen U (nur Obergrenze): wie Argus 1.0 als Messwert oder als Lücke", "omega/belege.py"),
+    Schalter("score", "S0", ("S0", "S1", "S2"),
+             "Bewertung: S0 Argus 1.0, S1 negative Log-Likelihood, S2 Kettenregel über Paare", "omega/bewertung.py"),
 )}
 
 

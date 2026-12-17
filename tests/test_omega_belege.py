@@ -81,8 +81,22 @@ def _neutral_obergrenzen_2mass(s):
     assert x.tobytes() == m.tobytes() and np.array_equal(da, np.isfinite(m))
 
 
+def _neutral_score(s):
+    """Neutral ist S0: genau die eingefrorene Zusammenfassung argus.schluss.Gruppe.fragen."""
+    from types import SimpleNamespace
+
+    from argus import schluss
+    from omega import bewertung
+    r = np.random.default_rng(7)
+    roh = {"wahrsch": r.exponential(1, (500, len(M.PAARE))), "abstand": r.exponential(1, (500, len(M.PAARE)))}
+    eich = {"wahrsch": r.exponential(1, (900, len(M.PAARE))), "abstand": r.exponential(1, (900, len(M.PAARE)))}
+    a = bewertung.raenge(roh, eich, stellung={"score": schalter.REGISTER["score"].neutral})
+    b = schluss.Gruppe.fragen(SimpleNamespace(eich={"team": [eich["wahrsch"], eich["abstand"]]}), "team", [roh["wahrsch"], roh["abstand"]], False)
+    assert all(a[f].tobytes() == b[f].tobytes() for f in b) and set(a) == set(b)
+
+
 NEUTRALPROBEN = {"messfehler_unbekannt": _neutral_messfehler_unbekannt, "messschaerfe_bei_eingriff": _neutral_messschaerfe_bei_eingriff,
-                 "obergrenzen_2mass": _neutral_obergrenzen_2mass}
+                 "obergrenzen_2mass": _neutral_obergrenzen_2mass, "score": _neutral_score}
 
 
 def test_jeder_schalter_hat_eine_neutralprobe():

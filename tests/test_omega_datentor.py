@@ -85,6 +85,51 @@ def test_einfrieren_mit_falschem_holdout(tmp_path):
         datenstand.einfrieren(daten, holdout, tmp_path / "x")
 
 
+def test_ergaenzen(stand, tmp_path):
+    vorher = datenstand.lies_manifest(stand)["dateien"]
+    liste = {"argus1/extra.npy": ("daten", "argus1/f_alle.npy")}
+    m = datenstand.ergaenzen("probe", tmp_path / "daten", tmp_path / "holdout", stand, liste)
+    assert {k: v for k, v in m["dateien"].items() if k in vorher} == vorher and "argus1/extra.npy" in m["dateien"]
+    assert datenstand.pruefen(stand) == [] and not os.access(stand / "argus1" / "extra.npy", os.W_OK)
+    with pytest.raises(DatenstandFehler, match="schon"):
+        datenstand.ergaenzen("probe", tmp_path / "daten", tmp_path / "holdout", stand, liste)
+    with pytest.raises(DatenstandFehler, match="schon im Stand"):        # bestehende Dateien werden nie ersetzt
+        datenstand.ergaenzen("zweite", tmp_path / "daten", tmp_path / "holdout", stand, liste)
+
+
+def _gruppendateien(stand, tmp_path, zeilen):
+    np.save(tmp_path / "daten" / "argus1" / "zeilen_g0.npy", zeilen)
+    np.save(tmp_path / "daten" / "argus1" / "p_g0_team_wahrsch.npy", np.arange(len(zeilen), dtype=float))
+    liste = {f"argus1/{n}": ("daten", f"argus1/{n}") for n in ("zeilen_g0.npy", "p_g0_team_wahrsch.npy")}
+    datenstand.ergaenzen("gruppe0", tmp_path / "daten", tmp_path / "holdout", stand, liste)
+
+
+def test_gruppenwerte_nur_offene_sterne(stand, tmp_path):
+    s = pd.read_parquet(stand / "argus1" / "sterne.parquet")
+    zeilen = np.flatnonzero(s["teil"].to_numpy() == 0)                  # enthält den Holdout-Stern 301 und Stern 601
+    _gruppendateien(stand, tmp_path, zeilen)
+    tor = Datentor(stand)
+    pos, z = tor.zeilen_der_gruppe(0, "training")
+    assert set(tor.rolle(s["source_id"].to_numpy()[z])) == {"training"} and len(pos) > 0
+    werte = tor.lade_gruppenwerte("argus1/p_g0_team_wahrsch.npy", 0, pos)
+    assert np.array_equal(werte, pos.astype(float))
+    gesperrt = int(np.flatnonzero(s["source_id"].to_numpy()[zeilen] == 301)[0])
+    with pytest.raises(Gesperrt):
+        tor.lade_gruppenwerte("argus1/p_g0_team_wahrsch.npy", 0, [gesperrt])
+    with pytest.raises(Gesperrt):
+        tor.lade_gruppenwerte("argus1/p_g0_team_wahrsch.npy", 1, pos)    # falsche Gruppe
+    with pytest.raises(Gesperrt):
+        tor.datei("argus1/m_alle.npy")
+    assert tor.datei("argus1/plan.json").exists()
+
+
+def test_gruppendatei_mit_fremden_sternen(stand, tmp_path):
+    s = pd.read_parquet(stand / "argus1" / "sterne.parquet")
+    _gruppendateien(stand, tmp_path, np.flatnonzero(s["teil"].to_numpy() <= 1))
+    with pytest.raises(Gesperrt, match="anderer Gruppen"):
+        Datentor(stand).zeilen_der_gruppe(0, "training")
+
+
 def test_pruefen_meldet_veraenderung(stand):
     datei = stand / "dr3" / "kachel_00000.parquet"
     _beschreibbar(datei)

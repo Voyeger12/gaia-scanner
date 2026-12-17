@@ -8,6 +8,15 @@
 [![Release](https://img.shields.io/badge/Release-Argus_1.0-ff8ad4)](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0)
 [![Licence](https://img.shields.io/badge/Licence-MIT-6b7686)](../LICENSE)
 
+[![Python](https://img.shields.io/badge/Python-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org)
+[![PyTorch](https://img.shields.io/badge/PyTorch-171b22?style=flat-square&logo=pytorch&logoColor=EE4C2C)](https://pytorch.org)
+[![NumPy](https://img.shields.io/badge/NumPy-171b22?style=flat-square&logo=numpy&logoColor=4DABCF)](https://numpy.org)
+[![DuckDB](https://img.shields.io/badge/DuckDB-171b22?style=flat-square&logo=duckdb&logoColor=FFF000)](https://duckdb.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-171b22?style=flat-square&logo=fastapi&logoColor=00C7A3)](https://fastapi.tiangolo.com)
+[![TypeScript](https://img.shields.io/badge/TypeScript-171b22?style=flat-square&logo=typescript&logoColor=3178C6)](https://www.typescriptlang.org)
+[![Three.js](https://img.shields.io/badge/Three.js-171b22?style=flat-square&logo=threedotjs&logoColor=FFFFFF)](https://threejs.org)
+[![WebGL2](https://img.shields.io/badge/WebGL2-171b22?style=flat-square&logo=webgl&logoColor=E8443A)](https://www.khronos.org/webgl/)
+
 **[Online demo](https://voyeger12.github.io/gaia-scanner/demo/?lang=en)** &nbsp;·&nbsp; **[Video](https://voyeger12.github.io/gaia-scanner/en/#video)** &nbsp;·&nbsp; **[Argus 1.0](#argus-10)** &nbsp;·&nbsp; **[Results](#results-and-benchmarks)** &nbsp;·&nbsp; **[Quickstart](#quickstart)** &nbsp;·&nbsp; **[Documentation](#documentation)**
 
 </div>
@@ -28,6 +37,16 @@ Recall at a reporting budget of 0.1 % per question. What each test does and does
 | **2** | **Statistical detectors** | four physically motivated tests for infrared excess, companions, space velocity and position in the HR diagram | robust statistics, local false discovery rate, injection–recovery |
 | **3** | **Argus 1.0** | learn the joint distribution of all measurements and report deviations from it | self-supervised transformer, mixture density modeling |
 | **4** | **Scientific visualization** | explore all stars, orbits and findings interactively | WebGL2, GLSL, GPGPU, HDR rendering |
+
+### Technology stack
+
+|  |  |
+|---|---|
+| **Data engineering** | [![Python](https://img.shields.io/badge/Python-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org) [![DuckDB](https://img.shields.io/badge/DuckDB-171b22?style=flat-square&logo=duckdb&logoColor=FFF000)](https://duckdb.org) [![Apache Parquet](https://img.shields.io/badge/Apache_Parquet-171b22?style=flat-square&logo=apacheparquet&logoColor=50ABF1)](https://parquet.apache.org) [![pandas](https://img.shields.io/badge/pandas-171b22?style=flat-square&logo=pandas&logoColor=E70488)](https://pandas.pydata.org) [![SQLite](https://img.shields.io/badge/SQLite-171b22?style=flat-square&logo=sqlite&logoColor=4FB3E8)](https://sqlite.org) [![FastAPI](https://img.shields.io/badge/FastAPI-171b22?style=flat-square&logo=fastapi&logoColor=00C7A3)](https://fastapi.tiangolo.com) [![Pydantic](https://img.shields.io/badge/Pydantic-171b22?style=flat-square&logo=pydantic&logoColor=E92063)](https://docs.pydantic.dev) |
+| **Machine learning** | [![PyTorch](https://img.shields.io/badge/PyTorch-171b22?style=flat-square&logo=pytorch&logoColor=EE4C2C)](https://pytorch.org) [![AMD ROCm](https://img.shields.io/badge/AMD_ROCm-171b22?style=flat-square&logo=amd&logoColor=ED1C24)](https://rocm.docs.amd.com) [![NumPy](https://img.shields.io/badge/NumPy-171b22?style=flat-square&logo=numpy&logoColor=4DABCF)](https://numpy.org) [![SciPy](https://img.shields.io/badge/SciPy-171b22?style=flat-square&logo=scipy&logoColor=8CAAE6)](https://scipy.org) [![scikit-learn](https://img.shields.io/badge/scikit--learn-171b22?style=flat-square&logo=scikitlearn&logoColor=F7931E)](https://scikit-learn.org) |
+| **Astrophysics** | [![Astropy](https://img.shields.io/badge/Astropy-171b22?style=flat-square)](https://www.astropy.org) [![galpy](https://img.shields.io/badge/galpy-171b22?style=flat-square)](https://www.galpy.org) [![HEALPix](https://img.shields.io/badge/HEALPix-171b22?style=flat-square)](https://healpix.sourceforge.io) [![ESA Gaia DR4](https://img.shields.io/badge/ESA_Gaia_DR4-171b22?style=flat-square)](https://www.cosmos.esa.int/gaia) [![NASA IRSA](https://img.shields.io/badge/NASA_IRSA-171b22?style=flat-square&logo=nasa&logoColor=E03C31)](https://irsa.ipac.caltech.edu) |
+| **Visualization** | [![TypeScript](https://img.shields.io/badge/TypeScript-171b22?style=flat-square&logo=typescript&logoColor=3178C6)](https://www.typescriptlang.org) [![Three.js](https://img.shields.io/badge/Three.js-171b22?style=flat-square&logo=threedotjs&logoColor=FFFFFF)](https://threejs.org) [![WebGL2](https://img.shields.io/badge/WebGL2-171b22?style=flat-square&logo=webgl&logoColor=E8443A)](https://www.khronos.org/webgl/) [![GLSL](https://img.shields.io/badge/GLSL-171b22?style=flat-square&logo=opengl&logoColor=5586A4)](https://www.khronos.org/opengl/) [![Vite](https://img.shields.io/badge/Vite-171b22?style=flat-square&logo=vite&logoColor=9D7BFF)](https://vite.dev) |
+| **Engineering** | [![pytest](https://img.shields.io/badge/pytest-171b22?style=flat-square&logo=pytest&logoColor=0A9EDC)](https://pytest.org) [![Vitest](https://img.shields.io/badge/Vitest-171b22?style=flat-square&logo=vitest&logoColor=A6D13A)](https://vitest.dev) [![mypy](https://img.shields.io/badge/mypy-171b22?style=flat-square)](https://mypy-lang.org) [![Ruff](https://img.shields.io/badge/Ruff-171b22?style=flat-square&logo=ruff&logoColor=D7FF64)](https://docs.astral.sh/ruff/) [![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-171b22?style=flat-square&logo=githubactions&logoColor=2088FF)](https://github.com/features/actions) |
 
 ![Colour–magnitude diagram with 3.5 million stars](bilder/hr_diagramm_en.webp)
 
@@ -72,9 +91,9 @@ The encoder's intermediate layer yields an embedding for every star. It orders s
 
 ### Integration in the app
 
-![Argus in the app: ranking, 3D map and verdict on TW Hydrae](bilder/14_argus.webp)
+![Argus in the app: ranking, 3D map and verdict on TW Hydrae](bilder/14_argus_en.webp)
 
-*TW Hydrae: W4 = 1.52 mag, predicted 7.23 mag (7.09 to 7.36). The info panel shows the measurement, the expected range, possible image artefacts and agreement with the detectors. Interface shown in German; English is one click away.*
+*TW Hydrae: W4 = 1.52 mag, predicted 7.23 mag (7.09 to 7.36). The info panel shows the measurement, the expected range, possible image artefacts and agreement with the detectors.*
 
 **Models and data:** [Argus 1.0 release](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0) · [Model card](../argus/MODELLKARTE.en.md) · [Test plan](../argus/PRUEFPLAN.md) and [experiments](../argus/README.md) (in German)
 
@@ -171,20 +190,20 @@ Injection–recovery and literature comparison: measured on 16 December 2026 wit
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="bilder/01_uebersicht.webp" alt="Overview of the solar neighbourhood"><br><b>3D map with no star limit</b><br>HDR rendering with automatic exposure, selection by GPU picking, 7,167 star clusters, 2,475 pulsars, 4,840 planetary systems.</td>
-<td width="50%" valign="top"><img src="bilder/08_zeitachse.webp" alt="Milky Way after 120 million years"><br><b>Cosmic timeline</b><br>Every star's orbit over ±1 billion years, integrated symplectically in the McMillan (2017) potential.</td>
+<td width="50%" valign="top"><img src="bilder/01_uebersicht_en.webp" alt="Overview of the solar neighbourhood"><br><b>3D map with no star limit</b><br>HDR rendering with automatic exposure, selection by GPU picking, 7,167 star clusters, 2,475 pulsars, 4,849 planetary systems.</td>
+<td width="50%" valign="top"><img src="bilder/08_zeitachse_en.webp" alt="Milky Way after 120 million years"><br><b>Cosmic timeline</b><br>Every star's orbit over ±1 billion years, integrated symplectically in the McMillan (2017) potential.</td>
 </tr>
 <tr>
-<td valign="top"><img src="bilder/02_infrarot.webp" alt="TW Hydrae with infrared excess"><br><b>Statistical detectors</b><br>Significance, false-alarm probability and likely explanation for every finding. Shown: TW Hydrae, 58.7 σ.</td>
-<td valign="top"><img src="bilder/03_doppelstern.webp" alt="G 203-47 with a dark companion"><br><b>Companion masses</b><br>Classification from orbit and luminosity. Shown: G 203-47 at 7.5 pc, dark companion of 0.60 M<sub>☉</sub>.</td>
+<td valign="top"><img src="bilder/02_infrarot_en.webp" alt="TW Hydrae with infrared excess"><br><b>Statistical detectors</b><br>Significance, false-alarm probability and likely explanation for every finding. Shown: TW Hydrae, 134.3 σ in K<sub>s</sub>−W4.</td>
+<td valign="top"><img src="bilder/03_doppelstern_en.webp" alt="G 203-47 with a dark companion"><br><b>Companion masses</b><br>Classification from orbit and luminosity. Shown: G 203-47 at 7.5 pc, dark companion of 0.60 M<sub>☉</sub>.</td>
 </tr>
 <tr>
-<td valign="top"><img src="bilder/04_bahn.webp" alt="Orbit of Kapteyn's Star"><br><b>Monte Carlo orbits</b><br>200 orbits from Gaia's errors and correlations. Shown: Kapteyn's Star, coming within 0.8 kpc of the centre.</td>
-<td valign="top"><img src="bilder/06_gruppen.webp" alt="Group search in the Pleiades"><br><b>Star clusters and co-movers</b><br>HDBSCAN and the convergent-point method with a control sample. Shown: the Pleiades with 1,276 stars.</td>
+<td valign="top"><img src="bilder/04_bahn_en.webp" alt="Orbit of Kapteyn's Star"><br><b>Monte Carlo orbits</b><br>200 orbits from Gaia's errors and correlations. Shown: Kapteyn's Star, coming within 0.8 kpc of the centre.</td>
+<td valign="top"><img src="bilder/06_gruppen_en.webp" alt="Group search in the Pleiades"><br><b>Star clusters and co-movers</b><br>HDBSCAN and the convergent-point method with a control sample. Shown: the Pleiades with 1,326 stars.</td>
 </tr>
 <tr>
-<td valign="top"><img src="bilder/12_lichtkurve.webp" alt="Light curve from Gaia DR4"><br><b>Light curves</b><br>Individual measurements 2014–2020. A dip counts from 5 σ in G and with confirmation in BP and RP.</td>
-<td valign="top"><img src="bilder/05_planetensystem.webp" alt="HD 110067 with six planets"><br><b>Planetary systems</b><br>NASA Exoplanet Archive and TESS candidates, matched with epoch correction.</td>
+<td valign="top"><img src="bilder/12_lichtkurve_en.webp" alt="Light curve from Gaia DR4"><br><b>Light curves</b><br>Individual measurements 2014–2020. A dip counts from 5 σ in G and with confirmation in BP and RP.</td>
+<td valign="top"><img src="bilder/05_planetensystem_en.webp" alt="HD 110067 with six planets"><br><b>Planetary systems</b><br>NASA Exoplanet Archive and TESS candidates, matched with epoch correction.</td>
 </tr>
 </table>
 
@@ -203,8 +222,6 @@ The app also offers candidate vetting against SIMBAD and Gaia's classification, 
 | **Transport** | column-wise binary format, readable without copying as `Float32Array` and `BigInt64Array` | 4.87 million stars: 248 MB in 2.1 s |
 | **GPU picking** | colour picking via `gl_VertexID` in a 21 × 21 pixel window | 0.34 ms instead of 2.89 ms (226,065 stars) |
 | **Orbit integration** | PEFRL scheme in float textures, 512 × 256 force field from galpy | ≤ 1.1 pc deviation after 1 billion years |
-
-**Stack:** Python · PyTorch · NumPy · SciPy · scikit-learn · DuckDB · Parquet · FastAPI · astropy · galpy · TypeScript · Three.js · GLSL · WebGL2
 
 ---
 

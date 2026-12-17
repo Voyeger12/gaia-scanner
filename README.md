@@ -8,6 +8,15 @@
 [![Release](https://img.shields.io/badge/Release-Argus_1.0-ff8ad4)](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0)
 [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-6b7686)](LICENSE)
 
+[![Python](https://img.shields.io/badge/Python-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org)
+[![PyTorch](https://img.shields.io/badge/PyTorch-171b22?style=flat-square&logo=pytorch&logoColor=EE4C2C)](https://pytorch.org)
+[![NumPy](https://img.shields.io/badge/NumPy-171b22?style=flat-square&logo=numpy&logoColor=4DABCF)](https://numpy.org)
+[![DuckDB](https://img.shields.io/badge/DuckDB-171b22?style=flat-square&logo=duckdb&logoColor=FFF000)](https://duckdb.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-171b22?style=flat-square&logo=fastapi&logoColor=00C7A3)](https://fastapi.tiangolo.com)
+[![TypeScript](https://img.shields.io/badge/TypeScript-171b22?style=flat-square&logo=typescript&logoColor=3178C6)](https://www.typescriptlang.org)
+[![Three.js](https://img.shields.io/badge/Three.js-171b22?style=flat-square&logo=threedotjs&logoColor=FFFFFF)](https://threejs.org)
+[![WebGL2](https://img.shields.io/badge/WebGL2-171b22?style=flat-square&logo=webgl&logoColor=E8443A)](https://www.khronos.org/webgl/)
+
 **[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo/)** &nbsp;·&nbsp; **[Video](https://voyeger12.github.io/gaia-scanner/#video)** &nbsp;·&nbsp; **[Argus 1.0](#argus-10)** &nbsp;·&nbsp; **[Ergebnisse](#ergebnisse-und-benchmarks)** &nbsp;·&nbsp; **[Quickstart](#quickstart)** &nbsp;·&nbsp; **[Dokumentation](#dokumentation)**
 
 </div>
@@ -28,6 +37,16 @@ Recall bei einem Meldebudget von 0,1 % je Frage. Was die einzelnen Prüfungen au
 | **2** | **Statistische Detektoren** | vier physikalisch motivierte Tests auf Infrarot-Überschuss, Begleiter, Raumgeschwindigkeit und Lage im HR-Diagramm | robuste Statistik, lokale False Discovery Rate, Injection-Recovery |
 | **3** | **Argus 1.0** | gemeinsame Verteilung aller Messwerte lernen und Abweichungen davon melden | Self-Supervised Transformer, Mixture Density Modeling |
 | **4** | **Scientific Visualization** | alle Sterne, Bahnen und Funde interaktiv untersuchen | WebGL2, GLSL, GPGPU, HDR-Rendering |
+
+### Technologie-Stack
+
+|  |  |
+|---|---|
+| **Data Engineering** | [![Python](https://img.shields.io/badge/Python-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org) [![DuckDB](https://img.shields.io/badge/DuckDB-171b22?style=flat-square&logo=duckdb&logoColor=FFF000)](https://duckdb.org) [![Apache Parquet](https://img.shields.io/badge/Apache_Parquet-171b22?style=flat-square&logo=apacheparquet&logoColor=50ABF1)](https://parquet.apache.org) [![pandas](https://img.shields.io/badge/pandas-171b22?style=flat-square&logo=pandas&logoColor=E70488)](https://pandas.pydata.org) [![SQLite](https://img.shields.io/badge/SQLite-171b22?style=flat-square&logo=sqlite&logoColor=4FB3E8)](https://sqlite.org) [![FastAPI](https://img.shields.io/badge/FastAPI-171b22?style=flat-square&logo=fastapi&logoColor=00C7A3)](https://fastapi.tiangolo.com) [![Pydantic](https://img.shields.io/badge/Pydantic-171b22?style=flat-square&logo=pydantic&logoColor=E92063)](https://docs.pydantic.dev) |
+| **Machine Learning** | [![PyTorch](https://img.shields.io/badge/PyTorch-171b22?style=flat-square&logo=pytorch&logoColor=EE4C2C)](https://pytorch.org) [![AMD ROCm](https://img.shields.io/badge/AMD_ROCm-171b22?style=flat-square&logo=amd&logoColor=ED1C24)](https://rocm.docs.amd.com) [![NumPy](https://img.shields.io/badge/NumPy-171b22?style=flat-square&logo=numpy&logoColor=4DABCF)](https://numpy.org) [![SciPy](https://img.shields.io/badge/SciPy-171b22?style=flat-square&logo=scipy&logoColor=8CAAE6)](https://scipy.org) [![scikit-learn](https://img.shields.io/badge/scikit--learn-171b22?style=flat-square&logo=scikitlearn&logoColor=F7931E)](https://scikit-learn.org) |
+| **Astrophysik** | [![Astropy](https://img.shields.io/badge/Astropy-171b22?style=flat-square)](https://www.astropy.org) [![galpy](https://img.shields.io/badge/galpy-171b22?style=flat-square)](https://www.galpy.org) [![HEALPix](https://img.shields.io/badge/HEALPix-171b22?style=flat-square)](https://healpix.sourceforge.io) [![ESA Gaia DR4](https://img.shields.io/badge/ESA_Gaia_DR4-171b22?style=flat-square)](https://www.cosmos.esa.int/gaia) [![NASA IRSA](https://img.shields.io/badge/NASA_IRSA-171b22?style=flat-square&logo=nasa&logoColor=E03C31)](https://irsa.ipac.caltech.edu) |
+| **Visualisierung** | [![TypeScript](https://img.shields.io/badge/TypeScript-171b22?style=flat-square&logo=typescript&logoColor=3178C6)](https://www.typescriptlang.org) [![Three.js](https://img.shields.io/badge/Three.js-171b22?style=flat-square&logo=threedotjs&logoColor=FFFFFF)](https://threejs.org) [![WebGL2](https://img.shields.io/badge/WebGL2-171b22?style=flat-square&logo=webgl&logoColor=E8443A)](https://www.khronos.org/webgl/) [![GLSL](https://img.shields.io/badge/GLSL-171b22?style=flat-square&logo=opengl&logoColor=5586A4)](https://www.khronos.org/opengl/) [![Vite](https://img.shields.io/badge/Vite-171b22?style=flat-square&logo=vite&logoColor=9D7BFF)](https://vite.dev) |
+| **Engineering** | [![pytest](https://img.shields.io/badge/pytest-171b22?style=flat-square&logo=pytest&logoColor=0A9EDC)](https://pytest.org) [![Vitest](https://img.shields.io/badge/Vitest-171b22?style=flat-square&logo=vitest&logoColor=A6D13A)](https://vitest.dev) [![mypy](https://img.shields.io/badge/mypy-171b22?style=flat-square)](https://mypy-lang.org) [![Ruff](https://img.shields.io/badge/Ruff-171b22?style=flat-square&logo=ruff&logoColor=D7FF64)](https://docs.astral.sh/ruff/) [![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-171b22?style=flat-square&logo=githubactions&logoColor=2088FF)](https://github.com/features/actions) |
 
 ![Farben-Helligkeits-Diagramm mit 3,5 Millionen Sternen](docs/bilder/hr_diagramm.webp)
 
@@ -171,16 +190,16 @@ Injection-Recovery und Literaturvergleich: gemessen am 16.12.2026 auf 89 Kacheln
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/bilder/01_uebersicht.webp" alt="Übersicht der Sonnenumgebung"><br><b>3D-Karte ohne Sternlimit</b><br>HDR-Rendering mit automatischer Belichtung, Auswahl per GPU-Picking, 7 167 Sternhaufen, 2 475 Pulsare, 4 840 Planetensysteme.</td>
+<td width="50%" valign="top"><img src="docs/bilder/01_uebersicht.webp" alt="Übersicht der Sonnenumgebung"><br><b>3D-Karte ohne Sternlimit</b><br>HDR-Rendering mit automatischer Belichtung, Auswahl per GPU-Picking, 7 167 Sternhaufen, 2 475 Pulsare, 4 849 Planetensysteme.</td>
 <td width="50%" valign="top"><img src="docs/bilder/08_zeitachse.webp" alt="Milchstraße nach 120 Millionen Jahren"><br><b>Kosmische Zeitachse</b><br>Bahn jedes Sterns über ±1 Milliarde Jahre, symplektisch integriert im Potential von McMillan (2017).</td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/bilder/02_infrarot.webp" alt="TW Hydrae mit Infrarot-Überschuss"><br><b>Statistische Detektoren</b><br>Signifikanz, Fehlalarm-Wahrscheinlichkeit und naheliegende Erklärung zu jedem Fund. Im Bild: TW Hydrae, 58,7 σ.</td>
+<td valign="top"><img src="docs/bilder/02_infrarot.webp" alt="TW Hydrae mit Infrarot-Überschuss"><br><b>Statistische Detektoren</b><br>Signifikanz, Fehlalarm-Wahrscheinlichkeit und naheliegende Erklärung zu jedem Fund. Im Bild: TW Hydrae, 134,3 σ in K<sub>s</sub>−W4.</td>
 <td valign="top"><img src="docs/bilder/03_doppelstern.webp" alt="G 203-47 mit dunklem Begleiter"><br><b>Begleitermassen</b><br>Einordnung über Bahn und Leuchtkraft. Im Bild: G 203-47 in 7,5 pc, dunkler Begleiter mit 0,60 M<sub>☉</sub>.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/bilder/04_bahn.webp" alt="Bahn von Kapteyns Stern"><br><b>Monte-Carlo-Bahnen</b><br>200 Bahnen aus Gaias Fehlern und Korrelationen. Im Bild: Kapteyns Stern, bis 0,8 kpc ans Zentrum.</td>
-<td valign="top"><img src="docs/bilder/06_gruppen.webp" alt="Gruppensuche in den Plejaden"><br><b>Sternhaufen und Mitbeweger</b><br>HDBSCAN und Konvergenzpunkt-Methode mit Kontrollprobe. Im Bild: die Plejaden mit 1 276 Sternen.</td>
+<td valign="top"><img src="docs/bilder/06_gruppen.webp" alt="Gruppensuche in den Plejaden"><br><b>Sternhaufen und Mitbeweger</b><br>HDBSCAN und Konvergenzpunkt-Methode mit Kontrollprobe. Im Bild: die Plejaden mit 1 326 Sternen.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/bilder/12_lichtkurve.webp" alt="Lichtkurve aus Gaia DR4"><br><b>Lichtkurven</b><br>Einzelmessungen 2014–2020. Ein Einbruch zählt ab 5 σ in G und mit Bestätigung in BP und RP.</td>
@@ -203,8 +222,6 @@ Dazu kommen Kandidaten-Prüfung gegen SIMBAD und Gaia-Klassifikation, Filter mit
 | **Transport** | spaltenweises Binärformat, ohne Kopie als `Float32Array` und `BigInt64Array` lesbar | 4,87 Mio. Sterne: 248 MB in 2,1 s |
 | **GPU-Picking** | Color-Picking über `gl_VertexID` in einem 21 × 21 Pixel großen Ausschnitt | 0,34 ms statt 2,89 ms (226 065 Sterne) |
 | **Bahnintegration** | PEFRL-Verfahren in Float-Texturen, Kraftfeld 512 × 256 aus galpy | ≤ 1,1 pc Abweichung nach 1 Mrd. Jahren |
-
-**Stack:** Python · PyTorch · NumPy · SciPy · scikit-learn · DuckDB · Parquet · FastAPI · astropy · galpy · TypeScript · Three.js · GLSL · WebGL2
 
 ---
 

@@ -1,6 +1,6 @@
 """Trainiert das Netz und bewertet die Prüfsterne (.venv-ki: python -m argus.training NAME [Zusätze]).
 
-Zusätze: durchgaenge=30 stapel=4096 lernrate=0.001 breite=128 schichten=4 buendeln=3 mittel staende steigern lehrer=NAME,NAME team=NAME,NAME ohne=umgebung,fehler muon sterne=500000 samen=1 pruefung=probe nur_bewerten cpu
+Zusätze: durchgaenge=30 stapel=4096 lernrate=0.001 breite=128 schichten=4 buendeln=3 mittel staende steigern lehrer=NAME,NAME team=NAME,NAME ohne=umgebung,fehler muon sterne=500000 samen=1 pruefung=probe datei=echt nur_bewerten cpu
 """
 
 import json
@@ -209,7 +209,8 @@ def main() -> None:
         netze = [trainiere(daten, r)]
         speichere(name, netze[0], r, daten)
     start, anzahl = time.time(), 0
-    for n in ["eichen", pruefung, *sorted(p.stem[2:] for m in (f"m_{pruefung}_*.npy", f"m_plus-{pruefung}_*.npy") for p in ORDNER.glob(m))]:
+    nur = next((z.partition("=")[2] for z in zusaetze if z.startswith("datei=")), None)
+    for n in [nur] if nur else ["eichen", pruefung, *sorted(p.stem[2:] for m in (f"m_{pruefung}_*.npy", f"m_plus-{pruefung}_*.npy") for p in ORDNER.glob(m))]:
         sterne = daten.lade(n)
         punkte = bewerte(netze, *sterne)
         fehler = punkte.pop("fehler")

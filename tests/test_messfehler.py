@@ -134,3 +134,28 @@ def test_schiefe_entfernungsangabe_bleibt_schief():
          "distanz_pc": [300.0], "distanz_lo": [260.0], "distanz_hi": [390.0]}
     z = physik.ziehe_messwerte(w, 100_000)
     assert np.percentile(z["d_pc"][0], [15.865, 50, 84.135]) == pytest.approx([260, 300, 390], abs=2.0)
+
+
+KAPTEYN = {"ra": 77.9599, "dec": -45.0438, "distanz_pc": 3.934423, "distanz_lo": 3.934293, "distanz_hi": 3.934552, "distanz_quelle": "parallaxe", "parallax": 254.103383,
+           "parallax_error": 0.007723, "parallaxe_nullpunkt": -0.063518, "pmra": 6490.24875, "pmra_error": 0.004697, "pmdec": -5707.24734, "pmdec_error": 0.005113,
+           "radial_velocity": 244.941132, "rv_fehler": 0.127774}
+
+
+@pytest.mark.skipif(not physik.galpy_mit_c(), reason="ohne galpys C-Teil dauert das Minuten")
+def test_wendepunkte_haengen_nicht_von_der_abtastung_ab():
+    """Anlass (17.12.2026): Kapteyns Stern, 0,81 kpc bei einer Spanne von 0,84 bis 0,85 kpc. Der kleinste abgetastete Abstand ist immer zu groß."""
+    w = [KAPTEYN[k] for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec", "radial_velocity")]
+    fein, grob = (physik.integriere_bahn(*w, 500.0, n, "McMillan17", (11.1, 12.24, 7.25), 20.8) for n in (40_001, 1001))
+    for k, genau in (("rperi_kpc", 3e-4), ("rapo_kpc", 3e-4), ("zmax_kpc", 3e-4), ("exzentrizitaet", 1e-4)):
+        assert grob[k] == pytest.approx(fein[k], abs=genau), k
+
+
+@pytest.mark.skipif(not physik.galpy_mit_c(), reason="ohne galpys C-Teil dauert das Minuten")
+def test_hauptbahn_liegt_in_der_spanne_ihrer_messfehler():
+    from webapp.galaxis_werkzeuge import WerkzeugMixin
+    e = {"monte_carlo": 60, "monte_carlo_anzeige": 2, "zeitraum_myr": 500.0, "schritte": 1001, "monte_carlo_schritte": 201, "potential": "McMillan17", "sonne_pekuliar_kms": [11.1, 12.24, 7.25], "z_sonne_pc": 20.8}
+    haupt = physik.integriere_bahn(*(KAPTEYN[k] for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec", "radial_velocity")), 500.0, 1001, "McMillan17", e["sonne_pekuliar_kms"], 20.8)
+    f = WerkzeugMixin._bahn_faecher(None, KAPTEYN, e)
+    for k, (lo, mitte, hi) in f["streuung"].items():
+        assert abs(haupt[k] - mitte) <= 1.5 * max(hi - lo, 1e-4), (k, haupt[k], lo, mitte, hi)
+    assert [len(b) for b in f["faecher"]] == [201, 201]                  # in der Karte reicht die gröbere Linie

@@ -71,7 +71,7 @@ def highlights() -> tuple[str, int]:
               ("a", z(cv["roc"], 3), "ROC-AUC", t("kataklysmische Veränderliche", "cataclysmic variables"), f'n = {cv["anzahl"]}, {t("real, Out-of-Fold", "real, out-of-fold")}, {bereich(cv)}'),
               ("s", "~150", "FPS", t("bei 4,87 Mio. Sternen im Bild", "with 4.87 million stars on screen"), t("Lasttest im Browser, Radeon RX 9070 XT", "load test in the browser, Radeon RX 9070 XT")),
               ("s", "73", "ms", t(f"für 500{chr(8239)}000 Bahnen über 1 Mrd. Jahre", "for 500,000 orbits over 1 billion years"), t("GPGPU, höchstens 1,1 pc neben galpy", "GPGPU, at most 1.1 pc from galpy")),
-              ("d", "686", "", t("automatisierte Tests", "automated tests"), t("582 Python, 104 TypeScript, bei jedem Push", "582 Python, 104 TypeScript, on every push")))
+              ("d", "688", "", t("automatisierte Tests", "automated tests"), t("584 Python, 104 TypeScript, bei jedem Push", "584 Python, 104 TypeScript, on every push")))
     innen = "".join(f'<div class="kasten {k}" style="padding:22px 24px 20px"><div style="display:flex;align-items:baseline;gap:12px;white-space:nowrap"><span class="mono" style="font-size:43px;font-weight:600;line-height:1.1;margin:0;letter-spacing:-.02em">{gross}</span><span class="mono" style="font-size:21px;color:var(--t2);margin:0">{klein}</span></div><h3 style="margin:12px 0 5px">{titel}</h3><p>{text}</p></div>' for k, gross, klein, titel, text in felder)
     return f'<div style="padding:1px"><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px">{innen}</div></div>', 0
 

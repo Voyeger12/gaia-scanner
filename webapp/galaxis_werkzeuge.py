@@ -184,6 +184,7 @@ class WerkzeugMixin:
                        "z_sonne_pc": float(self.g["z_sonne_pc"]),
                        "monte_carlo": int(kb.get("monte_carlo", 0) if physik.galpy_mit_c() else kb.get("monte_carlo_ohne_c", 0)),
                        "monte_carlo_schritte": int(kb.get("monte_carlo_schritte", 201)),
+                       "verfahren": 2,                       # erhöhen, wenn sich die Rechnung ändert: alte Ergebnisse im Zwischenspeicher gelten dann nicht mehr
                        "monte_carlo_anzeige": int(kb.get("monte_carlo_anzeige", 50))}
         schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "s": int(source_id), "w": werte, "e": einstellung},
                                                          sort_keys=True, default=str))
@@ -229,14 +230,15 @@ class WerkzeugMixin:
 
     def _bahn_faecher(self, w: dict, e: dict) -> dict:
         """Messfehler -> mehrere mögliche Bahnen (Monte-Carlo). Spannweite (16./50./84. Perzentil, entspricht ±1σ)
-        aus ALLEN Ziehungen; für die Karte nur die ersten monte_carlo_anzeige Bahnen (Antwortgröße)."""
+        aus ALLEN Ziehungen; für die Karte nur die ersten monte_carlo_anzeige Bahnen mit monte_carlo_schritte Punkten (Antwortgröße).
+        Gerechnet wird so fein wie die Hauptbahn, sonst wären Wert und Spannweite nicht vergleichbar."""
         start = time.time()
         z = physik.ziehe_messwerte({k: np.atleast_1d(np.nan if v is None else v) for k, v in w.items()},
                                    int(e["monte_carlo"]), seed=0)
         kennzahlen: dict[str, list[float]] = {k: [] for k in ("rperi_kpc", "rapo_kpc", "zmax_kpc", "exzentrizitaet")}
         faecher = []
         auftraege = [(w["ra"], w["dec"], float(z["d_pc"][0, j]), float(z["pmra"][0, j]), float(z["pmdec"][0, j]),
-                      float(z["rv"][0, j]), e["zeitraum_myr"], e["monte_carlo_schritte"], e["potential"],
+                      float(z["rv"][0, j]), e["zeitraum_myr"], int(e.get("schritte", e["monte_carlo_schritte"])), e["potential"],
                       e["sonne_pekuliar_kms"], e["z_sonne_pc"])
                      for j in range(int(e["monte_carlo"])) if np.isfinite(z["d_pc"][0, j])]
         # Ohne galpys C-Teil dauert jede Bahn ~20 s -> auf mehrere Prozessorkerne verteilen (eigene Prozesse,
@@ -253,7 +255,8 @@ class WerkzeugMixin:
             for k in kennzahlen:
                 kennzahlen[k].append(float(b[k]))
             if nr < anzeige:
-                faecher.append([[round(float(x), 1), round(float(y), 1), round(float(zz), 1)] for x, y, zz in zip(b["x"], b["y"], b["z"])])
+                i = np.unique(np.linspace(0, len(b["x"]) - 1, int(e["monte_carlo_schritte"])).round().astype(int))
+                faecher.append([[round(float(x), 1), round(float(y), 1), round(float(zz), 1)] for x, y, zz in zip(b["x"][i], b["y"][i], b["z"][i])])
         streuung = {k: [round(float(p), 4) for p in np.percentile(v, [16, 50, 84])] for k, v in kennzahlen.items() if v}
         return {"streuung": streuung, "faecher": faecher, "monte_carlo": len(bahnen),
                 "faecher_zeit_s": round(time.time() - start, 1)}

@@ -602,7 +602,7 @@ export const de = {
   "bahn.zmax": "Max. Höhe über der Ebene",
   "bahn.zugehoerigkeit": "Zugehörigkeit (Bensby et al. 2014)",
   "bahn.ohneRv": "<b>Radialgeschwindigkeit unbekannt</b> – als 0 angenommen. Die Bahn ist darum nur eine Möglichkeit, nicht gemessen.",
-  "bahn.legende": "In der Karte: blau = Vergangenheit, orange = Zukunft. Auf der kosmischen Zeitachse markiert ein weißer Punkt die genaue Position zur gewählten Zeit (die Sterne selbst laufen auf der schnellen Näherung). Modell {modell} (R₀ = {r0} kpc, v₀ = {v0} km/s) · Rechenzeit {s} s.",
+  "bahn.legende": "In der Karte: blau = Vergangenheit, orange = Zukunft. Auf der kosmischen Zeitachse markiert ein weißer Punkt die genaue Position zur gewählten Zeit. Modell {modell} (R₀ = {r0} kpc, v₀ = {v0} km/s) · Rechenzeit {s} s.",
   "karte.schema": "Schema der Milchstraße · Modell, keine Messung",
   "karte.sgra": "Sgr A* · Schwarzes Loch im Zentrum",
   "karte.zentrum": "→ Milchstraßen­zentrum  l = 0°",

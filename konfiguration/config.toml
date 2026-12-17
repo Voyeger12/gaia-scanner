@@ -202,7 +202,7 @@ schritte           = 1001      # Punkte entlang der Bahn (insgesamt)
 monte_carlo        = 200
 monte_carlo_ohne_c = 12             # parallel auf mehreren Prozessorkernen (16 Kerne: ~1 Minute)
 monte_carlo_anzeige = 50            # so viele Fächer-Bahnen werden in der Karte gezeigt (Statistik: alle)
-monte_carlo_schritte = 201     # Punkte je Fächer-Bahn (nur für die Anzeige)
+monte_carlo_schritte = 201     # Punkte je Fächer-Bahn in der Karte (gerechnet wird mit "schritte")
 # Eigenbewegung der Sonne: siehe [geschwindigkeit] sonne_pekuliar_kms
 
 [qualitaet]

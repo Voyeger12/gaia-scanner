@@ -4,102 +4,301 @@
 
 # Gaia Scanner
 
-**3D-Karte der Milchstraße aus Gaia DR4 mit vier Detektoren für auffällige Sterne**
+**Durchmusterung der Sonnenumgebung mit Gaia DR4: 3,64 Millionen Sterne in 3D,<br>vier statistische Detektoren und ein eigenes neuronales Netz für auffällige Sterne**
 
 [![Tests](https://github.com/Voyeger12/gaia-scanner/actions/workflows/tests.yml/badge.svg)](https://github.com/Voyeger12/gaia-scanner/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/Voyeger12/gaia-scanner?label=Release&color=ff8ad4)](https://github.com/Voyeger12/gaia-scanner/releases/latest)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-2ea44f)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Three.js](https://img.shields.io/badge/Three.js-WebGL2-000000?logo=threedotjs&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
-![Sprachen](https://img.shields.io/badge/UI-Deutsch%20%7C%20English-555)
+![PyTorch](https://img.shields.io/badge/PyTorch-Training-EE4C2C?logo=pytorch&logoColor=white)
 
 <a href="https://voyeger12.github.io/gaia-scanner/#video"><img src="docs/video/vorschau.webp" alt="Kamerafahrt: Sonnenumgebung, TW Hydrae, Planetensystem HD 110067, kosmische Zeitachse" width="100%"></a>
 
-**[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo/)** · **[Video (27 s)](https://voyeger12.github.io/gaia-scanner/#video)** · **[Installation](#installation)** · **[Technische Dokumentation](docs/technik.md)**
+**[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo/)** · **[Video (27 s)](https://voyeger12.github.io/gaia-scanner/#video)** · **[Installation](#installation)** · **[Argus 1.0](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0)** · **[Technische Dokumentation](docs/technik.md)**
 
 </div>
 
+| 3 641 552 | 192 / 192 | 4 + 1 | 10 | ~150 fps | 686 |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| Sterne bis 250 pc | Himmelskacheln geladen | Detektoren + Argus | trainierte Transformer | bei 4,87 Mio. Sternen | automatische Tests |
+
 ## Inhalt
 
-[Funktionen](#funktionen) · [Installation](#installation) · [Bedienung](#bedienung) · [Datenquellen](#datenquellen) · [Detektoren](#detektoren) · [Architektur](#architektur) · [Kommandozeile](#kommandozeile) · [Konfiguration](#konfiguration) · [Entwicklung](#entwicklung) · [Fehlerbehebung](#fehlerbehebung) · [Quellen](#quellen-und-zitierhinweise)
+[Überblick](#überblick) · [Funktionen](#funktionen) · [Systemarchitektur](#systemarchitektur) · [Methodik der Detektoren](#methodik-der-detektoren) · [Argus](#argus) · [Ergebnisse](#ergebnisse) · [Nachweise](#nachweise) · [Installation](#installation) · [Bedienung](#bedienung) · [Datenquellen](#datenquellen) · [Kommandozeile](#kommandozeile) · [Konfiguration](#konfiguration) · [Entwicklung](#entwicklung) · [Fehlerbehebung](#fehlerbehebung) · [Quellen](#quellen-und-zitierhinweise)
+
+---
+
+## Überblick
+
+Gaia Scanner lädt Gaia DR4 aus dem ESA-Archiv, ordnet jedem Stern Infrarotmessungen von 2MASS und AllWISE zu und sucht nach Sternen, deren Messwerte von vergleichbaren Sternen abweichen. Das Projekt besteht aus vier Teilen:
+
+| Teil | Aufgabe | Technik |
+|---|---|---|
+| **Datenpipeline** | Archivabfragen, Crossmatch, Qualitätsprüfung, lokaler Katalog | TAP/UWS, ADQL, HEALPix, Parquet, DuckDB |
+| **Detektoren** | vier Tests auf Infrarot-Überschuss, Begleiter, Tempo und Lage im HR-Diagramm, mit Fehlalarmrate | robuste Statistik, lokale FDR, Monte-Carlo, PARSEC-Isochronen |
+| **Argus** | lernt den Zusammenhang aller Messwerte und meldet, was nicht dazu passt | Transformer mit Mischverteilungs-Ausgang, PyTorch, Inferenz in NumPy |
+| **3D-Karte** | alle Sterne gleichzeitig, Bahnen über ±1 Milliarde Jahre | TypeScript, Three.js, GLSL, GPGPU |
+
+![Farben-Helligkeits-Diagramm mit 3,5 Millionen Sternen](docs/bilder/15_hr_diagramm.webp)
+
+*Alle Sterne des lokalen Katalogs mit gemessener Farbe. Orange: die 943 Treffer des HR-Detektors. Erzeugt mit `python docs/abbildungen.py`.*
 
 ---
 
 ## Funktionen
 
-### 3D-Karte der Sonnenumgebung
-
-![Übersicht mit 1,8 Millionen Sternen](docs/bilder/01_uebersicht.webp)
-
-Alle geladenen Sterne gleichzeitig in WebGL2, ohne Obergrenze. Ein Lasttest mit 4,9 Millionen Sternen lief mit rund 150 Bildern pro Sekunde. Zuschaltbar sind 7 167 Sternhaufen, 145 Kugelsternhaufen, 199 Maser, 2 475 Pulsare und 4 840 Planetensysteme.
-
-### Vier Detektoren
-
-![TW Hydrae mit Infrarot-Überschuss](docs/bilder/02_infrarot.webp)
-
-Infrarot-Überschuss, unsichtbare Begleiter, Schnellläufer und seltene Sterne im HR-Diagramm. Die Infotafel nennt zu jedem Treffer Messwerte, Fehlalarm-Wahrscheinlichkeit und die wahrscheinlichste natürliche Erklärung. Im Bild: TW Hydrae, 60 pc entfernt, Staubscheibe mit 58,7 σ.
-
-### Argus
-
-![Argus beurteilt TW Hydrae](docs/bilder/14_argus.webp)
-
-Argus besteht aus zehn eigenen neuronalen Netzen. Jedes hat an 2,7 Millionen Sternen gelernt, welche Messwerte zusammenpassen, und sagt verdeckte Werte aus den übrigen voraus. Einen Stern beurteilen nur die zwei Netze, die ihn nicht gelernt haben. Der Reiter **Argus** stellt fünf Fragen: Staub, nahes Infrarot, sichtbares Licht, Bewegung und seltener Typ. Zu jeder gibt es eine Rangliste, auf Wunsch ohne die Treffer der vier Detektoren. Die Infotafel nennt den gemessenen und den erwarteten Wert, mögliche Bildstörungen und den Grund, falls ein Stern nicht beurteilbar ist. **Ähnliche Sterne finden** vergleicht einen Stern mit allen anderen auf der inneren Sternkarte des Netzes. Im Bild: TW Hydrae, bei 22 µm 5,72 mag heller als erwartet.
-
-Die App rechnet ohne Grafikkarte und ohne PyTorch. Dafür [argus-1.0-app.zip](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0) in den Ordner `daten/` entpacken und die App neu starten. Aufbau, Prüfung und Bau des Pakets: [argus/README.md](argus/README.md).
-
-### Doppelsterne und Begleitermassen
-
-![G 203-47 mit dunklem Begleiter](docs/bilder/03_doppelstern.webp)
-
-Bahnen, Umlaufzeiten und Massen aus den Doppelstern-Tabellen von Gaia DR4. Begleiter werden als Planet, Brauner Zwerg, Stern, enges Sternpaar oder „schwer, aber dunkel“ eingeordnet. Als dunkel gilt ein Begleiter nur, wenn weder ein Stern noch ein Sternpaar die gemessene Bahn erklären kann. Im Bild: G 203-47 in 7,5 pc Entfernung, ein Stern mit 0,27 Sonnenmassen und einem dunklen Begleiter von 0,60 Sonnenmassen.
-
-### Bahnen durch die Milchstraße
-
-![Bahn von Kapteyns Stern](docs/bilder/04_bahn.webp)
-
-Numerische Bahn über ±500 Millionen Jahre im Potential von McMillan (2017), berechnet mit galpy. 200 Monte-Carlo-Bahnen zeigen die Unsicherheit durch Messfehler. Im Bild: Kapteyns Stern, ein Halo-Stern, der sich dem Zentrum auf 0,8 kpc nähert.
-
-### Kosmische Zeitachse
-
-![Milchstraße nach 120 Millionen Jahren](docs/bilder/08_zeitachse.webp)
-
-±300 000 Jahre geradlinig oder ±1 Milliarde Jahre um das Zentrum der Milchstraße. Die Grafikkarte löst für jeden Stern die Bewegungsgleichung im Massenmodell von McMillan (2017).
-
-### Planetensysteme
-
-![HD 110067 mit sechs Planeten](docs/bilder/05_planetensystem.webp)
-
-Bekannte Planeten aus dem NASA Exoplanet Archive und TESS-Kandidaten am Ort des Sterns. Planeten sind anklickbar.
-
-### Sternhaufen und Mitbeweger
-
-![Gruppensuche um einen Plejadenstern](docs/bilder/06_gruppen.webp)
-
-Gruppensuche um jeden Stern mit HDBSCAN und Konvergenzpunkt-Methode, abgeglichen mit dem Katalog von Hunt & Reffert (2023). Mitbeweger erhalten eine Wahrscheinlichkeit, Nachbarn eine Prüfung auf gravitative Bindung. Im Bild: Die Suche um HD 23514 findet die Plejaden (Melotte 22) mit 1 276 Sternen.
-
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/bilder/12_lichtkurve.webp" alt="Lichtkurve aus Gaia DR4"><br><b>Lichtkurven</b><br>Einzelmessungen 2014–2020 aus Gaia DR4 mit Suche nach Helligkeitseinbrüchen. Ein Einbruch zählt, wenn BP und RP ihn bestätigen.</td>
-<td width="50%" valign="top"><img src="docs/bilder/11_pruefung.webp" alt="Prüfliste"><br><b>Kandidaten-Prüfung</b><br>Automatischer Abgleich mit Gaia, AllWISE, 2MASS und SIMBAD. Status, Notizen und CSV-Export je Kandidat.</td>
+<td width="50%" valign="top"><img src="docs/bilder/01_uebersicht.webp" alt="Übersicht der Sonnenumgebung"><br><b>3D-Karte ohne Sternlimit</b><br>Eigene GLSL-Pipeline: Farbe aus BP−RP über die Schwarzkörpertemperatur, Größe aus M<sub>G</sub>, automatische Belichtung, Auswahl per GPU-Picking. Zuschaltbar: 7 167 Sternhaufen, 145 Kugelsternhaufen, 199 Maser, 2 475 Pulsare, 4 840 Planetensysteme.</td>
+<td width="50%" valign="top"><img src="docs/bilder/14_argus.webp" alt="Argus beurteilt TW Hydrae"><br><b>Argus</b><br>Fünf Fragen mit Ranglisten, gemessener gegen erwarteten Wert, Suche nach ähnlichen Sternen auf der inneren Karte des Netzes. Im Bild: TW Hydrae, W4 = 1,52 mag statt erwarteter 7,23 mag.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/bilder/09_filter.webp" alt="Filter"><br><b>Filter und Export</b><br>Vorlagen, Schichten, Wertebereiche und Detektor-Treffer. Export als ZIP mit Einstellungen, Code-Stand und Datenstand.</td>
-<td width="50%" valign="top"><img src="docs/bilder/10_farben.webp" alt="Sterne nach Geschwindigkeit eingefärbt"><br><b>Einfärben</b><br>Farbe und Größe nach Entfernung, Geschwindigkeit, Leuchtkraft, Farbindex, Infrarot, Höhe oder RUWE.</td>
+<td valign="top"><img src="docs/bilder/02_infrarot.webp" alt="TW Hydrae mit Infrarot-Überschuss"><br><b>Vier Detektoren</b><br>Jeder Treffer mit Signifikanz, Fehlalarm-Wahrscheinlichkeit und der wahrscheinlichsten natürlichen Erklärung. Im Bild: die Staubscheibe von TW Hydrae mit 58,7 σ.</td>
+<td valign="top"><img src="docs/bilder/03_doppelstern.webp" alt="G 203-47 mit dunklem Begleiter"><br><b>Begleitermassen</b><br>Bahnen aus Gaia DR4, eingeordnet als Planet, Brauner Zwerg, Stern, Sternpaar oder dunkel. Im Bild: G 203-47, 7,5 pc, dunkler Begleiter mit 0,60 M<sub>☉</sub>.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/bilder/07_galaxis.webp" alt="Galaxis mit Sgr A* als Mittelpunkt"><br><b>Galaxis-Ansicht</b><br>Sgr A* als Mittelpunkt, mit Sternhaufen, Pulsaren und Masern. Zuschaltbares Spiralarm-Schema.</td>
-<td width="50%" valign="top"><b>Weitere Funktionen</b><br>
-Suche nach Namen (SIMBAD) und Gaia-Nummern<br>
-Lasso-Auswahl mit eigenem HR-Diagramm<br>
-Fokus-Lupe unter dem Mauszeiger<br>
-Teilbare Ansichten per Link<br>
-Oberfläche und Server-Texte auf Deutsch und Englisch<br>
-Online-Demo ohne Installation<br>
-Künstliche Demo-Galaxis für den Betrieb ohne Archiv</td>
+<td valign="top"><img src="docs/bilder/08_zeitachse.webp" alt="Milchstraße nach 120 Millionen Jahren"><br><b>Kosmische Zeitachse</b><br>Die Grafikkarte integriert die Bahn jedes Sterns im Potential von McMillan (2017), symplektisch in 4. Ordnung. 500 000 Sterne über 1 Milliarde Jahre: 73 ms.</td>
+<td valign="top"><img src="docs/bilder/04_bahn.webp" alt="Bahn von Kapteyns Stern"><br><b>Bahnen mit Messfehler</b><br>galpy über ±500 Millionen Jahre, 200 Monte-Carlo-Bahnen aus Gaias Fehlern und Korrelationen. Im Bild: Kapteyns Stern, bis 0,8 kpc ans Zentrum.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/bilder/06_gruppen.webp" alt="Gruppensuche in den Plejaden"><br><b>Sternhaufen und Mitbeweger</b><br>HDBSCAN und Konvergenzpunkt-Methode mit Kontrollprobe aus vertauschten Bewegungen. Im Bild: Die Suche um HD 23514 findet die Plejaden mit 1 276 Sternen.</td>
+<td valign="top"><img src="docs/bilder/05_planetensystem.webp" alt="HD 110067 mit sechs Planeten"><br><b>Planetensysteme</b><br>NASA Exoplanet Archive und TESS-Kandidaten, zugeordnet mit Epochen-Korrektur der Eigenbewegung. Im Bild: HD 110067 mit sechs Planeten.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/bilder/12_lichtkurve.webp" alt="Lichtkurve aus Gaia DR4"><br><b>Lichtkurven</b><br>Einzelmessungen 2014–2020. Ein Einbruch zählt ab 5 σ in G und nur, wenn BP und RP ihn bestätigen.</td>
+<td valign="top"><img src="docs/bilder/11_pruefung.webp" alt="Prüfliste"><br><b>Kandidaten-Prüfung</b><br>Automatischer Abgleich mit Gaia, AllWISE, 2MASS und SIMBAD, dazu Status, Notizen und CSV-Export.</td>
 </tr>
 </table>
+
+Außerdem: Filter und reproduzierbarer Export, freies Einfärben, Lasso mit eigenem HR-Diagramm, Galaxis-Ansicht um Sgr A*, teilbare Links, Oberfläche und Server auf Deutsch und Englisch.
+
+---
+
+## Systemarchitektur
+
+```mermaid
+flowchart LR
+  subgraph Q["Quellen"]
+    GA["ESA Gaia-Archiv<br/>TAP / UWS"]
+    IR["IRSA<br/>AllWISE, 2MASS"]
+    VZ["VizieR, SIMBAD,<br/>NASA"]
+  end
+  subgraph S["scanner/ · Python"]
+    AR["archiv/<br/>asynchrone Aufträge"]
+    XM["infrarot_abgleich.py<br/>Crossmatch je Epoche"]
+    KA[("Parquet<br/>192 HEALPix-Kacheln")]
+    PH["physik/<br/>Entfernung, Staub, Bahnen"]
+    DE["detektoren/<br/>4 Tests + FDR"]
+  end
+  subgraph A["argus/ · PyTorch, NumPy"]
+    TR["10 Transformer<br/>Kreuzvalidierung"]
+    PK[("Datenpaket<br/>Urteile, Gewichte, Karte")]
+  end
+  subgraph W["webapp/"]
+    API["FastAPI<br/>DuckDB"]
+    BI["Binärprotokoll<br/>Typed Arrays"]
+    GL["TypeScript, Three.js<br/>GLSL, GPGPU"]
+  end
+  GA --> AR
+  IR --> XM
+  VZ --> AR
+  AR --> KA
+  XM --> KA
+  KA --> PH --> DE --> KA
+  KA --> TR --> PK
+  KA --> API
+  PK --> API
+  API --> BI --> GL
+```
+
+| Baustein | Umsetzung | Gemessen |
+|---|---|---|
+| **Partitionierung** | `source_id // 2³⁵` ist der HEALPix-Index auf Stufe 12. Jede der 192 Kacheln ist dadurch ein ganzzahliger ID-Bereich, der Download lässt sich jederzeit unterbrechen | lückenlos und überlappungsfrei (Test) |
+| **Crossmatch** | Jeder Stern wird mit seiner Eigenbewegung an den Aufnahmetag der WISE- oder 2MASS-Quelle zurückgerechnet, Radius 1,5″ | 14 391 von 14 392 (WISE) und 15 151 von 15 151 (2MASS) wie die offizielle ESA-Zuordnung |
+| **Speicher** | eine Parquet-Datei je Kachel, SQL mit DuckDB direkt darauf, atomares Schreiben, Datenverträge an sechs Übergaben | Verletzung eines Vertrags hält den Vorgang an |
+| **Transport** | spaltenweises Binärformat, 8 Byte ausgerichtet, ohne Kopie als `Float32Array` und `BigInt64Array` lesbar | 4,87 Mio. Sterne: 248 MB in 2,1 s |
+| **Auswahl mit der Maus** | Color-Picking über `gl_VertexID` in einem 21 × 21 Pixel großen Ausschnitt | 0,34 ms statt 2,89 ms (226 065 Sterne) |
+| **Bahnen auf der GPU** | PEFRL-Integrator (4. Ordnung) in Float-Texturen, Kraftfeld 512 × 256 aus galpy | höchstens 1,1 pc Abweichung von galpy nach 1 Mrd. Jahren |
+
+<details>
+<summary><b>Ordnerstruktur</b></summary>
+
+| Ordner | Inhalt |
+|---|---|
+| `scanner/` | Rechnungen, Katalog, Archivzugriff, Messprogramme |
+| `scanner/detektoren/`, `scanner/physik/` | Detektoren, Astrometrie, Photometrie, Bahnen |
+| `argus/` | [Argus](argus/README.md): Netz, Training, Prüfung, Datenpaket |
+| `webapp/` | Server, Download, Werkzeuge, Prüfliste |
+| `webapp/frontend/` | Oberfläche in TypeScript und GLSL |
+| `webapp/static/` | gebaute Oberfläche |
+| `tests/` | Python-Tests |
+| `konfiguration/` | Einstellungen, bekannte Sterne zum Prüfen |
+| `docs/` | Projektseite, Online-Demo, [technische Dokumentation](docs/technik.md) |
+
+</details>
+
+---
+
+## Methodik der Detektoren
+
+**Entfernung.** Aus der Parallaxe $\varpi$ wird nach Abzug des Nullpunkts $\varpi_0$ je Stern eine Verteilung mit exponentiell abfallender Sterndichte als Vorwissen (Bailer-Jones 2015); angegeben werden Median und 16-/84-%-Grenzen. Der Parallaxenfehler ist an 16 388 weiten Doppelsternen geeicht (Faktor 1,089 ± 0,010).
+
+```math
+P(r \mid \varpi) \;\propto\; r^2\, e^{-r/L}\, \exp\!\left[-\frac{1}{2}\left(\frac{\varpi-\varpi_0-1000/r}{\sigma_\varpi}\right)^{2}\right], \qquad L = 1350\ \mathrm{pc}
+```
+
+**Interstellarer Staub** kommt aus der 3D-Karte von Edenhofer et al. (2024) und wird von Farbe und Helligkeit abgezogen.
+
+| Detektor | Prüfgröße | Meldung |
+|---|---|---|
+| **Infrarot-Überschuss** | $z = \dfrac{C - C_0(\mathrm{BP-RP})}{\sqrt{\sigma_\star^2+\sigma_\mathrm{mess}^2}}$ mit $C = K_s - W3$ oder $K_s - W4$; $C_0$ ist der laufende Median über 401 Sterne | $z > 5$ |
+| **Unsichtbarer Begleiter** | RUWE je Helligkeitsklasse oder Bahnlösung aus Gaia DR4; ohne Sterne über der Hauptreihe und ohne aufgelöste Doppelbilder | $\mathrm{RUWE} > \max(1{,}4;\ \mathrm{Median}+5\sigma)$ |
+| **Schnellläufer** | Geschwindigkeit gegen den lokalen Ruhestandard, in 3D oder als Untergrenze aus der Querbewegung | $v > 200\ \mathrm{km/s}$ |
+| **HR-Sonderling** | Dichte im staubfreien HR-Diagramm (k-d-Baum) und Abstand unter der tiefsten PARSEC-Hauptreihe | unter 3 von $10^6$ Sternen ähnlich, oder $5\sigma$ zu dunkel |
+
+**Dunkle Begleiter.** Die Bahn des Lichtschwerpunkts liefert ein Maß, das für leuchtende Begleiter nach oben begrenzt ist (Shahaf et al. 2019). Liegt die Messung über der Grenze für einen Stern und für ein enges Sternpaar, gilt der Begleiter als dunkel. Die Auswahl hält die Falschentdeckungsrate nach Benjamini-Hochberg unter 1 %.
+
+```math
+\mathcal{A} \;=\; \frac{a_0}{\varpi}\; M_1^{-1/3}\; P^{-2/3}
+```
+
+**Fehlalarme.** Jeder Treffer bekommt eine Fehlalarm-Wahrscheinlichkeit: lokale FDR aus der gespiegelten Verteilung (Efron 2004) bei Infrarot und RUWE, Monte-Carlo mit Gaias Messfehlern beim Tempo, ein exakter bedingter Test im HR-Diagramm. Hintergrundgalaxien im WISE-Bildpunkt sind ausgezählt: 416 ± 18 je Quadratgrad heller als W3 = 12.
+
+---
+
+## Argus
+
+Argus besteht aus zehn Transformern, die ohne Beispiele für „auffällig“ lernen. Im Training wird ein Teil der Messwerte eines Sterns verdeckt, und das Netz sagt aus den übrigen eine Wahrscheinlichkeitsverteilung dafür voraus. Liegt die Messung weit außen, ist der Stern auffällig, und der verdeckte Wert nennt den Grund.
+
+```mermaid
+flowchart LR
+  B["13 bewertete Messwerte<br/>M_G, BP−RP, 7 Infrarotfarben,<br/>RUWE, Rauschen, Tempo, C*"] --> E["Einbettung<br/>Fourier-Merkmale,<br/>Breite 128"]
+  K["9 Begleitwerte<br/>Helligkeit, Messschärfe,<br/>Nachbarn, Bildform"] --> P["Attention Pooling<br/>3 Bausteine"]
+  E --> T["4 Transformer-Schichten<br/>8 Köpfe"]
+  P --> T
+  T --> M["Mischverteilung<br/>6 Normalverteilungen<br/>je Messwert"]
+  T --> I["Innere Sternkarte<br/>32 Richtungen, 8 Bit"]
+  M --> R["Rang gegen<br/>675 000 Vergleichssterne"]
+  R --> F["Staub · Infrarot ·<br/>Licht · Bewegung"]
+  I --> G["Seltener Typ ·<br/>ähnliche Sterne"]
+```
+
+Vorhergesagt wird die Verteilung der wahren Werte. Der Messfehler $\varepsilon_m$ des einzelnen Sterns kommt danach hinzu, damit Rauschen nicht als Auffälligkeit zählt. $G$ ist die Gruppe der gemeinsam verdeckten Werte:
+
+```math
+p(x_m \mid x_{\setminus G}) = \sum_{k=1}^{6} \pi_k\, \mathcal{N}\!\left(x_m;\ \mu_k,\ \sigma_k^2 + \varepsilon_m^2\right), \qquad s_m = -\ln \min\!\left(F(x_m),\ 1 - F(x_m)\right)
+```
+
+Ein Stern wird gemeldet, wenn er bei einer Frage unter den auffälligsten 0,1 % seiner Vergleichsgruppe liegt.
+
+| Eigenschaft | Wert |
+|---|---|
+| Parameter je Netz | 917 482 |
+| Training je Netz | 2,70 Mio. Sterne, 30 Durchgänge, 17 Minuten auf einer Radeon RX 9070 XT |
+| Optimierer | Muon für die Gewichtsmatrizen, AdamW für den Rest; Lernrate 0,003, Stapel 2048 |
+| Aufteilung | fünf Sterngruppen mit je zwei Netzen; Sterne mit gemeinsamer Infrarotquelle liegen immer in derselben Gruppe |
+| Urteil | nur von den zwei Netzen, die den Stern nicht gelernt haben |
+| Anwendung | reines NumPy, stimmt mit PyTorch (64 Bit) auf 1,5 · 10⁻¹³ überein |
+| Ähnliche Sterne | exakte Suche in 3,64 Mio. Sternen, 0,6 s |
+
+### Schlussprüfung
+
+Kriterien, Programm und Netze wurden vorab mit Prüfsummen eingefroren. Danach lief die Prüfung einmal, an 255 546 Sternen, die kein Netz gelernt hat.
+
+![Argus 1.0 gegen Entscheidungsbäume bei neun Aufgaben](docs/bilder/17_argus_pruefung.webp)
+
+| Kriterium | Ergebnis (95-%-Bereich) | Grenze |
+|---|---:|---:|
+| Treffer, Mittel der neun Aufgaben | **64,9 %** (64,6 bis 65,2 %) | ≥ 60 % |
+| Entscheidungsbäume, gleiche Aufgaben | 41,3 % | |
+| Meldequote, vier Fragen | **0,385 %** | ≤ 0,5 % |
+| Meldequote bei 30 % fehlenden Werten | **0,33 %** | ≤ 1,5 % |
+| Meldequote bei doppeltem Messfehler | **0,82 %** | ≤ 1,5 % |
+| ROC-Fläche, 47 bekannte Staubscheiben | **0,975** (0,958 bis 0,988) | ≥ 0,95 |
+| ROC-Fläche, 90 kataklysmische Veränderliche | **0,909** (0,855 bis 0,955) | ≥ 0,90 |
+
+Bei „Licht“ zählt eine Meldung aus irgendeiner der vier Fragen. Eine Nachprüfung an 20 000 anderen Sternen je Stufe, mit der Messschärfe entsprechend schwächerer Sterne, ergab bei 0,2 / 0,5 / 1 mag 49,0 / 76,6 / 79,9 %. Zählweise, Gültigkeitsbereich und alle Einzelwerte: [Modellkarte](argus/MODELLKARTE.md), [Prüfplan](argus/PRUEFPLAN.md), [Versuchsreihen](argus/README.md).
+
+**Datenpaket für die App:** [argus-1.0-app.zip](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0) in den Ordner `daten/` entpacken und die App neu starten. Grafikkarte und PyTorch werden dafür nicht gebraucht.
+
+---
+
+## Ergebnisse
+
+### Auswertung des Katalogs
+
+Stand 17.12.2026: 3 641 552 Sterne, alle 192 Kacheln bis 250 pc.
+
+| Detektor | Treffer | Durch Zufall zu erwarten |
+|---|---:|---:|
+| Infrarot-Überschuss, belegt | 1 942 | 114 durch Rauschen, 299 durch fremdes Licht |
+| Infrarot-Überschuss, Herkunft offen | 34 967 | siehe Gründe |
+| Unsichtbarer Begleiter | 156 809 | 8 |
+| Schnellläufer | 10 303 | 202 |
+| HR-Sonderling | 943 | 280 |
+| **Argus**, mindestens eine Frage | 16 261 | Budget 0,1 % je Frage |
+
+<details>
+<summary><b>Aufschlüsselung der Treffer</b></summary>
+
+- **Infrarot, Herkunft offen:** Bei 26 248 Sternen wäre der Stern ohne das zusätzliche Licht für WISE unsichtbar, bei 3 707 steht ein zweiter Stern im selben Bildpunkt, bei 2 829 passt das Bild nicht zu einem Punkt, bei 2 183 leuchtet die Umgebung.
+- **Begleiter mit Massenangabe:** 654 Planeten, 1 734 Braune Zwerge, 616 dunkle Begleiter, 1 768 enge Sternpaare oder dunkel.
+- **HR-Diagramm:** 320 Weiße Zwerge mit rotem Begleiter, 38 zu dunkel bei normalen Farben, 120 zu dunkel ohne Infrarotmessung, 200 einzeln stehend, 265 seltene Typen am Rand.
+- **Radialgeschwindigkeiten:** 9 163 Gaia-Werte sind wahrscheinlicher eine Fehlmessung als echt und zählen nicht mit.
+- **Argus:** 3 335 807 Sterne beurteilbar. Meldungen: Staub 3 436, nahes Infrarot 3 465, sichtbares Licht 3 232, Bewegung 3 177, seltener Typ 3 368.
+
+</details>
+
+### Empfindlichkeit der Detektoren
+
+![Wiedergefundener Anteil je Detektor und Stärke](docs/bilder/16_empfindlichkeit.webp)
+
+*Injection-Recovery vom 16.12.2026 auf 89 Kacheln (`python -m scanner.validierung --karte --sterne 400000 --anzahl 1000`).*
+
+| Detektor | 50 % gefunden ab | Grundrate |
+|---|---|---:|
+| Schnellläufer | +195 ± 2 km/s Querbewegung | 0,278 ± 0,008 % |
+| Unsichtbarer Begleiter | RUWE zwischen 1,4 und 1,6 | 4,30 ± 0,03 % |
+| Infrarot-Überschuss | Höchstwert 49 %; sonnenähnliche Sterne in 25–150 pc: 73–77 % bei 0,5 mag | 0,048 ± 0,003 % |
+| HR-Sonderling | 2,60 mag unter Normal | 0,045 ± 0,003 % |
+
+### Vergleich mit der Literatur
+
+| Vergleich | Ergebnis |
+|---|---|
+| Project Hephaistos, 7 Dyson-Kandidaten (Suazo et al. 2024) | alle 7 mit Überschuss (14 bis 55 σ), Herkunft offen. Bei D und E hat JWST eine Hintergrundgalaxie gefunden (Zackrisson et al. 2026) |
+| Trümmerscheiben (Cotten & Song 2016) | 298 von 525 auswertbaren Sternen mit Überschuss erfasst, bei den übrigen 227 misst WISE höchstens 5 σ |
+| Hipparcos–Gaia-Anomalie (Kervella et al. 2022) | 535 von 911 Sternen (59 ± 2 %) |
+| Gaias eigene Doppelsternbahnen | 31 597 von 32 061 übernommen (98,6 %) |
+| Goldstandard (`konfiguration/goldstandard.toml`) | 4 von 6 gemeldet (TW Hydrae, V4046 Sgr, Kapteyns Stern, HD 84937), 2 von 2 Gegenproben ohne Treffer (Barnards Stern, Tau Ceti) |
+| Bedeckungsveränderliche, Lichtkurven | 20 von 20 erkannt |
+| Künstliche Sternhaufen ab 40 Sternen | 86–100 % gefunden, je nach Entfernung |
+
+*Gemessen am 16.12.2026 auf 89 Kacheln.*
+
+---
+
+## Nachweise
+
+Die Ergebnisse lassen sich nachrechnen. Auswertungen und Exporte speichern Code-Stand, Paketversionen, einen Fingerabdruck der Einstellungen und SHA-256-Prüfsummen der Daten.
+
+| Aussage | Unabhängiger Vergleich | Abweichung | Nachrechnen |
+|---|---|---|---|
+| Bahnen auf der Grafikkarte | galpy, neun Testbahnen | ≤ 1,1 pc nach 1 Mrd. Jahren | `tests/bahnreferenz.py`, `npm test` |
+| Bahnen in Kartenkoordinaten | astropy | 10⁻¹² pc bei t = 0 | `python -m pytest tests` |
+| Himmelsposition zu anderer Epoche | astropy | ≤ 0,1 mas über 20,5 Jahre | `tests/test_unabhaengig.py` |
+| Infrarot-Zuordnung | ESA-Tabellen für DR3 | 1 von 14 392 | [Technische Dokumentation](docs/technik.md) |
+| Parallaxenfehler | 16 388 weite Doppelsterne | Faktor 1,089 ± 0,010 | `python -m scanner.fehlereichung` |
+| Empfindlichkeit, Literatur, Goldstandard | künstliche Signale, Fachkataloge | siehe [Ergebnisse](#ergebnisse) | `python -m scanner.validierung --karte --literatur --goldstandard` |
+| Argus in der App | PyTorch, 64 Bit | 1,5 · 10⁻¹³ | `tests/test_argus_app.py` |
+| Urteile von Argus 1.0 | neue Rechnung mit den veröffentlichten Netzen, 100 000 Sterne | bitgenau gleich | `python -m argus.release nachrechnen` |
+| Daten unverändert | SHA-256 je Datei | | `python -m scanner.herkunft --pruefe` |
+
+582 Python-Tests und 104 Oberflächentests laufen bei jedem Push auf Ubuntu und Windows. Eine Mutationsprüfung baut gezielt Fehler in Kopien des Programms ein und kontrolliert, ob die Tests sie finden. Ursachen und Lösungen aus dem Betrieb stehen im [Engineering-Log](docs/technik.md#engineering-log).
 
 ---
 
@@ -183,97 +382,6 @@ Die Sonnenumgebung umfasst alle Sterne bis 250 pc mit Parallaxe/Fehler über 10.
 
 ---
 
-## Detektoren
-
-| Detektor | Kriterium | Häufigste Ursache |
-|---|---|---|
-| Infrarot-Überschuss | Ks−W3 oder Ks−W4 mehr als 5 σ über Sternen gleicher Farbe; Messfehler je Stern, Staub abgezogen, Nachbarsterne, zu schwache Sterne und fremdes Licht als „Herkunft offen“ gekennzeichnet | Staubscheibe, junger Stern, Hintergrundgalaxie |
-| Unsichtbarer Begleiter | RUWE über max(1,4; Median + 5 σ) je Helligkeitsklasse, oder eine Bahnlösung aus Gaia DR4; ohne Sterne über der Hauptreihe und ohne SB2-Systeme | Roter Zwerg, Weißer Zwerg, Brauner Zwerg |
-| Schnellläufer | Über 200 km/s gegen den lokalen Ruhestandard | Halo-Stern |
-| HR-Sonderling | Unter 3 von einer Million Sternen ähnlich, oder 5 σ unter jeder möglichen Hauptreihe (PARSEC) | Weißer Zwerg mit rotem Zwerg, Unterzwerg |
-
-### Auswertung
-
-Stand 16.12.2026: 2 802 920 Sterne aus 148 von 192 Kacheln.
-
-| Detektor | Treffer | Davon als falsch zu erwarten |
-|---|---:|---:|
-| Infrarot-Überschuss, belegt | 1 570 | 91 durch Rauschen, 236 durch fremdes Licht |
-| Infrarot-Überschuss, Herkunft offen | 26 656 | nicht einzeln entscheidbar |
-| Unsichtbarer Begleiter | 120 553 | 6 |
-| Schnellläufer | 8 023 | 156 |
-| HR-Sonderling | 778 | siehe unten |
-
-**Infrarot:** Wie in den Fachkatalogen werden zwei Fragen getrennt beantwortet: Gibt es einen Überschuss (mehr als 5 σ)? Und kommt er vom Stern? „Belegt“ heißt, beides ist geklärt. Bei den übrigen nennt die App den Grund für den Vorbehalt: 19 995 Sterne wären ohne das zusätzliche Licht für WISE unsichtbar, bei 2 865 steht ein zweiter Stern im selben Bildpunkt, bei 2 137 passt das Bild nicht zu einem Punkt, und bei 1 659 leuchtet die Umgebung selbst. Das wird an den 300 nächsten Sternen gemessen, die bei 12 µm unsichtbar sein müssten.
-
-**Begleiter:** 462 sind nachweislich dunkel, 1 354 entweder ein enges Sternpaar oder dunkel. Dazu kommen 482 Planeten und 1 318 Braune Zwerge. Die übrigen sind gewöhnliche Sterne oder noch ohne Massenangabe.
-
-**HR-Diagramm:** 29 Sterne sind zu dunkel für jede Hauptreihe und haben dabei normale Farben. Bei 251 verrät das Infrarotlicht einen Weißen Zwerg mit rotem Begleiter, 96 sind ohne Infrarotmessung offen. 168 stehen allein im Diagramm, 234 sind seltene Typen an seinem Rand.
-
-6 979 Radialgeschwindigkeiten aus Gaia gelten als Fehlmessung und zählen nicht mit. Ohne diese Prüfung wären vier von zehn Schnellläufern falsch.
-
-### Empfindlichkeit
-
-Künstliche Auffälligkeiten bekannter Stärke in 400 000 echten Sternen, 1 000 Testfälle je Stufe (`python -m scanner.validierung --karte`):
-
-| Detektor | 50 % gefunden ab | Grundrate |
-|---|---|---:|
-| Schnellläufer | +195 km/s Querbewegung | 0,28 % |
-| Unsichtbarer Begleiter | RUWE zwischen 1,4 und 1,6 | 4,30 % |
-| Infrarot-Überschuss | höchstens 49 %, die übrigen Sterne sind für WISE zu schwach oder haben störende Nachbarn. Sonnenähnliche Sterne in 25–150 pc: 73–77 % bei 0,5 mag | 0,05 % |
-| HR-Sonderling | 2,60 mag unter Normal | 0,05 % |
-
-Gemessen am 16.12.2026 auf 89 Kacheln. Eine Karte nach Entfernung und Sternfarbe zeigt die App unter **Ebenen → Wie gut sind die Detektoren?**
-
-### Vergleich mit der Literatur
-
-| Vergleich | Ergebnis |
-|---|---|
-| Project Hephaistos, 7 Dyson-Kandidaten (Suazo et al. 2024) | alle 7 mit klarem Überschuss (14 bis 55 σ), Herkunft offen. Bei D und E hat JWST eine Galaxie dahinter gefunden |
-| Cotten & Song (2016), Trümmerscheiben | 298 von 525 auswertbaren Sternen mit Überschuss erfasst: 157 belegt, 141 mit offener Herkunft. Bei 227 misst WISE keinen Überschuss über 5 σ. Von unseren hellen belegten Treffern (G < 11) sind 42 % bekannte Scheiben |
-| Hipparcos–Gaia-Anomalie (Kervella et al. 2022) | 535 von 911 Sternen (59 ± 2 %) |
-| Goldstandard, Einzelobjekte (`konfiguration/goldstandard.toml`) | 4 von 6 gemeldet (TW Hydrae, V4046 Sgr, Kapteyns Stern, HD 84937) |
-| Goldstandard, Gegenproben | 2 von 2 ohne Treffer (Barnards Stern, Tau Ceti) |
-| Gruppensuche, künstliche Haufen ab 40 Sternen | 86–100 % gefunden, je nach Entfernung |
-
----
-
-## Architektur
-
-```mermaid
-flowchart LR
-  subgraph Quellen["Datenquellen"]
-    GA["ESA Gaia-Archiv"]
-    IR["IRSA: AllWISE, 2MASS"]
-    VZ["VizieR, SIMBAD, NASA"]
-  end
-  subgraph Domaene["scanner/"]
-    AR["archiv/<br/>Netzwerk"]
-    KA["katalog.py<br/>Parquet, DuckDB"]
-    DE["detektoren/, physik/<br/>Auswertung"]
-  end
-  subgraph Web["webapp/"]
-    GD["galaxis*.py, server.py<br/>FastAPI"]
-    BI["binaer.py<br/>Binärformat"]
-  end
-  GL["Browser<br/>TypeScript, GLSL"]
-  GA & IR & VZ --> AR --> KA <--> DE
-  KA --> GD --> BI --> GL
-```
-
-| Ordner | Inhalt |
-|---|---|
-| `scanner/` | Rechnungen, Katalog, Archivzugriff, Messprogramme |
-| `argus/` | [Argus](argus/README.md): Netz, Training, Prüfung, Datenpaket für die App |
-| `webapp/` | Server, Download, Werkzeuge, Prüfliste |
-| `webapp/frontend/` | Oberfläche in TypeScript und GLSL |
-| `webapp/static/` | Gebaute Oberfläche |
-| `tests/` | Python-Tests |
-| `konfiguration/` | Einstellungen, Abweichungen für Gaia DR3, bekannte Sterne zum Prüfen |
-| `docs/` | Projektseite, Online-Demo, [technische Dokumentation](docs/technik.md) |
-
----
-
 ## Kommandozeile
 
 | Befehl | Funktion |
@@ -288,6 +396,8 @@ flowchart LR
 | `python -m scanner.fehlereichung` | Parallaxenfehler an weiten Doppelsternen eichen |
 | `python -m scanner.hintergrund_zaehlung` | Hintergrundgalaxien in AllWISE zählen |
 | `python -m scanner.herkunft --pruefe` | Prüfsummen des Katalogs kontrollieren |
+| `python -m argus.release nachrechnen` | Urteile von Argus mit den Netzen neu berechnen |
+| `python docs/abbildungen.py` | Messdiagramme dieser Seite zeichnen |
 
 ---
 
@@ -349,6 +459,7 @@ GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12
 - **Exoplaneten:** NASA Exoplanet Archive (Caltech/IPAC). **Objektnamen:** SIMBAD und Sesame, CDS Strasbourg.
 - **Qualität der Astrometrie:** Rybizki et al. 2022, MNRAS 510, 2597 (`fidelity_v2`).
 - **Methode Infrarot-Überschuss:** angelehnt an *Project Hephaistos*, Suazo et al. 2024, MNRAS 531, 695.
+- **Argus:** Attention Pooling, Lee et al. 2019, ICML; Messfehler in Mischverteilungen, Bovy et al. 2011, Ann. Appl. Stat. 5, 1657. **Fehlalarmraten:** Efron 2004, JASA 99, 96; Benjamini & Hochberg 1995, JRSS B 57, 289.
 - **Bahnen:** galpy – Bovy 2015, ApJS 216, 29; Potential McMillan 2017, MNRAS 465, 76; Rechenverfahren Omelyan, Mryglod & Folk 2002, Comput. Phys. Commun. 146, 188; Sonnenbewegung Schönrich et al. 2010, MNRAS 403, 1829. **Populationen:** Bensby et al. 2014, A&A 562, A71.
 - **Weite Doppelsterne:** El-Badry et al. 2021, MNRAS 506, 2269; Gezeitenradius Jiang & Tremaine 2010, MNRAS 401, 977; Massen nach Mann et al. 2019, ApJ 871, 63. **Positionen zu anderen Epochen:** Butkevich & Lindegren 2014, A&A 570, A62. **Gaia-Doppelsternbahnen:** Gaia Collaboration, Arenou et al. 2023, A&A 674, A34.
 - **Parallaxen-Nullpunkt:** Lindegren et al. 2021, A&A 649, A4 (Paket `gaiadr3-zeropoint`). **Staubwerte (GSP-Phot):** Andrae et al. 2023, A&A 674, A27.

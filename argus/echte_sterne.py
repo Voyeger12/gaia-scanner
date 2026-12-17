@@ -29,7 +29,7 @@ def lies_katalog() -> pd.DataFrame:
     dateien = sorted(glob.glob("daten/katalog_dr4/nah/*.parquet"))
     spalten = list(dict.fromkeys([*SPALTEN, *EXTRA, *(s for teil in MESSUNGEN.values() for s in teil)]))
     df = duckdb.sql(f"select {', '.join(spalten)} from read_parquet({dateien!r}, union_by_name=true)").df().drop_duplicates("source_id")
-    konfig = lade_konfiguration("config.toml")
+    konfig = lade_konfiguration()
     schicht = next(s for s in konfig["galaxis"]["schichten"] if s.get("mit_wise"))
     h = literatur.lade_hephaistos(konfig, schicht, STAND.parent.parent / "spektren/hephaistos_dr4.parquet")
     neu = h[~h["source_id"].isin(df["source_id"])]
@@ -109,7 +109,7 @@ def liste_zwerge(konfig: dict) -> pd.DataFrame:
 def pruefe(netz: str) -> None:
     from scanner import literatur
     from scanner.konfiguration import lade_konfiguration
-    konfig = lade_konfiguration("config.toml")
+    konfig = lade_konfiguration()
     alle, u = pd.read_parquet(ORDNER / "echt_alle.parquet"), urteile(netz)
     spektren = STAND.parent.parent / "spektren"
     h = pd.read_parquet(spektren / "hephaistos_dr4.parquet")

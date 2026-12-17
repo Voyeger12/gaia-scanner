@@ -47,7 +47,7 @@ Infrared excess, invisible companions, high-velocity stars and rare stars in the
 
 Argus consists of ten neural networks built for this project. Each learned from 2.7 million stars which measurements belong together and predicts hidden values from the others. A star is judged only by the two networks that did not learn it. The **Argus** tab asks five questions: dust, near infrared, visible light, motion and rare type. Each has a ranking, optionally without the hits of the four detectors. The info panel shows the measured and the expected value, possible image artefacts and, if a star cannot be judged, the reason. **Find similar stars** compares a star with all others on the network's internal star map. Shown: TW Hydrae, 5.72 mag brighter than expected at 22 µm.
 
-The app needs neither a graphics card nor PyTorch for this. It reads the data package from `daten/argus_app` (265 MB). Design, tests and how to build the package: [argus/README.md](../argus/README.md) (in German).
+The app needs neither a graphics card nor PyTorch for this. Unpack [argus-1.0-app.zip](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0) into the `daten/` folder and restart the app. Design, tests and how to build the package: [argus/README.md](../argus/README.md) (in German).
 
 ### Binary stars and companion masses
 

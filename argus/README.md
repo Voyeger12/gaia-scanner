@@ -53,6 +53,61 @@ Messprobleme, die keine Meldung auslösen sollen (Anteil der gemeldeten Sterne):
 
 **Verworfen** nach kurzen Läufen mit 5 Durchgängen: unwahrscheinlichste Werte beim Lernen weglassen, Kontext einfach mitteln, Gewichte mitteln, breiteres Netz, Lernen von einem fertigen Netz gleicher Größe.
 
+## Zielarchitektur
+
+Attention Pooling mit drei Kontextbausteinen, Muon, Lernrate 0,003 (5 % Aufwärmen, danach Cosinus), Stapel 2048, Messfehler, vier Schichten, Breite 128, 0,92 Mio. Parameter (3,7 MB).
+
+| Lauf | Treffer | Fehlalarme | Training | Verlust Lern-/Probesterne |
+|---|---:|---:|---:|---:|
+| 30 Durchgänge, Startwert 1 | 64,1 % | 0,37 % | 1 247 s | −1,3115 / −1,3070 |
+| 30 Durchgänge, Startwert 2 | 65,4 % | 0,40 % | 1 213 s | −1,2884 / −1,2841 |
+| 60 Durchgänge, Startwert 1 | 67,0 % | 0,39 % | 2 414 s | −1,3242 / −1,3184 |
+| beide 30er gemeinsam | 66,1 % | 0,40 % | 2 460 s | |
+| alle drei gemeinsam | 66,8 % | 0,39 % | 4 874 s | |
+
+- **Lernkurve des 60er-Laufs** (10, 20, 30, 40, 50, 55, 60 Durchgänge): 53,0 / 61,9 / 62,8 / 65,6 / 66,6 / 67,1 / 67,0 %.
+- **Mehrstufig:** Ein Netz bewertet alle Sterne, die auffälligsten 2 % zusätzlich das zweite: 66,1 % bei 1,02-fachem Aufwand.
+- **Tempo:** 8 400 Sterne/s reine Netzrechnung mit allen 16 Prüfgruppen, 1,6 GB Grafikspeicher.
+
+## Echte Sterne
+
+`python -m argus.echte_sterne bereite`, dann `pruefe NETZ` und `rangfolge NETZ`. Bewertet werden 863 269 Sterne, die kein Netz gesehen hat; die Schlusssterne bleiben außen vor. Kontrollgruppe: Sterne ähnlicher Helligkeit und Farbe ohne Detektortreffer.
+
+**Rangfolge** (Fläche unter der ROC-Kurve, 0,5 = Zufall, 1 = perfekt; Startwert 1 / Startwert 2 / 60 Durchgänge):
+
+| Gruppe | Sterne | ROC-Fläche |
+|---|---:|---:|
+| Staubscheiben (Cotten & Song 2016) mit WISE-Überschuss | 119 | 0,975 / 0,973 / 0,973 |
+| Staubscheiben, alle | 236 | 0,856 / 0,872 / 0,866 |
+| Detektor: Infrarot belegt | 375 | 0,946 / 0,943 / 0,935 |
+| Detektor: Infrarot, Herkunft offen | 7 285 | 0,818 / 0,818 / 0,812 |
+| Detektor: Schnellläufer | 2 380 | 0,696 / 0,703 / 0,692 |
+| Detektor: Begleiter | 36 295 | 0,631 / 0,630 / 0,635 |
+| Detektor: HR-Sonderling | 196 | 0,574 / 0,590 / 0,579 |
+
+- **Meldebudget der Staubfrage** (Netz mit Startwert 2): Bei 0,1 % werden 12 % der belegten Infrarot-Überschüsse gemeldet, bei 1 % sind es 61 %, bei 2 % 76 %. Einen gemessenen Überschuss haben 0,9 % der Sterne.
+- **Gültigkeitsbereich:** bis 250 pc, Begleitwerte im gelernten Bereich, BP−RP und mindestens drei Infrarotfarben gemessen. Das erfüllen 92,2 % der Sterne. Sterne jenseits von 250 pc meldet die Lichtfrage allein wegen der Entfernung.
+- **Dyson-Kandidaten (Suazo et al. 2024):** C und D liegen im gültigen Bereich und sind beim Staub auffälliger als 99,6 bis 99,9 % ähnlicher Sterne, E, F und G liegen außerhalb, A und B gehören zu den Lernsternen. D ist nach JWST-Aufnahmen eine Hintergrundgalaxie.
+- **Weiße Zwerge mit Staubscheibe (Farihi 2016, Rocchetto et al. 2015):** 7 geeignet. Die 6 mit WISE-Messung stehen bei der Infrarotfrage unter den auffälligsten 3 % aller Weißen Zwerge. 13 von 36 Namen hat SIMBAD nicht beantwortet.
+
+**Innere Sternkarte** (60 000 echte Sterne, zehn nächste Nachbarn):
+
+| | Temperatur | Metallgehalt | Doppelsterne unter den Nachbarn von Doppelsternen | HR-Sonderlinge liegen einsam (ROC-Fläche) |
+|---|---:|---:|---:|---:|
+| rohe Messwerte mit Begleitdaten | 48,5 K | 0,094 dex | 28 % | 0,864 |
+| Argus, 30 Durchgänge | 30,6 K | 0,046 dex | 71 % | 0,944 |
+| Argus, 60 Durchgänge | 33,0 K | 0,044 dex | 70 % | 0,952 |
+
+## Argus Research
+
+- Seltenheit eines Sterntyps als fünfte Frage: Abstand zu den Nachbarn auf der inneren Karte
+- Meldebudget je Frage, passend zur Häufigkeit der Erscheinung
+- Geringe Trennung bei Begleitern und Schnellläufern
+- Funde, die nur Argus meldet: 44 % der Staubfunde ohne Detektortreffer sind ausgedehnte Bilder (alle Sterne: 6 %)
+- Kompaktes Netz für den Browser durch Lernen von mehreren großen Netzen
+- BP/RP-Spektren als weitere Eingabe
+- Entfernungen über 250 pc
+
 ## Ausführen
 
 ```

@@ -179,6 +179,8 @@ Bei den drei Verdunkelungs-Aufgaben zählt eine Meldung aus irgendeiner der vier
 
 Voraussetzung sind die fertigen Läufe in `daten/argus1` ([PRUEFPLAN.md](PRUEFPLAN.md)).
 
+Einsatz, Gültigkeitsbereich, Lizenz und Datenherkunft stehen in der [Modellkarte](MODELLKARTE.md). `python -m argus.release` packt und prüft die Dateien für eine Veröffentlichung.
+
 ## Argus Research
 
 - Gemeinsame Karte aus mehreren Netzen (Orthogonal Procrustes)

@@ -50,6 +50,15 @@ def galpy_mit_c() -> bool:
         return False
 
 
+def hoechster_wert(g: np.ndarray) -> float:
+    """Größter Wert einer gleichmäßig abgetasteten Kurve, auch zwischen den Punkten: Durch jeden Gipfel und seine zwei Nachbarn geht eine Parabel.
+    Der größte abgetastete Wert allein ist immer zu klein; am zentrumsnächsten Punkt einer Halo-Bahn fehlten so bis zu 0,04 kpc."""
+    a, m, b = g[:-2], g[1:-1], g[2:]
+    k = np.flatnonzero((m >= a) & (m >= b) & (2 * m - a - b > 0))
+    scheitel = m[k] + (b[k] - a[k]) ** 2 / (8 * (2 * m[k] - a[k] - b[k]))
+    return float(max(g.max(), scheitel.max(initial=-np.inf)))
+
+
 def integriere_bahn(ra_grad: float, dec_grad: float, distanz_pc: float, pmra: float, pmdec: float,
                     radialgeschw: float | None, zeitraum_myr: float, schritte: int, potential: str,
                     sonne_pekuliar_kms, z_sonne_pc: float) -> dict:
@@ -87,9 +96,11 @@ def integriere_bahn(ra_grad: float, dec_grad: float, distanz_pc: float, pmra: fl
     x = np.concatenate([xr[::-1], xv[1:]])
     y = np.concatenate([yr[::-1], yv[1:]])
     z = np.concatenate([zr[::-1], zv[1:]])
-    rperi = min(float(o_r.rperi()), float(o_v.rperi()))
-    rapo = max(float(o_r.rap()), float(o_v.rap()))
-    zmax = max(float(o_r.zmax()), float(o_v.zmax()))
+    # Wendepunkte aus r² statt r: Nahe am Zentrum läuft der Stern fast geradeaus, r² ist dort genau eine Parabel
+    r2, hoehe = (np.concatenate([np.atleast_1d(f(t_r * u.Myr))[::-1], np.atleast_1d(g(t_v * u.Myr))[1:]]) for f, g in ((o_r.r, o_v.r), (o_r.z, o_v.z)))
+    r2 = r2 ** 2
+    rperi, rapo = float(np.sqrt(max(-hoechster_wert(-r2), 0.0))), float(np.sqrt(hoechster_wert(r2)))
+    zmax = max(hoechster_wert(hoehe), hoechster_wert(-hoehe))
     # Umlaufzeit aus dem überstrichenen Winkel um das Zentrum
     phi = np.unwrap(np.concatenate([np.atleast_1d(o_r.phi(t_r[::-1] * u.Myr)), np.atleast_1d(o_v.phi(t_v[1:] * u.Myr))]))
     winkel = abs(phi[-1] - phi[0])

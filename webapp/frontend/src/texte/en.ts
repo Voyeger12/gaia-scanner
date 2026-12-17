@@ -604,7 +604,7 @@ export const en: Record<Schluessel, string> = {
   "bahn.zmax": "Max. height above the plane",
   "bahn.zugehoerigkeit": "Membership (Bensby et al. 2014)",
   "bahn.ohneRv": "<b>Radial velocity unknown</b> – assumed to be 0. The orbit is therefore only one possibility, not a measurement.",
-  "bahn.legende": "On the map: blue = past, orange = future. On the cosmic timeline a white dot marks the exact position at the selected time (the stars themselves follow the fast approximation). Model {modell} (R₀ = {r0} kpc, v₀ = {v0} km/s) · computing time {s} s.",
+  "bahn.legende": "On the map: blue = past, orange = future. On the cosmic timeline a white dot marks the exact position at the selected time. Model {modell} (R₀ = {r0} kpc, v₀ = {v0} km/s) · computing time {s} s.",
   "karte.schema": "Milky Way schematic · model, not a measurement",
   "karte.sgra": "Sgr A* · central black hole",
   "karte.zentrum": "→ Galactic centre  l = 0°",

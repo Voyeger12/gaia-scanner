@@ -137,7 +137,7 @@ class Motive:
     def m04_bahn(self) -> None:
         self.stern("4810594479418041856")
         self.marken([])
-        self.klick("#p-bahn", "/kpc/i.test(document.querySelector('#p-bahn').textContent)")
+        self.klick("#p-bahn", "/16\\./.test(document.querySelector('#p-bahn').textContent) || /16th/.test(document.querySelector('#p-bahn').textContent)", 180)
         self.c.js("document.querySelector('[data-zentrum=sgra]').click()")
         time.sleep(9)
         self.zeige("#p-bahn")

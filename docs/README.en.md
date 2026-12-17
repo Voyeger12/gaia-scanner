@@ -25,7 +25,7 @@ Gaia Scanner is research software that searches 3.64 million stars of the solar 
 
 ## Scientific & Engineering Highlights
 
-<img src="bilder/highlights_en.webp" alt="Highlights: 3,641,552 stars analysed. Ten transformers with 917,482 parameters each. 64.9 % recall versus 41.3 % with gradient boosting on nine synthetic tasks. 255,546 stars in the final holdout. ROC-AUC 0.975 on 47 debris discs and 0.909 on 90 cataclysmic variables. About 150 FPS with 4.87 million stars. 500,000 orbits in 73 ms. 686 automated tests." width="100%">
+<img src="bilder/highlights_en.webp" alt="Highlights: 3,641,552 stars analysed. Ten transformers with 917,482 parameters each. 64.9 % recall versus 41.3 % with gradient boosting on nine synthetic tasks. 255,546 stars in the final holdout. ROC-AUC 0.975 on 47 debris discs and 0.909 on 90 cataclysmic variables. About 150 FPS with 4.87 million stars. 500,000 orbits in 73 ms. 688 automated tests." width="100%">
 
 Recall at a reporting budget of 0.1 % per question. What each test does and does not show is explained in [How to read the results](#how-to-read-the-results).
 
@@ -369,7 +369,7 @@ All thresholds, table names and paths are in `konfiguration/config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m tests.parallel_lauf   # 582 tests on all cores, offline (one by one: python -m pytest)
+python -m tests.parallel_lauf   # 584 tests on all cores, offline (one by one: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # checks the tests with planted faults (~25 min)
 

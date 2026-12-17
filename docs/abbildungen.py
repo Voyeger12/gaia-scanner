@@ -59,7 +59,7 @@ def hr_diagramm(sprache: str) -> None:
     leiste = fig.colorbar(bild, ax=ax, pad=0.01, aspect=40)
     leiste.set_label("Sterne je Bildfeld" if de else "Stars per bin")
     leiste.outline.set_visible(False)
-    ax.legend(loc="upper right", frameon=False, fontsize=13, markerscale=1.8, bbox_to_anchor=(0.98, 0.93))
+    ax.legend(loc="upper right", frameon=False, fontsize=13, markerscale=1.8, bbox_to_anchor=(0.98, 1.0))
     speichern(fig, "15_hr_diagramm", sprache)
 
 

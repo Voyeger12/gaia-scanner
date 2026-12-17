@@ -81,38 +81,38 @@ Also included: filters and reproducible export, free colouring, lasso with its o
 ## System architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph Q["Sources"]
+    direction LR
     GA["ESA Gaia archive<br/>TAP / UWS"]
     IR["IRSA<br/>AllWISE, 2MASS"]
-    VZ["VizieR, SIMBAD,<br/>NASA"]
+    VZ["VizieR, SIMBAD, NASA"]
   end
   subgraph S["scanner/ · Python"]
-    AR["archiv/<br/>asynchronous jobs"]
-    XM["infrarot_abgleich.py<br/>crossmatch per epoch"]
+    direction LR
+    AR["archiv/ · infrarot_abgleich.py<br/>asynchronous jobs, crossmatch"]
     KA[("Parquet<br/>192 HEALPix tiles")]
-    PH["physik/<br/>distance, dust, orbits"]
-    DE["detektoren/<br/>4 tests + FDR"]
+    DE["physik/ · detektoren/<br/>distance, dust, orbits, 4 tests + FDR"]
+    AR --> KA
+    KA <--> DE
   end
   subgraph A["argus/ · PyTorch, NumPy"]
+    direction LR
     TR["10 transformers<br/>cross-validation"]
-    PK[("Data package<br/>verdicts, weights, map")]
+    PK[("Data package<br/>verdicts, weights, star map")]
+    TR --> PK
   end
   subgraph W["webapp/"]
-    API["FastAPI<br/>DuckDB"]
-    BI["Binary protocol<br/>typed arrays"]
+    direction LR
+    API["FastAPI, DuckDB"]
+    BI["Binary protocol<br/>Typed Arrays"]
     GL["TypeScript, Three.js<br/>GLSL, GPGPU"]
+    API --> BI --> GL
   end
-  GA --> AR
-  IR --> XM
-  VZ --> AR
-  AR --> KA
-  XM --> KA
-  KA --> PH --> DE --> KA
-  KA --> TR --> PK
-  KA --> API
-  PK --> API
-  API --> BI --> GL
+  Q --> S
+  S --> A
+  S --> W
+  A --> W
 ```
 
 | Component | Implementation | Measured |

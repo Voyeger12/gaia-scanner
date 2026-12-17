@@ -1,0 +1,11 @@
+{
+ "quelle": "python -m argus.schluss seltenheit, Lauf vom 17.12.2026, 18:36 Uhr",
+ "CV": {
+  "anzahl": 90,
+  "roc": 0.9086210127987997,
+  "von": 0.8553956186165521,
+  "bis": 0.9545371564807169,
+  "unter_den_seltensten_1_prozent": 0.6333333333333333,
+  "beurteilbar": true
+ }
+}

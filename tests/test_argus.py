@@ -345,3 +345,16 @@ def test_bestaetigungssterne_mit_bekannten_verwandten_werden_abgelehnt():
         pruefe_unbekannt(np.array([0]), np.array([0, 3, 1, 2, 5]), verwandt)   # der Verwandte liegt in Gruppe 3, also in den Lernsternen
     with pytest.raises(RuntimeError, match="keiner Sterngruppe"):
         pruefe_unbekannt(np.array([4]), teil, verwandt)                        # ein Schlussstern hat hier nichts zu suchen
+
+
+def test_aufgaben_werden_gezaehlt_wie_in_der_entwicklung():
+    """Anlass (17.12.2026): Das Prüfprogramm zählte Verdunkelung nur mit der Frage Licht, Prüfplan und Entwicklung mit allen vier."""
+    from argus.schluss import NEUN, geloest
+    for frage in FRAGEN:
+        ja = {f: np.array([f == frage]) for f in FRAGEN}          # nur eine einzige Frage schlägt an
+        zaehlt = {n for n in NEUN if geloest(n, ja)[0]}
+        erwartet = {n for n in NEUN if n.startswith("dunkel") or n == "vertauscht"}
+        erwartet |= {n for n in NEUN if n.startswith({"Staub": "staub", "Infrarot": "wise"}.get(frage, "keine"))}
+        assert zaehlt == erwartet, frage
+        assert geloest("stoerung_luecken", ja)[0] and geloest("sterne", ja)[0]
+    assert not any(geloest(n, {f: np.array([False]) for f in FRAGEN} | {"Seltenheit": np.array([True])})[0] for n in NEUN)   # der fünfte Blick zählt hier nicht

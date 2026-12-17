@@ -87,6 +87,19 @@ Ohne eingefrorenen Stand, ohne Freigabe B oder nach der Änderung irgendeiner ei
 
 Nicht Teil der Schlussprüfung sind die Literaturfälle, die schon in der Entwicklung benutzt wurden: Dyson-Kandidaten, Weiße Zwerge mit Staubscheibe und Detektor-Treffer.
 
+## Korrektur vom 17.12.2026, nach der ersten Generalprobe
+
+**Fehler:** Das Prüfprogramm wertete die drei Verdunkelungs-Aufgaben nur mit der Frage „Licht“. Die Tabelle der Kriterien verlangt dafür alle vier Fragen wie in der Entwicklung; so entstanden auch die Entwicklungswerte und die Grenze von 60 %. Entdeckt wurde der Fehler erst, nachdem die Generalprobe die Grenze verfehlt hatte.
+
+| Generalprobe, gleiche Modelle und gleiche Sterne | Treffer |
+|---|---:|
+| erste Auswertung, Verdunkelung nur mit „Licht“ | 59,64 % |
+| nach der Korrektur, Verdunkelung mit allen vier Fragen | 65,12 % |
+
+**Entscheidung:** Duncan hat die Angleichung des Programms an die Tabelle am 17.12.2026 in Kenntnis beider Werte freigegeben. Geändert wurde nur diese Zählung, für Argus und die Entscheidungsbäume gleich. Modelle, Eichung, Meldegrenzen, Aufgaben und Erfolgsgrenzen sind unverändert. Der Satz am Anfang, nach dem im Zweifel das Programm zählt, gilt für diesen Punkt nicht.
+
+Jeder Bericht nennt beide Zählweisen. Die drei Verdunkelungs-Aufgaben stehen außerdem unter Vorbehalt: Die künstlich verdunkelten Sterne behalten ihre alte Messschärfe, und die Begleitwerte verraten einen Teil der absoluten Helligkeit. Wie stark das wirkt, ist noch nicht bestimmt.
+
 ## Veröffentlichung
 
 Nach bestandener Prüfung und mit Duncans Zustimmung als versionierter GitHub-Release „Argus 1.0“: zehn Modellgewichte mit Konfiguration und Normalisierung, Merkmale und Verdeckungsplan, Eichung oder die nötigen Referenzstatistiken, Versionsangaben und SHA-256-Prüfsummen, Trainings- und Prüfbericht, Gültigkeitsbereich und bekannte Einschränkungen, Anleitung zur lokalen Nutzung, Lizenz der Gewichte und Herkunft der Daten.

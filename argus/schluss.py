@@ -29,7 +29,7 @@ from argus.merkmale import FRAGEN
 from argus.messlatte import beurteile_baeume, lerne_baeume
 from argus.messlage import MINDESTENS, beurteilbar, kontextgrenzen, messlage
 from argus.pruefaufgaben import grundsterne, sonderfaelle, zusatzfaelle
-from argus.vergleich import ZUSTAENDIG, seltenheit
+from argus.vergleich import seltenheit
 
 ZIEL = ORDNER / "probe" if os.environ.get("ARGUS_PROBE") else ORDNER
 ROC_SELTENHEIT = 0.90      # Ziel für den fünften Blick; verfehlt er es, heißt er in der App "experimentell"
@@ -43,6 +43,17 @@ KRITERIEN = {"treffer_neun_aufgaben": ("min", 0.60), "fehlalarme_vier_fragen": (
 ENTWICKLUNG = {"dunkel_0.2": 0.556, "dunkel_0.5": 0.862, "dunkel_1.0": 0.949, "staub_0.5": 0.384, "staub_1.0": 0.659, "staub_2.0": 0.931,
                "vertauscht": 0.604, "wise_0.2": 0.266, "wise_0.5": 0.736}
 NEUN = ["dunkel_0.2", "dunkel_0.5", "dunkel_1.0", "staub_0.5", "staub_1.0", "staub_2.0", "vertauscht", "wise_0.2", "wise_0.5"]
+# Wann eine Aufgabe als gelöst zählt (PRUEFPLAN.md, Korrektur vom 17.12.2026): bei Staub und Infrarot nur mit der eigenen Frage,
+# sonst mit irgendeiner der vier. Genau so entstanden auch die Werte in ENTWICKLUNG und die Grenze von 60 %.
+NUR_EIGENE_FRAGE = {"staub": "Staub", "wise": "Infrarot"}
+
+
+def geloest(name: str, ja: dict[str, np.ndarray]) -> np.ndarray:
+    """Je Stern: Ist diese Aufgabe gelöst? ja: gemeldet oder nicht, je Frage."""
+    for kuerzel, frage in NUR_EIGENE_FRAGE.items():
+        if name.startswith(kuerzel):
+            return ja[frage]
+    return np.any([ja[f] for f in FRAGEN], 0)
 
 
 def vorbereiten(satz: str) -> None:
@@ -92,8 +103,7 @@ def baeume_pruefen(satz: str) -> dict:
     aus = {}
     for name in ["sterne", *NEUN, "stoerung_luecken", "stoerung_rauschen"]:
         ja = {f: r <= grenze[f] for f, r in seltenheit([beurteile_baeume(stand["modelle"], np.load(ordner / f"m_{name}.npy"))[0]], [e]).items()}
-        frage = next((f for kuerzel, f in ZUSTAENDIG.items() if name.startswith(kuerzel)), "insgesamt")
-        aus[name] = float((np.any(list(ja.values()), 0) if frage == "insgesamt" else ja[frage]).mean())
+        aus[name] = float(geloest(name, ja).mean())
     aus["mittel_neun"] = float(np.mean([aus[n] for n in NEUN]))
     (ordner / "baeume.json").write_text(json.dumps(aus, indent=1), encoding="utf-8")
     return aus
@@ -204,9 +214,6 @@ def auswerten(satz: str) -> dict:
             for ziel, quelle in zip((rang, team, stufen, netz_a, netz_b), g.urteile(name, klassen[basis][mein] if name == "sterne" else None)):
                 for f, x in quelle.items():
                     ziel[f][mein] = x
-        frage = next((f for kuerzel, f in ZUSTAENDIG.items() if name.startswith(kuerzel)), "insgesamt")
-        def zaehle(ja: dict[str, np.ndarray]) -> np.ndarray:
-            return np.any([ja[f] for f in vier], 0) if frage == "insgesamt" else ja[frage]
         if name == "sterne":
             # Für die Seltenheit braucht es genug Sterne gleicher Messlage im Bezug
             for g in gruppen:
@@ -225,8 +232,9 @@ def auswerten(satz: str) -> dict:
                 sterne[f], sterne[f"{f}_ja"], sterne[f"{f}_beurteilbar"] = r, team[f] & darf[f], darf[f]
         else:
             for ziel, ja in (("aufgaben", team), ("mehrstufig", stufen), ("netz_a", netz_a), ("netz_b", netz_b)):
-                bericht[ziel][name] = anteil(zaehle(ja), verwandt[basis])
-            bericht["aufgaben"][name]["je_sterngruppe"] = [float(zaehle(team)[urteil[basis] == g].mean()) for g in range(ANZAHL)]
+                bericht[ziel][name] = anteil(geloest(name, ja), verwandt[basis])
+            bericht["aufgaben"][name]["je_sterngruppe"] = [float(geloest(name, team)[urteil[basis] == g].mean()) for g in range(ANZAHL)]
+            bericht["aufgaben"][name]["jede_frage_einzeln"] = {f: float(team[f].mean()) for f in vier}
             if name in ENTWICKLUNG:
                 bericht["aufgaben"][name]["entwicklung"] = ENTWICKLUNG[name]
                 bericht["aufgaben"][name]["deutlich_schlechter"] = bool(bericht["aufgaben"][name]["wert"] < ENTWICKLUNG[name] - 0.10)

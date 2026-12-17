@@ -136,7 +136,7 @@ Zehn Netze, zwei je Sterngruppe. Aufteilung, Kriterien und Ablauf stehen in [PRU
 
 | Kriterium | Argus 1.0 | Grenze |
 |---|---:|---:|
-| Treffer, Mittel der neun Aufgaben | 64,9 % | mindestens 60 % |
+| Treffer, Mittel der neun Aufgaben | 64,9 % (64,6 bis 65,2 %) | mindestens 60 % |
 | Meldungen, vier Fragen | 0,385 % | höchstens 0,5 % |
 | Meldungen bei 30 % fehlenden Werten | 0,33 % | höchstens 1,5 % |
 | Meldungen bei doppeltem Messfehler | 0,82 % | höchstens 1,5 % |
@@ -151,7 +151,9 @@ Zehn Netze, zwei je Sterngruppe. Aufteilung, Kriterien und Ablauf stehen in [PRU
 | Ein Wert vertauscht | 60,4 % | 43,8 % |
 | **Mittel** | **64,9 %** | **41,3 %** |
 
-Bei den drei Verdunkelungs-Aufgaben zählt eine Meldung aus irgendeiner der vier Fragen; nur mit der Frage „Licht“ beträgt das Mittel aller neun Aufgaben 59,4 %. Die künstlich verdunkelten Sterne behalten ihre ursprüngliche Messschärfe, die Wirkung davon ist noch nicht bestimmt. Ohne diese drei Aufgaben beträgt das Mittel 60,4 %.
+Bei den drei Verdunkelungs-Aufgaben zählt eine Meldung aus irgendeiner der vier Fragen; nur mit der Frage „Licht“ beträgt das Mittel aller neun Aufgaben 59,4 %. Ohne diese drei Aufgaben beträgt das Mittel 60,4 %.
+
+**Nachprüfung der Verdunkelung** (`python -m argus.nachpruefung`, 20 000 andere Sterne je Aufgabe): Die künstlich verdunkelten Sterne behielten ihre ursprüngliche Messschärfe. Mit der Messschärfe, die so schwache Sterne im Katalog haben, sinken die Treffer bei 0,2 / 0,5 / 1 mag von 52,8 / 82,9 / 91,7 auf 49,0 / 76,6 / 79,9 %. Argus schließt aus Helligkeit und Parallaxenschärfe auf die Entfernung und damit auf die absolute Helligkeit, die er prüfen soll. Die Frage „Licht“ erkennt deshalb ungewöhnliche Farben, aber nur unzuverlässig, ob ein Stern für seine Farbe zu schwach ist.
 
 ## Argus Research
 

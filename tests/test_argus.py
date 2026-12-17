@@ -358,3 +358,42 @@ def test_aufgaben_werden_gezaehlt_wie_in_der_entwicklung():
         assert zaehlt == erwartet, frage
         assert geloest("stoerung_luecken", ja)[0] and geloest("sterne", ja)[0]
     assert not any(geloest(n, {f: np.array([False]) for f in FRAGEN} | {"Seltenheit": np.array([True])})[0] for n in NEUN)   # der fünfte Blick zählt hier nicht
+
+
+def test_nachpruefung_schwaechere_sterne_werden_ungenauer():
+    """Ein dunklerer Stern bekommt die Messschärfe, die so schwache Sterne üblicherweise haben, und behält seinen eigenen Abstand davon."""
+    from argus.nachpruefung import kurve, stimmig_dunkler, verschiebung
+    rng = np.random.default_rng(3)
+    g = rng.uniform(8, 20, 20000)
+    assert verschiebung(kurve(g, 5 - 0.2 * g), np.array([12.0, 15.0]), 1.0) == pytest.approx([-0.2, -0.2], abs=0.01)
+    alle = pd.concat([sterne(1)] * len(g), ignore_index=True).assign(phot_g_mean_mag=g, phot_g_mean_flux_over_error=10 ** (5 - 0.2 * g), parallax=10.0,
+                                                                     parallax_over_error=10 / 10 ** (0.1 * g - 2))
+    s = alle.iloc[:500].assign(parallax_over_error=lambda d: d["parallax_over_error"] * 1.3)
+    neu = stimmig_dunkler(s, 1.0, alle, rng, False)
+    innen = s["phot_g_mean_mag"].between(8.2, 18.8).to_numpy()     # am Rand fehlen Vergleichssterne, dort gilt der Randwert
+    assert (neu["abs_g"] - s["abs_g"]).to_numpy() == pytest.approx(1.0)
+    assert (neu["parallax_over_error"] / s["parallax_over_error"])[innen].to_numpy() == pytest.approx(10 ** -0.1, rel=0.03)
+    assert (neu["phot_g_mean_flux_over_error"] / s["phot_g_mean_flux_over_error"])[innen].to_numpy() == pytest.approx(10 ** -0.2, rel=0.03)
+    assert neu["bp_rp"].equals(s["bp_rp"])
+
+
+def test_nachpruefung_nimmt_keine_gesperrten_sterne(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    from argus import nachpruefung
+    monkeypatch.setattr(nachpruefung, "A1", tmp_path)
+    pd.DataFrame({"source_id": [1, 2, 3], "teil": 3}).to_parquet(tmp_path / "sterne.parquet")
+
+    def lege_an(gesperrt, rollen):
+        pd.DataFrame({"source_id": gesperrt}).to_parquet(tmp_path / "holdout.parquet")
+        pd.DataFrame({"source_id": [1, 2, 3], "rolle": rollen}).to_parquet(tmp_path / "rollen.parquet")
+        summen = {n: hashlib.sha256((tmp_path / n).read_bytes()).hexdigest() for n in ("holdout.parquet", "rollen.parquet")}
+        (tmp_path / "holdout.json").write_text(json.dumps({"sha256_ergebnis": summen}), encoding="utf-8")
+    lege_an([3], ["entwicklung", "eichung", "holdout_kern"])
+    assert nachpruefung.rollen(tmp_path)["source_id"].tolist() == [1, 2]
+    lege_an([2], ["entwicklung", "eichung", "holdout_kern"])                 # ein gesperrter Stern steht als Eichstern in der Liste
+    with pytest.raises(SystemExit, match="gesperrter"):
+        nachpruefung.rollen(tmp_path)
+    (tmp_path / "rollen.parquet").write_bytes(b"anders")
+    with pytest.raises(SystemExit, match="verändert"):
+        nachpruefung.rollen(tmp_path)

@@ -244,3 +244,49 @@ def test_aufteilung_ist_ausgewogen_und_haengt_nicht_von_der_reihenfolge_ab():
     um = np.random.default_rng(3).permutation(len(nummer))
     andere_namen = np.random.default_rng(4).permutation(gruppe.max() + 1)[gruppe]   # gleiche Gruppen, andere Nummerierung
     assert np.array_equal(teile(nummer[um], andere_namen[um], schluss[um], sorte[um]), t[um])
+
+
+def test_rang_in_klasse_vergleicht_nur_gleiche_messlage():
+    from argus.messlage import rang_in_klasse
+    rng = np.random.default_rng(2)
+    klasse = np.repeat([0, 1, 2], [4000, 2000, 50])
+    werte = rng.normal(size=4050 + 2000)[:6050] + np.repeat([0, 10, 0], [4000, 2000, 50])   # Klasse 1 liegt insgesamt weit draußen
+    r = rang_in_klasse(werte, klasse)
+    for k, n in ((0, 4000), (1, 2000)):                          # trotzdem sind in jeder Klasse gleich viele selten
+        assert np.sort(r[klasse == k]) == pytest.approx(np.arange(1, n + 1) / n)
+        assert r[klasse == k].argmin() == werte[klasse == k].argmax()
+    assert np.isnan(r[klasse == 2]).all()                        # 50 Sterne sind zu wenige für einen Rang
+
+
+def test_kriterien_der_schlusspruefung_stehen_fest():
+    from argus import schluss
+    # Vor dem Training vereinbart (PRUEFPLAN.md). Wer das ändert, ändert die Prüfung nachträglich.
+    assert schluss.KRITERIEN == {"treffer_neun_aufgaben": ("min", 0.60), "fehlalarme_vier_fragen": ("max", 0.005), "stoerung_luecken": ("max", 0.015),
+                                 "stoerung_rauschen": ("max", 0.015), "roc_staubscheiben": ("min", 0.95)}
+    assert (schluss.BUDGET, schluss.WEITER, schluss.MINDESTZAHL_ECHT, schluss.ROC_SELTENHEIT, len(schluss.NEUN)) == (0.001, 0.05, 30, 0.90, 9)
+
+
+def test_rang_gegen_bezugssterne_gleicher_messlage():
+    from argus.schluss import rang_gegen
+    bezug, klasse = np.r_[np.arange(2000.0), np.arange(10.0)], np.repeat([4, 9], [2000, 10])
+    r = rang_gegen(np.array([1999.0, 5000.0, 0.0, 5.0, 5.0]), np.array([4, 4, 4, 9, 7]), bezug, klasse, False)
+    assert r[:3] == pytest.approx([2 / 2001, 1 / 2001, 1.0]) and r[3] == r[4] == 1   # zu wenige oder keine Vergleichssterne: nie "selten"
+    selbst = rang_gegen(bezug[:2000], klasse[:2000], bezug, klasse, True)
+    assert np.sort(selbst) == pytest.approx(np.arange(1, 2001) / 2000)
+
+
+def test_unsicherheit_zaehlt_verwandtschaften_statt_sterne():
+    from argus.schluss import anteil
+    ja = np.zeros(4000, dtype=bool)
+    ja[:400] = True
+    einzeln, klumpen = anteil(ja, np.arange(4000)), anteil(ja, np.arange(4000) // 100)   # je 100 Sterne gehören zusammen
+    assert einzeln["wert"] == klumpen["wert"] == 0.1 and einzeln["von"] < 0.1 < einzeln["bis"]
+    assert klumpen["bis"] - klumpen["von"] > 5 * (einzeln["bis"] - einzeln["von"])
+
+
+def test_bestaetigungssterne_des_fuenften_blicks_wurden_nicht_zur_auswahl_benutzt():
+    import json
+    from pathlib import Path
+    liste = json.loads((Path(__file__).parents[1] / "argus/seltene_sterne.json").read_text(encoding="utf-8"))
+    a, b = ({x for k in liste[s].values() for x in k} for s in ("entwicklung", "bestaetigung"))
+    assert not a & b and len(liste["bestaetigung"]["CV"]) == 132 and len(liste["bestaetigung"]["SDB"]) == 18

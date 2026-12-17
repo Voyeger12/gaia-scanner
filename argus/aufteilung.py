@@ -100,13 +100,14 @@ def main() -> None:
     np.save(ORDNER / "m_alle.npy", berechne(df)[:, :len(EINGABE)])
     np.save(ORDNER / "f_alle.npy", messfehler(df))
     np.save(ORDNER / "teil.npy", teil)
+    np.save(ORDNER / "gruppe.npy", gruppe.astype(np.int64))
     nr = EINGABE.index
     (ORDNER / "plan.json").write_text(json.dumps({"merkmale": EINGABE, "bewertet": len(BEWERTET), "gruppen": [[nr(m) for m in g] for g in GRUPPEN],
                                                   "paare": [[g, nr(m)] for g, m in PAARE]}), encoding="utf-8")
     stand = {"sterne": len(df), "je_teil": np.bincount(teil, minlength=7).tolist(), "kacheln": len(dateien), "samen": SAMEN, "max_pc": MAX_PC,
              "commit": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
              "pakete": {p: version(p) for p in ("numpy", "pandas", "duckdb", "scipy", "pyarrow")},
-             "sha256": {n: pruefsumme(ORDNER / n) for n in ("m_alle.npy", "f_alle.npy", "teil.npy", "plan.json")}}
+             "sha256": {n: pruefsumme(ORDNER / n) for n in ("m_alle.npy", "f_alle.npy", "teil.npy", "gruppe.npy", "plan.json")}}
     (ORDNER / "aufteilung.json").write_text(json.dumps(stand, indent=1), encoding="utf-8")
     print(json.dumps({k: stand[k] for k in ("sterne", "je_teil", "kacheln")}))
 

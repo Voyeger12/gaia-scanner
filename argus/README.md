@@ -98,9 +98,43 @@ Attention Pooling mit drei Kontextbausteinen, Muon, Lernrate 0,003 (5 % Aufwärm
 | Argus, 30 Durchgänge | 30,6 K | 0,046 dex | 71 % | 0,944 |
 | Argus, 60 Durchgänge | 33,0 K | 0,044 dex | 70 % | 0,952 |
 
+## Der fünfte Blick: seltene Sterntypen
+
+Die vier Fragen prüfen, ob die Messwerte eines Sterns zueinander passen. Der fünfte Blick misst, wie einsam er auf der inneren Sternkarte liegt: Abstand zum 20. Nachbarn (32 Richtungen), verglichen mit Sternen gleicher Messlage (fehlende Werte, Helligkeit, enger Nachbar). Ausgewählt an 863 269 Sternen, die keines der Netze kannte. ROC-Fläche gegen alle übrigen Sterne:
+
+| Verfahren | Kataklysmische Veränderliche (29) | Heiße Unterzwerge (9) | Metallarme Sterne aus Spektren (16) | HR-Detektor (223) | Messlücken unter den seltensten 1 % |
+|---|---:|---:|---:|---:|---:|
+| 20. Nachbar, alle Sterne | 0,975 | 0,999 | 0,893 | 0,964 | 74 % |
+| **20. Nachbar, gleiche Messlage, beide Netze** | **0,953** | **1,000** | **0,909** | **0,970** | **18 %** |
+| Local Outlier Factor, gleiche Messlage | 0,910 | 0,987 | 0,923 | 0,792 | 18 % |
+| Rohe Messwerte, gleiche Messlage | 0,896 | 0,995 | 0,827 | 0,912 | 18 % |
+
+Messlücken haben 19 % aller Sterne. Für 2,0 % gibt es weniger als 1 000 Sterne gleicher Messlage, sie bekommen keinen Rang. Der Anteil seltener Sterne unter den 20 nächsten Nachbarn unterscheidet Einzelgänger von kleinen Familien: Heiße Unterzwerge haben im Median 65 %, alle seltensten Sterne 30 %.
+
+## Fünf Fragen gemeinsam
+
+- **Meldequote** bei 0,1 % je Frage: vier Fragen 0,395 %, alle fünf 0,484 %.
+- **Mehrstufig:** Gehen 5 % der Sterne zum zweiten Netz, sind die obersten 1 000 Plätze jeder Frage dieselben wie beim vollen Paar, von den obersten 5 000 mindestens 96 %. Ein einzelnes Netz trifft auf den obersten 1 000 Plätzen 75 bis 91 %.
+
+## Ähnliche Sterne
+
+| Suche (10 nächste) | Temperatur | Metallgehalt | Doppelsterne bei Doppelsternen |
+|---|---:|---:|---:|
+| rohe Messwerte mit Begleitdaten | 39,2 K | 0,081 dex | 38 % |
+| eine Karte, 128 Richtungen | 25,5 K | 0,037 dex | 80 % |
+| eine Karte, 32 Richtungen, 8 Bit | 26,0 K | 0,039 dex | 80 % |
+| eine Karte, 16 Richtungen, 8 Bit | 28,7 K | 0,047 dex | 76 % |
+| zwei Karten, Ranglisten vereint (Reciprocal Rank Fusion) | 24,9 K | 0,035 dex | 80 % |
+
+Eine exakte Suche in 3,64 Mio. Sternen dauert auf dem Prozessor 81 ms. Speicher mit 32 Richtungen und 8 Bit: 117 MB.
+
+## Argus 1.0
+
+Aufteilung, Kriterien und Ablauf der Schlussprüfung stehen in [PRUEFPLAN.md](PRUEFPLAN.md).
+
 ## Argus Research
 
-- Seltenheit eines Sterntyps als fünfte Frage: Abstand zu den Nachbarn auf der inneren Karte
+- Gemeinsame Karte aus mehreren Netzen (Orthogonal Procrustes)
 - Meldebudget je Frage, passend zur Häufigkeit der Erscheinung
 - Geringe Trennung bei Begleitern und Schnellläufern
 - Funde, die nur Argus meldet: 44 % der Staubfunde ohne Detektortreffer sind ausgedehnte Bilder (alle Sterne: 6 %)

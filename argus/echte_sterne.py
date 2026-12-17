@@ -1,4 +1,4 @@
-"""Argus an echten, bekannten Sternen (python -m argus.echte_sterne bereite | pruefe NETZ).
+"""Argus an echten, bekannten Sternen (python -m argus.echte_sterne bereite | pruefe NETZ | rangfolge NETZ).
 
 Nur Sterne, die Argus nicht kennt: Eich- und Probesterne und alles, was nach dem eingefrorenen Stand dazukam. Wer sich eine
 Infrarotquelle mit einem Lernstern teilt, zählt nicht. Die Schlusssterne (Los 140 bis 209) bleiben unberührt.
@@ -158,5 +158,77 @@ def pruefe(netz: str) -> None:
     print("\n" + o[o["gruppe"] != "Staubscheibe"][spalten].to_string(index=False, float_format=lambda x: f"{x:.2g}"))
 
 
+def gueltig(u: pd.DataFrame) -> pd.DataFrame:
+    """Darf Argus diesen Stern beurteilen? Je Grund eine Spalte (True = in Ordnung).
+
+    Außerhalb des gelernten Bereichs ist "ungewöhnlich" keine Aussage über den Stern: Argus kennt dort nichts zum Vergleichen."""
+    lern = np.load(ORDNER / "m_lernen.npy", mmap_mode="r")
+    tief, hoch = np.nanquantile(lern[:500_000], [0.0001, 0.9999], axis=0)
+    m = np.load(ORDNER / "m_echt.npy")
+    kontext = range(len(BEWERTET), m.shape[1])
+    infrarot = [BEWERTET.index(x) for x in ("g_j", "g_h", "g_ks", "g_w1", "g_w2")]
+    return pd.DataFrame({"entfernung": 1000 / u["parallax"].to_numpy(float) <= 250,   # alle Lernsterne sind näher
+                         "kontext_bekannt": ~np.any([(m[:, j] < tief[j]) | (m[:, j] > hoch[j]) for j in kontext], axis=0),
+                         "farben_gemessen": np.isfinite(m[:, BEWERTET.index("bp_rp")]) & (np.isfinite(m[:, infrarot]).sum(1) >= 3),
+                         "w3_gemessen": np.isfinite(m[:, BEWERTET.index("g_w3")])})
+
+
+def flaeche(gruppe: np.ndarray, vergleich: np.ndarray) -> tuple[float, float, float]:
+    """Fläche unter der ROC-Kurve mit 95-%-Bereich (Bootstrap): Wie oft ist ein Stern der Gruppe seltener als ein Vergleichsstern?
+    0,5 = Zufall, 1 = perfekt getrennt. Kleine Werte von "Seltenheit" sind auffälliger."""
+    v = np.sort(vergleich)
+    je = 1 - (np.searchsorted(v, gruppe, "left") + np.searchsorted(v, gruppe, "right")) / (2 * len(v))
+    ziehung = np.random.default_rng(1).choice(je, (2000, len(je))).mean(1)
+    return float(je.mean()), *np.quantile(ziehung, [0.025, 0.975]).tolist()
+
+
+def rangfolge(netz: str) -> None:
+    """Ordnet Argus bekannte Sonderfälle weit oben ein? Getrennt von der Frage, wo die Meldegrenze liegt."""
+    u, o = urteile(netz), pd.read_parquet(ORDNER / "echt_objekte_g7_lang.parquet")
+    g = gueltig(u)
+    flags = duckdb.sql("select source_id, flags as bits from read_parquet('daten/katalog_dr4/flags.parquet')").df().drop_duplicates("source_id")
+    u = u.merge(flags, on="source_id", how="left")
+    bit = u["bits"].fillna(0).astype(int)
+    basis = (g["entfernung"] & g["kontext_bekannt"] & g["farben_gemessen"]).to_numpy()
+    print("Gültigkeitsbereich:", {k: f"{v:.2%}" for k, v in g.mean().items()}, f"| alles zusammen (ohne W3) {basis.mean():.1%}")
+    art = dict(zip(o["source_id"], o["gruppe"]))
+    gr = u["source_id"].map(art)
+    ohne = ((bit == 0) & u["nss_typ"].isna() & gr.isna()).to_numpy()
+    w3 = g["w3_gemessen"].to_numpy()
+    faelle = [("Dyson-Kandidaten (bis 250 pc)", gr == "Dyson-Kandidat", "Staub", w3), ("Staubscheiben, alle", gr == "Staubscheibe", "Staub", w3),
+              ("Staubscheiben mit WISE-Überschuss", (gr == "Staubscheibe") & ((bit & 33) > 0), "Staub", w3), ("Detektor: Infrarot belegt", (bit & 1) > 0, "Staub", w3),
+              ("Detektor: Infrarot, Herkunft offen", (bit & 32) > 0, "Staub", w3), ("Detektor: Schnellläufer", (bit & 4) > 0, "Bewegung", True),
+              ("Detektor: Begleiter", (bit & 2) > 0, "Bewegung", True), ("Detektor: HR-Sonderling", (bit & 8) > 0, "Licht", True),
+              ("Gaia-Doppelsternbahn", u["nss_typ"].notna(), "Bewegung", True)]
+    print(f"\n{'Gruppe':<37}{'Frage':<10}{'Sterne':>7}{'ROC-Fläche (95 %)':>24}   Anteil unter den auffälligsten 0,1 / 1 / 5 % der ähnlichen Sterne   Anreicherung bei 1 %")
+    for name, ja, frage, noetig in faelle:
+        ja = ja.to_numpy(bool) & basis & noetig
+        if ja.sum() < 2:
+            print(f"{name:<37}{frage:<10}{ja.sum():>7}   zu wenige")
+            continue
+        k = kontrolle(u, ja, ohne & basis & noetig, je=200 if ja.sum() < 3000 else 20)
+        x, v = u[frage].to_numpy()[ja], u[frage].to_numpy()[k]
+        f, lo, hi = flaeche(x, v)
+        teile = [(x <= np.quantile(v, q)).mean() for q in (0.001, 0.01, 0.05)]
+        print(f"{name:<37}{frage:<10}{ja.sum():>7}{f:>12.3f} ({lo:.3f}–{hi:.3f})   " + "".join(f"{t:>9.1%}" for t in teile) + f"{teile[1] / 0.01:>40.0f}x")
+    # Recall@K der Staubfrage: wie viele bekannte Überschüsse stehen unter den ersten K?
+    s = u["Staub"].where(basis & w3, 9).to_numpy()
+    reihe, bekannt = np.argsort(s, kind="stable"), ((bit & 33) > 0).to_numpy() & basis & w3
+    print("\nStaub-Rangliste, erste K von", int((basis & w3).sum()), "| bekannte Überschüsse:", int(bekannt.sum()))
+    for k in (100, 1000, 5000, 10000, 20000):
+        t = bekannt[reihe[:k]].sum()
+        print(f"   K = {k:>6}: {t:>5} bekannte = {t / k:.0%} der Liste, {t / bekannt.sum():.0%} aller bekannten (Zufall: {bekannt.sum() / (basis & w3).sum():.1%} der Liste)")
+    print("\nWer findet was (je Frage, offizielle Grenze, gültiger Bereich): beide / nur Detektor / nur Argus")
+    for frage, maske in (("Staub", 33), ("Bewegung", 6), ("Licht", 8)):
+        d, a = ((bit & maske) > 0).to_numpy() & basis, u[f"{frage}_ja"].to_numpy() & basis
+        print(f"   {frage:<10}{(d & a).sum():>6}{(d & ~a).sum():>8}{(a & ~d).sum():>8}")
+    for _, r in o[o["gruppe"] == "Dyson-Kandidat"].iterrows():
+        i = int(np.flatnonzero(u["source_id"] == r["source_id"])[0])
+        eins = np.zeros(len(u), dtype=bool)
+        eins[i] = True
+        v = u["Staub"].to_numpy()[kontrolle(u, eins, ohne & basis & w3, je=2000)]
+        print(f"   {r['name']}: {1000 / r['parallax']:.0f} pc, {'gültig' if basis[i] else 'AUSSERHALB'}; auffälliger als {np.mean(v > u['Staub'].iloc[i]):.2%} von 2000 ähnlichen Sternen (Staub)")
+
+
 if __name__ == "__main__":
-    pruefe(sys.argv[2]) if sys.argv[1:2] == ["pruefe"] else bereite()
+    {"pruefe": pruefe, "rangfolge": rangfolge}[sys.argv[1]](sys.argv[2]) if len(sys.argv) > 2 else bereite()

@@ -47,7 +47,7 @@ Infrarot-Überschuss, unsichtbare Begleiter, Schnellläufer und seltene Sterne i
 
 Argus besteht aus zehn eigenen neuronalen Netzen. Jedes hat an 2,7 Millionen Sternen gelernt, welche Messwerte zusammenpassen, und sagt verdeckte Werte aus den übrigen voraus. Einen Stern beurteilen nur die zwei Netze, die ihn nicht gelernt haben. Der Reiter **Argus** stellt fünf Fragen: Staub, nahes Infrarot, sichtbares Licht, Bewegung und seltener Typ. Zu jeder gibt es eine Rangliste, auf Wunsch ohne die Treffer der vier Detektoren. Die Infotafel nennt den gemessenen und den erwarteten Wert, mögliche Bildstörungen und den Grund, falls ein Stern nicht beurteilbar ist. **Ähnliche Sterne finden** vergleicht einen Stern mit allen anderen auf der inneren Sternkarte des Netzes. Im Bild: TW Hydrae, bei 22 µm 5,72 mag heller als erwartet.
 
-Die App rechnet ohne Grafikkarte und ohne PyTorch. Sie liest das Datenpaket aus `daten/argus_app` (265 MB). Aufbau, Prüfung und Bau des Pakets: [argus/README.md](argus/README.md).
+Die App rechnet ohne Grafikkarte und ohne PyTorch. Dafür [argus-1.0-app.zip](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0) in den Ordner `daten/` entpacken und die App neu starten. Aufbau, Prüfung und Bau des Pakets: [argus/README.md](argus/README.md).
 
 ### Doppelsterne und Begleitermassen
 

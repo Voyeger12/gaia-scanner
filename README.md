@@ -16,23 +16,9 @@ Gaia Scanner ist eine Forschungssoftware, die 3,64 Millionen Sterne der Sonnenum
 
 ## Scientific & Engineering Highlights
 
-<table>
-<tr>
-<td width="33%" valign="top"><h3>3 641 552</h3><b>analysierte Sterne</b><br><sub>Gaia DR4, vollständiger Himmel bis 250 pc, Parallaxe/Fehler &gt; 10</sub></td>
-<td width="33%" valign="top"><h3>10 × 917 482</h3><b>Parameter, eigenständig trainiert</b><br><sub>zehn Transformer, je 2,70 Mio. Sterne und 30 Epochen</sub></td>
-<td width="33%" valign="top"><h3>64,9 % <sub>statt 41,3 %</sub></h3><b>mittlerer Recall gegenüber Gradient Boosting</b><br><sub>neun synthetische Aufgaben, 0,1 % Meldebudget je Frage: +23,6 Prozentpunkte, relativ +57,0 %</sub></td>
-</tr>
-<tr>
-<td valign="top"><h3>255 546</h3><b>Sterne in der Final Holdout Evaluation</b><br><sub>von keinem Modell gesehen, Kriterien vorab eingefroren, einmal ausgeführt</sub></td>
-<td valign="top"><h3>0,975 <sub>ROC-AUC</sub></h3><b>bei bekannten Staubscheiben</b><br><sub>47 reale Objekte mit WISE-Überschuss, 95 %: 0,958–0,988</sub></td>
-<td valign="top"><h3>0,909 <sub>ROC-AUC</sub></h3><b>bei kataklysmischen Veränderlichen</b><br><sub>90 reale Objekte, Out-of-Fold, 95 %: 0,855–0,955</sub></td>
-</tr>
-<tr>
-<td valign="top"><h3>~150 FPS</h3><b>bei 4,87 Mio. dargestellten Sternen</b><br><sub>Lasttest im Browser auf einer Radeon RX 9070 XT</sub></td>
-<td valign="top"><h3>73 ms</h3><b>für 500 000 Sternbahnen über 1 Mrd. Jahre</b><br><sub>GPGPU-Integration 4. Ordnung, höchstens 1,1 pc Abweichung von galpy</sub></td>
-<td valign="top"><h3>686</h3><b>automatisierte Tests</b><br><sub>582 in Python, 104 in TypeScript, bei jedem Push auf Ubuntu und Windows</sub></td>
-</tr>
-</table>
+<img src="docs/bilder/highlights.webp" alt="Highlights: 3 641 552 analysierte Sterne. Zehn Transformer mit je 917 482 Parametern. 64,9 % Recall statt 41,3 % mit Gradient Boosting bei neun synthetischen Aufgaben. 255 546 Sterne im Final Holdout. ROC-AUC 0,975 bei 47 Staubscheiben und 0,909 bei 90 kataklysmischen Veränderlichen. Rund 150 FPS bei 4,87 Millionen Sternen. 500 000 Bahnen in 73 ms. 686 automatisierte Tests." width="100%">
+
+Recall bei einem Meldebudget von 0,1 % je Frage. Was die einzelnen Prüfungen aussagen, steht unter [Wie die Ergebnisse zu lesen sind](#wie-die-ergebnisse-zu-lesen-sind).
 
 ## Die Plattform
 
@@ -47,7 +33,7 @@ Gaia Scanner ist eine Forschungssoftware, die 3,64 Millionen Sterne der Sonnenum
 
 ---
 
-<a name="argus-10"></a>
+## Argus 1.0
 
 <img src="docs/bilder/argus_banner.webp" alt="Argus 1.0: Self-Supervised Transformer-Ensemble für probabilistische Anomalieerkennung" width="100%">
 

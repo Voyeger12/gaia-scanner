@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gaia Scanner</title>
-  <meta name="description" content="A 3D map of the Milky Way from ESA Gaia data with detectors for unusual stars." />
+  <meta name="description" content="Research software for the solar neighbourhood: 3.64 million stars from Gaia DR4, four statistical detectors and Argus, a self-supervised transformer ensemble." />
   <link rel="alternate" hreflang="de" href="../" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' fill='%2307080a' stroke='%23f2a93b' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23f2a93b'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -70,8 +70,8 @@
 <main class="breite">
   <section class="held">
     <i>v2 · ESA Gaia DR4 · AllWISE · 2MASS · galpy · NASA Exoplanet Archive · Open Source (MIT)</i>
-    <h1>The Milky Way in 3D –<br />with four detectors for unusual stars</h1>
-    <p class="einleitung">Gaia Scanner shows 1.8 million stars from Gaia DR4 as an interactive map, finds statistical outliers, classifies binary stars and their masses and computes stellar orbits through the Milky Way.</p>
+    <h1>Probabilistic anomaly detection and<br />scientific visualization for Gaia DR4</h1>
+    <p class="einleitung">Gaia Scanner searches 3.64 million stars from Gaia DR4 for statistically unusual measurements. It combines a validated data pipeline, four detectors with false-alarm estimates, the self-supervised transformer ensemble Argus and a GPU-accelerated 3D map.</p>
     <div class="knoepfe">
       <a class="knopf haupt" href="../demo/?lang=en">▶ Online demo</a>
         <a class="knopf" href="https://github.com/Voyeger12/gaia-scanner/archive/refs/heads/main.zip">Download (ZIP)</a>
@@ -94,7 +94,7 @@
     <div class="zelle"><b>Galaxy map</b><span>Gaia DR4 (or a demo with identical features), centred on the Sun or Sgr A*, all loaded stars at once (load test: 4.9 M).</span></div>
     <div class="zelle"><b>More wavelengths</b><span>AllWISE W1–W4, 2MASS J/H/Ks, Bailer-Jones distances and TESS planet candidates at the position of every star.</span></div>
     <div class="zelle"><b>Four detectors</b><span>Infrared excess (Ks − W3), invisible companions (RUWE per magnitude), high-velocity stars (relative to the local standard of rest), rare stars in the HR diagram – each with its natural explanation.</span></div>
-    <div class="zelle"><b>Argus</b><span>Neural network built for this project: predicts each measurement from the others. Five questions with ranking and reasoning, search for similar stars. Installed app only.</span></div>
+    <div class="zelle"><b>Argus 1.0</b><span>Self-supervised transformer ensemble: predicts every measurement as a probability density. 64.9 % recall versus 41.3 % with gradient boosting on nine synthetic tasks. Latent similarity search among 3.64 million stars. Installed app only.</span></div>
     <div class="zelle"><b>Light curves (Gaia DR4)</b><span>Does a star get fainter now and then? Individual measurements 2014–2020, counting only what the BP and RP colour channels show as well: 20 of 20 known eclipsing systems recognised, no false dip among 60 quiet stars.</span></div>
     <div class="zelle"><b>Gravity</b><span>Exact orbit of a star over ±500 Myr (galpy, McMillan 2017), thin/thick disc or halo (Bensby 2014), bound binaries (El-Badry 2021), Gaia's own binary orbits.</span></div>
     <div class="zelle"><b>Candidate vetting</b><span>SIMBAD type, extended WISE source, ambiguous match, signal strength, bright neighbours, Gaia classification, 2MASS cross-check – plus status and notes.</span></div>
@@ -141,6 +141,9 @@
     <figure><img class="bild" src="../bilder/11_pruefung.webp" alt="Review list for candidates" loading="lazy" /><figcaption>Review list for candidates</figcaption></figure>
     <figure><img class="bild" src="../bilder/12_lichtkurve.webp" alt="Light curve from Gaia DR4" loading="lazy" /><figcaption>Light curve from Gaia DR4</figcaption></figure>
     <figure><img class="bild" src="../bilder/14_argus.webp" alt="Argus judging TW Hydrae" loading="lazy" /><figcaption>Argus judging TW Hydrae</figcaption></figure>
+    <figure><img class="bild" src="../bilder/argus_architektur_en.webp" alt="Neural architecture of Argus 1.0" loading="lazy" /><figcaption>Neural architecture of Argus 1.0</figcaption></figure>
+    <figure><img class="bild" src="../bilder/benchmark_en.webp" alt="Synthetic benchmark: Argus against gradient boosting" loading="lazy" /><figcaption>Synthetic benchmark: Argus against gradient boosting</figcaption></figure>
+    <figure><img class="bild" src="../bilder/latent_space_en.webp" alt="Latent stellar representation" loading="lazy" /><figcaption>Latent stellar representation</figcaption></figure>
   </div>
   <p style="color:var(--text-3);font-size:13px">The screenshots show the German UI; the app switches to English with the DE/EN button.</p>
 

@@ -59,6 +59,23 @@ def argus_banner() -> tuple[str, int]:
     <span style="margin-left:auto">{t("Bild: latente Repräsentation von", "Image: latent representation of")} {z(info["sterne"])} {t("ungesehenen Sternen", "unseen stars")}</span></div></div>""", 460
 
 
+def highlights() -> tuple[str, int]:
+    b, baum, r = D.zahlen()["bericht"], D.zahlen()["baeume"], D.zahlen()["bericht"]["echte_staubscheiben"]
+    cv, m, g = D.lies("docs/gestaltung/seltenheit.json")["CV"], b["mittel_neun"]["team"], baum["mittel_neun"]
+    bereich = lambda w: f'<span style="white-space:nowrap">95{chr(8239)}%: {z(w["von"], 3)}–{z(w["bis"], 3)}</span>'  # noqa: E731
+    felder = (("d", z(D.zahlen()["app"]["sterne"]), "", t("analysierte Sterne", "stars analysed"), t("Gaia DR4, ganzer Himmel, bis 250 pc", "Gaia DR4, full sky, within 250 pc")),
+              ("a", f"10 × {z(917482)}", "", t("Parameter, selbst trainiert", "parameters, trained from scratch"), t("zehn Transformer, je 2,70 Mio. Sterne", "ten transformers, 2.70 million stars each")),
+              ("a", p(m), t("statt ", "vs ") + p(g), t("Recall gegenüber Gradient Boosting", "recall vs gradient boosting"), t(f"neun synthetische Aufgaben: +{z(100 * (m - g), 1)} Prozentpunkte, relativ +{z(100 * (m / g - 1), 1)}{chr(8239)}%", f"nine synthetic tasks: +{z(100 * (m - g), 1)} percentage points, +{z(100 * (m / g - 1), 1)}{chr(8239)}% relative")),
+              ("a", z(b["sterne"]), "", t("Sterne im Final Holdout", "stars in the final holdout"), t("von keinem Modell gesehen, einmal geprüft", "seen by no model, evaluated once")),
+              ("a", z(r["roc"], 3), "ROC-AUC", t("bekannte Staubscheiben", "known debris discs"), f'n = {r["anzahl"]}, {t("real, mit WISE-Überschuss", "real, with WISE excess")}, {bereich(r)}'),
+              ("a", z(cv["roc"], 3), "ROC-AUC", t("kataklysmische Veränderliche", "cataclysmic variables"), f'n = {cv["anzahl"]}, {t("real, Out-of-Fold", "real, out-of-fold")}, {bereich(cv)}'),
+              ("s", "~150", "FPS", t("bei 4,87 Mio. Sternen im Bild", "with 4.87 million stars on screen"), t("Lasttest im Browser, Radeon RX 9070 XT", "load test in the browser, Radeon RX 9070 XT")),
+              ("s", "73", "ms", t(f"für 500{chr(8239)}000 Bahnen über 1 Mrd. Jahre", "for 500,000 orbits over 1 billion years"), t("GPGPU, höchstens 1,1 pc neben galpy", "GPGPU, at most 1.1 pc from galpy")),
+              ("d", "686", "", t("automatisierte Tests", "automated tests"), t("582 Python, 104 TypeScript, bei jedem Push", "582 Python, 104 TypeScript, on every push")))
+    innen = "".join(f'<div class="kasten {k}" style="padding:22px 24px 20px"><div style="display:flex;align-items:baseline;gap:12px;white-space:nowrap"><span class="mono" style="font-size:43px;font-weight:600;line-height:1.1;margin:0;letter-spacing:-.02em">{gross}</span><span class="mono" style="font-size:21px;color:var(--t2);margin:0">{klein}</span></div><h3 style="margin:12px 0 5px">{titel}</h3><p>{text}</p></div>' for k, gross, klein, titel, text in felder)
+    return f'<div style="padding:1px"><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px">{innen}</div></div>', 0
+
+
 # ---------------------------------------------------------------- Schaubilder
 def argus_architektur() -> tuple[str, int]:
     pf = '<div class="pfeil">→</div>'
@@ -123,10 +140,10 @@ def benchmark() -> tuple[str, int]:
         for name, text in zeilen:
             a, g = b["aufgaben"][name], baum[name]
             text = text.replace(".", ",") if DE else text
-            teile.append(f'<text x="188" y="{y + 26}" text-anchor="end" class="m">{text}</text>')
+            teile.append(f'<text x="188" y="{y + 29}" text-anchor="end" class="m">{text}</text>')
             for k, (w, f) in enumerate(((a["wert"], ARGUS), (g, NEUTRAL))):
-                teile.append(f'<rect x="204" y="{y + 4 + 17 * k}" width="{100 * w * breite:.1f}" height="15" rx="2" fill="{f}"/><text x="{204 + 100 * w * breite + 10:.1f}" y="{y + 17 + 17 * k}" class="m {"w" if k == 0 else ""}">{p(w)}</text>')
-            y += 44
+                teile.append(f'<rect x="204" y="{y + 4 + 20 * k}" width="{100 * w * breite:.1f}" height="17" rx="2" fill="{f}"/><text x="{204 + 100 * w * breite + 10:.1f}" y="{y + 18 + 20 * k}" class="m {"w" if k == 0 else ""}">{p(w)}</text>')
+            y += 52
         y += 26
     m, g = b["mittel_neun"]["team"], baum["mittel_neun"]
     return f"""<div class="blatt"><div class="kopf"><h2>{t("Synthetischer Benchmark", "Synthetic benchmark")}</h2><div class="legende"><span><i style="background:{ARGUS}"></i>Argus 1.0</span><span><i style="background:{NEUTRAL}"></i>Histogram Gradient Boosting</span></div></div>
@@ -230,7 +247,7 @@ def empfindlichkeit() -> tuple[str, int]:
     <svg width="1184" height="{h + 108}">{aus}</svg></div>""", 0
 
 
-BILDER = {"banner": banner, "argus_banner": argus_banner, "argus_architektur": argus_architektur, "plattform": plattform, "benchmark": benchmark, "referenzobjekte": referenz, "shortcut": shortcut,
+BILDER = {"banner": banner, "highlights": highlights, "argus_banner": argus_banner, "argus_architektur": argus_architektur, "plattform": plattform, "benchmark": benchmark, "referenzobjekte": referenz, "shortcut": shortcut,
           "latent_space": latent_space, "hr_diagramm": hr_diagramm, "empfindlichkeit": empfindlichkeit}
 
 

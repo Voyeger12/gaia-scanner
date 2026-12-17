@@ -16,23 +16,9 @@ Gaia Scanner is research software that searches 3.64 million stars of the solar 
 
 ## Scientific & Engineering Highlights
 
-<table>
-<tr>
-<td width="33%" valign="top"><h3>3,641,552</h3><b>stars analysed</b><br><sub>Gaia DR4, full sky within 250 pc, parallax/error &gt; 10</sub></td>
-<td width="33%" valign="top"><h3>10 × 917,482</h3><b>parameters, trained from scratch</b><br><sub>ten transformers, 2.70 million stars and 30 epochs each</sub></td>
-<td width="33%" valign="top"><h3>64.9 % <sub>vs 41.3 %</sub></h3><b>mean recall against gradient boosting</b><br><sub>nine synthetic tasks, 0.1 % reporting budget per question: +23.6 percentage points, +57.0 % relative</sub></td>
-</tr>
-<tr>
-<td valign="top"><h3>255,546</h3><b>stars in the final holdout evaluation</b><br><sub>seen by no model, criteria frozen in advance, executed once</sub></td>
-<td valign="top"><h3>0.975 <sub>ROC-AUC</sub></h3><b>on known debris discs</b><br><sub>47 real objects with a WISE excess, 95 %: 0.958–0.988</sub></td>
-<td valign="top"><h3>0.909 <sub>ROC-AUC</sub></h3><b>on cataclysmic variables</b><br><sub>90 real objects, out-of-fold, 95 %: 0.855–0.955</sub></td>
-</tr>
-<tr>
-<td valign="top"><h3>~150 FPS</h3><b>with 4.87 million stars on screen</b><br><sub>load test in the browser on a Radeon RX 9070 XT</sub></td>
-<td valign="top"><h3>73 ms</h3><b>for 500,000 stellar orbits over 1 billion years</b><br><sub>4th-order GPGPU integration, at most 1.1 pc from galpy</sub></td>
-<td valign="top"><h3>686</h3><b>automated tests</b><br><sub>582 in Python, 104 in TypeScript, on every push on Ubuntu and Windows</sub></td>
-</tr>
-</table>
+<img src="bilder/highlights_en.webp" alt="Highlights: 3,641,552 stars analysed. Ten transformers with 917,482 parameters each. 64.9 % recall versus 41.3 % with gradient boosting on nine synthetic tasks. 255,546 stars in the final holdout. ROC-AUC 0.975 on 47 debris discs and 0.909 on 90 cataclysmic variables. About 150 FPS with 4.87 million stars. 500,000 orbits in 73 ms. 686 automated tests." width="100%">
+
+Recall at a reporting budget of 0.1 % per question. What each test does and does not show is explained in [How to read the results](#how-to-read-the-results).
 
 ## The platform
 
@@ -47,7 +33,7 @@ Gaia Scanner is research software that searches 3.64 million stars of the solar 
 
 ---
 
-<a name="argus-10"></a>
+## Argus 1.0
 
 <img src="bilder/argus_banner_en.webp" alt="Argus 1.0: self-supervised transformer ensemble for probabilistic anomaly detection" width="100%">
 

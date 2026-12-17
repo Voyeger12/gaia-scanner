@@ -4,7 +4,7 @@ import { DETEKTOR_MASKE, EBENEN_BITS, QUALITAET_BIT } from "./ansicht";
 import { galaxisApi, type Konfig, type SternFeld } from "./api";
 import { $, $$ } from "./dom";
 import { eigenschaft, type Bereich } from "./eigenschaften";
-import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe } from "./farben";
+import { ARGUS_FARBE, DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, skalenFarbe } from "./farben";
 import { esc, ganz, zahl } from "./format";
 import { gueteHtml } from "./guete";
 import { t } from "./i18n";
@@ -38,11 +38,12 @@ export function zeigeLegende(farbmodus: string, bereich: Bereich | null): void {
 }
 
 /** Liste neu aufbauen. Schalter ändern 'ebenen' direkt und melden sich über geaendert(). */
-export function baueEbenen(k: Konfig, d: SternFeld, planetensterne: number, ebenen: Set<string>, geaendert: () => void): void {
+export function baueEbenen(k: Konfig, d: SternFeld, planetensterne: number, ebenen: Set<string>, geaendert: () => void, mitArgus = false): void {
   const anzahl = (bit: number) => { let n = 0; for (let i = 0; i < d.anzahl; i++) if (d.flags[i] & bit) n++; return n; };
   const mehrfach = (() => { let n = 0; for (let i = 0; i < d.anzahl; i++) { const f = d.flags[i] & DETEKTOR_MASKE; if (f & (f - 1)) n++; } return n; })();
   const eintraege = [
     ...EBENEN_BITS.map(([n, bit]) => ({ id: n, titel: k.detektoren[n].titel, farbe: DETEKTOR_FARBEN[n], anzahl: anzahl(bit), info: k.detektoren[n].natuerlich })),
+    ...(mitArgus ? [{ id: "argus", titel: t("argus.ebene"), farbe: ARGUS_FARBE, anzahl: d.argus.reduce((n, b) => n + (b ? 1 : 0), 0), info: t("argus.ebeneInfo") }] : []),
     { id: "planeten", titel: t("ebenen.planeten"), farbe: PLANETEN_FARBE, anzahl: planetensterne, info: t("ebenen.planetenInfo") },
   ];
   $("#ebenen-liste").innerHTML = eintraege.map((e) => `
@@ -50,7 +51,7 @@ export function baueEbenen(k: Konfig, d: SternFeld, planetensterne: number, eben
       <span class="farbpunkt" style="color:${e.farbe}"></span><span>${esc(e.titel)}</span>
       <span class="anzahl">${ganz(e.anzahl)}</span>${infoKnopf()}
       <label class="schalter"><input type="checkbox" ${ebenen.has(e.id) ? "checked" : ""}/><span></span></label>
-      <div class="ebene-info">${t("ebenen.natuerlichMeist")} ${esc(e.info)}</div>
+      <div class="ebene-info">${e.id === "argus" ? "" : t("ebenen.natuerlichMeist")} ${esc(e.info)}</div>
     </div>`).join("")
     + `<div class="ebene" style="cursor:default"><span class="farbpunkt" style="color:${MEHRFACH_FARBE}"></span><span>${t("ebenen.mehrfach")}</span><span class="anzahl">${ganz(mehrfach)}</span>${infoKnopf()}<span></span>
        <div class="ebene-info">${t("ebenen.mehrfachInfo")}</div></div>`

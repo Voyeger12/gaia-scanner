@@ -1419,3 +1419,23 @@ def test_textspalte_wird_als_text_nachgetragen(tmp_path):
     assert neu["tmass_ph_qual"].iloc[:2].tolist() == ["AAA", "AAB"] and neu["tmass_ph_qual"].iloc[2:].isna().all()
     assert neu["ks_m"].iloc[:2].tolist() == [5.0, 6.0] and neu["ks_m"].iloc[2:].isna().all()
     assert kat.kacheln_ohne_spalte("nah", "ks_m") == []
+
+
+def test_nur_lesen_schreibt_auch_keine_neue_auswertung(tmp_path, monkeypatch):
+    """Anlass (17.12.2026): Mit nur_lesen liefen beim Start trotzdem die Spektroskopie-Zuordnung und danach alle Detektoren, und flags.parquet wurde neu geschrieben."""
+    import copy
+    import time
+
+    from webapp.galaxis import GalaxisDienst
+    k = copy.deepcopy(lade_konfiguration(konfig_mit_tmp(tmp_path)))
+    k["galaxis"]["nur_lesen"], k["spektren"]["aktiv"] = True, True
+    gerufen = []
+    monkeypatch.setattr(GalaxisDienst, "_werte_sicher_aus", lambda self, *a, **b: gerufen.append("auswertung"))
+    monkeypatch.setattr(GalaxisDienst, "_lade_pma", lambda self, ordner: gerufen.append("pma"))
+    monkeypatch.setattr(GalaxisDienst, "_pflege_kataloge", lambda self: gerufen.append("pflege"))
+    dienst = GalaxisDienst(k)
+    for _ in range(100):
+        if dienst.spektren_status["status"] != "wartet":
+            break
+        time.sleep(0.02)
+    assert dienst.spektren_status == {"status": "aus"} and gerufen == []

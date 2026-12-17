@@ -62,6 +62,8 @@ export const DETEKTOR_FARBEN: Record<string, string> = {
 };
 export const PLANETEN_FARBE = "#c58cff";
 export const MEHRFACH_FARBE = "#ffffff";
+/** Argus meldet, aber kein klassischer Detektor */
+export const ARGUS_FARBE = "#ff8ad4";
 
 export function hexZuRgb(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16);

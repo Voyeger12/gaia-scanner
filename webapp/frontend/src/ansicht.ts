@@ -3,15 +3,15 @@
 
 import type * as THREE from "three";
 import type { Bahn, Haufensuche, KandidatQuelle, Lichtkurve, LiveDaten, Mitbeweger, Planet, SternDetails, SternFeld } from "./api";
-import { DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, sternFarbe } from "./farben";
+import { ARGUS_FARBE, DETEKTOR_FARBEN, MEHRFACH_FARBE, PLANETEN_FARBE, sternFarbe } from "./farben";
 
 // Reihenfolge = Index der Ringfarbe im Shader
 export const DETEKTOR_REIHE = ["infrarot_ueberschuss", "unsichtbare_begleiter", "schnelllaeufer", "hr_sonderlinge"];
-export const MARKER_MEHRFACH = 4, MARKER_PLANET = 5, MARKER_OFFEN = 6;
+export const MARKER_MEHRFACH = 4, MARKER_PLANET = 5, MARKER_OFFEN = 6, MARKER_ARGUS = 7;
 /** Infrarot-Überschuss klar gemessen, Herkunft offen: eigene Ebene, aber kein Detektor (zählt nicht für „mehrfach“). Wie OFFEN_BIT auf dem Server. */
 export const OFFEN_BIT = 32;
 /** Ringfarbe je Markierung (Index = Wert in markiere). Einzige Quelle: Shader und Sternschicht richten sich nach der Länge dieser Liste. */
-export const MARKER_FARBEN = [...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRFACH_FARBE, PLANETEN_FARBE, DETEKTOR_FARBEN.infrarot_offen];
+export const MARKER_FARBEN = [...DETEKTOR_REIHE.map((n) => DETEKTOR_FARBEN[n]), MEHRFACH_FARBE, PLANETEN_FARBE, DETEKTOR_FARBEN.infrarot_offen, ARGUS_FARBE];
 /** Alle Ebenen mit Markierung: Name -> Bit im Flag-Byte. */
 export const EBENEN_BITS: [string, number][] = [...DETEKTOR_REIHE.map((n, k): [string, number] => [n, 1 << k]), ["infrarot_offen", OFFEN_BIT]];
 /** Bit im Flag-Byte: Messung unzuverlässig (kein Detektor, wie QUALITAET_BIT auf dem Server). */
@@ -44,14 +44,14 @@ export interface AnsichtOptionen {
 
 /** Was im Reiter "Ebenen" eingestellt ist. */
 export interface Anzeige {
-  ebenen: ReadonlySet<string>;                     // eingeschaltete Detektoren und "planeten"
+  ebenen: ReadonlySet<string>;                     // eingeschaltete Detektoren, "planeten" und "argus"
   nurMarkierte: boolean;
   unzuverlaessigAus: boolean;
   hervorgehoben: ReadonlySet<number> | null;      // HR-Rechteck, Lasso oder Mitbeweger
 }
 
 /** Ring (−1 = keiner, sonst Index der Ringfarbe) und Sichtbarkeit (0 versteckt, 0,1 abgedunkelt, 1 normal) für jeden Stern. */
-export function markiere(d: Pick<SternFeld, "anzahl" | "flags" | "planeten">, a: Anzeige): { marker: Float32Array; sicht: Float32Array } {
+export function markiere(d: Pick<SternFeld, "anzahl" | "flags" | "planeten" | "argus">, a: Anzeige): { marker: Float32Array; sicht: Float32Array } {
   const marker = new Float32Array(d.anzahl), sicht = new Float32Array(d.anzahl);
   const aktiveBits = DETEKTOR_REIHE.reduce((s, n, k) => (a.ebenen.has(n) ? s | (1 << k) : s), 0);
   const offenAn = a.ebenen.has("infrarot_offen");
@@ -60,6 +60,7 @@ export function markiere(d: Pick<SternFeld, "anzahl" | "flags" | "planeten">, a:
     let m = -1;
     if (f) m = f & (f - 1) ? MARKER_MEHRFACH : Math.log2(f);        // mehr als ein Bit -> "mehrfach"
     else if (offenAn && d.flags[i] & OFFEN_BIT) m = MARKER_OFFEN;
+    else if (a.ebenen.has("argus") && d.argus[i]) m = MARKER_ARGUS;             // der Ring eines Detektors geht vor
     else if (a.ebenen.has("planeten") && d.planeten[i] > 0) m = MARKER_PLANET;
     marker[i] = m;
     const voll = a.hervorgehoben ? a.hervorgehoben.has(i) : !a.nurMarkierte || m >= 0;

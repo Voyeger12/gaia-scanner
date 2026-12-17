@@ -106,6 +106,8 @@ def lade_konfiguration(pfad: str | Path = STANDARD_KONFIG) -> dict:
             if s["entfernung"] not in ("parallaxe", "bailer_jones"):
                 raise KonfigurationsFehler(
                     f"Schicht {s['name']}: entfernung muss 'parallaxe' oder 'bailer_jones' sein.")
+    if konfig.get("argus", {}).get("ordner"):
+        konfig["argus"]["ordner"] = str(basis / konfig["argus"]["ordner"])
     if "pruefung" in konfig:
         konfig["pruefung"]["datenbank"] = str(basis / konfig["pruefung"]["datenbank"])
     for schluessel in ("staubkarte", "staubkarte_unsicherheit"):

@@ -97,6 +97,7 @@ def kodiere_sterne(df: pd.DataFrame, quelle: str, stand: dict, regeln: dict | No
     spalten["flags"] = ("u1", df["flags"].fillna(0).to_numpy(np.uint8))
     spalten["rv_bekannt"] = ("u1", pd.to_numeric(df["radial_velocity"], errors="coerce").notna().to_numpy(np.uint8))
     spalten["planeten"] = ("u1", np.asarray(df["planeten"], dtype=np.uint8))
+    spalten["argus"] = ("u1", np.zeros(len(df), np.uint8))      # Argus braucht den Server und fehlt in der Online-Demo
     codes = {}
     for s in KODIERT:
         if s in df:

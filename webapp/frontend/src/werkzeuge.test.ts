@@ -16,7 +16,7 @@ function feld(n: number): SternFeld {
     vx: f((i) => (i === 3 ? NaN : 10)), vy: f(() => 0), vz: f(() => 0),
     bp_rp: f(() => 1), abs_g: f((i) => i), dist: f((i) => 10 + i), ruwe: f(() => 1),
     flags: u((i) => (i === 1 ? 1 : i === 2 ? 16 : i === 4 ? 2 | 8 : 0)),
-    planeten: u(() => 0), rv_bekannt: u((i) => (i % 2 ? 1 : 0)),
+    planeten: u(() => 0), argus: u(() => 0), rv_bekannt: u((i) => (i % 2 ? 1 : 0)),
     ir_farbe: f((i) => (i === 0 ? NaN : i / 10)), fidelity: f(() => 0.9),
   };
 }

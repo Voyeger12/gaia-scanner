@@ -1,0 +1,8 @@
+# Eigene Umgebung nur für das Training (die App braucht sie nicht):
+#   python -m venv .venv-ki
+#   .venv-ki\Scripts\python -m pip install -r argus/requirements.txt
+# Grafikkarte gfx1201 = Radeon RX 9070 (XT). Andere Karten:
+#   https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html
+--extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+torch[device-gfx1201]==2.15.0+rocm10.2.0
+numpy>=1.24

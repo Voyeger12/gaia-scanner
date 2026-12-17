@@ -39,7 +39,7 @@ class SpektrenMixin:
         """Einmal beim Start (eigener Thread, VizieR statt Gaia-Archiv): APOGEE/GALAH laden bzw. aus dem
         Zwischenspeicher lesen, dann für jeden Katalog mit Daten zuordnen und die Detektoren neu laufen lassen."""
         k = self.konfig.get("spektren", {})
-        if not k.get("aktiv"):
+        if not k.get("aktiv") or self.g.get("nur_lesen"):      # nur lesen heißt auch: keine neue Auswertung schreiben
             self.spektren_status = {"status": "aus"}
             return
         import pyarrow.parquet as pq

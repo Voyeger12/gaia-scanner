@@ -3,6 +3,9 @@
 #  Alle Einstellungen stehen hier, nichts ist im Code hartcodiert.
 # ============================================================
 
+# Ab diesem Ordner gelten alle Datenpfade unten (".." = Hauptordner des Projekts, von dieser Datei aus gesehen).
+grundordner = ".."
+
 [abfrage]
 # Tabelle mit den Gaia-Werten (Gaia DR4, 2. Dezember 2026). Namen im Archiv nachsehen: python main.py --spalten
 gaia_tabelle      = "gaiadr4.gaia_source"

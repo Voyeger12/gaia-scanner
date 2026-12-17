@@ -1,6 +1,6 @@
 <div align="center">
 
-**Deutsch** · [English](README.en.md)
+**Deutsch** · [English](docs/README.en.md)
 
 # Gaia Scanner
 
@@ -224,7 +224,7 @@ Gemessen am 16.12.2026 auf 89 Kacheln. Eine Karte nach Entfernung und Sternfarbe
 | Project Hephaistos, 7 Dyson-Kandidaten (Suazo et al. 2024) | alle 7 mit klarem Überschuss (14 bis 55 σ), Herkunft offen. Bei D und E hat JWST eine Galaxie dahinter gefunden |
 | Cotten & Song (2016), Trümmerscheiben | 298 von 525 auswertbaren Sternen mit Überschuss erfasst: 157 belegt, 141 mit offener Herkunft. Bei 227 misst WISE keinen Überschuss über 5 σ. Von unseren hellen belegten Treffern (G < 11) sind 42 % bekannte Scheiben |
 | Hipparcos–Gaia-Anomalie (Kervella et al. 2022) | 535 von 911 Sternen (59 ± 2 %) |
-| Goldstandard, Einzelobjekte (`goldstandard.toml`) | 4 von 6 gemeldet (TW Hydrae, V4046 Sgr, Kapteyns Stern, HD 84937) |
+| Goldstandard, Einzelobjekte (`konfiguration/goldstandard.toml`) | 4 von 6 gemeldet (TW Hydrae, V4046 Sgr, Kapteyns Stern, HD 84937) |
 | Goldstandard, Gegenproben | 2 von 2 ohne Treffer (Barnards Stern, Tau Ceti) |
 | Gruppensuche, künstliche Haufen ab 40 Sternen | 86–100 % gefunden, je nach Entfernung |
 
@@ -260,6 +260,7 @@ flowchart LR
 | `webapp/frontend/` | Oberfläche in TypeScript und GLSL |
 | `webapp/static/` | Gebaute Oberfläche |
 | `tests/` | Python-Tests |
+| `konfiguration/` | Einstellungen, Abweichungen für Gaia DR3, bekannte Sterne zum Prüfen |
 | `docs/` | Projektseite, Online-Demo, [technische Dokumentation](docs/technik.md) |
 
 ---
@@ -283,7 +284,7 @@ flowchart LR
 
 ## Konfiguration
 
-Alle Schwellen, Tabellennamen und Pfade stehen in `config.toml`.
+Alle Schwellen, Tabellennamen und Pfade stehen in `konfiguration/config.toml`.
 
 | Abschnitt | Inhalt |
 |---|---|
@@ -299,7 +300,7 @@ Alle Schwellen, Tabellennamen und Pfade stehen in `config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m tests.parallel_lauf   # 531 Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
+python -m tests.parallel_lauf   # 534 Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # prüft die Tests mit eingebauten Fehlern (~25 min)
 

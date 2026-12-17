@@ -9,7 +9,7 @@ import pytest
 from scanner import bahnunsicherheit as bu, physik
 from scanner.konfiguration import lade_konfiguration
 
-K = lade_konfiguration("config.toml")
+K = lade_konfiguration()
 SONNE, HOEHE = K["geschwindigkeit"]["sonne_pekuliar_kms"], float(K["galaxis"]["z_sonne_pc"])
 
 

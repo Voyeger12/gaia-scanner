@@ -17,7 +17,7 @@ from scanner.konfiguration import lade_konfiguration  # noqa: E402
 
 @pytest.fixture(scope="module")
 def k():
-    return lade_konfiguration(PROJEKT / "config.toml")["pruefung"]
+    return lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")["pruefung"]
 
 
 SAUBERER_STERN = {"b": 40.0, "hr_z": 0.3, "auf_hauptreihe": True, "ruwe": 1.0, "ph_qual": "AAAA",
@@ -99,7 +99,7 @@ def test_veraenderlich(k):
 def test_pruef_abfragen_und_auswertung(k):
     import pandas as pd
     from scanner import archiv
-    konfig = lade_konfiguration(PROJEKT / "config.toml")
+    konfig = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
     haupt, nachbarn = archiv.baue_pruef_abfragen([5853498713190525696, 42], konfig["abfrage"], k)
     assert "IN (5853498713190525696, 42)" in haupt and "ext_flag" in haupt
     assert "CONTAINS(POINT(n.ra, n.dec), CIRCLE(c.ra, c.dec, 0.00416667))" in nachbarn   # 15″
@@ -144,7 +144,7 @@ def test_pruefliste_speichert_dauerhaft(tmp_path):
 def test_prueflauf_mit_archiv_und_demo(tmp_path, monkeypatch):
     from scanner import archiv
     from webapp.pruefliste import PruefDienst, Pruefliste
-    konfig = lade_konfiguration(PROJEKT / "config.toml")
+    konfig = lade_konfiguration(PROJEKT / "konfiguration" / "config.toml")
     aufrufe = []
 
     def ersatz_infos(ids, ka, k):
@@ -177,7 +177,7 @@ def test_prueflauf_archiv_ausfall(tmp_path, monkeypatch):
     monkeypatch.setattr(archiv, "frage_sesame", kaputt)
     liste = Pruefliste(tmp_path / "p.sqlite")
     liste.hinzufuegen({"source_id": "7", "dr3_id": "7", "release": "dr3", "demo": False, "werte": SAUBERER_STERN})
-    dienst = PruefDienst(lade_konfiguration(PROJEKT / "config.toml"), liste)
+    dienst = PruefDienst(lade_konfiguration(PROJEKT / "konfiguration" / "config.toml"), liste)
     dienst.starte()
     warte(lambda: not dienst.zustand["laeuft"])
     p = liste.hole("7")["pruefung"]

@@ -95,7 +95,7 @@ def test_text_und_ja_nein_werte_der_detektoren_gehen_nicht_verloren():
     from scanner.demo_daten import erzeuge_demo_daten
     from scanner.konfiguration import lade_konfiguration
     from webapp import statisch
-    k = lade_konfiguration(Path(__file__).resolve().parent.parent / "config.toml")
+    k = lade_konfiguration(Path(__file__).resolve().parent.parent / "konfiguration" / "config.toml")
     ergebnisse = detektoren.fuehre_alle_aus(detektoren.bereite_vor(erzeuge_demo_daten(45, seed=1), k["hr_diagramm"], 0.0), k)
     geprueft = set()
     for tabelle in ergebnisse.values():

@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from . import physik
-from .konfiguration import lade_konfiguration
+from .konfiguration import STANDARD_KONFIG, lade_konfiguration
 
 ZIEL = Path(__file__).resolve().parents[1] / "webapp" / "frontend" / "src" / "tabellen" / "bahnunsicherheit.json"
 ZEITEN_MYR = (1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 600.0, 1000.0)
@@ -67,7 +67,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Unsicherheit der Sternbahnen aus den Messfehlern")
     p.add_argument("--sterne", type=int, default=400)
     p.add_argument("--ziehungen", type=int, default=10)
-    p.add_argument("--konfig", default="config.toml")
+    p.add_argument("--konfig", default=str(STANDARD_KONFIG))
     a = p.parse_args()
     konfig = lade_konfiguration(a.konfig)
     kat = Katalog(Path("daten/katalog_dr4"), konfig["galaxis"]["schichten"])

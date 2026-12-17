@@ -1,7 +1,7 @@
 # ============================================================
 #  Gaia-Scanner – Abweichungen für alte Gaia-DR3-Daten
 #  Alles andere gilt wie in config.toml (Gaia DR4). DR3 ist nur noch Nachschlagewerk: Die Oberfläche zeigt es nicht,
-#  geladen wird es nie von selbst. Auf der Kommandozeile:  python main.py --config config_dr3.toml
+#  geladen wird es nie von selbst. Auf der Kommandozeile:  python main.py --config konfiguration/config_dr3.toml
 # ============================================================
 basis = "config.toml"
 

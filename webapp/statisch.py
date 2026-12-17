@@ -29,7 +29,7 @@ import pandas as pd
 from scanner import sprache, vertraege
 from scanner.herkunft import ohne_persoenliches
 from scanner.katalog import werte_je_id
-from scanner.konfiguration import lade_konfiguration
+from scanner.konfiguration import STANDARD_KONFIG, lade_konfiguration
 
 from . import binaer
 from .dienst import DETEKTOR_BITS, json_wert, konfig_fuer_oberflaeche, ohne_nan
@@ -195,7 +195,7 @@ def main() -> None:
     p.add_argument("--quelle", default="dr4")
     p.add_argument("--anzahl", type=int, default=150_000)
     p.add_argument("--ziel", default="docs/demo/daten")
-    p.add_argument("--konfig", default="config.toml")
+    p.add_argument("--konfig", default=str(STANDARD_KONFIG))
     a = p.parse_args()
     bericht = exportiere(lade_konfiguration(a.konfig), a.quelle, a.anzahl, Path(a.ziel))
     print(json.dumps(bericht, indent=2, ensure_ascii=False))

@@ -27,7 +27,7 @@ import numpy as np
 KURVE_URL = "https://zenodo.org/records/7811871/files/extinction_curve.txt?download=1"
 FILTER_URL = "https://svo2.cab.inta-csic.es/theory/fps/getdata.php?format=ascii&id=GAIA/GAIA3.{band}"
 FILTER = {"G": "G", "BP": "Gbp", "RP": "Grp"}
-TABELLE = Path(__file__).with_name("extinktion_zgr23.json")
+TABELLE = Path(__file__).parent / "tabellen" / "extinktion_zgr23.json"
 STAUB_STUFEN = (0.01, 0.1, 0.25, 0.5, 1.0, 2.0)
 # Temperatur (K) -> log g auf der Hauptreihe (Pecaut & Mamajek 2013: rote Zwerge um 5, heißer als 5 000 K 4,0 bis 4,5)
 LOGG = {**{t: 5.0 for t in (2000, 2200, 2400, 2600, 2800, 3000, 3200, 3400, 3600, 3800, 4000, 4400)},
@@ -98,7 +98,7 @@ def koeffizienten(farbe0, staub_e=0.0, tabelle: dict | None = None) -> tuple[np.
     Randwert, ohne Farbe der Wert bei BP−RP = 1 (sonnenähnlich), ohne Staubmenge der Wert für wenig Staub."""
     tab = tabelle or lade_tabelle()
     if tab is None:
-        raise FileNotFoundError("scanner/extinktion_zgr23.json fehlt – python -m scanner.extinktion")
+        raise FileNotFoundError("scanner/tabellen/extinktion_zgr23.json fehlt – python -m scanner.extinktion")
     f, e = np.broadcast_arrays(np.asarray(farbe0, float), np.asarray(staub_e, float))
     f, e = np.where(np.isfinite(f), f, 1.0), np.where(np.isfinite(e), e, 0.0)
     x, y = np.asarray(tab["farbe_bp_rp0"]), np.asarray(tab["staub_e"])

@@ -194,7 +194,7 @@ def test_fehler_des_verdunkelungs_tests_durch_nachwuerfeln():
     """Wie stark streut der Abstand zur Hauptreihe wirklich, wenn man Parallaxe und BP-/RP-Fluss innerhalb ihrer Fehler würfelt?"""
     from scanner.detektoren.hr_sonderlinge import verdunkelung
     from scanner.konfiguration import lade_konfiguration
-    k = {**lade_konfiguration("config.toml")["hr_diagramm"], "sonne_pekuliar_kms": (11.1, 12.24, 7.25),
+    k = {**lade_konfiguration()["hr_diagramm"], "sonne_pekuliar_kms": (11.1, 12.24, 7.25),
          "modell_sigma_mag": 0.0}                                                # gewürfelt werden nur die Messfehler
     rng, n = np.random.default_rng(2), 40_000
 
@@ -238,7 +238,7 @@ def test_erwartete_fehlalarme_der_schnelllaeufer_sind_die_summe_der_zweifel():
     from scanner import detektoren
     from scanner.demo_daten import erzeuge_demo_daten
     from scanner.konfiguration import lade_konfiguration
-    k = lade_konfiguration("config.toml")
+    k = lade_konfiguration()
     df = erzeuge_demo_daten(60.0, dichte_pro_pc3=0.004, seed=5)
     rng = np.random.default_rng(3)
     df = df.assign(parallax_error=df["parallax"] / df["parallax_over_error"], pmra_error=0.3, pmdec_error=0.3)

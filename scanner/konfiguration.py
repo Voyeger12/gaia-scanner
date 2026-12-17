@@ -1,4 +1,4 @@
-"""Lädt die Einstellungen aus config.toml.
+"""Lädt die Einstellungen aus konfiguration/config.toml.
 
 Separation of Concerns: Dieses Modul kümmert sich NUR ums Einlesen und Prüfen
 der Konfiguration. Alle anderen Module bekommen fertige Werte übergeben.
@@ -6,6 +6,7 @@ der Konfiguration. Alle anderen Module bekommen fertige Werte übergeben.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 try:  # Python 3.11+ hat tomllib eingebaut
@@ -18,6 +19,10 @@ except ModuleNotFoundError:  # pragma: no cover - nur für Python 3.10
             "Für Python < 3.11 bitte 'pip install tomli' ausführen."
         ) from fehler
 
+
+ORDNER = Path(__file__).resolve().parents[1] / "konfiguration"
+STANDARD_KONFIG = ORDNER / "config.toml"
+GOLDSTANDARD = ORDNER / "goldstandard.toml"
 
 # Diese Abschnitte müssen in der config.toml vorhanden sein.
 PFLICHT_ABSCHNITTE = (
@@ -58,11 +63,11 @@ def fehler_faktor(konfig: dict) -> float:
     return float(konfig["abfrage"].get("parallaxe_fehler_faktor", 1.0))
 
 
-def lade_konfiguration(pfad: str | Path) -> dict:
+def lade_konfiguration(pfad: str | Path = STANDARD_KONFIG) -> dict:
     """Liest die TOML-Datei und gibt ein Dictionary zurück.
 
-    Relative Pfade (Cache, Ausgabeordner) werden relativ zum Ordner der
-    Konfigurationsdatei aufgelöst, damit das Programm von überall startbar ist.
+    Relative Datenpfade (Cache, Ausgabeordner) gelten ab "grundordner", und der zählt ab dem Ordner der
+    Konfigurationsdatei (fehlt er: dieser Ordner selbst). So ist das Programm von überall startbar.
     """
     pfad = Path(pfad).resolve()
     if not pfad.is_file():
@@ -79,7 +84,8 @@ def lade_konfiguration(pfad: str | Path) -> dict:
             f"In {pfad.name} fehlen die Abschnitte: {', '.join(fehlend)}"
         )
 
-    basis = pfad.parent
+    # normpath statt resolve: macht aus "konfiguration/.." den Hauptordner, folgt aber keinen Verknüpfungen
+    basis = Path(os.path.normpath(pfad.parent / konfig.get("grundordner", ".")))
     konfig["abfrage"]["cache_ordner"] = str(basis / konfig["abfrage"].get("cache_ordner", "daten/cache"))
     konfig["ausgabe"]["ordner"] = str(basis / konfig["ausgabe"]["ordner"])
     if konfig["abfrage"].get("zugangsdaten_datei"):
@@ -88,7 +94,7 @@ def lade_konfiguration(pfad: str | Path) -> dict:
     if "webapp" in konfig:
         konfig["webapp"]["cache_ordner"] = str(basis / konfig["webapp"]["cache_ordner"])
         konfig["webapp"]["releases"] = {
-            name: str(basis / datei) for name, datei in konfig["webapp"]["releases"].items()}
+            name: str(pfad.parent / datei) for name, datei in konfig["webapp"]["releases"].items()}
     if "galaxis" in konfig:
         konfig["galaxis"]["katalog_ordner"] = str(basis / konfig["galaxis"]["katalog_ordner"])
         if konfig["galaxis"].get("auswahlfunktion"):

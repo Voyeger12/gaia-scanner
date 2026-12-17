@@ -198,7 +198,8 @@ def herkunft(konfig: dict, daten: dict | None = None, katalog_ordner: str | Path
 
 def main() -> int:
     p = argparse.ArgumentParser(description="Prüfsummen der Daten und genaue Paketversionen")
-    p.add_argument("--konfig", default="config.toml")
+    from .konfiguration import STANDARD_KONFIG, lade_konfiguration
+    p.add_argument("--konfig", default=str(STANDARD_KONFIG))
     p.add_argument("--pruefe", action="store_true", help="alle Dateien neu lesen und mit den gemerkten Prüfsummen vergleichen")
     p.add_argument("--lockdatei", action="store_true", help="requirements.lock schreiben")
     a = p.parse_args()
@@ -207,7 +208,6 @@ def main() -> int:
         print("requirements.lock geschrieben.")
         return 0
     from .katalog import release_ordner
-    from .konfiguration import lade_konfiguration
     k = lade_konfiguration(a.konfig)
     s = daten_stand({"galaxis": {**k["galaxis"], "katalog_ordner": str(release_ordner(k["galaxis"]["katalog_ordner"]))}}, alles_neu=a.pruefe)
     print(f"Datenstand {s['stand']}: {s['dateien']} Dateien, {s['bytes'] / 1e6:.0f} MB")

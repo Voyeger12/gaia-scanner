@@ -11,6 +11,7 @@ import json
 import sys
 import zipfile
 from pathlib import Path
+from typing import IO
 
 import numpy as np
 
@@ -19,7 +20,7 @@ NETZE = [f"g{g}{x}" for g in range(5) for x in "ab"]
 EICHUNG = [f"{a}_g{g}{b}.npy" for g in range(5) for a, b in (("p", "_team_wahrsch"), ("p", "_team_abstand"), ("zeilen", ""), ("einsam", "a"), ("einsam", "b"))]
 
 
-def summe(daten: io.BufferedIOBase) -> str:
+def summe(daten: IO[bytes]) -> str:
     h = hashlib.sha256()
     while block := daten.read(1 << 20):
         h.update(block)

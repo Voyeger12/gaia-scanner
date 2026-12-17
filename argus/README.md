@@ -130,7 +130,28 @@ Eine exakte Suche in 3,64 Mio. Sternen dauert auf dem Prozessor 81 ms. Speicher 
 
 ## Argus 1.0
 
-Aufteilung, Kriterien und Ablauf der Schlussprüfung stehen in [PRUEFPLAN.md](PRUEFPLAN.md).
+Zehn Netze, zwei je Sterngruppe. Aufteilung, Kriterien und Ablauf stehen in [PRUEFPLAN.md](PRUEFPLAN.md).
+
+**Schlussprüfung vom 17.12.2026** an 255 546 Sternen, die kein Netz gelernt hat:
+
+| Kriterium | Argus 1.0 | Grenze |
+|---|---:|---:|
+| Treffer, Mittel der neun Aufgaben | 64,9 % | mindestens 60 % |
+| Meldungen, vier Fragen | 0,385 % | höchstens 0,5 % |
+| Meldungen bei 30 % fehlenden Werten | 0,33 % | höchstens 1,5 % |
+| Meldungen bei doppeltem Messfehler | 0,82 % | höchstens 1,5 % |
+| ROC-Fläche, 47 Staubscheiben mit WISE-Überschuss | 0,975 (0,958 bis 0,988) | mindestens 0,95 |
+| ROC-Fläche, 90 kataklysmische Veränderliche (fünfter Blick) | 0,909 (0,855 bis 0,955) | mindestens 0,90 |
+
+| Aufgabe | Argus 1.0 | Entscheidungsbäume |
+|---|---:|---:|
+| W3 und W4 um 0,5 / 1 / 2 mag heller | 39,9 / 67,8 / 93,9 % | 27,3 / 50,1 / 84,1 % |
+| Alle WISE-Bänder um 0,2 / 0,5 mag heller | 28,8 / 71,5 % | 2,8 / 48,0 % |
+| Sichtbares Licht um 0,2 / 0,5 / 1 mag dunkler | 51,7 / 81,0 / 89,3 % | 2,0 / 40,1 / 73,8 % |
+| Ein Wert vertauscht | 60,4 % | 43,8 % |
+| **Mittel** | **64,9 %** | **41,3 %** |
+
+Bei den drei Verdunkelungs-Aufgaben zählt eine Meldung aus irgendeiner der vier Fragen; nur mit der Frage „Licht“ beträgt das Mittel aller neun Aufgaben 59,4 %. Die künstlich verdunkelten Sterne behalten ihre ursprüngliche Messschärfe, die Wirkung davon ist noch nicht bestimmt. Ohne diese drei Aufgaben beträgt das Mittel 60,4 %.
 
 ## Argus Research
 

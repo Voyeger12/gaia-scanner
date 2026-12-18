@@ -19,12 +19,12 @@
     a { color: var(--daten); }
     header { border-bottom: 1px solid var(--linie); background: var(--flaeche); }
     .breite { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
-    .leiste { display: flex; align-items: center; gap: 16px; height: 52px; }
+    .leiste { display: flex; align-items: center; gap: 16px; min-height: 52px; flex-wrap: wrap; padding-block: 8px; }
     .marke { font-family: var(--mono); font-weight: 600; letter-spacing: .18em; display: flex; align-items: center; gap: 10px; }
     .marke b { color: var(--signal); }
     .zeichen { width: 14px; height: 14px; border: 1.5px solid var(--signal); position: relative; }
     .zeichen::after { content: ""; position: absolute; inset: 3px; background: var(--signal); }
-    .leiste nav { margin-left: auto; display: flex; gap: 18px; font-size: 13px; text-transform: uppercase; letter-spacing: .1em; }
+    .leiste nav { margin-left: auto; display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; text-transform: uppercase; letter-spacing: .1em; }
     .leiste nav a { color: var(--text-2); text-decoration: none; }
     .leiste nav a:hover { color: var(--text); }
     .held { padding: 56px 0 28px; }
@@ -63,7 +63,7 @@
 <header>
   <div class="breite leiste">
     <span class="marke"><span class="zeichen"></span>GAIA<b>/</b>SCANNER</span>
-    <nav><a href="#features">Features</a> <a href="#technology">Technology</a><a href="#images">Images</a><a href="#installation">Installation</a><a href="https://github.com/Voyeger12/gaia-scanner/blob/main/docs/README.en.md">GitHub</a><a href="../" hreflang="de" lang="de" style="color:var(--signal)">DE</a></nav>
+    <nav><a href="../benchmarks/en/">Benchmarks</a><a href="#features">Features</a> <a href="#technology">Technology</a><a href="#images">Images</a><a href="#installation">Installation</a><a href="https://github.com/Voyeger12/gaia-scanner/blob/main/docs/README.en.md">GitHub</a><a href="../" hreflang="de" lang="de" style="color:var(--signal)">DE</a></nav>
   </div>
 </header>
 
@@ -77,6 +77,7 @@
         <a class="knopf" href="https://github.com/Voyeger12/gaia-scanner/archive/refs/heads/main.zip">Download (ZIP)</a>
       <a class="knopf" href="https://github.com/Voyeger12/gaia-scanner/blob/main/docs/README.en.md">Source on GitHub</a>
       <a class="knopf" href="#installation">Installation</a>
+      <a class="knopf" href="../benchmarks/en/">Benchmarks</a>
     </div>
     <img class="bild" src="../bilder/01_uebersicht_en.webp" alt="3D map of the solar neighbourhood with 3.7 million stars" width="1600" height="1000" />
   </section>

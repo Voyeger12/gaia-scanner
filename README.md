@@ -17,7 +17,7 @@
 [![Three.js](https://img.shields.io/badge/Three.js-171b22?style=flat-square&logo=threedotjs&logoColor=FFFFFF)](https://threejs.org)
 [![WebGL2](https://img.shields.io/badge/WebGL2-171b22?style=flat-square&logo=webgl&logoColor=E8443A)](https://www.khronos.org/webgl/)
 
-**[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo/)** &nbsp;·&nbsp; **[Video](https://voyeger12.github.io/gaia-scanner/#video)** &nbsp;·&nbsp; **[Argus 1.0](#argus-10)** &nbsp;·&nbsp; **[Ergebnisse](#ergebnisse-und-benchmarks)** &nbsp;·&nbsp; **[Quickstart](#quickstart)** &nbsp;·&nbsp; **[Dokumentation](#dokumentation)**
+**[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo/)** &nbsp;·&nbsp; **[Video](https://voyeger12.github.io/gaia-scanner/#video)** &nbsp;·&nbsp; **[Benchmark Dashboard](https://voyeger12.github.io/gaia-scanner/benchmarks/)** &nbsp;·&nbsp; **[Argus 1.0](#argus-10)** &nbsp;·&nbsp; **[Ergebnisse](#ergebnisse-und-benchmarks)** &nbsp;·&nbsp; **[Quickstart](#quickstart)** &nbsp;·&nbsp; **[Dokumentation](#dokumentation)**
 
 </div>
 

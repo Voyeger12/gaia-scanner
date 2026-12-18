@@ -1,0 +1,24 @@
+cff-version: "1.2.0"
+message: "If you use Gaia Scanner in your research, please cite this software and identify the release tag or commit used."
+title: "Gaia Scanner"
+type: software
+authors:
+  - given-names: "Duncan"
+    family-names: "Lohmann"
+abstract: >-
+  Open-source research software for astronomical data analysis,
+  probabilistic anomaly detection and interactive 3D visualization.
+  Gaia Scanner combines Gaia DR4, 2MASS and AllWISE data with statistical
+  detectors and Argus, a self-supervised transformer ensemble for stellar
+  anomaly detection.
+repository-code: "https://github.com/Voyeger12/gaia-scanner"
+url: "https://voyeger12.github.io/gaia-scanner/"
+license: MIT
+keywords:
+  - astronomy
+  - Gaia DR4
+  - stellar anomaly detection
+  - scientific visualization
+  - self-supervised learning
+  - transformer
+  - research software

@@ -263,25 +263,42 @@ def sonden(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet: torch.devic
 
 @torch.no_grad()
 def rauschprobe(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet: torch.device) -> dict:
-    """W3 verdeckt. (a) Mit dem gezogenen Rauschen: folgt die Vorhersage dem Rauschen von W3 (unsichtbar, darf nicht) oder von G
-    (sichtbar über alle Farben)? (b) Mit DR3 gegen DR4 wie bei echten Sternen. Beide Varianten ergänzen sich (Hinweis 21.12.2026)."""
+    """W3 verdeckt. Drei Prüfungen, die sich ergänzen (Hinweis 21.12.2026):
+    (a) Eingriff: verdeckter Wert und Fehler völlig anders, die Vorhersage muss gleich bleiben (direkter Weg).
+    (b) Regression auf das gezogene Rauschen von G (sichtbar) und W3 (unsichtbar), MIT dem rauschfreien G−W3 als Kontrolle.
+        Ohne Kontrolle ist sie verzerrt: es zählen nur erkannte W3-Werte, und die Erkennung hängt vom verrauschten Wert ab;
+        dort korreliert das Rauschen mit dem wahren Wert (Fehler bis 21.12.2026: Anteil 1,14 statt etwa 0).
+    (c) DR3 gegen DR4 wie bei echten Sternen."""
     m.eval()
     i = welt.kanaele.index("g_w3")
-    gruppe = welt.gruppen[next(g for g, gr in enumerate(welt.gruppen) if gr == [i])]
+    gruppe = [i]
     idx = welt.pruefen[np.isfinite(welt._eingaben["m_dr4"][welt.pruefen, i]) & np.isfinite(welt._eingaben["m_dr3"][welt.pruefen, i])][:20_000]
 
-    def mitte(release: str) -> np.ndarray:
-        e, _, _ = welt.stapel(idx, m.cfg, rng, geraet, verdeckt=gruppe, release=release, bedingung_zufall=False)
+    def mitte(release: str, eingriff: bool = False) -> np.ndarray:
+        e, _, _ = welt.stapel(idx, m.cfg, np.random.default_rng(ZUFALL + 7), geraet, verdeckt=gruppe, release=release, bedingung_zufall=False)
         e.nicht_abgefragt = None
+        if eingriff:
+            e.x[:, i] += 3.0
+            e.lg_fehler[:, i] = -0.5
         a = m(e)
         return ((a.gewicht.exp() * a.mitte).sum(-1)[:, i] * welt.breite[i] + welt.mitte[i]).cpu().numpy()
-    p4, p3 = mitte("dr4"), mitte("dr3")
+    p4, p3, p_eingriff = mitte("dr4"), mitte("dr3"), mitte("dr4", eingriff=True)
     r_g, r_w3 = welt.wahrheit("prozess_dr4_rauschen_g", idx), welt.wahrheit("prozess_dr4_rauschen_w3mpro", idx)
-    X = np.c_[np.ones(len(idx)), r_g, -r_w3]                   # Merkmal g_w3 = G − W3: Rauschen G und −Rauschen W3
-    beta = np.linalg.lstsq(X, p4, rcond=None)[0]
-    d_pred = p4 - p3
-    d_x = welt._eingaben["m_dr4"][idx, i] - welt._eingaben["m_dr3"][idx, i]
-    return {"sterne": len(idx), "anteil_rauschen_w3_unsichtbar": float(beta[2]), "anteil_rauschen_g_sichtbar": float(beta[1]),
+    rauschfrei = welt.wahrheit("prozess_dr4_erwartet_g", idx) - welt.wahrheit("prozess_dr4_erwartet_w3mpro", idx)
+
+    def regression(X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        beta = np.linalg.lstsq(X, p4, rcond=None)[0]
+        rest = p4 - X @ beta
+        se = np.sqrt(np.diag(rest.var() * len(p4) / (len(p4) - X.shape[1]) * np.linalg.inv(X.T @ X)))
+        return beta, se
+    b0, s0 = regression(np.c_[np.ones(len(idx)), r_g, -r_w3])
+    b1, s1 = regression(np.c_[np.ones(len(idx)), r_g, -r_w3, rauschfrei])
+    d_pred, d_x = p4 - p3, welt._eingaben["m_dr4"][idx, i] - welt._eingaben["m_dr3"][idx, i]
+    return {"sterne": len(idx), "eingriff_max_aenderung": float(np.abs(p4 - p_eingriff).max()),
+            "anteil_rauschen_w3_unsichtbar": float(b1[2]), "anteil_rauschen_w3_unsichtbar_fehler": float(s1[2]),
+            "anteil_rauschen_g_sichtbar": float(b1[1]), "anteil_rauschen_g_sichtbar_fehler": float(s1[1]),
+            "ohne_kontrolle_verzerrt": {"w3": float(b0[2]), "w3_fehler": float(s0[2]), "g": float(b0[1])},
+            "korrelation_rauschen_wahrwert_in_auswahl": float(np.corrcoef(r_w3, welt.wahrheit("prozess_dr4_erwartet_w3mpro", idx))[0, 1]),
             "dr3_dr4_anteil": float(np.cov(d_pred, d_x)[0, 1] / np.var(d_x))}
 
 

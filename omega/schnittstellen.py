@@ -71,6 +71,11 @@ SCHNITTSTELLEN: dict[str, tuple[str, str, str]] = {
 }
 
 
+# Modellwelt: einzige Felder, die als Eingabe in ein Netz dürfen. Alles andere (wahr_, umgebung_, prozess_, ursache_, spektrum_wahr)
+# ist Wahrheit und nur für Ziele, Sonden und Bewertung da.
+MODELLWELT_EINGABEN = ("m_dr4", "f_dr4", "m_dr3", "f_dr3", "spektrum")
+
+
 @dataclass(frozen=True)
 class Konfiguration:
     breite: int = 32

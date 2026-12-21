@@ -30,6 +30,7 @@ import pandas as pd
 
 from argus import merkmale as M
 from omega import herkunft as H
+from omega.schnittstellen import MODELLWELT_EINGABEN
 
 ORDNER = Path("daten/omega/modellwelt")
 ISO = Path(__file__).resolve().parents[1] / "scanner" / "tabellen" / "isochronen_parsec.json"
@@ -69,12 +70,18 @@ def eichkurven(tor, anzahl: int = 200_000) -> dict:
     for s in ("ruwe", "astrometric_excess_noise", "farbguete_c_stern", "ipd_frac_multi_peak", "ipd_gof_harmonic_amplitude", "ir_nachbar_abstand",
               "wise_abstand"):
         w = d[s].to_numpy(float)
-        aus["verteilungen"][s] = np.nanquantile(w, np.linspace(0, 1, 101)).tolist()
+        # Dichtes Gitter mit logarithmisch verfeinertem oberem Rand. Mit nur 101 Punkten verteilte die lineare Interpolation das
+        # oberste Prozent gleichmäßig bis zum Maximum (gefunden am 21.12.2026: Farbgüte, 99,5-%-Quantil 43 statt 2,7).
+        p = np.unique(np.r_[np.linspace(0, 1, 1001), 1 - np.logspace(-3, np.log10(1 / len(w)), 40)])
+        aus["verteilungen"][s] = {"p": p.tolist(), "q": np.nanquantile(w, p).tolist()}
     aus["sterne"] = len(d)
     return aus
 
 
-def _ziehe(quantile: list[float], n: int, rng: np.random.Generator) -> np.ndarray:
+def _ziehe(quantile: list[float] | dict, n: int, rng: np.random.Generator) -> np.ndarray:
+    """Zieht aus einer Quantiltabelle: {"p": Stufen, "q": Werte} oder (alte Form) Werte auf gleichmäßigen Stufen."""
+    if isinstance(quantile, dict):
+        return np.interp(rng.random(n), quantile["p"], quantile["q"])
     return np.interp(rng.random(n), np.linspace(0, 1, len(quantile)), quantile)
 
 
@@ -144,32 +151,41 @@ def beobachte(w: pd.DataFrame, kurven: dict, rng: np.random.Generator, release: 
     df = pd.DataFrame({"source_id": np.arange(n, dtype=np.int64)})
     foe_g = 10 ** _kurve(kurven["fehler"]["g"], g_wahr)
     df["phot_g_mean_flux_over_error"] = foe_g
-    df["phot_g_mean_mag"] = g_wahr + rng.normal(0, 1.0857 / foe_g)
+    prozess["rauschen_g"] = rng.normal(0, 1.0857 / foe_g)
+    df["phot_g_mean_mag"] = g_wahr + prozess["rauschen_g"]
     bp, rp = 10 ** _kurve(kurven["fehler"]["bp"], g_wahr), 10 ** _kurve(kurven["fehler"]["rp"], g_wahr)
     df["phot_bp_mean_flux_over_error"], df["phot_rp_mean_flux_over_error"] = bp, rp
-    df["bp_rp"] = farbe_wahr + rng.normal(0, 1.0857 * np.hypot(1 / bp, 1 / rp))
+    prozess["rauschen_bp_rp"] = rng.normal(0, 1.0857 * np.hypot(1 / bp, 1 / rp))
+    df["bp_rp"] = farbe_wahr + prozess["rauschen_bp_rp"]
     plx = 1000 / d
     fp = 1.0 if release == "dr4" else DR3_FAKTOR["parallax"]
     fpm = 1.0 if release == "dr4" else DR3_FAKTOR["pm"]
     plx_fehler = fp * 10 ** _kurve(kurven["fehler"]["parallax"], g_wahr)
     df["parallax_error"] = plx_fehler
-    df["parallax"] = plx + rng.normal(0, plx_fehler)
+    prozess["rauschen_parallax"] = rng.normal(0, plx_fehler)
+    df["parallax"] = plx + prozess["rauschen_parallax"]
     df["parallaxe_nullpunkt"] = 0.0
     winkel = rng.uniform(0, 2 * np.pi, n)
     pm = w["v_tan"].to_numpy() / (4.740470463533348 * d / 1000)
     pm_fehler = fpm * 10 ** _kurve(kurven["fehler"]["pm"], g_wahr)
-    df["pmra"], df["pmdec"] = pm * np.cos(winkel) + rng.normal(0, pm_fehler), pm * np.sin(winkel) + rng.normal(0, pm_fehler)
+    prozess["rauschen_pmra"], prozess["rauschen_pmdec"] = rng.normal(0, pm_fehler), rng.normal(0, pm_fehler)
+    prozess["erwartet_pmra"], prozess["erwartet_pmdec"] = pm * np.cos(winkel), pm * np.sin(winkel)
+    df["pmra"], df["pmdec"] = prozess["erwartet_pmra"] + prozess["rauschen_pmra"], prozess["erwartet_pmdec"] + prozess["rauschen_pmdec"]
+    prozess["erwartet_g"], prozess["erwartet_bp_rp"], prozess["erwartet_parallax"] = g_wahr, farbe_wahr, plx
     bander = {}
     for band, merkmal in BAENDER.items():
         farbe_x = _kurve(kurven["farben"][band], w["farbe0"].to_numpy())
         bander[band] = w["mg0"].to_numpy() + 5 * np.log10(d) - 5 - farbe_x + A_JE_AV[band] * av
     # Störungen (Wahrheit): Staubscheibe macht W3 und W4 heller (kleinere Magnitude, G − W3 größer); Nachbarlicht macht alle
-    # WISE-Bänder heller und verschiebt den Lichtschwerpunkt um anteil × Abstand.
-    bander["w3mpro"] = bander["w3mpro"] - w["scheibe_w3"].to_numpy()
-    bander["w4mpro"] = bander["w4mpro"] - w["scheibe_w4"].to_numpy()
+    # WISE-Bänder heller und verschiebt den Lichtschwerpunkt um anteil × Abstand. Getrennt gespeichert: rauschfreier Wert ohne
+    # Störung (band_*), systematische Störung je Ursache (stoerung_*), gezogenes Rauschen (rauschen_*).
     anteil, abstand = w["umgebung_anteil_nachbar"].to_numpy(), w["umgebung_nachbar_abstand"].to_numpy()
-    for b in ("w1mpro", "w2mpro", "w3mpro", "w4mpro"):
-        bander[b] = bander[b] - 2.5 * np.log10(1 + anteil)
+    for b in BAENDER:
+        prozess[f"band_{b}"] = bander[b].copy()
+        prozess[f"stoerung_scheibe_{b}"] = -w["scheibe_w3"].to_numpy() if b == "w3mpro" else -w["scheibe_w4"].to_numpy() if b == "w4mpro" else np.zeros(n)
+        prozess[f"stoerung_nachbar_{b}"] = -2.5 * np.log10(1 + anteil) if b.startswith("w") else np.zeros(n)
+        bander[b] = bander[b] + prozess[f"stoerung_scheibe_{b}"] + prozess[f"stoerung_nachbar_{b}"]
+        prozess[f"erwartet_{b}"] = bander[b].copy()
     df["ext_flag"], df["wise_mates"] = 0.0, w["umgebung_wise_mates"].to_numpy()
     df["ir_nachbar_abstand"] = abstand
     df["wise_abstand"] = np.hypot(prozess["versatz"], w["umgebung_verschiebung"].to_numpy() * anteil / (1 + anteil) * w["umgebung_trennung"].to_numpy())
@@ -178,7 +194,8 @@ def beobachte(w: pd.DataFrame, kurven: dict, rng: np.random.Generator, release: 
     for band, fkurve in (("j_m", "ks_m"), ("h_m", "ks_m"), ("ks_m", "ks_m"), ("w1mpro", "w1mpro"), ("w2mpro", "w1mpro"), ("w3mpro", "w3mpro"),
                          ("w4mpro", "w4mpro")):
         sig = 10 ** _kurve(kurven["fehler"][fkurve], bander[band])
-        df[band] = bander[band] + rng.normal(0, sig)
+        prozess[f"rauschen_{band}"] = rng.normal(0, sig)
+        df[band] = bander[band] + prozess[f"rauschen_{band}"]
         if band in ("ks_m", "w1mpro", "w3mpro", "w4mpro"):
             angegeben = faktor_angabe * sig
             df["ks_msigcom" if band == "ks_m" else f"{band}_error"] = angegeben
@@ -206,7 +223,12 @@ def erzeuge(kurven: dict, n: int, samen: int = ZUFALL) -> dict[str, np.ndarray]:
         aus[f"m_{release}"] = M.berechne(df)[:, :len(H.EINGABE)]
         aus[f"f_{release}"] = M.messfehler(df)
         for k, v in prozess.items():
-            aus[f"prozess_{release}_{k}"] = np.asarray(v)
+            if k.startswith(("band_", "stoerung_")):
+                if release == "dr4":                       # Physik und Umgebung: in beiden Beobachtungen gleich, einmal gespeichert
+                    vorsilbe = "umgebung_" if k.startswith("stoerung_nachbar") else "wahr_"
+                    aus[vorsilbe + k] = np.asarray(v)
+            else:
+                aus[f"prozess_{release}_{k}"] = np.asarray(v)
         # Ursache dieser Beobachtung: Physik und Umgebung (1, 2) gehen vor; sonst 3, wenn der Prozess die Fehler zu klein angibt
         aus[f"ursache_{release}"] = np.where(w["ursache"].to_numpy() > 0, w["ursache"].to_numpy(), np.where(prozess["fehler_zu_klein"], 3, 0))
     spektrum = w[[f"spektrum_{j}" for j in range(SPEKTRUM)]].to_numpy()
@@ -222,7 +244,7 @@ def erzeuge(kurven: dict, n: int, samen: int = ZUFALL) -> dict[str, np.ndarray]:
 
 # Was Omega als Eingabe sehen darf. Alles andere in der Welt (wahr_, umgebung_, prozess_, ursache_, spektrum_wahr) ist Wahrheit:
 # nur für Sonden, Ziele und Bewertung.
-EINGABEN = ("m_dr4", "f_dr4", "m_dr3", "f_dr3", "spektrum")
+EINGABEN = MODELLWELT_EINGABEN
 
 
 def eingaben(welt: dict[str, np.ndarray]) -> dict[str, np.ndarray]:

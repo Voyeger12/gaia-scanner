@@ -129,8 +129,10 @@ def baue(cfg: Konfiguration, welt: Welt, geraet: torch.device) -> OmegaXS:
     return OmegaXS(cfg, welt.kanaele, welt.bewertet, welt.mitte.tolist(), welt.breite.tolist()).to(geraet)
 
 
-def ziele(m: OmegaXS, e: Eingabe, ziel: torch.Tensor, maske: torch.Tensor, ursache: torch.Tensor, schritte: int | None = None) -> dict[str, torch.Tensor]:
-    """Alle fünf Ziele einzeln (trainiert werden nur L1, L3, L5)."""
+def ziele(m: OmegaXS, e: Eingabe, ziel: torch.Tensor, maske: torch.Tensor, ursache: torch.Tensor, schritte: int | None = None,
+          kanal_gewicht: torch.Tensor | None = None) -> dict[str, torch.Tensor]:
+    """Alle fünf Ziele einzeln (trainiert werden nur L1, L3, L5). kanal_gewicht (je bewertetem Kanal): gewichtete NLL; ohne bleibt
+    alles wie zuvor (Versuch B3, 21.12.2026)."""
     a = m(e, schritte=schritte)
     k = m.bewertet
     dr3 = (e.bedingung == 1)[:, None] if e.bedingung is not None else torch.zeros_like(maske[:, :1])
@@ -140,7 +142,10 @@ def ziele(m: OmegaXS, e: Eingabe, ziel: torch.Tensor, maske: torch.Tensor, ursac
 
     def nll(v, wo):
         d = log_dichte(ziel[:, :k], *v)
-        return -(d * wo).sum() / wo.sum().clamp(min=1)
+        if kanal_gewicht is None:
+            return -(d * wo).sum() / wo.sum().clamp(min=1)
+        g = wo * kanal_gewicht
+        return -(d * g).sum() / g.sum().clamp(min=1)
     aus = {"L1": nll((a.gewicht, a.mitte, a.breite), z & ~dr3), "L3": nll((a.gewicht, a.mitte, a.breite), z & dr3),
            "L2": torch.stack([nll(v, z & ~dr3) for v in a.schritte]).mean()}
     if kontrolle.any():                                    # nur gemessen, nie trainiert
@@ -327,12 +332,18 @@ def verlustanteile(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet: tor
 
 
 def training(cfg: Konfiguration, welt: Welt, geraet: torch.device, durchgaenge: int, ziel: Path,
-             tiefen: tuple[int, int] | None = None, lernsterne: np.ndarray | None = None, samen: int = ZUFALL) -> dict:
-    """tiefen: (kleinste, größte) Schrittzahl, je Stapel gleichverteilt gezogen; None = immer cfg.schritte (Referenz)."""
+             tiefen: tuple[int, int] | None = None, lernsterne: np.ndarray | None = None, samen: int = ZUFALL,
+             kanal_gewichte: dict[str, float] | None = None, l5_gewicht: float = 1.0, modell_bauen=None) -> dict:
+    """tiefen: (kleinste, größte) Schrittzahl, je Stapel gleichverteilt gezogen; None = immer cfg.schritte (Referenz).
+    kanal_gewichte, l5_gewicht: Lernziele (Versuch B3); modell_bauen: anderes Modell mit derselben Schnittstelle (Kontrolle B5).
+    Ohne diese Angaben rechnet das Training wie zuvor."""
     torch.manual_seed(samen)
     rng = np.random.default_rng(samen)
     lernen = welt.lernen if lernsterne is None else lernsterne
-    m = baue(cfg, welt, geraet)
+    m = (modell_bauen or baue)(cfg, welt, geraet)
+    gewicht_t = None
+    if kanal_gewichte:
+        gewicht_t = torch.tensor([kanal_gewichte.get(n, 1.0) for n in welt.kanaele[:welt.bewertet]], device=geraet)
     # Gedächtnis: versioniert, nur lesbar, aus Lernsternen der Modellwelt (Mittel der Eingabe-Bausteine, nichts verdeckt)
     with torch.no_grad():
         auswahl = rng.choice(lernen, m.gedaechtnis_x.shape[0], replace=False)
@@ -352,8 +363,8 @@ def training(cfg: Konfiguration, welt: Welt, geraet: torch.device, durchgaenge: 
                 e, z, mk = welt.stapel(idx, cfg, rng, geraet)
                 u = torch.as_tensor(welt.wahrheit("ursache_dr4", idx), dtype=torch.long, device=geraet)
                 t_stapel = int(rng.integers(tiefen[0], tiefen[1] + 1)) if tiefen is not None else None
-                werte = ziele(m, e, z, mk, u, t_stapel)
-                verlust = sum(werte[n] for n in ("L1", "L3", "L5") if n in werte) + 0.01 * werte.get("aufwand", 0.0)   # Kontrolle nie
+                werte = ziele(m, e, z, mk, u, t_stapel, gewicht_t)
+                verlust = sum((l5_gewicht if n == "L5" else 1.0) * werte[n] for n in ("L1", "L3", "L5") if n in werte) + 0.01 * werte.get("aufwand", 0.0)   # Kontrolle nie
                 opt.zero_grad(set_to_none=True)
                 verlust.backward()  # type: ignore[union-attr]
                 torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)

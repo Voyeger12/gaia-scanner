@@ -8,8 +8,11 @@ Ein Durchgang:
      angeforderte Messung) hat eine eigene Cross-Attention; ihr Beitrag wird mit dem Gewicht des Koordinators multipliziert und
      addiert. Die Hypothesen sind Plätze in Z; ihre Rückkopplung läuft über die Self-Attention (oder den Mixer) über alle
      Plätze, nicht über einen eigenen Weg. Ein Tor alpha je Platz (gelernt, aber nicht vom Stern abhängig) begrenzt die Änderung.
-  3. Die Vorhersage liest Z und gibt je bewertetem Kanal eine Gauß-Mischung (wie Argus 1.0). Physik-Pfad: abs_g = G − µ + Rest.
-  4. Residuen der sichtbaren Belege gehen in den nächsten Schritt; die geprüfte Gruppe ist verdeckt und bleibt es (6.1).
+  3. Die Vorhersage liest Z und gibt je bewertetem Kanal eine Gauß-Mischung (wie Argus 1.0). Physik-Pfad: abs_g = G − µ, der
+     Ausgang des abs_g-Kanals ist dann die Verteilung von µ (siehe _physik).
+  4. Nach jedem Schritt außer dem letzten: Residuen der sichtbaren Belege, Koordinator (Wege des nächsten Schritts, Abschluss
+     dieses Schritts, beides aus dem gerade geschriebenen Zustand) und Anfrage. Angeforderte Werte werden dauerhaft Belege.
+     Die geprüfte Gruppe ist verdeckt und bleibt es (6.1).
 """
 
 from __future__ import annotations
@@ -96,9 +99,13 @@ class Pfad(nn.Module):
 class OperatorF(nn.Module):
     WEGE = ("belege", "residuen", "gedaechtnis", "spektrum", "anfragen")
 
-    def __init__(self, breite: int, koepfe: int, plaetze: int, art: str) -> None:
+    AKTUALISIERUNGEN = ("additiv", "postnorm", "gru", "interpolation")
+
+    def __init__(self, breite: int, koepfe: int, plaetze: int, art: str, aktualisierung: str = "interpolation") -> None:
         super().__init__()
-        self.art = art
+        if aktualisierung not in self.AKTUALISIERUNGEN:
+            raise ValueError(f"unbekannte Aktualisierung {aktualisierung}")
+        self.art, self.aktualisierung = art, aktualisierung
         self.norm_q = nn.LayerNorm(breite)
         self.pfade = nn.ModuleDict({w: Pfad(breite, koepfe) for w in self.WEGE})
         self.norm_s = nn.LayerNorm(breite)
@@ -108,7 +115,17 @@ class OperatorF(nn.Module):
             self.selbst = nn.Sequential(nn.Linear(plaetze, 2 * plaetze), nn.GELU(), nn.Linear(2 * plaetze, plaetze))  # mischt die Plätze
         self.norm_m = nn.LayerNorm(breite)
         self.mlp = nn.Sequential(nn.Linear(breite, 4 * breite), nn.GELU(), nn.Linear(4 * breite, breite))
-        self.alpha = nn.Parameter(torch.zeros(plaetze))          # Tor je Platz, sigmoid(0) = 0,5
+        self.alpha = nn.Parameter(torch.zeros(plaetze))          # Tor je Platz, sigmoid(0) = 0,5 (additiv, postnorm)
+        d = breite
+        if aktualisierung == "postnorm":
+            self.norm_z = nn.LayerNorm(d)
+        elif aktualisierung == "gru":
+            # Tore je Stern, Platz und Dimension aus (normierter Zustand, Änderung); Kandidat beschränkt (tanh)
+            self.tor_u, self.tor_r, self.kandidat = nn.Linear(2 * d, d), nn.Linear(2 * d, d), nn.Linear(2 * d, d)
+        elif aktualisierung == "interpolation":
+            # konvexe Mischung aus altem Zustand und normiertem Vorschlag; Tor je Stern, Platz und Dimension
+            self.tor_g, self.norm_vorschlag = nn.Linear(2 * d, d), nn.LayerNorm(d)
+        self.tore: list[Tensor] | None = None          # nur Messung: mittleres Update-Tor je Platz und Schritt
 
     def forward(self, z: Tensor, kontext: dict[str, Tensor], gewicht: dict[str, Tensor]) -> Tensor:
         q = self.norm_q(z)
@@ -122,8 +139,28 @@ class OperatorF(nn.Module):
         else:                                                   # Mixer: ein MLP über die Plätze statt Self-Attention (R09)
             h = h + self.selbst(s.transpose(1, 2)).transpose(1, 2)
         h = h + self.mlp(self.norm_m(h))
-        a = torch.sigmoid(self.alpha[:z.shape[1]])[None, :, None]
-        return z + a * (h - z)
+        delta = h - z                                            # was dieser Schritt gelesen und gerechnet hat
+        if self.aktualisierung in ("additiv", "postnorm"):
+            a = torch.sigmoid(self.alpha[:z.shape[1]])[None, :, None]
+            if self.tore is not None:
+                self.tore.append(a[0, :, 0].detach().cpu())
+            # additiv: z + a·Δ. Weil h schon z enthält, skaliert das Tor nur den Zuwachs; es kann nicht zurückziehen
+            # (Befund 21.12.2026: kein Fixpunkt, Norm wächst linear, gleiche Drift für alle Sterne)
+            neu = z + a * delta
+            return self.norm_z(neu) if self.aktualisierung == "postnorm" else neu
+        x = torch.cat([q, delta], -1)
+        if self.aktualisierung == "gru":
+            u, r = torch.sigmoid(self.tor_u(x)), torch.sigmoid(self.tor_r(x))
+            if self.tore is not None:
+                self.tore.append(u.detach().mean((0, 2)).cpu())
+            c = torch.tanh(self.kandidat(torch.cat([r * q, delta], -1)))
+            return (1 - u) * z + u * c
+        # gesteuerte Interpolation: z' = (1 − g)·z + g·LN(z + Δ), Tor g je Stern, Platz und Dimension. Konvexe Mischung, daher
+        # beschränkt; g → 0 behält, g → 1 ersetzt (Revision); Fixpunkt, wenn der Vorschlag gleich dem Zustand ist.
+        g = torch.sigmoid(self.tor_g(x))
+        if self.tore is not None:
+            self.tore.append(g.detach().mean((0, 2)).cpu())
+        return (1 - g) * z + g * self.norm_vorschlag(z + delta)
 
 
 class Vorhersage(nn.Module):
@@ -142,10 +179,13 @@ class Vorhersage(nn.Module):
             grund[GLOCKEN:2 * GLOCKEN] = torch.linspace(-1, 1, GLOCKEN)
             self.aus.bias.copy_(grund)
 
-    def forward(self, z: Tensor, bedingung: Tensor | None) -> tuple[Tensor, Tensor, Tensor]:
+    def forward(self, z: Tensor, bedingung: Tensor | None, zusatz: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor]:
+        """zusatz: (B,K_bewertet,D), wird zu den Fragen addiert (Physik-Pfad: ob G sichtbar ist)."""
         q = self.frage.expand(z.shape[0], -1, -1)
         if bedingung is not None:
             q = q + self.bedingung(bedingung)[:, None]
+        if zusatz is not None:
+            q = q + zusatz
         k = self.norm(z)
         o = self.aus(self.attn(q, k, k, need_weights=False)[0]).float()
         gewicht, mitte, breite = o.split(GLOCKEN, -1)
@@ -165,15 +205,23 @@ class OmegaXS(nn.Module):
         self.spektrum_fehlt = nn.Parameter(torch.randn(1, 1, d) * 0.02)
         self.residuum = nn.Linear(2, d)
         self.plaetze = nn.Parameter(torch.randn(self.s_max, d) * 0.02)
-        self.f = OperatorF(d, h, lay.plaetze(cfg.an("hypothesen")), cfg.stellung("operator"))
+        self.f = OperatorF(d, h, lay.plaetze(cfg.an("hypothesen")), cfg.stellung("operator"), cfg.stellung("aktualisierung"))
         self.vorhersage = Vorhersage(bewertet, d, h)
-        self.mu = nn.Linear(d, 1)                                     # Entfernungsmodul aus den Beobachtungsplätzen (Physik-Pfad)
+        # Physik-Pfad: sagt der abs_g-Frage, ob G sichtbar ist (dann ist ihr Ausgang µ, sonst abs_g selbst); null zu Beginn
+        self.physik_zustand = nn.Embedding(2, d)
+        nn.init.zeros_(self.physik_zustand.weight)
         self.hypothesen = nn.Linear(d, URSACHEN)
         self.latent = nn.Linear(d, d)
         self.koordinator = nn.Linear(d, len(OperatorF.WEGE) + 1)     # Gewicht je Weg und Abschluss
         self.anfrage = nn.Linear(d, len(kanaele))
-        # Gedächtnis: nur lesbar, versioniert, nie im Training verändert (6.3)
-        self.register_buffer("gedaechtnis", torch.zeros(gedaechtnis, d))
+        self.keine_anfrage = nn.Parameter(torch.randn(1, 1, d) * 0.02)   # Baustein des Anfragewegs, wenn nichts angefordert wurde
+        # Gedächtnis: nur lesbar, versioniert, nie im Training verändert (6.3). Gespeichert sind die Belege der Gedächtnissterne,
+        # nicht ihre Kodierung: kodiert wird bei jedem Lesen mit dem aktuellen Encoder, damit Gedächtnis und Belege dieselbe
+        # Darstellung haben (Fehler bis 21.12.2026: Einträge stammten vom untrainierten Encoder und blieben so).
+        k = len(kanaele)
+        self.register_buffer("gedaechtnis_x", torch.zeros(gedaechtnis, k))
+        self.register_buffer("gedaechtnis_da", torch.zeros(gedaechtnis, k, dtype=torch.bool))
+        self.register_buffer("gedaechtnis_lg", torch.full((gedaechtnis, k), float("nan")))
         self.gedaechtnis_version = "leer"
         self.register_buffer("norm_mitte", torch.tensor(norm_mitte, dtype=torch.float32))
         self.register_buffer("norm_breite", torch.tensor(norm_breite, dtype=torch.float32))
@@ -181,10 +229,22 @@ class OmegaXS(nn.Module):
         self.i_absg = self.kanaele.index("abs_g")
         self.i_gmag = self.kanaele.index("g_mag")
 
-    def setze_gedaechtnis(self, eintraege: Tensor, version: str) -> None:
+    def setze_gedaechtnis(self, x: Tensor, da: Tensor, lg_fehler: Tensor, version: str) -> None:
+        """Belege der Gedächtnissterne (genormt wie die Eingabe), eine Zeile je Eintrag."""
+        if x.shape != self.gedaechtnis_x.shape or da.shape != x.shape or lg_fehler.shape != x.shape:
+            raise ValueError("Gedächtnis: falsche Form")
         with torch.no_grad():
-            self.gedaechtnis.copy_(eintraege)
+            self.gedaechtnis_x.copy_(torch.where(da, x, 0.0))
+            self.gedaechtnis_da.copy_(da)
+            self.gedaechtnis_lg.copy_(lg_fehler)
         self.gedaechtnis_version = version
+
+    def gedaechtnis_bausteine(self) -> Tensor:
+        """(E,D): je Eintrag das Mittel seiner Kanal-Bausteine, mit dem aktuellen Encoder."""
+        if self.gedaechtnis_version == "leer":
+            raise RuntimeError("Gedächtnis ist eingeschaltet, aber leer")
+        zu = torch.zeros_like(self.gedaechtnis_da)
+        return self.encoder(self.gedaechtnis_x, self.gedaechtnis_da, zu, self.gedaechtnis_lg).mean(1)
 
     # ------------------------------------------------------------------ Teile
     def _gewichte(self, z: Tensor, r_mittel: Tensor | None, wege: list[str]) -> tuple[dict[str, Tensor], Tensor | None]:
@@ -215,21 +275,29 @@ class OmegaXS(nn.Module):
         mittel = (r.abs() * sichtbar).sum(1) / sichtbar.sum(1).clamp(min=1)
         return token, mittel
 
-    def _physik(self, z: Tensor, e: Eingabe, vorhersage: tuple[Tensor, Tensor, Tensor], da: Tensor) -> tuple[tuple[Tensor, Tensor, Tensor], Tensor]:
-        """da: was in diesem Schritt sichtbar ist (ohne noch nicht Abgefragtes). Fehler bis 21.12.2026: hier stand e.da, damit
-        ging G auch ein, solange es noch nicht abgefragt war."""
+    def _g_sichtbar(self, e: Eingabe, da: Tensor) -> Tensor:
+        """da: was in diesem Schritt sichtbar ist (ohne noch nicht Abgefragtes; Fehler bis 21.12.2026: e.da)."""
+        return (da & ~e.zu)[:, self.i_gmag]
+
+    def _physik(self, e: Eingabe, vorhersage: tuple[Tensor, Tensor, Tensor], g_sichtbar: Tensor) -> tuple[tuple[Tensor, Tensor, Tensor], Tensor]:
+        """abs_g ist im Katalog G − µ, mit µ = 5·log10(d) − 5 aus der Parallaxe (Median der Entfernungs-Posterior, ohne Extinktion;
+        omega/herkunft.py). Ist G sichtbar, gibt die abs_g-Frage die Verteilung von µ aus (genormt: µ = µ0 + b·u mit
+        µ0 = mitte(G) − mitte(abs_g), b = breite(abs_g)); abs_g folgt daraus ohne freien Rest:
+            abs_g genormt = (G − mitte(G)) / breite(abs_g) − u.
+        Damit ist µ eindeutig das Entfernungsmodul des Katalogs (Fehler bis 21.12.2026: µ aus einem eigenen Kopf plus freier Rest,
+        der jedes µ ausgleichen konnte; µ war nicht bestimmt). Das wahre Entfernungsmodul und die Trennung von der Extinktion
+        sind damit NICHT bestimmt: dafür bräuchte es weitere Information (Fehlermodell der Parallaxe, Extinktionsmodell).
+        Ist G nicht sichtbar, ist der Ausgang abs_g selbst und µ ist NaN."""
         gewicht, mitte, breite = vorhersage
-        beob = z[:, self.cfg.layout.bereich("beobachtung", self.cfg.an("hypothesen"))].mean(1)
-        mu = self.mu(beob)[:, 0]
-        g_sichtbar = (da & ~e.zu)[:, self.i_gmag]
-        if e.roh_g is None:
-            g_roh = e.x[:, self.i_gmag] * self.norm_breite[self.i_gmag] + self.norm_mitte[self.i_gmag]
-        else:
-            g_roh = e.roh_g
-        phys = (g_roh - mu - self.norm_mitte[self.i_absg]) / self.norm_breite[self.i_absg]
+        g_roh = e.roh_g if e.roh_g is not None else e.x[:, self.i_gmag] * self.norm_breite[self.i_gmag] + self.norm_mitte[self.i_gmag]
+        b_abs = self.norm_breite[self.i_absg]
+        g_teil = (g_roh - self.norm_mitte[self.i_gmag]) / b_abs
+        u = mitte[:, self.i_absg]
         neu = mitte.clone()
-        neu[:, self.i_absg] = torch.where(g_sichtbar[:, None], phys[:, None] + mitte[:, self.i_absg], mitte[:, self.i_absg])
-        return (gewicht, neu, breite), mu
+        neu[:, self.i_absg] = torch.where(g_sichtbar[:, None], g_teil[:, None] - u, u)
+        mu_k = self.norm_mitte[self.i_gmag] - self.norm_mitte[self.i_absg] + b_abs * u
+        mu = (gewicht[:, self.i_absg].exp() * mu_k).sum(-1)
+        return (gewicht, neu, breite), torch.where(g_sichtbar, mu, torch.full_like(mu, float("nan")))
 
     def _fehler(self, breite: Tensor, e: Eingabe) -> Tensor:
         f = torch.where(torch.isfinite(e.lg_fehler), 10 ** e.lg_fehler, 0.0)[:, :self.bewertet]
@@ -241,86 +309,98 @@ class OmegaXS(nn.Module):
         mit_h = cfg.an("hypothesen")
         b = e.x.shape[0]
         t_max = schritte or cfg.schritte
-        da = e.da.clone()
         # anforderbar ist nur, was gemessen und nicht verdeckt ist (sonst würde eine Anfrage einen nicht gemessenen Wert sichtbar machen)
-        nicht_abgefragt = (e.nicht_abgefragt & e.da & ~e.zu) if e.nicht_abgefragt is not None else None
-        if nicht_abgefragt is not None:
-            # VOR dem ersten Kodieren: nicht Abgefragtes ist noch nicht sichtbar (Fehler bis 21.12.2026: die Belege wurden vorher
-            # kodiert, alle nicht abgefragten Werte waren damit von Anfang an sichtbar)
-            da = da & ~nicht_abgefragt
+        nicht_abgefragt = (e.nicht_abgefragt & e.da & ~e.zu) if (cfg.an("anfragen") and e.nicht_abgefragt is not None) else None
+        # VOR dem ersten Kodieren: nicht Abgefragtes ist noch nicht sichtbar
+        da = e.da & ~nicht_abgefragt if nicht_abgefragt is not None else e.da.clone()
+        x = e.x
         z = self.plaetze[:lay.plaetze(mit_h)].expand(b, -1, -1)
-        kontext = {"belege": self.encoder(e.x, da, e.zu, e.lg_fehler)}
+        kontext = {"belege": self.encoder(x, da, e.zu, e.lg_fehler)}
         if cfg.an("gedaechtnis"):
-            kontext["gedaechtnis"] = self.gedaechtnis.expand(b, -1, -1)
+            kontext["gedaechtnis"] = self.gedaechtnis_bausteine().expand(b, -1, -1)
         if cfg.an("spektrum") and e.spektrum is not None:
             tok = self.spektrum_encoder(torch.nan_to_num(e.spektrum))[:, None]
             verdeckt = e.spektrum_zu if e.spektrum_zu is not None else torch.zeros(b, dtype=torch.bool, device=e.x.device)
             kontext["spektrum"] = torch.where(verdeckt[:, None, None], self.spektrum_fehlt.expand(b, 1, -1), tok)
         aus = Ausgabe(*[torch.empty(0)] * 3)
         wege = [w for w in OperatorF.WEGE[1:] if w in kontext or (w == "residuen" and cfg.an("residuen")) or (w == "anfragen" and cfg.an("anfragen"))]
-        r_mittel, vorher = None, None
-        rest = torch.ones(b, device=e.x.device)                       # Wahrscheinlichkeit, noch nicht abgeschlossen (gelernt)
+        r_mittel: Tensor | None = None
+        gewicht, _ = self._gewichte(z, None, wege)        # Wege des ersten Schritts (noch ohne gelesene Belege, für alle Sterne gleich)
+        rest = torch.ones(b, device=e.x.device)          # Wahrscheinlichkeit, noch nicht abgeschlossen (gelernt)
         anteile: list[Tensor] = []
         schritte_je_stern = torch.zeros(b, device=e.x.device)
-        x = e.x
+        # Straight-Through-Faktor je Kanal: vorwärts immer 1; rückwärts nur für die gewählten Kanäle (siehe Anfrage)
+        skala = torch.ones(b, len(self.kanaele), device=e.x.device)
         for t in range(t_max):
-            gewicht, abschluss = self._gewichte(z, r_mittel, wege)
+            letzter = t == t_max - 1
             z = self.f(z, kontext, gewicht)
             if self.diagnose_zustaende is not None:               # nur Messung (Gradient je Schritt), ändert nichts am Rechenweg
                 z.retain_grad()
                 self.diagnose_zustaende.append(z)
-            v = self.vorhersage(z, e.bedingung if cfg.an("beobachtungsmodell") else None)
-            if cfg.an("physik"):
-                v, mu = self._physik(z, e, v, da)
+            g_sichtbar = self._g_sichtbar(e, da) if cfg.an("physik") else None
+            zusatz = None
+            if g_sichtbar is not None:
+                zusatz = torch.zeros(b, self.bewertet, z.shape[-1], device=z.device, dtype=z.dtype)
+                zusatz[:, self.i_absg] = self.physik_zustand(g_sichtbar.long())
+            v = self.vorhersage(z, e.bedingung if cfg.an("beobachtungsmodell") else None, zusatz)
+            if g_sichtbar is not None:
+                v, mu = self._physik(e, v, g_sichtbar)
                 aus.entfernungsmodul = mu
             v = (v[0], v[1], self._fehler(v[2], e))
             aus.schritte.append(v)
             aus.gewichte_wege.append(gewicht)
             schritte_je_stern = schritte_je_stern + rest
-            if abschluss is not None:                                 # gelernter Abschluss (ACT-artig): Anteil dieses Schritts
-                p = abschluss if t < t_max - 1 else torch.ones_like(abschluss)   # der letzte Schritt übernimmt den Rest: Summe 1
-                anteile.append(rest * p)
-                rest = rest * (1 - p)
+            if cfg.an("spur"):
+                aus.spur.append({"schritt": t, "z": z.detach().cpu(), "gewichte": {w: g.detach().cpu() for w, g in gewicht.items()},
+                                 "mitte": v[1].detach().cpu(), "sichtbar": (da & ~e.zu).cpu()})
+            if letzter:
+                # Nach dem letzten Schritt wird nichts mehr gerechnet, was nur der nächste Schritt bräuchte (Fehler bis 21.12.2026:
+                # Residuen, Anfrage und Kodierung liefen auch hier). Der letzte Schritt übernimmt den Rest des Abschlusses: Summe 1.
+                if cfg.stellung("koordination") == "gelernt":
+                    anteile.append(rest)
+                break
             if cfg.an("residuen"):
                 tok, r_mittel = self._residuen(Eingabe(x, da, e.zu, e.lg_fehler), v)
                 kontext["residuen"] = tok
-            if cfg.an("anfragen") and nicht_abgefragt is not None:
+            # Koordinator aus dem gerade geschriebenen Zustand: Abschluss DIESES Schritts und Wege des nächsten (Fehler bis
+            # 21.12.2026: der Abschluss kam aus dem Zustand vor dem Schritt; im ersten Schritt war er für alle Sterne gleich)
+            gewicht, abschluss = self._gewichte(z, r_mittel, wege)
+            if abschluss is not None:
+                anteile.append(rest * abschluss)
+                rest = rest * (1 - abschluss)
+            if nicht_abgefragt is not None:
                 # Angefordert werden darf nur, was vorhanden, noch nicht abgefragt und NICHT Teil der geprüften Gruppe ist (6.1)
-                nicht_abgefragt = nicht_abgefragt & ~e.zu
                 s = self.anfrage(z.mean(1)).masked_fill(~nicht_abgefragt, -1e9)
                 wahl = s.argmax(-1)
                 hat = nicht_abgefragt.any(1)
                 neu = nn.functional.one_hot(wahl, len(self.kanaele)).bool() & hat[:, None]
+                if (neu & e.zu).any():
+                    raise RuntimeError("Anfrage nach einem verdeckten Prüfmerkmal")
                 aus.angefragt.append(torch.where(hat, wahl, -1))
-                # Vorwärts hart (nur der gewählte Kanal wird sichtbar, alle anderen gehen mit exakt 0 ein); rückwärts über die weichen
-                # Wahlwahrscheinlichkeiten (Straight-Through). Der Gradient trägt im Training Information über nicht gewählte Werte
-                # zum Anfragekopf: ein Lernsignal, keine Eingabe; in der Bewertung gibt es keinen Gradienten.
-                weich = torch.softmax(s, -1) * hat[:, None]
-                faktor = neu.float() + weich - weich.detach()
-                # Imagination nur für die Spur, nie als Beleg (6.8): Erwartungswert der Vorhersage für den gewählten Kanal
                 if cfg.an("spur"):
-                    # nur für bewertete Kanäle gibt es eine Vorhersage; ohne Anfrage oder für andere Kanäle: NaN (Fehler bis 21.12.2026:
-                    # dort stand die Vorhersage eines falschen Kanals)
+                    # Imagination nur für die Spur, nie als Beleg (6.8); nur bewertete Kanäle haben eine Vorhersage, sonst NaN
                     i = wahl.clamp(max=self.bewertet - 1)
                     bild = (v[0].exp() * v[1]).sum(-1).gather(1, i[:, None])[:, 0]
                     bild = torch.where(hat & (wahl < self.bewertet), bild, torch.full_like(bild, float("nan")))
                     aus.spur.append({"imaginiert": bild.detach().cpu(), "kanal": torch.where(hat, wahl, -1).cpu()})
-                if (neu & e.zu).any():
-                    raise RuntimeError("Anfrage nach einem verdeckten Prüfmerkmal")
                 da = da | neu
                 nicht_abgefragt = nicht_abgefragt & ~neu
-                kandidaten = self.encoder(x, (da | nicht_abgefragt | neu) & ~e.zu, e.zu, e.lg_fehler)
-                kontext["anfragen"] = kandidaten * faktor[..., None]
-            if cfg.an("spur"):
-                aus.spur.append({"schritt": t, "z": z.detach().cpu(), "gewichte": {w: g.detach().cpu() for w, g in gewicht.items()},
-                                 "mitte": v[1].detach().cpu()})
-            vorher = v
-        assert vorher is not None
+                # Straight-Through NUR über den gewählten Kanal: Faktor 1 + p − p (vorwärts genau 1). Der Gradient zur Anfrage hängt
+                # damit nur vom gewählten, jetzt sichtbaren Wert ab (Fehler bis 21.12.2026: die weichen Gewichte aller Kanäle
+                # multiplizierten deren Kodierung, der Gradient trug Information über nicht gewählte Werte).
+                p_wahl = torch.softmax(s, -1).gather(1, wahl[:, None])[:, 0]
+                skala = torch.where(neu, (1 + p_wahl - p_wahl.detach())[:, None], skala)
+                # Angefordertes ist ab jetzt dauerhaft Beleg (Fehler bis 21.12.2026: nur einen Schritt im Anfrageweg)
+                belege = self.encoder(x, da, e.zu, e.lg_fehler) * skala[..., None]
+                kontext["belege"] = belege
+                # Anfrageweg: der Baustein des eben angeforderten Kanals (Neuigkeit), sonst ein fester Baustein „keine Anfrage“
+                neuer = (belege * neu[..., None]).sum(1, keepdim=True)
+                kontext["anfragen"] = torch.where(hat[:, None, None], neuer, self.keine_anfrage.expand(b, 1, -1))
         if cfg.stellung("koordination") == "gelernt":
             aus.gewicht, aus.mitte, aus.breite = mische_schritte(aus.schritte, anteile)
             aus.abschluss = schritte_je_stern
         else:
-            aus.gewicht, aus.mitte, aus.breite = vorher
+            aus.gewicht, aus.mitte, aus.breite = aus.schritte[-1]
         aus.ausgefuehrte_schritte = torch.full((b,), float(t_max), device=e.x.device)
         if mit_h:
             aus.hypothesen = self.hypothesen(z[:, lay.bereich("hypothesen", True)].mean(1))

@@ -24,6 +24,15 @@ def baue(cfg: Konfiguration, samen: int = 0) -> OmegaXS:
     return OmegaXS(cfg, KANAELE, BEWERTET, [0.0] * len(KANAELE), [1.0] * len(KANAELE)).eval()
 
 
+def fuelle(m: OmegaXS, samen: int = 5) -> OmegaXS:
+    """Gedächtnis versioniert mit zufälligen Belegen füllen (eingeschaltet und leer ist ein Fehler)."""
+    g = torch.Generator().manual_seed(samen)
+    e, k = m.gedaechtnis_x.shape
+    m.setze_gedaechtnis(torch.randn(e, k, generator=g), torch.rand(e, k, generator=g) > 0.1,
+                        torch.where(torch.rand(e, k, generator=g) > 0.5, torch.randn(e, k, generator=g) - 1, torch.nan), f"pruefung-{samen}")
+    return m
+
+
 def zufall(b: int = 64, samen: int = 1, mit_anfragen: bool = False) -> Eingabe:
     g = torch.Generator().manual_seed(samen)
     k = len(KANAELE)
@@ -70,6 +79,7 @@ def pruefe_geschlossene_tore() -> dict:
         ohne = baue(neutral())
         mit = baue(neutral().mit(**{schalter: "an"}))
         mit.load_state_dict(ohne.state_dict())
+        fuelle(mit)
         original = mit._gewichte
 
         def zu_null(z, r, wege, original=original, weg=weg):
@@ -85,8 +95,9 @@ def pruefe_geschlossene_tore() -> dict:
 @torch.no_grad()
 def pruefe_spur() -> dict:
     cfg = neutral().mit(residuen="an", gedaechtnis="an", koordination="gelernt", hypothesen="an")
-    ohne, mit = baue(cfg), baue(cfg.mit(spur="an"))
+    ohne, mit = fuelle(baue(cfg)), baue(cfg.mit(spur="an"))
     mit.load_state_dict(ohne.state_dict())
+    mit.gedaechtnis_version = ohne.gedaechtnis_version
     e = zufall()
     a, b = ohne(e), mit(e)
     return {"spur_bitgleich": all(_gleich(x, y) for x, y in zip((a.gewicht, a.mitte, a.breite), (b.gewicht, b.mitte, b.breite))),
@@ -145,9 +156,10 @@ def pruefe_fluss() -> dict:
     cfg = neutral().mit(residuen="an", physik="an", beobachtungsmodell="an", gedaechtnis="an", hypothesen="an", spektrum="an",
                         latent="an", anfragen="an", koordination="gelernt")
     m = baue(cfg).train()
-    # Ein leeres Gedächtnis (Nullen) liefert keine Information und darum keinen Gradienten: vorher versioniert füllen
-    m.setze_gedaechtnis(torch.randn(m.gedaechtnis.shape, generator=torch.Generator().manual_seed(5)), "pruefung")
+    fuelle(m)
     e = zufall(mit_anfragen=True)
+    assert e.nicht_abgefragt is not None
+    e.nicht_abgefragt[-1] = False          # ein Stern ohne Anforderbares: auch der Baustein „keine Anfrage“ muss Gradient bekommen
     with torch.no_grad():
         a = m(e)
         x2 = e.x.clone()
@@ -218,10 +230,149 @@ def pruefe_nicht_abgefragt_unsichtbar() -> dict:
             "nie_ungemessenes_angefordert": nie_ungemessen, "imaginiert_nur_fuer_bewertete": bild_nur_bewertet}
 
 
+def _doppelt(e: Eingabe) -> Eingabe:
+    return Eingabe(*(w.double() if isinstance(w, torch.Tensor) and w.is_floating_point() else w for w in
+                     (e.x, e.da, e.zu, e.lg_fehler, e.spektrum, e.spektrum_zu, e.bedingung, e.nicht_abgefragt, e.roh_g)))
+
+
+def _gefragt(angefragt: list[torch.Tensor], form: torch.Size) -> torch.Tensor:
+    g = torch.zeros(form, dtype=torch.bool)
+    for w in angefragt:
+        ok = w >= 0
+        g[ok, w[ok]] = True
+    return g
+
+
+def pruefe_fundament() -> dict:
+    """Regressionen der Fundament-Korrekturen vom 21.12.2026 (jede schlägt mit dem Stand 082477c fehl)."""
+    erg: dict = {}
+    # 1. Angefordertes bleibt Beleg: auch mit geschlossenem Anfrageweg wirkt ein in Schritt 1 angeforderter Wert später noch
+    m = baue(neutral().mit(anfragen="an", spur="an")).double()
+    original = m._gewichte
+
+    def ohne_anfrageweg(z, r, wege, original=original):
+        g, abschluss = original(z, r, wege)
+        if "anfragen" in g:
+            g["anfragen"] = torch.zeros_like(g["anfragen"])
+        return g, abschluss
+    m._gewichte = ohne_anfrageweg  # type: ignore[method-assign]
+    e = _doppelt(zufall(mit_anfragen=True))
+    with torch.no_grad():
+        a = m(e, schritte=4)
+        erste = a.angefragt[0]
+        ok = erste >= 0
+        x2 = e.x.clone()
+        x2[ok, erste[ok]] += 3.0
+        b = m(Eingabe(x2, e.da, e.zu, e.lg_fehler, e.spektrum, e.spektrum_zu, e.bedingung, e.nicht_abgefragt), schritte=4)
+    sichtbar = [s["sichtbar"] for s in a.spur if "sichtbar" in s]
+    erg["angefragtes_bleibt_sichtbar"] = all(bool((sichtbar[t][ok, erste[ok]]).all()) for t in range(1, len(sichtbar)))
+    erg["angefragtes_wirkt_ohne_anfrageweg"] = bool(((a.schritte[-1][1] - b.schritte[-1][1]).abs().amax((1, 2))[ok] > 1e-6).all())
+    # 2. Straight-Through: der Gradient der Anfrage hängt nicht von nie gewählten Werten ab
+    m = baue(neutral().mit(anfragen="an", residuen="an")).double()
+    e = _doppelt(zufall(mit_anfragen=True))
+    with torch.no_grad():
+        nie = (e.nicht_abgefragt & e.da & ~e.zu) & ~_gefragt(m(e, schritte=3).angefragt, e.x.shape)
+
+    def gradient(x: torch.Tensor) -> torch.Tensor:
+        m.zero_grad(set_to_none=True)
+        aus = m(Eingabe(x, e.da, e.zu, e.lg_fehler, e.spektrum, e.spektrum_zu, e.bedingung, e.nicht_abgefragt), schritte=3)
+        aus.mitte.sum().backward()
+        assert m.anfrage.weight.grad is not None
+        return m.anfrage.weight.grad.clone()
+    g1, g2 = gradient(e.x), gradient(torch.where(nie, e.x + 5.0, e.x))
+    erg["anfragegradient_ohne_nicht_gewaehlte_werte"] = float((g1 - g2).abs().max()) < 1e-10 and float(g1.abs().max()) > 0
+    # 3. Gedächtnis: gespeichert als Belege, kodiert mit dem aktuellen Encoder; leer und eingeschaltet ist ein Fehler
+    m = fuelle(baue(neutral().mit(gedaechtnis="an")))
+    with torch.no_grad():
+        vorher = m.gedaechtnis_bausteine().clone()
+        m.encoder.wert[0].weight.mul_(1.5)
+        nachher = m.gedaechtnis_bausteine()
+        erwartet = m.encoder(m.gedaechtnis_x, m.gedaechtnis_da, torch.zeros_like(m.gedaechtnis_da), m.gedaechtnis_lg).mean(1)
+    erg["gedaechtnis_mit_aktuellem_encoder"] = bool(torch.equal(nachher, erwartet)) and not bool(torch.equal(vorher, nachher))
+    try:
+        baue(neutral().mit(gedaechtnis="an"))(zufall())
+        erg["leeres_gedaechtnis_abgewiesen"] = False
+    except RuntimeError:
+        erg["leeres_gedaechtnis_abgewiesen"] = True
+    # 4. Physik-Pfad: abs_g = G − µ exakt (kein freier Rest), µ nur bei sichtbarem G
+    mitte_n, breite_n = [0.3 * i for i in range(len(KANAELE))], [1.0 + 0.1 * i for i in range(len(KANAELE))]
+    torch.manual_seed(0)
+    m = OmegaXS(neutral().mit(physik="an"), KANAELE, BEWERTET, mitte_n, breite_n).eval().double()
+    e = _doppelt(zufall())
+    i_a, i_g = KANAELE.index("abs_g"), KANAELE.index("g_mag")
+    e.zu[:, i_a] = True
+    e.da[: len(e.da) // 2, i_g] = False                   # halb ohne G
+    e.roh_g = e.x[:, i_g] * breite_n[i_g] + mitte_n[i_g]
+    with torch.no_grad():
+        a = m(e)
+    g_da = e.da[:, i_g]
+    abs_g = (a.gewicht[:, i_a].exp() * a.mitte[:, i_a]).sum(-1) * breite_n[i_a] + mitte_n[i_a]
+    assert a.entfernungsmodul is not None
+    # die Vorhersage rechnet ihren Ausgang in float32 (wie Argus 1.0): Vergleich auf float32-Genauigkeit
+    erg["abs_g_gleich_g_minus_mu"] = bool(torch.allclose(abs_g[g_da].double(), (e.roh_g[g_da] - a.entfernungsmodul[g_da]).double(), atol=1e-4))
+    erg["mu_nur_mit_g"] = bool(torch.isnan(a.entfernungsmodul[~g_da]).all() and torch.isfinite(a.entfernungsmodul[g_da]).all())
+    erg["kein_eigener_mu_kopf"] = not hasattr(m, "mu")
+    # 5. Nach dem letzten Schritt wird nichts mehr für einen nächsten Schritt gerechnet
+    m = fuelle(baue(neutral().mit(anfragen="an", residuen="an", koordination="gelernt", gedaechtnis="an")))
+    zaehler = {"anfrage": 0, "residuum": 0, "koordinator": 0}
+    for name in zaehler:
+        getattr(m, name).register_forward_hook(lambda *_, n=name: zaehler.__setitem__(n, zaehler[n] + 1))
+    with torch.no_grad():
+        m(zufall(mit_anfragen=True), schritte=4)
+    erg["nach_dem_letzten_schritt_nichts"] = zaehler == {"anfrage": 3, "residuum": 3, "koordinator": 4}
+    # 6. Abschluss aus dem Zustand nach dem Schritt: schon der erste Anteil hängt vom Stern ab
+    m = baue(neutral().mit(koordination="gelernt"))
+    with torch.no_grad():
+        a = m(zufall(), schritte=2)
+    assert a.abschluss is not None
+    # Spannweite statt Streuung: im alten Stand war die Spannweite exakt 0, die Streuung wegen Rundung 1e-7
+    erg["abschluss_haengt_vom_stern_ab"] = float(a.abschluss.max() - a.abschluss.min()) > 1e-4
+    return {"fundament": erg}
+
+
+def pruefe_aktualisierung() -> dict:
+    """Jede Zustandsaktualisierung von F: Eigenschaft, die sie mathematisch zusagt, und Gradient für jedes Modul (alle Wege an)."""
+    erg: dict = {}
+    g = torch.Generator().manual_seed(8)
+    for art in OperatorF.AKTUALISIERUNGEN:
+        f = OperatorF(32, 4, 13, "attention", art).eval()
+        with torch.no_grad():
+            f.mlp[2].weight.normal_(0, 0.5, generator=g)        # große Änderungen, damit die Zusagen wirklich gefordert sind
+            z = torch.randn(16, 13, 32, generator=g) * 3
+            neu = f(z, {"belege": torch.randn(16, 22, 32, generator=g)}, {})
+        if art == "postnorm":
+            zusage = bool(torch.allclose(neu.norm(dim=-1), torch.full((16, 13), 32 ** 0.5), rtol=1e-3))
+        elif art == "gru":     # konvexe Mischung aus z und einem Kandidaten in [−1, 1]
+            zusage = bool((neu.abs() <= torch.maximum(z.abs(), torch.ones_like(z)) + 1e-5).all())
+        elif art == "interpolation":
+            # je Koordinate zwischen z und einem normierten Vorschlag v (‖v‖ = √D): ‖z'‖ ≤ √(‖z‖² + D)
+            zusage = bool((neu.norm(dim=-1) <= (z.norm(dim=-1) ** 2 + 32).sqrt() + 1e-4).all())
+        else:
+            zusage = True          # additiv sagt keine Begrenzung zu (Referenz)
+        cfg = neutral().mit(residuen="an", physik="an", beobachtungsmodell="an", gedaechtnis="an", hypothesen="an", spektrum="an",
+                            latent="an", anfragen="an", koordination="gelernt", aktualisierung=art)
+        m = fuelle(baue(cfg).train())
+        e = zufall(mit_anfragen=True)
+        assert e.nicht_abgefragt is not None
+        e.nicht_abgefragt[-1] = False
+        a = m(e)
+        ziel = e.zu & e.da
+        verlust = -(log_dichte(e.x[:, :BEWERTET], a.gewicht, a.mitte, a.breite) * ziel[:, :BEWERTET]).sum() / ziel.sum()
+        assert a.hypothesen is not None and a.latent is not None and a.abschluss is not None
+        verlust = verlust + a.hypothesen.logsumexp(-1).mean() + (a.latent[0] - a.latent[1]).pow(2).mean() + 0.01 * a.abschluss.mean()
+        verlust.backward()
+        ohne = sorted({n for n, p_ in m.named_parameters() if p_.requires_grad and (p_.grad is None or p_.grad.abs().sum() == 0
+                                                                                   or not torch.isfinite(p_.grad).all())})
+        # alpha gehört nur zu additiv und postnorm; bei gru und interpolation ist es ungenutzt und darf keinen Gradienten haben
+        ohne = [n for n in ohne if not (n == "f.alpha" and art in ("gru", "interpolation"))]
+        erg[art] = {"zusage": zusage, "endlich": bool(torch.isfinite(a.mitte).all()), "module_ohne_gradient": ohne}
+    return {"aktualisierung": erg}
+
+
 def alle() -> dict:
     erg: dict = {}
     for f in (pruefe_neutral, pruefe_geschlossene_tore, pruefe_spur, pruefe_anfragen, pruefe_mischung, pruefe_fluss,
-              pruefe_nicht_abgefragt_unsichtbar):
+              pruefe_nicht_abgefragt_unsichtbar, pruefe_fundament, pruefe_aktualisierung):
         erg |= f()
     return erg
 

@@ -182,6 +182,7 @@ def stabilitaet(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet: torch.
     m.cfg = alt.mit(spur="an")
     e, ziel, maske = welt.stapel(idx, m.cfg, rng, geraet, bedingung_zufall=False)
     m.diagnose_zustaende = []
+    m.f.tore = []
     try:
         a = m(e, schritte=schritte)
         k = m.bewertet
@@ -194,6 +195,8 @@ def stabilitaet(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet: torch.
         zs = m.diagnose_zustaende
         gradient = [float(z.grad.norm(dim=-1).mean()) if z.grad is not None else 0.0 for z in zs]
     finally:
+        tore_je_schritt = m.f.tore or []
+        m.f.tore = None
         m.diagnose_zustaende = None
         m.cfg = alt
         m.zero_grad(set_to_none=True)
@@ -201,14 +204,17 @@ def stabilitaet(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet: torch.
         norm = [float(z.norm(dim=-1).mean()) for z in zs]
         aenderung = [float(((zs[t] - zs[t - 1]).norm(dim=-1) / zs[t - 1].norm(dim=-1).clamp(min=1e-6)).mean()) for t in range(1, len(zs))]
         lay, mit_h = alt.layout, alt.an("hypothesen")
-        tor = torch.sigmoid(m.f.alpha)
-        tore = {g: float(tor[lay.bereich(g, mit_h)].mean()) for g in ("stern", "beobachtung", "steuerung") + (("hypothesen",) if mit_h else ())}
+        gruppen = ("stern", "beobachtung", "steuerung") + (("hypothesen",) if mit_h else ())
+        # mittleres Update-Tor je Platzgruppe und Schritt (bei additiv das feste alpha, bei interpolation/gru je Stern gelernt)
+        tore = {g: [float(t_[lay.bereich(g, mit_h)].mean()) for t_ in tore_je_schritt] for g in gruppen}
+        tor = torch.stack(tore_je_schritt).mean(0) if tore_je_schritt else torch.sigmoid(m.f.alpha)
         return {"z_norm_je_schritt": norm, "relative_aenderung_je_schritt": aenderung, "gradient_z_je_schritt": gradient,   # Betrag je Zustandsvektor für den über alle Ziele gemittelten Verlust
                 "gradient_z_relativ_zum_letzten": [g / gradient[-1] if gradient[-1] > 0 else None for g in gradient],
                 "nll_haupt_je_schritt": [float(nll(v, mh)) for v in a.schritte],
                 "nll_kontrolle_je_schritt": [float(nll(v, mk)) for v in a.schritte] if mk.any() else None,
                 "wege_je_schritt": [{w: float(g.mean()) for w, g in s["gewichte"].items()} for s in a.spur if "gewichte" in s],
-                "update_tore_je_gruppe": tore, "update_tore": tor.tolist(), "trainierte_schritte": alt.schritte,
+                "update_tore_je_gruppe_und_schritt": tore, "update_tore_mittel_je_platz": tor.tolist(), "aktualisierung": alt.stellung("aktualisierung"),
+                "trainierte_schritte": alt.schritte,
                 "erwartete_schritte": None if a.abschluss is None else float(a.abschluss.mean()), "ausgefuehrte_schritte": schritte}
 
 
@@ -309,9 +315,10 @@ def training(cfg: Konfiguration, welt: Welt, geraet: torch.device, durchgaenge: 
     m = baue(cfg, welt, geraet)
     # Gedächtnis: versioniert, nur lesbar, aus Lernsternen der Modellwelt (Mittel der Eingabe-Bausteine, nichts verdeckt)
     with torch.no_grad():
-        auswahl = rng.choice(welt.lernen, m.gedaechtnis.shape[0], replace=False)
+        auswahl = rng.choice(welt.lernen, m.gedaechtnis_x.shape[0], replace=False)
         e, _, _ = welt.stapel(auswahl, cfg, rng, geraet, verdeckt=[], bedingung_zufall=False)
-        m.setze_gedaechtnis(m.encoder(e.x, e.da, e.zu, e.lg_fehler).mean(1), f"modellwelt-{ZUFALL}-anfang")
+        # gespeichert werden die Belege; kodiert wird bei jedem Lesen mit dem aktuellen Encoder
+        m.setze_gedaechtnis(e.x, e.da, e.lg_fehler, f"modellwelt-{ZUFALL}-lernsterne")
     opt = torch.optim.AdamW(m.parameters(), lr=1e-3, weight_decay=1e-4)
     stapel = 1024
     verlauf = []
@@ -344,11 +351,11 @@ def training(cfg: Konfiguration, welt: Welt, geraet: torch.device, durchgaenge: 
 
 def ressourcen(geraet: torch.device) -> dict:
     """Speicher und Zeit je Breite (XS, S, M) mit allen Wegen, Stapel 2048, ein Vorwärts- und Rückwärtsdurchgang."""
-    from omega.xs_pruefung import KANAELE, zufall
+    from omega.xs_pruefung import KANAELE, fuelle, zufall
     aus = {}
     for name, breite, koepfe in (("XS", 32, 4), ("S", 192, 8), ("M", 256, 8)):
         cfg = Konfiguration(breite=breite, koepfe=koepfe).mit(**VOLL)
-        m = OmegaXS(cfg, KANAELE, 13, [0.0] * len(KANAELE), [1.0] * len(KANAELE)).to(geraet)
+        m = fuelle(OmegaXS(cfg, KANAELE, 13, [0.0] * len(KANAELE), [1.0] * len(KANAELE))).to(geraet)
         e = zufall(2048, mit_anfragen=True)
         e = Eingabe(*(t.to(geraet) if isinstance(t, torch.Tensor) else t for t in (e.x, e.da, e.zu, e.lg_fehler, e.spektrum, e.spektrum_zu,
                                                                                   e.bedingung, e.nicht_abgefragt, e.roh_g)))

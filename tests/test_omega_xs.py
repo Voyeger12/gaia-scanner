@@ -49,3 +49,10 @@ def test_l3_wird_mit_dem_fehler_des_dr3_ziels_verbreitert():
     zu = np.array([[True, False, False], [True, False, False]])
     f = fehler_der_ziele(f4, f3, zu, np.array([1, 0]))
     assert f.tolist() == [[2.0, 1.0, 1.0], [1.0, 1.0, 1.0]]
+
+
+def test_fundament_korrekturen():
+    """Regression 21.12.2026: Anfragen dauerhaft, Straight-Through nur über den gewählten Kanal, Gedächtnis mit aktuellem Encoder,
+    abs_g = G − µ ohne freien Rest, nichts nach dem letzten Schritt, Abschluss aus dem Zustand nach dem Schritt."""
+    r = P.pruefe_fundament()["fundament"]
+    assert all(r.values()), r

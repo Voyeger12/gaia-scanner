@@ -38,16 +38,19 @@ class Zustandslayout:
 # Schalter von Omega: Name -> (neutral, Stellungen, Wirkung). Neutral heißt: wie die einfachste Form des Kerns.
 SCHALTER: dict[str, tuple[str, tuple[str, ...], str]] = {
     "residuen": ("aus", ("aus", "an"), "Residuen der sichtbaren Belege gehen in den nächsten Schritt (Selbstkorrektur); die geprüfte Gruppe nie (6.1)"),
-    "physik": ("aus", ("aus", "an"), "Physik-Pfad: abs_g = G − Entfernungsmodul aus den Beobachtungsplätzen, dazu gelernter Rest"),
+    "physik": ("aus", ("aus", "an"), "Physik-Pfad: abs_g = G − µ ohne freien Rest; bei sichtbarem G gibt die abs_g-Frage die Verteilung von µ (Entfernungsmodul des Katalogs)"),
     "beobachtungsmodell": ("aus", ("aus", "an"), "Bedingung (Release) als Eingabe der Vorhersage; Ziel L3"),
-    "gedaechtnis": ("aus", ("aus", "an"), "Lesezugriff auf das versionierte Gedächtnis M"),
+    "gedaechtnis": ("aus", ("aus", "an"), "Lesezugriff auf das versionierte Gedächtnis M (gespeichert als Belege, kodiert mit dem aktuellen Encoder)"),
     "hypothesen": ("aus", ("aus", "an"), "Hypothesenplätze und Bewertung der Ursachen; Ziel L5"),
     "spektrum": ("aus", ("aus", "an"), "Kanal-Encoder für das Spektrum"),
     "latent": ("aus", ("aus", "an"), "Ziel L4: verdecktes Spektrum im latenten Raum vorhersagen; nie Score (6.2)"),
-    "anfragen": ("aus", ("aus", "an"), "Informationsbeschaffung: nicht abgefragte Kanäle anfordern, über das Datentor"),
+    "anfragen": ("aus", ("aus", "an"), "Informationsbeschaffung: nicht abgefragte Kanäle anfordern, über das Datentor; Angefordertes wird dauerhaft Beleg"),
     "koordination": ("fest", ("fest", "regel", "gelernt"), "Koordinator im Steuerplatz (2.8)"),
     "spur": ("aus", ("aus", "an"), "passive Aufzeichnung (2.9), bitgleich"),
     "operator": ("attention", ("attention", "mixer"), "Inhalt von F; Ergebnis aus R09 entscheidet"),
+    "aktualisierung": ("interpolation", ("interpolation", "additiv", "postnorm", "gru"),
+                       "Zustandsaktualisierung in F: gesteuerte Interpolation (Fundament ab 21.12.2026, Vergleich in xs_aktualisierung.py); "
+                       "additiv = Referenz bis dahin; Post-Normalisierung und GRU-artig als Vergleich"),
 }
 
 # Wege des Koordinators. "belege" ist der Grundweg und immer offen; die anderen gehören zu einem Schalter.
@@ -62,10 +65,10 @@ SCHNITTSTELLEN: dict[str, tuple[str, str, str]] = {
     "operator_f": ("Z, Bausteine, Wege", "neues Z", "(B,S,D) -> (B,S,D); Änderung durch Tor alpha je Platz begrenzt"),
     "vorhersage": ("Z, Bedingung", "Gauß-Mischung je bewertetem Kanal", "Gewicht, Mitte, Breite je (B,K_bewertet,G)"),
     "beobachtungsmodell": ("Beobachtungsplätze, Bedingung", "Vorhersage unter anderer Bedingung", "wie vorhersage"),
-    "gedaechtnis": ("Anfrage aus Z", "Einträge, nur lesen, versioniert", "M (E,D), Version"),
+    "gedaechtnis": ("Anfrage aus Z", "Einträge, nur lesen, versioniert", "Belege M (E,K), kodiert (E,D), Version"),
     "hypothesen": ("Hypothesenplätze", "Bewertung je Ursache", "Logits (B,H)"),
-    "koordinator": ("Steuerplatz", "Gewichte je Weg, Abschluss", "Gewichte (B,W), Abschluss (B)"),
-    "anfragen": ("Z", "Wunsch je Kanal; Ausführung nur über das Datentor", "Punkte (B,K)"),
+    "koordinator": ("Steuerplatz nach dem Schritt", "Gewichte je Weg (nächster Schritt), Abschluss (dieser Schritt)", "Gewichte (B,W), Abschluss (B)"),
+    "anfragen": ("Z", "Wahl eines Kanals; danach dauerhaft Beleg, Neuigkeit im Anfrageweg", "Punkte (B,K), Baustein (B,1,D)"),
     "spur": ("alles", "Aufzeichnung je Schritt", "Liste von Wörterbüchern; imaginierte Werte getrennt"),
     "bewertung": ("verdeckte Gruppe, Vorhersage", "S0, S1, S2", "omega/bewertung.py"),
 }

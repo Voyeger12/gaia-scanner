@@ -201,7 +201,12 @@ class Messung:
             spur = [s["z"] for s in a.spur if "z" in s]
             for t in zs:
                 zs[t].append(spur[t - 1].reshape(len(spur[t - 1]), -1).numpy())
-            mu_physik.append(a.entfernungsmodul.cpu().numpy() if a.entfernungsmodul is not None else np.full(len(e.x), np.nan))
+            # µ des Physik-Pfads ist nur eine Vorhersage, wenn abs_g verdeckt ist (sichtbare Kanäle werden nicht trainiert;
+            # Fehler bis 21.12.2026: hier war nichts verdeckt). Darum eigener Durchgang mit der Gruppe von abs_g verdeckt.
+            i_a = self.w.kanaele.index("abs_g")
+            e_mu, _, _ = self.eingabe(idx[a_:a_ + STAPEL], m, next(gr for gr in self.w.gruppen if gr[0] == i_a))
+            a_mu = S.stapelweise(m, e_mu, 16, STAPEL)
+            mu_physik.append(a_mu.entfernungsmodul.cpu().numpy() if a_mu.entfernungsmodul is not None else np.full(len(e.x), np.nan))
         m.cfg = alt
         roh = (self.w._eingaben["m_dr4"][idx] - self.w.mitte) / self.w.breite
         roh = np.c_[np.nan_to_num(np.clip(roh, -50, 50)), np.isfinite(roh)].astype(np.float32)
@@ -216,7 +221,7 @@ class Messung:
         mu = np.concatenate(mu_physik)
         wahr = self.w.wahrheit("wahr_entfernungsmodul", idx)
         ok = np.isfinite(mu)
-        aus["physik_pfad_mu_r2_gegen_wahrheit"] = float(1 - np.var(mu[ok] - wahr[ok]) / np.var(wahr[ok])) if ok.any() else None
+        aus["physik_pfad_mu_r2_gegen_wahrheit_abs_g_verdeckt"] = float(1 - np.var(mu[ok] - wahr[ok]) / np.var(wahr[ok])) if ok.any() else None
         return aus
 
     # ------------------------------------------------------------------ 4. Ressourcen

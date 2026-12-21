@@ -9,6 +9,11 @@ Forschungscode für **Argus Omega**, die nächste Generation von Argus. Grundlag
 | `datenstand.py` | Fester Datenstand: eine schreibgeschützte Kopie aller benötigten Dateien mit SHA-256-Manifest. Omega liest nie die laufenden Dateien der App. |
 | `datentor.py` | Der einzige Weg zu Sterndaten. Sperrt den Research-Holdout, die Schlusssterne von Argus 1.0 und deren Verwandte über DR4- und DR3-Nummer, prüft jede Antwort und ordnet jede Spalte einer Klasse zu (A Messung, B Modellwert, C fremdes Urteil). Jede Anfrage steht mit Prüfsummen im Protokoll. |
 | `herkunft.py` | Herkunftsgraph von den Rohmessungen zu den Merkmalen von Argus 1.0. Liefert Masken, Eingriffe mit neu berechneten Folgen samt Messfehlern und Leckmeldungen. Jede Kante zu den Merkmalen ist durch Störung einzelner Spalten geprüft. |
+| `belege.py`, `schalter.py` | Belegformat (Wert, Messfehler oder unbekannt, Zustand, Epoche, Güte) und Schalter mit neutraler Stellung; neutral bitgleich mit Argus 1.0. |
+| `bewertung.py`, `aufwand.py` | S0 aus dem eingefrorenen Code, S1 (Log-Likelihood) und S2 (Kettenregel) daneben; Aufwandssteckbrief je Lauf. |
+| `argus1_lauf.py` | Inferenz der eingefrorenen Netze von Argus 1.0 in `.venv-ki`, nur auf Sätzen, die das Datentor vorbereitet hat. |
+| `leckproben.py`, `e0.py`, `e0_auswertung.py`, `restfehler.py`, `sonden.py` | Leckproben, E0 und E1 sowie lineare Sonden auf eingefrorenen Embeddings. |
+| `faehigkeiten.py` | Fähigkeitsprüfung F1 bis F9 (Entwurf) mit Messfunktionen für die schon messbaren Fähigkeiten. |
 | `gegenprobe.py` | Gegenprobe an echten Sternen über das Datentor: Ohne Eingriff sind die Merkmale bitgleich mit den eingefrorenen Eingaben von Argus 1.0, Entfernung und absolute Helligkeit lassen sich bitgleich aus den Rohmessungen nachrechnen. |
 
 ## Datenrollen

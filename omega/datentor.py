@@ -200,7 +200,8 @@ class Datentor:
 
     def lade_gruppenwerte(self, name: str, gruppe: int, positionen) -> np.ndarray:
         """Zeilen einer Gruppendatei (zum Beispiel argus1/p_g3_team_wahrsch.npy) an Positionen aus zeilen_der_gruppe."""
-        if f"_g{gruppe}_" not in name and not name.endswith(f"_g{gruppe}.npy"):
+        import re
+        if not re.search(rf"_g{gruppe}[ab]?(?:_|\.npy$)", name):          # p_g3_team_..., zeilen_g3.npy, karte_g3a.npy
             raise Gesperrt(f"{name} gehört nicht zu Gruppe {gruppe}")
         pos = np.asarray(positionen, np.int64)
         zeilen = np.load(self._datei(f"argus1/zeilen_g{gruppe}.npy"))

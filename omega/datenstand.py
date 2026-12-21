@@ -103,6 +103,8 @@ ERGAENZUNGEN: dict[str, dict[str, tuple[str, str]]] = {
         **{f"argus1/zeilen_g{g}.npy": ("daten", f"argus1/zeilen_g{g}.npy") for g in range(4)},
         **{f"argus1/p_g{g}_{w}_{m}.npy": ("daten", f"argus1/p_g{g}_{w}_{m}.npy") for g in range(4) for w in ("a", "b", "team")
            for m in ("wahrsch", "abstand")}},
+    # Innere Sternkarte der Netze der Gruppe 3 (argus/endgueltig.py, karte): für lineare Sonden auf eingefrorenen Embeddings
+    "argus1_karten_g3": {f"argus1/karte_g3{n}.npy": ("daten", f"argus1/karte_g3{n}.npy") for n in "ab"},
 }
 
 

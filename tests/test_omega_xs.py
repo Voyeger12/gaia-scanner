@@ -66,3 +66,8 @@ def test_aktualisierungen_halten_ihre_zusage():
 def test_residuen_stabilisierung():
     r = P.pruefe_residuen_stabil()["residuen_stabil"]
     assert all(r.values()), r
+
+
+def test_stapelgroesse_aendert_keine_kennzahl():
+    r = P.pruefe_stapelgroesse()["stapelgroesse"]
+    assert all(r.values()), r

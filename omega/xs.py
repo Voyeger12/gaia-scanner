@@ -60,6 +60,7 @@ class Ausgabe:
     angefragt: list[Tensor] = field(default_factory=list)
     spur: list[dict] = field(default_factory=list)
     entfernungsmodul: Tensor | None = None
+    anteile: list[Tensor] = field(default_factory=list)  # Anteil jedes Schritts an der Ausgabe (gelernter Abschluss), sonst leer
 
 
 class KanalEncoder(nn.Module):
@@ -411,6 +412,7 @@ class OmegaXS(nn.Module):
         if cfg.stellung("koordination") == "gelernt":
             aus.gewicht, aus.mitte, aus.breite = mische_schritte(aus.schritte, anteile)
             aus.abschluss = schritte_je_stern
+            aus.anteile = anteile
         else:
             aus.gewicht, aus.mitte, aus.breite = aus.schritte[-1]
         aus.ausgefuehrte_schritte = torch.full((b,), float(t_max), device=e.x.device)

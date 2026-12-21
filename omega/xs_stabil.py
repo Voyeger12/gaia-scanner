@@ -37,7 +37,9 @@ from omega.xs_lauf import KONTROLLMERKMALE, VOLL, Welt, _r2_linear, training
 
 ORDNER = Path("daten/omega/arbeit/omegaA/stabil")
 STABIL = ("keine", "gewicht", "begrenzt", "unterbrochen")
-TIEFEN = {"fest4": None, "variabel2_8": (2, 8)}
+TIEFEN = {"fest4": None, "variabel2_8": (2, 8), "variabel1_6": (1, 6), "variabel2_12": (2, 12)}
+# Ergänzende Untersuchung (Freigabe 21.12.2026): weitere Tiefenbereiche nur ohne zusätzliche Stabilisierung
+NUR_KEINE = ("variabel1_6", "variabel2_12")
 SAMEN = (20261222, 20261223, 20261224)
 LERNSTERNE, PRUEFSTERNE, DURCHGAENGE = 120_000, 4096, 6
 
@@ -180,7 +182,7 @@ def main() -> None:
     for samen in (SAMEN[:1] if probe else SAMEN):
         for tiefe in TIEFEN:
             for stabil in STABIL:
-                if (tiefe, stabil, samen) in fertig:
+                if (tiefe, stabil, samen) in fertig or (tiefe in NUR_KEINE and stabil != "keine"):
                     continue
                 r = lauf(welt, tiefe, stabil, samen, geraet, probe)
                 erg.append(r)

@@ -409,10 +409,34 @@ def pruefe_residuen_stabil() -> dict:
     return {"residuen_stabil": aus}
 
 
+def pruefe_stapelgroesse() -> dict:
+    """Die Stapelgröße ändert keine Kennzahl (Schutzregel 21.12.2026): stapelweise Vorwärtsrechnung und gestapelte
+    Gradientenmessung gleich einem einzigen Stapel, in doppelter Genauigkeit."""
+    from omega import gpu_schutz as S
+    from omega.xs_vertiefung import z_gradienten
+    cfg = neutral().mit(residuen="an", physik="an", beobachtungsmodell="an", gedaechtnis="an", hypothesen="an", spektrum="an",
+                        latent="an", koordination="gelernt")
+    m = fuelle(baue(cfg)).double()
+    e = _doppelt(zufall(64))
+    with torch.no_grad():
+        ganz = m(e, schritte=6)
+    teile = S.stapelweise(m, e, 6, 16)
+    gleich_vorwaerts = all(float((x - y).abs().max()) < 1e-10 for x, y in
+                           [(ganz.gewicht, teile.gewicht), (ganz.mitte, teile.mitte), (ganz.breite, teile.breite),
+                            (ganz.abschluss, teile.abschluss), (ganz.hypothesen, teile.hypothesen)])
+    ziel, maske = e.x[:, :BEWERTET], (e.zu & e.da)[:, :BEWERTET]
+    g_ganz = z_gradienten(m, e, ziel, maske, 6, 64)
+    g_teile = z_gradienten(m, e, ziel, maske, 6, 16)
+    gleich_gradient = all(abs(a - b) <= 1e-9 * max(abs(a), 1e-30) for a, b in zip(g_ganz, g_teile))
+    return {"stapelgroesse": {"vorwaerts_gleich": gleich_vorwaerts, "gradient_gleich": gleich_gradient,
+                              "graph_freigegeben": m.diagnose_zustaende is None and all(p_.grad is None for p_ in m.parameters())}}
+
+
 def alle() -> dict:
     erg: dict = {}
     for f in (pruefe_neutral, pruefe_geschlossene_tore, pruefe_spur, pruefe_anfragen, pruefe_mischung, pruefe_fluss,
-              pruefe_nicht_abgefragt_unsichtbar, pruefe_fundament, pruefe_aktualisierung, pruefe_residuen_stabil):
+              pruefe_nicht_abgefragt_unsichtbar, pruefe_fundament, pruefe_aktualisierung, pruefe_residuen_stabil,
+              pruefe_stapelgroesse):
         erg |= f()
     return erg
 

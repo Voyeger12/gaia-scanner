@@ -45,6 +45,9 @@ SCHALTER: dict[str, tuple[str, tuple[str, ...], str]] = {
     "spektrum": ("aus", ("aus", "an"), "Kanal-Encoder für das Spektrum"),
     "latent": ("aus", ("aus", "an"), "Ziel L4: verdecktes Spektrum im latenten Raum vorhersagen; nie Score (6.2)"),
     "anfragen": ("aus", ("aus", "an"), "Informationsbeschaffung: nicht abgefragte Kanäle anfordern, über das Datentor; Angefordertes wird dauerhaft Beleg"),
+    "residuen_stabil": ("keine", ("keine", "gewicht", "begrenzt", "unterbrochen"),
+                        "Stabilisierung der Residuen-Rückkopplung: keine (Referenz), lernbare Gewichtung je Kanal, begrenzte Transformation "
+                        "3·tanh(r/3), Gradientenunterbrechung (Residuen aus der Vorhersage ohne Gradient)"),
     "koordination": ("fest", ("fest", "regel", "gelernt"), "Koordinator im Steuerplatz (2.8)"),
     "spur": ("aus", ("aus", "an"), "passive Aufzeichnung (2.9), bitgleich"),
     "operator": ("attention", ("attention", "mixer"), "Inhalt von F; Ergebnis aus R09 entscheidet"),

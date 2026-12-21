@@ -204,6 +204,8 @@ class OmegaXS(nn.Module):
         self.spektrum_encoder = nn.Sequential(nn.Linear(SPEKTRUM, d), nn.GELU(), nn.Linear(d, d))
         self.spektrum_fehlt = nn.Parameter(torch.randn(1, 1, d) * 0.02)
         self.residuum = nn.Linear(2, d)
+        # lernbare Gewichtung der Residuen je Kanal (nur Stellung "gewicht"): 2·sigmoid(β), zu Beginn 1 wie die Referenz
+        self.residuum_gewicht = nn.Parameter(torch.zeros(bewertet)) if cfg.stellung("residuen_stabil") == "gewicht" else None
         self.plaetze = nn.Parameter(torch.randn(self.s_max, d) * 0.02)
         self.f = OperatorF(d, h, lay.plaetze(cfg.an("hypothesen")), cfg.stellung("operator"), cfg.stellung("aktualisierung"))
         self.vorhersage = Vorhersage(bewertet, d, h)
@@ -264,6 +266,11 @@ class OmegaXS(nn.Module):
         return g, None
 
     def _residuen(self, e: Eingabe, vorhersage: tuple[Tensor, Tensor, Tensor]) -> tuple[Tensor, Tensor]:
+        """Residuen der sichtbaren Belege gegen die Vorhersage dieses Schritts, je nach residuen_stabil stabilisiert. Das Mittel
+        für die Regel des Koordinators ist immer das der unveränderten Residuen (die Regel ist so festgelegt)."""
+        stabil = self.cfg.stellung("residuen_stabil")
+        if stabil == "unterbrochen":                 # kein Gradient zurück durch die Rückkopplung Vorhersage → Residuen
+            vorhersage = (vorhersage[0].detach(), vorhersage[1].detach(), vorhersage[2].detach())
         gewicht, mitte, breite = vorhersage
         p = gewicht.exp()
         m = (p * mitte).sum(-1)
@@ -271,8 +278,13 @@ class OmegaXS(nn.Module):
         x = e.x[:, :self.bewertet]
         sichtbar = (e.da & ~e.zu)[:, :self.bewertet]
         r = torch.where(sichtbar, (x - m) / s, 0.0)
-        token = self.residuum(torch.stack([r, sichtbar.float()], -1)) + self.encoder.name[:self.bewertet]
         mittel = (r.abs() * sichtbar).sum(1) / sichtbar.sum(1).clamp(min=1)
+        if stabil == "begrenzt":                     # beschränkte Transformation: |r| < 3, nahe 0 unverändert
+            r = 3.0 * torch.tanh(r / 3.0)
+        elif stabil == "gewicht":
+            assert self.residuum_gewicht is not None
+            r = r * 2 * torch.sigmoid(self.residuum_gewicht)
+        token = self.residuum(torch.stack([r, sichtbar.float()], -1)) + self.encoder.name[:self.bewertet]
         return token, mittel
 
     def _g_sichtbar(self, e: Eingabe, da: Tensor) -> Tensor:

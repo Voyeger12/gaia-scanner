@@ -369,10 +369,50 @@ def pruefe_aktualisierung() -> dict:
     return {"aktualisierung": erg}
 
 
+def pruefe_residuen_stabil() -> dict:
+    """Stabilisierungen der Residuen-Rückkopplung halten, was sie zusagen; zu Beginn rechnen gewicht und unterbrochen wie die
+    Referenz (vorwärts bitgleich), begrenzt nur dort anders, wo |r| groß ist."""
+    erg: dict = {}
+    cfg = neutral().mit(residuen="an")
+    e = zufall()
+    e.x = e.x * 10.0                    # große Abweichungen, damit die Begrenzung wirklich gefordert ist
+    torch.manual_seed(0)
+    ref = baue(cfg)
+    eingaben: dict[str, list[torch.Tensor]] = {}
+    for stabil in ("keine", "gewicht", "begrenzt", "unterbrochen"):
+        m = baue(cfg.mit(residuen_stabil=stabil))
+        m.load_state_dict(ref.state_dict(), strict=False)
+        eingaben[stabil] = []
+        haken = m.residuum.register_forward_hook(lambda _m, inp, _o, s=stabil: eingaben[s].append(inp[0][..., 0].detach()))
+        with torch.no_grad():
+            a = m(e)
+        haken.remove()
+        erg[stabil] = a
+    gleich = lambda u, w: all(_gleich(x, y) for x, y in zip((u.gewicht, u.mitte, u.breite), (w.gewicht, w.mitte, w.breite)))  # noqa: E731
+    r_ref = torch.cat(eingaben["keine"])
+    r_beg = torch.cat(eingaben["begrenzt"])
+    # Für begrenzt: Residuen des eigenen Laufs (erster Schritt gleich, danach eigene Vorhersage)
+    aus: dict[str, bool | float] = {"gewicht_zu_beginn_wie_referenz": gleich(erg["gewicht"], erg["keine"]),
+           "unterbrochen_vorwaerts_wie_referenz": gleich(erg["unterbrochen"], erg["keine"]),
+           "begrenzt_unter_3": bool((r_beg.abs() < 3.0 + 1e-6).all()),
+           "begrenzt_greift_bei_grossen_residuen": bool((r_ref.abs() > 3).any()) and not gleich(erg["begrenzt"], erg["keine"])}
+    # Unterbrochen: kein Gradient von der Rückkopplung in die Vorhersage. Prüfgröße: Verlust nur aus den Residuen-Bausteinen
+    for stabil in ("keine", "unterbrochen"):
+        m = baue(cfg.mit(residuen_stabil=stabil))
+        m.load_state_dict(ref.state_dict(), strict=False)
+        tok, _ = m._residuen(e, m.vorhersage(m.f(m.plaetze[:13].expand(len(e.x), -1, -1), {"belege": m.encoder(e.x, e.da, e.zu, e.lg_fehler)}, {}), None))
+        tok.pow(2).sum().backward()
+        g = m.vorhersage.aus.weight.grad
+        aus[f"{stabil}_gradient_in_die_vorhersage"] = 0.0 if g is None else float(g.abs().sum())
+    aus["unterbrochen_ohne_gradient_in_die_vorhersage"] = aus.pop("unterbrochen_gradient_in_die_vorhersage") == 0.0
+    aus["referenz_mit_gradient_in_die_vorhersage"] = aus.pop("keine_gradient_in_die_vorhersage") > 0
+    return {"residuen_stabil": aus}
+
+
 def alle() -> dict:
     erg: dict = {}
     for f in (pruefe_neutral, pruefe_geschlossene_tore, pruefe_spur, pruefe_anfragen, pruefe_mischung, pruefe_fluss,
-              pruefe_nicht_abgefragt_unsichtbar, pruefe_fundament, pruefe_aktualisierung):
+              pruefe_nicht_abgefragt_unsichtbar, pruefe_fundament, pruefe_aktualisierung, pruefe_residuen_stabil):
         erg |= f()
     return erg
 

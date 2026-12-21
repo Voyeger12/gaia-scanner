@@ -129,9 +129,9 @@ def baue(cfg: Konfiguration, welt: Welt, geraet: torch.device) -> OmegaXS:
     return OmegaXS(cfg, welt.kanaele, welt.bewertet, welt.mitte.tolist(), welt.breite.tolist()).to(geraet)
 
 
-def ziele(m: OmegaXS, e: Eingabe, ziel: torch.Tensor, maske: torch.Tensor, ursache: torch.Tensor) -> dict[str, torch.Tensor]:
+def ziele(m: OmegaXS, e: Eingabe, ziel: torch.Tensor, maske: torch.Tensor, ursache: torch.Tensor, schritte: int | None = None) -> dict[str, torch.Tensor]:
     """Alle fünf Ziele einzeln (trainiert werden nur L1, L3, L5)."""
-    a = m(e)
+    a = m(e, schritte=schritte)
     k = m.bewertet
     dr3 = (e.bedingung == 1)[:, None] if e.bedingung is not None else torch.zeros_like(maske[:, :1])
     haupt = torch.tensor([n not in KONTROLLMERKMALE for n in m.kanaele[:k]], device=maske.device)
@@ -151,7 +151,7 @@ def ziele(m: OmegaXS, e: Eingabe, ziel: torch.Tensor, maske: torch.Tensor, ursac
         w = e.spektrum_zu.float()
         aus["L4"] = ((a.latent[0] - a.latent[1]).pow(2).mean(-1) * w).sum() / w.sum().clamp(min=1)
     if a.abschluss is not None:
-        aus["aufwand"] = a.abschluss.mean() / m.cfg.schritte
+        aus["aufwand"] = a.abschluss.mean() / (schritte or m.cfg.schritte)
     return aus
 
 
@@ -326,13 +326,16 @@ def verlustanteile(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet: tor
                          for i in range(k)}}
 
 
-def training(cfg: Konfiguration, welt: Welt, geraet: torch.device, durchgaenge: int, ziel: Path) -> dict:
-    torch.manual_seed(ZUFALL)
-    rng = np.random.default_rng(ZUFALL)
+def training(cfg: Konfiguration, welt: Welt, geraet: torch.device, durchgaenge: int, ziel: Path,
+             tiefen: tuple[int, int] | None = None, lernsterne: np.ndarray | None = None, samen: int = ZUFALL) -> dict:
+    """tiefen: (kleinste, größte) Schrittzahl, je Stapel gleichverteilt gezogen; None = immer cfg.schritte (Referenz)."""
+    torch.manual_seed(samen)
+    rng = np.random.default_rng(samen)
+    lernen = welt.lernen if lernsterne is None else lernsterne
     m = baue(cfg, welt, geraet)
     # Gedächtnis: versioniert, nur lesbar, aus Lernsternen der Modellwelt (Mittel der Eingabe-Bausteine, nichts verdeckt)
     with torch.no_grad():
-        auswahl = rng.choice(welt.lernen, m.gedaechtnis_x.shape[0], replace=False)
+        auswahl = rng.choice(lernen, m.gedaechtnis_x.shape[0], replace=False)
         e, _, _ = welt.stapel(auswahl, cfg, rng, geraet, verdeckt=[], bedingung_zufall=False)
         # gespeichert werden die Belege; kodiert wird bei jedem Lesen mit dem aktuellen Encoder
         m.setze_gedaechtnis(e.x, e.da, e.lg_fehler, f"modellwelt-{ZUFALL}-lernsterne")
@@ -342,13 +345,14 @@ def training(cfg: Konfiguration, welt: Welt, geraet: torch.device, durchgaenge: 
     with Steckbrief("training_" + ("voll" if cfg.an("residuen") else "neutral"), ziel) as brief:
         start = time.perf_counter()
         for d in range(durchgaenge):
-            reihe = rng.permutation(welt.lernen)
+            reihe = rng.permutation(lernen)
             summe: dict[str, float] = {}
             for a in range(0, len(reihe) - stapel + 1, stapel):
                 idx = reihe[a:a + stapel]
                 e, z, mk = welt.stapel(idx, cfg, rng, geraet)
                 u = torch.as_tensor(welt.wahrheit("ursache_dr4", idx), dtype=torch.long, device=geraet)
-                werte = ziele(m, e, z, mk, u)
+                t_stapel = int(rng.integers(tiefen[0], tiefen[1] + 1)) if tiefen is not None else None
+                werte = ziele(m, e, z, mk, u, t_stapel)
                 verlust = sum(werte[n] for n in ("L1", "L3", "L5") if n in werte) + 0.01 * werte.get("aufwand", 0.0)   # Kontrolle nie
                 opt.zero_grad(set_to_none=True)
                 verlust.backward()  # type: ignore[union-attr]
@@ -361,7 +365,7 @@ def training(cfg: Konfiguration, welt: Welt, geraet: torch.device, durchgaenge: 
             print(f"Durchgang {d + 1}/{durchgaenge}: " + ", ".join(f"{n} {w / schritte:.3f}" for n, w in summe.items()), flush=True)
             if not all(np.isfinite(list(verlauf[-1].values()))):
                 raise RuntimeError("Training entgleist")
-        brief.melde(gesehene_sterne=durchgaenge * len(welt.lernen), epochen=durchgaenge, parameter=sum(p.numel() for p in m.parameters()))
+        brief.melde(gesehene_sterne=durchgaenge * len(lernen), epochen=durchgaenge, parameter=sum(p.numel() for p in m.parameters()))
     torch.save({"netz": m.state_dict(), "cfg": repr(cfg), "gedaechtnis_version": m.gedaechtnis_version}, ziel / "netz.pt")
     return {"verlauf": verlauf, "sekunden": time.perf_counter() - start, "parameter": sum(p.numel() for p in m.parameters()), "modell": m}
 

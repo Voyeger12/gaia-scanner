@@ -56,3 +56,13 @@ def test_fundament_korrekturen():
     abs_g = G − µ ohne freien Rest, nichts nach dem letzten Schritt, Abschluss aus dem Zustand nach dem Schritt."""
     r = P.pruefe_fundament()["fundament"]
     assert all(r.values()), r
+
+
+def test_aktualisierungen_halten_ihre_zusage():
+    r = P.pruefe_aktualisierung()["aktualisierung"]
+    assert all(v["zusage"] and v["endlich"] and not v["module_ohne_gradient"] for v in r.values()), r
+
+
+def test_residuen_stabilisierung():
+    r = P.pruefe_residuen_stabil()["residuen_stabil"]
+    assert all(r.values()), r

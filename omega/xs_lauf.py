@@ -27,6 +27,9 @@ from omega.xs import Eingabe, OmegaXS, OperatorF
 
 WELT = Path("daten/omega/modellwelt/welt_300000.npz")
 PLAN = Path("daten/omega/stand_1/argus1/plan.json")
+# Maskengruppen wie in Ω1 (leckgerecht, ohne G). Mit den Gruppen von Argus 1.0 bliebe beim Verdecken von abs_g die Parallaxen-
+# schärfe sichtbar, ein in Ω0 belegter Leckweg (Leckprobe Schärfe). Gleiche Merkmalsliste wie PLAN, wird beim Laden geprüft.
+GRUPPEN = Path("daten/omega/arbeit/omega1/arme/masken/plan.json")
 ORDNER = Path("daten/omega/arbeit/omegaA")
 PROBE = "probe" in sys.argv
 ZUFALL = 20261221_20
@@ -45,7 +48,10 @@ class Welt:
         self._eingaben = {k: np.asarray(roh[k][:n]) for k in MODELLWELT_EINGABEN}
         self._wahr = {k: np.asarray(roh[k][:n]) for k in roh.files if k not in MODELLWELT_EINGABEN}
         plan = json.loads(PLAN.read_text(encoding="utf-8"))
-        self.kanaele, self.bewertet, self.gruppen = plan["merkmale"], plan["bewertet"], plan["gruppen"]
+        gruppen = json.loads(GRUPPEN.read_text(encoding="utf-8"))
+        if gruppen["merkmale"] != plan["merkmale"] or gruppen["bewertet"] != plan["bewertet"]:
+            raise ValueError("Maskengruppen passen nicht zur Merkmalsliste")
+        self.kanaele, self.bewertet, self.gruppen = plan["merkmale"], plan["bewertet"], gruppen["gruppen"]
         self.n = n
         self.lernen = np.arange(int(0.8 * n))
         self.pruefen = np.arange(int(0.8 * n), n)
@@ -91,10 +97,11 @@ class Welt:
         else:
             zu = np.zeros((b, k), bool)
             zu[:, verdeckt] = True
-        f = self._eingaben[f"f_{release}"][idx] / self.breite[:self.bewertet]
+        bedingung = (rng.random(b) < 0.5).astype(np.int64) if (cfg.an("beobachtungsmodell") and bedingung_zufall) else np.zeros(b, np.int64)
+        f = fehler_der_ziele(self._eingaben[f"f_{release}"][idx], self._eingaben["f_dr3"][idx], zu[:, :self.bewertet], bedingung)
+        f = f / self.breite[:self.bewertet]
         lg = np.full((b, k), np.nan, np.float32)
         lg[:, :self.bewertet] = np.log10(np.where(f > 0, f, np.nan))
-        bedingung = (rng.random(b) < 0.5).astype(np.int64) if (cfg.an("beobachtungsmodell") and bedingung_zufall) else np.zeros(b, np.int64)
         ziel = np.where(bedingung[:, None] == 1, np.clip((self._eingaben["m_dr3"][idx] - self.mitte) / self.breite, -50, 50), x)
         nicht = None
         if cfg.an("anfragen"):
@@ -109,6 +116,13 @@ class Welt:
         ziel_t = t(np.nan_to_num(ziel))
         maske = t(zu & np.isfinite(ziel), torch.bool)
         return e, ziel_t, maske
+
+
+def fehler_der_ziele(f_eingabe: np.ndarray, f_dr3: np.ndarray, zu: np.ndarray, bedingung: np.ndarray) -> np.ndarray:
+    """Messfehler je Kanal: sichtbare Kanäle mit dem Fehler der Eingabe; verdeckte mit dem Fehler des Zielwerts, bei Bedingung 1
+    also aus DR3. Wie in Argus 1.0 verbreitert der Fehler des Zielwerts nur dessen vorhergesagte Verteilung. Fehler bis
+    21.12.2026: L3 (Ziel DR3) wurde mit dem DR4-Fehler verbreitert (DR3: Parallaxe 1,5-, Eigenbewegung 2,9-mal größer)."""
+    return np.where(zu & (bedingung[:, None] == 1), f_dr3, f_eingabe)
 
 
 def baue(cfg: Konfiguration, welt: Welt, geraet: torch.device) -> OmegaXS:

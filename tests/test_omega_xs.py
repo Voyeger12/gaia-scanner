@@ -34,3 +34,18 @@ def test_act_mischung_normiert_und_richtig():
 def test_informations_und_gradientenfluss():
     r = P.pruefe_fluss()
     assert r["informationsfluss"] and r["module_ohne_gradient"] == []
+
+
+def test_nicht_abgefragte_werte_bleiben_unsichtbar():
+    """Regression 21.12.2026: Belege und Physik-Pfad sahen nicht abgefragte Werte schon vor der Anfrage."""
+    assert all(P.pruefe_nicht_abgefragt_unsichtbar().values())
+
+
+def test_l3_wird_mit_dem_fehler_des_dr3_ziels_verbreitert():
+    """Regression 21.12.2026: verdeckte Kanäle mit Ziel DR3 bekommen den DR3-Fehler, alles andere den Fehler der Eingabe."""
+    import numpy as np
+    from omega.xs_lauf import fehler_der_ziele
+    f4, f3 = np.full((2, 3), 1.0), np.full((2, 3), 2.0)
+    zu = np.array([[True, False, False], [True, False, False]])
+    f = fehler_der_ziele(f4, f3, zu, np.array([1, 0]))
+    assert f.tolist() == [[2.0, 1.0, 1.0], [1.0, 1.0, 1.0]]

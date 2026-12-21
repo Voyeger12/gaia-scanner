@@ -5,8 +5,9 @@ Schnittstellen und Schalter: omega/schnittstellen.py. Größere Stufen benutzen 
 Ein Durchgang:
   1. Kanal-Encoder machen aus den Belegen Bausteine (Wert, Messfehler, Zustand; verdeckte Kanäle zeigen weder Wert noch Fehler).
   2. Operator F schreibt den Zustand Z, mehrmals mit denselben Gewichten. Jeder Weg (Belege, Residuen, Gedächtnis, Spektrum,
-     Hypothesen-Rückkopplung, angeforderte Messung) hat eine eigene Cross-Attention; ihr Beitrag wird mit dem Gewicht des
-     Koordinators multipliziert und addiert. Ein Tor alpha je Platz begrenzt die Änderung.
+     angeforderte Messung) hat eine eigene Cross-Attention; ihr Beitrag wird mit dem Gewicht des Koordinators multipliziert und
+     addiert. Die Hypothesen sind Plätze in Z; ihre Rückkopplung läuft über die Self-Attention (oder den Mixer) über alle
+     Plätze, nicht über einen eigenen Weg. Ein Tor alpha je Platz (gelernt, aber nicht vom Stern abhängig) begrenzt die Änderung.
   3. Die Vorhersage liest Z und gibt je bewertetem Kanal eine Gauß-Mischung (wie Argus 1.0). Physik-Pfad: abs_g = G − µ + Rest.
   4. Residuen der sichtbaren Belege gehen in den nächsten Schritt; die geprüfte Gruppe ist verdeckt und bleibt es (6.1).
 """
@@ -214,11 +215,13 @@ class OmegaXS(nn.Module):
         mittel = (r.abs() * sichtbar).sum(1) / sichtbar.sum(1).clamp(min=1)
         return token, mittel
 
-    def _physik(self, z: Tensor, e: Eingabe, vorhersage: tuple[Tensor, Tensor, Tensor]) -> tuple[tuple[Tensor, Tensor, Tensor], Tensor]:
+    def _physik(self, z: Tensor, e: Eingabe, vorhersage: tuple[Tensor, Tensor, Tensor], da: Tensor) -> tuple[tuple[Tensor, Tensor, Tensor], Tensor]:
+        """da: was in diesem Schritt sichtbar ist (ohne noch nicht Abgefragtes). Fehler bis 21.12.2026: hier stand e.da, damit
+        ging G auch ein, solange es noch nicht abgefragt war."""
         gewicht, mitte, breite = vorhersage
         beob = z[:, self.cfg.layout.bereich("beobachtung", self.cfg.an("hypothesen"))].mean(1)
         mu = self.mu(beob)[:, 0]
-        g_sichtbar = (e.da & ~e.zu)[:, self.i_gmag]
+        g_sichtbar = (da & ~e.zu)[:, self.i_gmag]
         if e.roh_g is None:
             g_roh = e.x[:, self.i_gmag] * self.norm_breite[self.i_gmag] + self.norm_mitte[self.i_gmag]
         else:
@@ -239,6 +242,12 @@ class OmegaXS(nn.Module):
         b = e.x.shape[0]
         t_max = schritte or cfg.schritte
         da = e.da.clone()
+        # anforderbar ist nur, was gemessen und nicht verdeckt ist (sonst würde eine Anfrage einen nicht gemessenen Wert sichtbar machen)
+        nicht_abgefragt = (e.nicht_abgefragt & e.da & ~e.zu) if e.nicht_abgefragt is not None else None
+        if nicht_abgefragt is not None:
+            # VOR dem ersten Kodieren: nicht Abgefragtes ist noch nicht sichtbar (Fehler bis 21.12.2026: die Belege wurden vorher
+            # kodiert, alle nicht abgefragten Werte waren damit von Anfang an sichtbar)
+            da = da & ~nicht_abgefragt
         z = self.plaetze[:lay.plaetze(mit_h)].expand(b, -1, -1)
         kontext = {"belege": self.encoder(e.x, da, e.zu, e.lg_fehler)}
         if cfg.an("gedaechtnis"):
@@ -253,9 +262,6 @@ class OmegaXS(nn.Module):
         rest = torch.ones(b, device=e.x.device)                       # Wahrscheinlichkeit, noch nicht abgeschlossen (gelernt)
         anteile: list[Tensor] = []
         schritte_je_stern = torch.zeros(b, device=e.x.device)
-        nicht_abgefragt = (e.nicht_abgefragt & ~e.zu) if e.nicht_abgefragt is not None else None
-        if nicht_abgefragt is not None:
-            da = da & ~nicht_abgefragt               # nicht Abgefragtes ist noch nicht sichtbar
         x = e.x
         for t in range(t_max):
             gewicht, abschluss = self._gewichte(z, r_mittel, wege)
@@ -265,7 +271,7 @@ class OmegaXS(nn.Module):
                 self.diagnose_zustaende.append(z)
             v = self.vorhersage(z, e.bedingung if cfg.an("beobachtungsmodell") else None)
             if cfg.an("physik"):
-                v, mu = self._physik(z, e, v)
+                v, mu = self._physik(z, e, v, da)
                 aus.entfernungsmodul = mu
             v = (v[0], v[1], self._fehler(v[2], e))
             aus.schritte.append(v)
@@ -293,8 +299,12 @@ class OmegaXS(nn.Module):
                 faktor = neu.float() + weich - weich.detach()
                 # Imagination nur für die Spur, nie als Beleg (6.8): Erwartungswert der Vorhersage für den gewählten Kanal
                 if cfg.an("spur"):
+                    # nur für bewertete Kanäle gibt es eine Vorhersage; ohne Anfrage oder für andere Kanäle: NaN (Fehler bis 21.12.2026:
+                    # dort stand die Vorhersage eines falschen Kanals)
                     i = wahl.clamp(max=self.bewertet - 1)
-                    aus.spur.append({"imaginiert": (v[0].exp() * v[1]).sum(-1).gather(1, i[:, None])[:, 0].detach().cpu()})
+                    bild = (v[0].exp() * v[1]).sum(-1).gather(1, i[:, None])[:, 0]
+                    bild = torch.where(hat & (wahl < self.bewertet), bild, torch.full_like(bild, float("nan")))
+                    aus.spur.append({"imaginiert": bild.detach().cpu(), "kanal": torch.where(hat, wahl, -1).cpu()})
                 if (neu & e.zu).any():
                     raise RuntimeError("Anfrage nach einem verdeckten Prüfmerkmal")
                 da = da | neu

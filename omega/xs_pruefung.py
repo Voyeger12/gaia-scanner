@@ -170,9 +170,58 @@ def pruefe_fluss() -> dict:
     return {"informationsfluss": fluss, "module_ohne_gradient": ohne_gradient, "wege_im_operator": list(OperatorF.WEGE)}
 
 
+@torch.no_grad()
+def pruefe_nicht_abgefragt_unsichtbar() -> dict:
+    """Regression (Fehler bis 21.12.2026): Werte noch nicht abgefragter Kanäle dürfen nichts verändern, bevor sie abgefragt
+    sind: weder über die Belege noch über den Physik-Pfad (G). Nie abgefragte Kanäle verändern gar nichts."""
+    i_g = KANAELE.index("g_mag")
+    cfg = neutral().mit(anfragen="an", physik="an", residuen="an", spur="an")
+    # doppelte Genauigkeit: in float32 ändert sich die Kodierung eines Kanals um eine Rundungsstelle (6e-8), wenn sich ANDERE
+    # Einträge desselben Stapeltensors ändern (Matrixprodukt auf der CPU). Das ist kein Informationsfluss; in float64 bleibt es
+    # unter 1e-10, ein echtes Leck (Störung +5) läge viele Größenordnungen darüber.
+    m = baue(cfg).double()
+    e = zufall(mit_anfragen=True)
+    e = Eingabe(*(t.double() if isinstance(t, torch.Tensor) and t.is_floating_point() else t for t in (e.x, e.da, e.zu, e.lg_fehler, e.spektrum,
+                                                                                                        e.spektrum_zu, e.bedingung, e.nicht_abgefragt, e.roh_g)))
+    assert e.nicht_abgefragt is not None and e.spektrum is not None
+    e.nicht_abgefragt[:, i_g] = True                      # G steht überall als „noch nicht abgefragt“ da
+    e.da[:, i_g] = True
+    e.roh_g = e.x[:, i_g].clone()
+    roh_g = e.roh_g
+
+    def gestoert(maske: torch.Tensor) -> Eingabe:
+        x = torch.where(maske, e.x + 5.0, e.x)
+        return Eingabe(x, e.da, e.zu, e.lg_fehler, e.spektrum, e.spektrum_zu, e.bedingung, e.nicht_abgefragt,
+                       torch.where(maske[:, i_g], roh_g + 5.0, roh_g))
+    nicht = e.nicht_abgefragt & e.da & ~e.zu
+    a, b = m(e, schritte=1), m(gestoert(nicht), schritte=1)
+    def nah(u: torch.Tensor, w: torch.Tensor) -> bool:
+        return u.shape == w.shape and float((u - w).abs().max()) < 1e-10
+    erster_schritt = all(nah(u, w) for u, w in zip(a.schritte[0], b.schritte[0]))
+    a, b0 = m(e, schritte=3), None
+    gefragt = torch.zeros_like(nicht)
+    for w in a.angefragt:
+        ok = w >= 0
+        gefragt[ok, w[ok]] = True
+    b0 = m(gestoert(nicht & ~gefragt), schritte=3)
+    nie_gefragt = all(nah(u, w) for s, r in zip(a.schritte, b0.schritte) for u, w in zip(s, r))
+    # Ein Kanal, der als „nicht abgefragt“ markiert, aber gar nicht gemessen ist, darf nie angefordert werden
+    e2 = zufall(mit_anfragen=True)
+    assert e2.spektrum is not None
+    e2 = Eingabe(e2.x.double(), e2.da, e2.zu, e2.lg_fehler.double(), e2.spektrum.double(), e2.spektrum_zu, e2.bedingung, torch.ones_like(e2.da))
+    a2 = m(e2, schritte=3)
+    nie_ungemessen = all(bool((~e2.da.gather(1, w.clamp(min=0)[:, None])[:, 0] & (w >= 0)).sum() == 0) for w in a2.angefragt)
+    bilder = [s for s in a2.spur if "imaginiert" in s]
+    bild_nur_bewertet = bool(bilder) and all("kanal" in s and bool(torch.isnan(s["imaginiert"][(s["kanal"] < 0) | (s["kanal"] >= BEWERTET)]).all())
+                                             for s in bilder)
+    return {"nicht_abgefragt_unsichtbar_im_ersten_schritt": erster_schritt, "nie_abgefragt_aendert_nichts": nie_gefragt,
+            "nie_ungemessenes_angefordert": nie_ungemessen, "imaginiert_nur_fuer_bewertete": bild_nur_bewertet}
+
+
 def alle() -> dict:
     erg: dict = {}
-    for f in (pruefe_neutral, pruefe_geschlossene_tore, pruefe_spur, pruefe_anfragen, pruefe_mischung, pruefe_fluss):
+    for f in (pruefe_neutral, pruefe_geschlossene_tore, pruefe_spur, pruefe_anfragen, pruefe_mischung, pruefe_fluss,
+              pruefe_nicht_abgefragt_unsichtbar):
         erg |= f()
     return erg
 

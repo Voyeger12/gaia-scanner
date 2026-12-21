@@ -30,6 +30,10 @@ PLAN = Path("daten/omega/stand_1/argus1/plan.json")
 ORDNER = Path("daten/omega/arbeit/omegaA")
 PROBE = "probe" in sys.argv
 ZUFALL = 20261221_20
+# Modellwelt: Die Farbgüte wird dort unabhängig von den Sterneigenschaften gezogen, ist also nicht vorhersagbar. Beschluss
+# 21.12.2026: aus dem gemeinsamen Hauptverlust der Modellwelt ausgeschlossen, als Kontrollmerkmal für nicht vorhersagbare
+# Information weiter gemessen. Gilt nur hier; Bewertung echter Sterne und Ω1 bleiben unverändert.
+KONTROLLMERKMALE = ("farbguete",)
 VOLL = dict(residuen="an", physik="an", beobachtungsmodell="an", gedaechtnis="an", hypothesen="an", spektrum="an", latent="an",
             anfragen="an", koordination="gelernt")
 
@@ -116,13 +120,17 @@ def ziele(m: OmegaXS, e: Eingabe, ziel: torch.Tensor, maske: torch.Tensor, ursac
     a = m(e)
     k = m.bewertet
     dr3 = (e.bedingung == 1)[:, None] if e.bedingung is not None else torch.zeros_like(maske[:, :1])
-    z = maske[:, :k]
+    haupt = torch.tensor([n not in KONTROLLMERKMALE for n in m.kanaele[:k]], device=maske.device)
+    z = maske[:, :k] & haupt
+    kontrolle = maske[:, :k] & ~haupt
 
     def nll(v, wo):
         d = log_dichte(ziel[:, :k], *v)
         return -(d * wo).sum() / wo.sum().clamp(min=1)
     aus = {"L1": nll((a.gewicht, a.mitte, a.breite), z & ~dr3), "L3": nll((a.gewicht, a.mitte, a.breite), z & dr3),
            "L2": torch.stack([nll(v, z & ~dr3) for v in a.schritte]).mean()}
+    if kontrolle.any():                                    # nur gemessen, nie trainiert
+        aus["kontrolle"] = nll((a.gewicht, a.mitte, a.breite), kontrolle & ~dr3).detach()
     if a.hypothesen is not None:
         aus["L5"] = torch.nn.functional.cross_entropy(a.hypothesen, ursache)
     if a.latent is not None and e.spektrum_zu is not None:
@@ -141,6 +149,8 @@ def gradientenkonflikte(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet
     params = [p for p in m.f.parameters() if p.requires_grad]
     grad = {}
     for name, wert in ziele(m, e, ziel, maske, ursache).items():
+        if not wert.requires_grad:
+            continue
         g = torch.autograd.grad(wert, params, retain_graph=True, allow_unused=True)
         grad[name] = torch.cat([(x if x is not None else torch.zeros_like(p)).flatten() for x, p in zip(g, params)])
     namen = list(grad)
@@ -148,23 +158,44 @@ def gradientenkonflikte(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet
             "norm": {n: float(grad[n].norm()) for n in namen}}
 
 
-@torch.no_grad()
 def stabilitaet(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet: torch.device, schritte: int = 16) -> dict:
-    """Größe von Z und NLL der verdeckten Werte über viele Schritte (mehr als im Training)."""
+    """Rekursion über mehr Schritte als im Training. Nicht nur die Größe von Z (Beschluss 21.12.2026), sondern auch
+    Vorhersagequalität je Schritt (Hauptmerkmale und Kontrolle getrennt), relative Zustandsänderung, Gradient des Verlusts
+    nach Z je Schritt, Wegegewichte und die Update-Tore je Platzgruppe."""
     m.eval()
     idx = rng.choice(welt.pruefen, min(4096, len(welt.pruefen)), replace=False)
-    cfg_spur = m.cfg.mit(spur="an")
     alt = m.cfg
-    m.cfg = cfg_spur
-    e, ziel, maske = welt.stapel(idx, cfg_spur, rng, geraet, bedingung_zufall=False)
-    a = m(e, schritte=schritte)
-    m.cfg = alt
-    norm = [float(s["z"].norm(dim=-1).mean()) for s in a.spur if "z" in s]
-    k = m.bewertet
-    nll = [float(-(log_dichte(ziel[:, :k], *v) * maske[:, :k]).sum() / maske[:, :k].sum()) for v in a.schritte]
-    gewichte = [{w: float(g.mean()) for w, g in s["gewichte"].items()} for s in a.spur if "gewichte" in s]
-    return {"z_norm_je_schritt": norm, "nll_je_schritt": nll, "wege_je_schritt": gewichte, "alpha": torch.sigmoid(m.f.alpha).tolist(),
-            "erwartete_schritte": None if a.abschluss is None else float(a.abschluss.mean()), "ausgefuehrte_schritte": schritte}
+    m.cfg = alt.mit(spur="an")
+    e, ziel, maske = welt.stapel(idx, m.cfg, rng, geraet, bedingung_zufall=False)
+    m.diagnose_zustaende = []
+    try:
+        a = m(e, schritte=schritte)
+        k = m.bewertet
+        haupt = torch.tensor([n not in KONTROLLMERKMALE for n in m.kanaele[:k]], device=geraet)
+        mh, mk = maske[:, :k] & haupt, maske[:, :k] & ~haupt
+
+        def nll(v, wo):
+            return -(log_dichte(ziel[:, :k], *v) * wo).sum() / wo.sum().clamp(min=1)
+        nll(a.schritte[-1], mh).backward()
+        zs = m.diagnose_zustaende
+        gradient = [float(z.grad.norm(dim=-1).mean()) if z.grad is not None else 0.0 for z in zs]
+    finally:
+        m.diagnose_zustaende = None
+        m.cfg = alt
+        m.zero_grad(set_to_none=True)
+    with torch.no_grad():
+        norm = [float(z.norm(dim=-1).mean()) for z in zs]
+        aenderung = [float(((zs[t] - zs[t - 1]).norm(dim=-1) / zs[t - 1].norm(dim=-1).clamp(min=1e-6)).mean()) for t in range(1, len(zs))]
+        lay, mit_h = alt.layout, alt.an("hypothesen")
+        tor = torch.sigmoid(m.f.alpha)
+        tore = {g: float(tor[lay.bereich(g, mit_h)].mean()) for g in ("stern", "beobachtung", "steuerung") + (("hypothesen",) if mit_h else ())}
+        return {"z_norm_je_schritt": norm, "relative_aenderung_je_schritt": aenderung, "gradient_z_je_schritt": gradient,   # Betrag je Zustandsvektor für den über alle Ziele gemittelten Verlust
+                "gradient_z_relativ_zum_letzten": [g / gradient[-1] if gradient[-1] > 0 else None for g in gradient],
+                "nll_haupt_je_schritt": [float(nll(v, mh)) for v in a.schritte],
+                "nll_kontrolle_je_schritt": [float(nll(v, mk)) for v in a.schritte] if mk.any() else None,
+                "wege_je_schritt": [{w: float(g.mean()) for w, g in s["gewichte"].items()} for s in a.spur if "gewichte" in s],
+                "update_tore_je_gruppe": tore, "update_tore": tor.tolist(), "trainierte_schritte": alt.schritte,
+                "erwartete_schritte": None if a.abschluss is None else float(a.abschluss.mean()), "ausgefuehrte_schritte": schritte}
 
 
 @torch.no_grad()
@@ -250,7 +281,7 @@ def verlustanteile(m: OmegaXS, welt: Welt, rng: np.random.Generator, geraet: tor
     begrenzt = (roh.abs() > 50) & mk
     gesamt = float(nll.sum())
     return {"ziele": int(mk.sum()), "nll_mittel": gesamt / max(int(mk.sum()), 1),
-            "je_kanal": {welt.kanaele[i]: {"ziele": int(mk[:, i].sum()), "anteil_am_verlust": float(nll[:, i].sum()) / gesamt,
+            "je_kanal": {welt.kanaele[i]: {"ziele": int(mk[:, i].sum()), "im_hauptverlust": welt.kanaele[i] not in KONTROLLMERKMALE, "anteil_am_verlust": float(nll[:, i].sum()) / gesamt,
                                            "begrenzte_ziele": int(begrenzt[:, i].sum()),
                                            "anteil_begrenzter_am_verlust": float(nll[:, i][begrenzt[:, i]].sum()) / gesamt,
                                            "nll_mittel": float(nll[:, i].sum() / mk[:, i].sum().clamp(min=1)),
@@ -280,7 +311,7 @@ def training(cfg: Konfiguration, welt: Welt, geraet: torch.device, durchgaenge: 
                 e, z, mk = welt.stapel(idx, cfg, rng, geraet)
                 u = torch.as_tensor(welt.wahrheit("ursache_dr4", idx), dtype=torch.long, device=geraet)
                 werte = ziele(m, e, z, mk, u)
-                verlust = sum(werte[n] for n in ("L1", "L3", "L5") if n in werte) + 0.01 * werte.get("aufwand", 0.0)
+                verlust = sum(werte[n] for n in ("L1", "L3", "L5") if n in werte) + 0.01 * werte.get("aufwand", 0.0)   # Kontrolle nie
                 opt.zero_grad(set_to_none=True)
                 verlust.backward()  # type: ignore[union-attr]
                 torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
@@ -332,7 +363,8 @@ def main() -> None:
         (ORDNER / "ressourcen.json").write_text(json.dumps(ressourcen(geraet), indent=1), encoding="utf-8")
         return
     welt = Welt(anzahl=20_000 if PROBE else None)
-    ergebnis: dict = {"welt": str(WELT), "sterne": welt.n, "operator_wege": list(OperatorF.WEGE), "begrenzung_pruefsterne": welt.begrenzung()}
+    ergebnis: dict = {"welt": str(WELT), "sterne": welt.n, "operator_wege": list(OperatorF.WEGE), "begrenzung_pruefsterne": welt.begrenzung(),
+                      "kontrollmerkmale_nicht_im_hauptverlust": list(KONTROLLMERKMALE)}
     for name, cfg in (("neutral", neutral()), ("voll", neutral().mit(**VOLL))):
         ziel = ORDNER / ("probe" if PROBE else "") / name
         ziel.mkdir(parents=True, exist_ok=True)

@@ -176,6 +176,7 @@ class OmegaXS(nn.Module):
         self.gedaechtnis_version = "leer"
         self.register_buffer("norm_mitte", torch.tensor(norm_mitte, dtype=torch.float32))
         self.register_buffer("norm_breite", torch.tensor(norm_breite, dtype=torch.float32))
+        self.diagnose_zustaende: list[Tensor] | None = None
         self.i_absg = self.kanaele.index("abs_g")
         self.i_gmag = self.kanaele.index("g_mag")
 
@@ -259,6 +260,9 @@ class OmegaXS(nn.Module):
         for t in range(t_max):
             gewicht, abschluss = self._gewichte(z, r_mittel, wege)
             z = self.f(z, kontext, gewicht)
+            if self.diagnose_zustaende is not None:               # nur Messung (Gradient je Schritt), ändert nichts am Rechenweg
+                z.retain_grad()
+                self.diagnose_zustaende.append(z)
             v = self.vorhersage(z, e.bedingung if cfg.an("beobachtungsmodell") else None)
             if cfg.an("physik"):
                 v, mu = self._physik(z, e, v)

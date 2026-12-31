@@ -153,6 +153,7 @@ export interface KatalogStatistik {
   sterne: number;
   schichten: Record<string, { kacheln: number; bytes: number; sterne?: number }>;
   auswertung: Auswertung | null;
+  beschaedigt?: string[];          // unlesbare Dateien, die der Server auslässt
 }
 
 export interface DownloadStatus {

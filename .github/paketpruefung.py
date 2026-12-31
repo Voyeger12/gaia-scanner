@@ -12,7 +12,7 @@ import sys
 
 AUSNAHMEN = {
     # Absturz (kein Codeausführen) bei Division in PIL.ImageMath. Weder dieses Projekt noch eines der festgelegten Pakete benutzt
-    # ImageMath (geprüft am 31.12.2026 an allen installierten Paketen).
+    # ImageMath (bewacht von tests/test_robustheit.py).
     "CVE-2026-137940": "PIL.ImageMath wird nicht benutzt",
 }
 

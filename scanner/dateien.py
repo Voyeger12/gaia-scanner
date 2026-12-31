@@ -7,6 +7,7 @@ kein Fehler, sondern nach Millisekunden vorbei. Ohne zweiten Versuch brach dabei
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, TypeVar
@@ -38,11 +39,19 @@ def _hilfsdatei(ziel: Path) -> Path:
     return ziel.with_name(ziel.name + ".tmp")
 
 
+def _auf_die_platte(datei: Path) -> None:
+    """Warten, bis der Inhalt wirklich gespeichert ist. Sonst kann nach einem Absturz des Rechners der neue Name schon da sein, der
+    Inhalt aber noch nicht: eine leere oder halbe Datei."""
+    with open(datei, "rb+") as f:
+        os.fsync(f.fileno())
+
+
 def schreibe_tabelle(df: pd.DataFrame, ziel: Path) -> None:
     """Parquet erst vollständig in eine Hilfsdatei, dann umbenennen ("atomar"): Wer gleichzeitig liest, sieht die alte oder die neue
     Datei, nie eine halbe; nach einem Absturz bleibt keine kaputte Datei zurück."""
     tmp = _hilfsdatei(ziel)
     df.to_parquet(tmp, index=False)
+    _auf_die_platte(tmp)
     ersetze(tmp, ziel)
 
 
@@ -50,4 +59,5 @@ def schreibe_text(text: str, ziel: Path) -> None:
     """Wie schreibe_tabelle, für Textdateien (UTF-8)."""
     tmp = _hilfsdatei(ziel)
     tmp.write_text(text, encoding="utf-8")
+    _auf_die_platte(tmp)
     ersetze(tmp, ziel)

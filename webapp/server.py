@@ -31,12 +31,14 @@ Die interaktive Dokumentation gibt es automatisch unter /docs.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -306,6 +308,12 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     def kandidaten_export():
         return Response(pruefliste.export_csv(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="pruefliste.csv"'})
+
+    @app.exception_handler(RequestValidationError)
+    async def eingabe_ungueltig(_, fehler: RequestValidationError):
+        # Ohne die Eingabe selbst: Sie kann Unendlich enthalten (kein gültiges JSON) oder ein Passwort
+        liste = [{"type": e["type"], "loc": [str(x) for x in e["loc"]], "msg": e["msg"]} for e in fehler.errors()]
+        return Response(json.dumps({"detail": liste}), status_code=422, media_type="application/json")
 
     app.state.galaxis = galaxis   # für Tests erreichbar
     app.state.pruefdienst = pruefdienst

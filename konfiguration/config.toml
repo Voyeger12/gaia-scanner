@@ -454,7 +454,9 @@ max_export_sterne  = 1000000     # so viele Sterne höchstens im ZIP-Export (son
 # dauert Sekunden, eine Kachel Minuten).
 auswerten_alle_kacheln = 1
 # Lage der Sonne in der Milchstraße
-r0_pc              = 8178        # Abstand Sonne – Zentrum (GRAVITY Collaboration 2019)
+r0_pc              = 8275        # Abstand Sonne – Zentrum: 8275 ± 9 ± 33 pc (GRAVITY Collaboration 2021, A&A 647, A59; 2024: 8275,9 ± 8,6).
+                                 # Der ältere Wert 8178 (2019) war durch Abbildungsfehler der Optik verfälscht. Bahnen rechnen mit dem
+                                 # eigenen R0 = 8210 pc ihres Massenmodells (McMillan 2017), denn beides wurde zusammen angepasst.
 z_sonne_pc         = 20.8        # Höhe der Sonne über der Ebene (Bennett & Bovy 2019)
 sgra_l             = 359.944     # Richtung zum Schwarzen Loch Sgr A* (galaktische Länge)
 sgra_b             = -0.046

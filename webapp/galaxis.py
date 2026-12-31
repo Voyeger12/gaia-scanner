@@ -65,7 +65,8 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         self.konfig = konfig
         self.g = konfig["galaxis"]
         ordner = Path(self.g["katalog_ordner"])
-        self.kataloge = {q: Katalog(release_ordner(ordner, q), self.g["schichten"], konfig["geschwindigkeit"]["rv_fehlmessung_grenze"]) for q in ("dr4", "demo", "dr3")}
+        self.kataloge = {q: Katalog(release_ordner(ordner, q), self.g["schichten"], konfig["geschwindigkeit"]["rv_fehlmessung_grenze"],
+                                    self.g["r0_pc"]) for q in ("dr4", "demo", "dr3")}
         # Abfrage-Einstellungen je Release (Tabellennamen, Brücke, Qualitätsbedingung)
         releases = konfig.get("webapp", {}).get("releases", {})
         self.abfrage = {"dr4": konfig["abfrage"]}
@@ -81,6 +82,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         self._objekte: dict | None = None
         self._objekte_zeit = 0.0      # wann zuletzt (ggf. unvollständig) geladen
         self._planeten: pd.DataFrame | None = None
+        self._export_sperre = threading.Lock()
         self.tess = TessKatalog(konfig, konfig["webapp"]["cache_ordner"])
         self._sterne_fertig: tuple[tuple | None, bytes] = (None, b"")      # letzte Antwort von sterne_binaer
         self._sterne_sperre = threading.Lock()
@@ -345,7 +347,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
 
     def _detektor_werte(self, quelle: str, source_id: int) -> dict:
         datei = self.katalog(quelle).ordner / "flags.parquet"
-        if not datei.is_file():
+        if not self.katalog(quelle).nutzbar(datei):
             return {}
         import duckdb
         con = duckdb.connect()
@@ -369,7 +371,12 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
     # ---------------------------------------------------------------- Export
     def export_zip(self, quelle: str, filter_: dict) -> tuple[bytes, dict]:
         """ZIP mit Metadaten + CSV. Rückgabe: (Datei, {"geliefert", "passend"}) – der Aufrufer muss
-        melden, wenn nicht alle passenden Sterne in die Datei gepasst haben."""
+        melden, wenn nicht alle passenden Sterne in die Datei gepasst haben. Immer nur ein Export zugleich: Jeder
+        hält bis zu eine Million Zeilen im Arbeitsspeicher."""
+        with self._export_sperre:
+            return self._baue_export(quelle, filter_)
+
+    def _baue_export(self, quelle: str, filter_: dict) -> tuple[bytes, dict]:
         katalog = self.katalog(quelle)
         grenze = int(self.g.get("max_export_sterne", 1_000_000))
         passend = katalog.anzahl(filter_)

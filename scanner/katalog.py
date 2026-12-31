@@ -225,8 +225,11 @@ def release_ordner(grundname: str | Path, quelle: str = "dr4") -> Path:
 class Katalog:
     """Verwaltet die Kachel-Dateien und beantwortet Filter-Abfragen mit DuckDB."""
 
-    def __init__(self, ordner: str | Path, schichten: list[dict], rv_fehlmessung_grenze: float = 0.5):
+    def __init__(self, ordner: str | Path, schichten: list[dict], rv_fehlmessung_grenze: float = 0.5, r0_pc: float | None = None):
+        """r0_pc: Abstand Sonne–Zentrum. Damit wird r_gc_pc bei jeder Abfrage gerechnet; ohne Angabe gilt der Wert aus der Kachel."""
         self.rv_fehlmessung_grenze = float(rv_fehlmessung_grenze)
+        self.r0_pc = None if r0_pc is None else float(r0_pc)
+        self._zustand: dict[Path, tuple[tuple[int, int], bool]] = {}      # Datei -> (Änderungszeit und Größe, lesbar?)
         self.ordner = Path(ordner)
         self.schichten = schichten
         # DR3-Kacheln und Demo: Fehlt die Spalte dr3_source_id, ist die eigene Nummer die DR3-Nummer. In DR4 gilt das NICHT:
@@ -240,11 +243,50 @@ class Katalog:
     def kachel_datei(self, schicht: str, kachel: int) -> Path:
         return self.ordner / schicht / f"kachel_{kachel:05d}.parquet"
 
+    def nutzbar(self, datei: Path, gruendlich: bool = False) -> bool:
+        """Ist die Parquet-Datei da und lesbar? Geprüft wird einmal je Fassung (Änderungszeit und Größe): der Dateikopf, gründlich alle Werte.
+
+        Anlass (31.12.2026): Eine einzige beschädigte Kachel (Absturz des Rechners, Plattenfehler) ließ jede Abfrage scheitern; Karte
+        und Status blieben leer. Beschädigte Dateien werden ausgelassen, nie gelöscht. Eine Kachel gilt dann als fehlend und wird beim
+        nächsten Laden ersetzt."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        try:
+            s = datei.stat()
+        except OSError:
+            self._zustand.pop(datei, None)
+            return False
+        fassung = (s.st_mtime_ns, s.st_size)
+        bekannt = self._zustand.get(datei)
+        if bekannt and bekannt[0] == fassung and not (gruendlich and bekannt[1]):
+            return bekannt[1]
+        try:
+            geduldig(pq.read_table if gruendlich else pq.read_schema, datei)
+            gut = True
+        except (PermissionError, FileNotFoundError):         # gesperrt oder gerade verschwunden: sagt nichts über den Inhalt
+            return True
+        except (pa.ArrowException, OSError) as fehler:
+            log.error("Datei beschädigt, wird ausgelassen: %s/%s (%s)", datei.parent.name, datei.name, str(fehler)[:150])
+            gut = False
+        self._zustand[datei] = (fassung, gut)
+        return gut
+
+    def _kacheln(self, schicht: str = "*") -> list[Path]:
+        """Alle lesbaren Kachel-Dateien einer Schicht (oder aller)."""
+        return [p for p in sorted(self.ordner.glob(f"{schicht}/kachel_*.parquet")) if self.nutzbar(p)]
+
+    def beschaedigte_dateien(self) -> list[str]:
+        return sorted(p.relative_to(self.ordner).as_posix() for p, (_, gut) in list(self._zustand.items()) if not gut and p.is_file() and not self.nutzbar(p))
+
+    def _pruefe_alle_gruendlich(self) -> bool:
+        """Nach einer gescheiterten Abfrage: jede Datei ganz lesen (Sekunden). True, wenn dabei eine neue beschädigte auffiel."""
+        vorher = self.beschaedigte_dateien()
+        for p in [*self.ordner.glob("*/kachel_*.parquet"), self.ordner / "flags.parquet", self.ordner / "rv_spektro.parquet"]:
+            self.nutzbar(p, gruendlich=True)
+        return self.beschaedigte_dateien() != vorher
+
     def vorhandene_kacheln(self, schicht: str) -> set[int]:
-        ordner = self.ordner / schicht
-        if not ordner.is_dir():
-            return set()
-        return {int(p.stem.split("_")[1]) for p in ordner.glob("kachel_*.parquet")}
+        return {int(p.stem.split("_")[1]) for p in self._kacheln(schicht)}
 
     def speichere_kachel(self, schicht: str, kachel: int, df: pd.DataFrame) -> None:
         """Wirft VertragsFehler, wenn die Tabelle keine gültige Kachel ist – dann bleibt die Datei, wie sie war."""
@@ -362,7 +404,7 @@ class Katalog:
                         [x - r, x + r, y - r, y + r, z - r, z + r, x, x, y, y, z, z, r * r, int(ohne_bits)])
 
     def hat_daten(self) -> bool:
-        return any(self.ordner.glob("*/kachel_*.parquet"))
+        return any(self.nutzbar(p) for p in self.ordner.glob("*/kachel_*.parquet"))
 
     def stand(self) -> tuple:
         """Fingerabdruck aller Dateien, aus denen die Sterne der Karte entstehen. Gleich geblieben = Ergebnisse von vorhin gelten noch."""
@@ -372,7 +414,7 @@ class Katalog:
     def statistik(self) -> dict:
         schichten = {}
         for s in self.schichten:
-            dateien = list((self.ordner / s["name"]).glob("kachel_*.parquet"))
+            dateien = self._kacheln(s["name"])
             schichten[s["name"]] = {"kacheln": len(dateien),
                                     "bytes": int(sum(p.stat().st_size for p in dateien))}
         info = {"schichten": schichten, "sterne": 0, "auswertung": self.auswertung()}
@@ -388,6 +430,7 @@ class Katalog:
             for name, anzahl in pro.items():
                 if name in schichten:
                     schichten[name]["sterne"] = int(anzahl)
+        info["beschaedigt"] = self.beschaedigte_dateien()
         return info
 
     # ---------------------------------------------------------------- DuckDB
@@ -402,20 +445,24 @@ class Katalog:
         """Führt eine Abfrage aus; scheitert DuckDB, wird GENAU EINMAL neu versucht.
 
         Anlass: Direkt nach dem Start mit mehreren gleichzeitigen Anfragen kam einmal ein
-        vorübergehender Fehler ("don't know what type"). Ein echter Fehler (falsche Abfrage,
-        kaputte Datei) tritt beim zweiten Versuch wieder auf und wird dann gemeldet.
+        vorübergehender Fehler ("don't know what type"). Ein echter Fehler (falsche Abfrage)
+        tritt beim zweiten Versuch wieder auf und wird dann gemeldet. Liegt es an einer
+        beschädigten Datei, wird sie vorher gesucht und ausgelassen (siehe nutzbar).
         """
         import duckdb
+        import pyarrow as pa
         for versuch in (1, 2):
             con = None
             try:
                 con = self._sql(abfrage, parameter)
                 return lesen(con)
-            except duckdb.Error as fehler:
+            except (duckdb.Error, pa.ArrowException, OSError) as fehler:
                 if versuch == 2:
                     raise
                 log.warning("Katalog-Abfrage wird wiederholt: %s", str(fehler)[:200])
-                time.sleep(0.2)
+                if isinstance(fehler, (duckdb.BinderException, duckdb.ParserException, duckdb.CatalogException, duckdb.ConversionException)) \
+                        or not self._pruefe_alle_gruendlich():
+                    time.sleep(0.2)
             finally:
                 if con is not None:
                     con.close()
@@ -427,22 +474,25 @@ class Katalog:
         import duckdb
 
         con = duckdb.connect()
-        muster = (self.ordner / "*" / "kachel_*.parquet").as_posix()
+        kacheln = self._kacheln()
+        muster = sql_pfad(self.ordner / "*" / "kachel_*.parquet")
+        if len(kacheln) < sum(1 for _ in self.ordner.glob("*/kachel_*.parquet")):      # beschädigte dabei: die guten einzeln nennen
+            muster = f"[{', '.join(sql_pfad(p) for p in kacheln)}]"
         fall = " ".join(f"WHEN '{n}' THEN {p}" for n, p in self.prioritaet.items())
         flags = self.ordner / "flags.parquet"
-        flags_join = (f"LEFT JOIN read_parquet({sql_pfad(flags)}) AS f USING (source_id)"
-                      if flags.is_file() else "")
-        flags_spalte = "coalesce(f.flags, 0)" if flags.is_file() else "0"
+        mit_flags = self.nutzbar(flags)
+        flags_join = f"LEFT JOIN read_parquet({sql_pfad(flags)}) AS f USING (source_id)" if mit_flags else ""
+        flags_spalte = "coalesce(f.flags, 0)" if mit_flags else "0"
         # Ältere Kacheln (vor DR4-Unterstützung) haben keine Spalte dr3_source_id.
         # Für sie gilt: DR3-Nummer = eigene Nummer. Darum hier ergänzen statt neu laden. DR4-Sterne ohne Partner bekommen 0
         # ("keine") statt NULL: Mit Lücken gäbe DuckDB die Spalte als Kommazahl aus und rundete 19-stellige Nummern.
         ersatz = "source_id" if self.eigene_nummer_ist_dr3 else "0"
         spalten = {z[0] for z in con.execute(
-            f"DESCRIBE SELECT * FROM read_parquet({sql_pfad(muster)}, union_by_name = true)").fetchall()}
+            f"DESCRIBE SELECT * FROM read_parquet({muster}, union_by_name = true)").fetchall()}
         quelle = (f"SELECT * REPLACE (coalesce(dr3_source_id, {ersatz})::BIGINT AS dr3_source_id) "
-                  f"FROM read_parquet({sql_pfad(muster)}, union_by_name = true)"
+                  f"FROM read_parquet({muster}, union_by_name = true)"
                   if "dr3_source_id" in spalten else
-                  f"SELECT *, {ersatz}::BIGINT AS dr3_source_id FROM read_parquet({sql_pfad(muster)}, union_by_name = true)")
+                  f"SELECT *, {ersatz}::BIGINT AS dr3_source_id FROM read_parquet({muster}, union_by_name = true)")
         # Spalten, die es erst seit einer späteren Version gibt (z. B. 2MASS), fehlen in alten
         # Kacheln ganz. Als leere Werte (NULL) ergänzen -> jede Abfrage sieht dieselben Spalten.
         fehlend = [s for s in KATALOG_SPALTEN if s not in spalten and s != "dr3_source_id"]
@@ -451,7 +501,7 @@ class Katalog:
             quelle = f"SELECT *, {leer} FROM ({quelle})"
         rv_join, rv_spalten = self._rv_sicht()
         import pyarrow.parquet as pq
-        fehlmessung = "f.rv_fehlmessung" if flags.is_file() and "rv_fehlmessung" in geduldig(pq.read_schema, flags).names else "NULL::DOUBLE"
+        fehlmessung = "f.rv_fehlmessung" if mit_flags and "rv_fehlmessung" in geduldig(pq.read_schema, flags).names else "NULL::DOUBLE"
         con.execute(f"""
             CREATE VIEW sterne_gemessen AS
             SELECT k.* {rv_spalten}, {flags_spalte}::INTEGER AS flags, {fehlmessung} AS rv_fehlmessung
@@ -463,8 +513,10 @@ class Katalog:
         # Ihr Anteil zeigt genau in Richtung des Sterns und lässt sich deshalb aus der Raumbewegung wieder abziehen (wie in _rv_sicht).
         falsch = f"(rv_quelle = 'gaia' AND rv_fehlmessung > {self.rv_fehlmessung_grenze:.6f})"
         ohne_rv = ", ".join(f"CASE WHEN {falsch} THEN v{a} - radial_velocity * {a} / distanz_pc ELSE v{a} END AS v{a}" for a in "xyz")
+        # Abhängig vom Zentrumsabstand der Konfiguration: nicht aus der Kachel nehmen, sonst gälte nach einer Änderung der alte Wert weiter
+        zentrum = f"sqrt((x - {self.r0_pc!r}) ** 2 + y ** 2)::FLOAT AS r_gc_pc, " if self.r0_pc is not None else ""
         con.execute(f"""
-            CREATE VIEW sterne AS SELECT * REPLACE ({ohne_rv},
+            CREATE VIEW sterne AS SELECT * REPLACE ({zentrum}{ohne_rv},
               CASE WHEN {falsch} THEN NULL ELSE radial_velocity END AS radial_velocity, CASE WHEN {falsch} THEN NULL ELSE rv_fehler END AS rv_fehler,
               CASE WHEN {falsch} THEN 'gaia_verworfen' ELSE rv_quelle END AS rv_quelle) FROM sterne_gemessen""")
         return con.execute(abfrage, parameter or [])
@@ -480,11 +532,11 @@ class Katalog:
         """
         gaia_ok = "(k.radial_velocity IS NOT NULL AND NOT isnan(k.radial_velocity))"
         datei = self.ordner / "rv_spektro.parquet"
-        fe_h = ""
-        if datei.is_file():                       # Dateien aus älteren Versionen haben noch keinen Metallgehalt
+        fe_h, vorhanden = "", self.nutzbar(datei)
+        if vorhanden:                             # Dateien aus älteren Versionen haben noch keinen Metallgehalt
             import pyarrow.parquet as pq
             fe_h = ", r.fe_h AS fe_h_spektro" if "fe_h" in geduldig(pq.read_schema, datei).names else ""
-        if not datei.is_file():
+        if not vorhanden:
             return "", (f", k.radial_velocity AS rv_gaia, CASE WHEN {gaia_ok} THEN 'gaia' END AS rv_quelle, "
                         f"k.radial_velocity_error AS rv_fehler")
         nimm = f"(r.rv IS NOT NULL AND (NOT {gaia_ok} OR r.rv_fehler < coalesce(k.radial_velocity_error, 0)))"
@@ -505,7 +557,7 @@ class Katalog:
 
     def rv_spektro_info(self) -> dict | None:
         datei = self.ordner / "rv_spektro.json"
-        if not (datei.is_file() and (self.ordner / "rv_spektro.parquet").is_file()):
+        if not (datei.is_file() and self.nutzbar(self.ordner / "rv_spektro.parquet")):
             return None
         try:
             return json.loads(geduldig(datei.read_text, encoding="utf-8"))
@@ -606,13 +658,11 @@ class Katalog:
             return {}
         if spalte not in ("dr3_source_id", "source_id"):
             raise ValueError(spalte)
-        con = self._sql("SELECT 1")
-        try:
+
+        def suche(con) -> list:
             con.execute("CREATE TEMP TABLE gesucht AS SELECT unnest(?::BIGINT[]) AS id", [list(dr3_ids)])
-            zeilen = con.execute(f"SELECT s.{spalte}, s.source_id FROM sterne s JOIN gesucht g ON s.{spalte} = g.id WHERE g.id <> 0").fetchall()
-            return {int(a): int(b) for a, b in zeilen}
-        finally:
-            con.close()
+            return con.execute(f"SELECT s.{spalte}, s.source_id FROM sterne s JOIN gesucht g ON s.{spalte} = g.id WHERE g.id <> 0").fetchall()
+        return {int(a): int(b) for a, b in self._hole("SELECT 1", None, suche)}
 
     def anzahl(self, filter_: dict) -> int:
         """Wie viele Sterne passen zum Filter?"""
@@ -642,7 +692,7 @@ class Katalog:
     def auswertung(self) -> dict | None:
         """Wann und mit welchem Ergebnis die Detektoren zuletzt liefen (None = noch nie)."""
         datei = self.ordner / "flags.json"
-        if not (datei.is_file() and (self.ordner / "flags.parquet").is_file()):
+        if not (datei.is_file() and self.nutzbar(self.ordner / "flags.parquet")):
             return None
         try:
             return json.loads(geduldig(datei.read_text, encoding="utf-8"))

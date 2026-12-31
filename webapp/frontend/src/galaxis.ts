@@ -127,10 +127,10 @@ export class GalaxisModus {
   constructor(private k: GalaxisKontext) {}
 
   get sgraPosition(): THREE.Vector3 {
-    const s = this.status?.sgra ?? { x: 8178, y: -8, z: -6.6 };
+    const s = this.status?.sgra ?? { x: 8275, y: -8.1, z: -6.6 };
     return new THREE.Vector3(s.x, s.y, s.z);
   }
-  get r0(): number { return this.status?.r0_pc ?? 8178; }
+  get r0(): number { return this.status?.r0_pc ?? 8275; }
 
   /** Lage und Bewegung der Sonne für die kosmische Zeitachse (null, solange der Server nicht geantwortet hat). */
   get sonnenlage(): Sonnenlage | null {
@@ -309,7 +309,10 @@ export class GalaxisModus {
     } else if (kat.sterne) {
       auswertung = `<div class="kleingedruckt">${t("galaxis.nichtAusgewertet")}</div>`;
     }
-    $("#g-katalog").innerHTML = zeilen + auswertung;
+    // Beschädigte Dateien lässt der Server aus (sonst bliebe die Karte leer); hier steht, wie man sie ersetzt
+    const kaputt = kat.beschaedigt?.length ? `<div class="kleingedruckt" style="color:var(--gelb)" title="${esc(kat.beschaedigt.join(", "))}">${t("galaxis.beschaedigt", { n: ganz(kat.beschaedigt.length), auswerten: t("galaxis.auswerten"),
+      knopf: echt ? t(kat.sterne ? "galaxis.fortsetzen" : "galaxis.laden", { quelle: this.quelle.toUpperCase() }) : t(kat.sterne ? "galaxis.demoNeu" : "galaxis.demoErzeugen") })}</div>` : "";
+    $("#g-katalog").innerHTML = zeilen + auswertung + kaputt;
 
     let knoepfe = "", text = "";
     if (echt) {

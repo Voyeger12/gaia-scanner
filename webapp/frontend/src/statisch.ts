@@ -41,7 +41,7 @@ export async function entpacke(puffer: ArrayBuffer): Promise<ArrayBuffer> {
 /** Die Sterndatei (einmal geladen, danach im Speicher). */
 export function sterneLaden(): Promise<Bestand> {
   if (!bestand) {
-    bestand = fetch(BASIS + "sterne.bin.gz").then(async (a) => {
+    bestand = fetch(`${BASIS}sterne.bin.gz`).then(async (a) => {
       if (!a.ok) throw new Error(`sterne.bin.gz: ${a.status}`);
       const { kopf, spalten } = dekodiere(await entpacke(await a.arrayBuffer()));
       const ids = spalten.id as BigInt64Array;
@@ -115,6 +115,12 @@ async function sternDetails(id: string): Promise<unknown> {
 
 interface Objekt { typ: string; name: string; extra: Record<string, unknown> }
 
+/** Schreibweisen angleichen: "Melotte 25", "melotte_25" und "Melotte25" meinen denselben Haufen. */
+export const gleicherName = (a: unknown, b: string): boolean => {
+  const n = (s: unknown) => String(s ?? "").toLowerCase().replace(/[\s_]+/g, "");
+  return n(a) !== "" && n(a) === n(b);
+};
+
 async function suche(text: string): Promise<unknown> {
   const q = text.trim();
   if (!q) return { gefunden: false, meldung: t("statisch.sucheLeer") };
@@ -122,11 +128,10 @@ async function suche(text: string): Promise<unknown> {
     const b = await sterneLaden();
     return b.index.has(q) ? { gefunden: true, art: "stern", source_id: q } : { gefunden: false, meldung: t("statisch.nichtInAuswahl") };
   }
-  const klein = q.toLowerCase().replace(/_/g, " ");
   const { objekte } = await ladeJson<{ objekte: Objekt[] }>("objekte.json");
-  const objekt = objekte.find((o) => o.name.toLowerCase() === klein || String(o.extra?.Name ?? "").toLowerCase() === klein);
+  const objekt = objekte.find((o) => gleicherName(o.name, q) || gleicherName(o.extra?.Name, q));
   if (objekt) return { gefunden: true, art: "objekt", objekt };
-  const system = objekte.find((o) => o.typ === "planetensystem" && ((o.extra?.planeten as string[]) ?? []).some((p) => p.toLowerCase() === klein));
+  const system = objekte.find((o) => o.typ === "planetensystem" && ((o.extra?.planeten as string[]) ?? []).some((p) => gleicherName(p, q)));
   if (system) return { gefunden: true, art: "objekt", objekt: system, planet: q };
   return { gefunden: false, meldung: t("statisch.sucheOffline", { q }) };
 }
@@ -135,14 +140,14 @@ async function suche(text: string): Promise<unknown> {
 export async function statischeAntwort<T>(url: string): Promise<T> {
   const pfad = url.split("?")[0];
   const parameter = new URLSearchParams(url.split("?")[1] ?? "");
-  let m: RegExpMatchArray | null;
   if (pfad === "/api/konfig") return ladeJson<T>(`konfig_${sprache}.json`);
   if (pfad === "/api/galaxis/status") return ladeJson<T>(`status_${sprache}.json`);
   if (pfad === "/api/galaxis/objekte") return ladeJson<T>("objekte.json");
   if (pfad === "/api/galaxis/planeten") return ladeJson<T>("planeten.json");
   if (pfad === "/api/galaxis/validierung") return ladeJson<T>("validierung.json").catch(() => ({}) as T);
   if (pfad === "/api/galaxis/suche") return suche(parameter.get("q") ?? "") as Promise<T>;
-  if ((m = pfad.match(/^\/api\/galaxis\/stern\/(\d+)\/live$/))) return { hinweis: t("statisch.keineLiveDaten") } as T;
-  if ((m = pfad.match(/^\/api\/galaxis\/stern\/(\d+)$/))) return sternDetails(m[1]) as Promise<T>;
+  if (/^\/api\/galaxis\/stern\/\d+\/live$/.test(pfad)) return { hinweis: t("statisch.keineLiveDaten") } as T;
+  const stern = pfad.match(/^\/api\/galaxis\/stern\/(\d+)$/);
+  if (stern) return sternDetails(stern[1]) as Promise<T>;
   throw new NurLokal();
 }

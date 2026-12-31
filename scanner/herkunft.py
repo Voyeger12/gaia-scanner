@@ -32,7 +32,7 @@ ERGEBNIS_ABSCHNITTE = ("abfrage", "infrarot", "ruwe", "geschwindigkeit", "hr_dia
 def code_stand() -> dict:
     """Git-Stand des Programms: Commit, ob es ungespeicherte Änderungen gibt."""
     def git(*args):
-        return subprocess.run(["git", *args], cwd=PROJEKT, capture_output=True, text=True, timeout=10).stdout.strip()
+        return subprocess.run(["git", *args], cwd=PROJEKT, capture_output=True, check=False, text=True, timeout=10).stdout.strip()
     try:
         commit = git("rev-parse", "--short", "HEAD")
         geaendert = bool(git("status", "--porcelain", "--untracked-files=no"))
@@ -154,10 +154,8 @@ def lockdatei_text(anforderungen: Path = PROJEKT / "requirements.txt") -> str:
     from importlib.metadata import PackageNotFoundError, distribution
     from packaging.requirements import InvalidRequirement, Requirement
 
-    offen = []
-    for zeile in anforderungen.read_text(encoding="utf-8").splitlines():
-        if text := zeile.split("#")[0].strip():
-            offen.append((Requirement(text), frozenset({""})))
+    offen = [(Requirement(text), frozenset({""})) for zeile in anforderungen.read_text(encoding="utf-8").splitlines()
+             if (text := zeile.split("#")[0].strip())]
     gefunden: dict[str, str] = {}
     erledigt = set()
     while offen:

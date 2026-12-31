@@ -73,7 +73,7 @@ def bewegung_aus_ziehungen(ra, dec, richtung: np.ndarray, z: dict) -> tuple[np.n
     """Ziehungen -> Ort (Sterne, n, 3) in pc und Bewegung (Sterne, n, 3) in km/s, galaktisch, sonnenzentriert.
     richtung: Einheitsvektor je Stern (galaktisch, aus x, y, z). Ohne Radialgeschwindigkeit nur Querbewegung."""
     m, n = z["d_pc"].shape
-    flach = lambda a: np.repeat(np.asarray(a, float).reshape(-1), n)       # noqa: E731
+    flach = lambda a: np.repeat(np.asarray(a, float).reshape(-1), n)
     vx, vy, vz = raumgeschwindigkeit_galaktisch(flach(ra), flach(dec), z["pmra"].reshape(-1), z["pmdec"].reshape(-1),
                                                 z["rv"].reshape(-1), 1000.0 / z["d_pc"].reshape(-1))
     vel = np.stack([vx, vy, vz], axis=-1).reshape(m, n, 3)
@@ -89,7 +89,7 @@ def mitbewegung_wahrscheinlichkeit(ref: dict, nachbarn: dict, max_dv: float, n: 
     """
     z_r = ziehe_messwerte({k: np.atleast_1d(v) for k, v in ref.items() if k != "richtung"}, n, seed)
     z_n = ziehe_messwerte(nachbarn, n, seed + 1)
-    pos_r, vel_r = bewegung_aus_ziehungen(np.atleast_1d(ref["ra"]), np.atleast_1d(ref["dec"]),
+    _, vel_r = bewegung_aus_ziehungen(np.atleast_1d(ref["ra"]), np.atleast_1d(ref["dec"]),
                                           np.atleast_2d(ref["richtung"]), z_r)
     pos_n, vel_n = bewegung_aus_ziehungen(nachbarn["ra"], nachbarn["dec"], nachbarn["richtung"], z_n)
     rv_n = np.asarray(nachbarn["rv_bekannt"], bool)

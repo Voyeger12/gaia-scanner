@@ -45,9 +45,6 @@ from scanner.objekttypen import detektor_info
 from . import binaer
 from .dienst import (EBENEN_BITS, ZITIERHINWEIS, TessKatalog, json_wert, links, live_daten)
 
-log = logging.getLogger(__name__)
-
-
 from .galaxis_argus import ArgusMixin
 from .galaxis_auswertung import DETEKTOR_WERTE, AuswertungMixin  # noqa: F401
 from .galaxis_download import DownloadMixin, DownloadZustand, _titel, _z
@@ -55,6 +52,8 @@ from .galaxis_objekte import ObjekteMixin
 from .galaxis_spektren import SpektrenMixin
 from .galaxis_suche import SucheMixin
 from .galaxis_werkzeuge import WerkzeugMixin
+
+log = logging.getLogger(__name__)
 
 
 SICHTBAR = ("dr4", "demo")                      # was Status und Oberfläche zeigen
@@ -154,7 +153,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
                 if geaendert:
                     log.info("%s: Entfernungen in %d Kacheln neu berechnet.", quelle, geaendert)
                     self._werte_sicher_aus(quelle, vollstaendig=self.ist_vollstaendig(quelle))
-            except Exception:                         # noqa: BLE001 – darf den Start nie verhindern
+            except Exception:                         # darf den Start nie verhindern
                 log.exception("Pflege des Katalogs %s fehlgeschlagen", quelle)
 
     @staticmethod
@@ -255,7 +254,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
             self._demo_toi_tabelle = None
             self.werte_detektoren_aus("demo")
             self.demo_status = "fertig"
-        except Exception:                             # noqa: BLE001
+        except Exception:
             log.exception("Demo-Galaxis fehlgeschlagen")
             self.demo_status = "fehler"
 

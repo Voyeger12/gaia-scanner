@@ -168,7 +168,7 @@ def _infrarot(df: pd.DataFrame, konfig_abfrage: dict, irsa: Lader) -> pd.DataFra
             auftraege.append(lambda k=katalog, t=teil: irsa(infrarot_abgleich.baue_abfrage(k), hochladen=t))
             zuordnung.append(katalog)
     antworten = _gleichzeitig(auftraege)
-    wise, tmass = (infrarot_abgleich.ordne_zu(df, _verbinde([a for a, k in zip(antworten, zuordnung) if k == katalog]), katalog, epoche,
+    wise, tmass = (infrarot_abgleich.ordne_zu(df, _verbinde([a for a, k in zip(antworten, zuordnung, strict=True) if k == katalog]), katalog, epoche,
                                               float(konfig_abfrage["ir_max_abstand_bogensek"])) for katalog in ("wise", "tmass"))
     return infrarot_abgleich.verbinde(wise, tmass)
 
@@ -182,10 +182,8 @@ def lade(schicht: dict, konfig_abfrage: dict, von: int, bis: int, lader: Lader, 
         lambda: _im_bereich(lader, lambda a, b: baue_gaia(schicht, konfig_abfrage, a, b), von, bis),
         *(lambda t=t: _im_bereich(lader, lambda a, b: baue_fehlende_doppelsterne(schicht, konfig_abfrage, a, b, n[t]), von, bis)  # type: ignore[misc]
           for t in ("bahnen", "beschleunigung"))])
-    teile = [haupt]
-    for zusatz in zusaetze:
-        if len(zusatz):
-            teile.append(zusatz.sort_values("nss_signifikanz", ascending=False, kind="stable").drop(columns="nss_signifikanz"))
+    teile = [haupt, *(zusatz.sort_values("nss_signifikanz", ascending=False, kind="stable").drop(columns="nss_signifikanz")
+                      for zusatz in zusaetze if len(zusatz))]
     df = _verbinde(teile).drop_duplicates("source_id").reset_index(drop=True)
     if not len(df):
         return df

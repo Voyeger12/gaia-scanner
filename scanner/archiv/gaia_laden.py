@@ -46,7 +46,7 @@ def finde_dr4_nummer(dr3_id: int, bruecke: str, versuche: int = 4, pause_s: floa
         try:
             df = mit_sitzungs_erneuerung(lambda Gaia: Gaia.launch_job(adql).get_results()).to_pandas()
             return int(df.iloc[0, 0]) if len(df) else None
-        except Exception as fehler:                   # noqa: BLE001
+        except Exception as fehler:
             # Seit dem DR4-Start ist die Warteschlange für kurze Abfragen oft voll (503) – nach ein paar Sekunden ist Platz
             if versuch + 1 == versuche or not (re.search(r"(?<!\d)503(?!\d)", str(fehler)) or ist_ueberlastet(str(fehler))):
                 raise
@@ -59,7 +59,7 @@ def _job_aufraeumen(Gaia, job) -> None:
     if _anmeldung["angemeldet"]:
         try:
             Gaia.remove_jobs([job.jobid])
-        except Exception:                 # Aufräumen darf nie einen Scan scheitern lassen
+        except Exception:                 # noqa: BLE001 – Aufräumen darf nie einen Scan scheitern lassen
             log.debug("Auftrag %s konnte nicht gelöscht werden.", getattr(job, "jobid", "?"))
 
 
@@ -98,7 +98,7 @@ def zeige_spalten(konfig_abfrage: dict) -> None:
         try:
             tabelle = Gaia.load_table(name)
             print(", ".join(spalte.name for spalte in tabelle.columns))
-        except Exception as fehler:
+        except Exception as fehler:       # noqa: BLE001 – die nächste Tabelle trotzdem zeigen
             print(f"  Konnte Tabelle nicht laden: {fehler}")
 
 
@@ -114,7 +114,7 @@ def cache_schluessel(text: str) -> str:
     Dafür wird ein 'Fingerabdruck' (SHA-1-Hash) des Abfragetextes gebildet.
     Ändert sich auch nur ein Zeichen (z. B. der Radius), entsteht ein neuer Name.
     """
-    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
 def lade_daten_gecacht(konfig_abfrage: dict, cache_ordner: str | Path,
@@ -192,7 +192,7 @@ def _job_abbrechen(Gaia, job) -> None:
     try:
         job.connHandler.execute_tappost(subcontext=f"async/{job.jobid}/phase",
                                         data=urlencode({"PHASE": "ABORT"}))
-    except Exception as fehler:            # Abbrechen ist "bestmöglich" – nie selbst abstürzen
+    except Exception as fehler:            # noqa: BLE001 – Abbrechen ist "bestmöglich" – nie selbst abstürzen
         log.debug("Abbruch von Auftrag %s nicht bestätigt: %s", getattr(job, "jobid", "?"), fehler)
     _job_aufraeumen(Gaia, job)
 

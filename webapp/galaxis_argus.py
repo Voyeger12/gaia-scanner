@@ -31,7 +31,7 @@ LISTEN_SPALTEN = ["source_id", "x", "y", "z", "distanz_pc", "phot_g_mean_mag", "
 
 def stoerungen(w: dict) -> list[str]:
     """Messbedingungen, die einen Infrarot-Überschuss vortäuschen können. Hinweise, kein Beweis für ein Artefakt."""
-    zahl = lambda k: w[k] if isinstance(w.get(k), (int, float, np.number)) and np.isfinite(w[k]) else None  # noqa: E731
+    zahl = lambda k: w[k] if isinstance(w.get(k), (int, float, np.number)) and np.isfinite(w[k]) else None
     aus = []
     if (zahl("ext_flag") or 0) > 0:
         aus.append("ausgedehnt")
@@ -136,7 +136,7 @@ class ArgusMixin:
         if int(u["beurteilbar"]):
             try:
                 begruendung = self.argus.begruende(pd.DataFrame([stern]), u)
-            except Exception:                         # noqa: BLE001 – ohne Begründung bleibt das Urteil trotzdem gültig
+            except Exception:                         # ohne Begründung bleibt das Urteil trotzdem gültig
                 log.exception("Argus-Begründung fehlgeschlagen (%s)", source_id)
         fragen = []
         for i, f in enumerate(FRAGEN):

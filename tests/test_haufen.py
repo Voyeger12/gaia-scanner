@@ -195,7 +195,7 @@ def test_mitglied_wahrscheinlichkeit_nach_sanders():
     nah_feld = (np.linalg.norm(pos_f - [40.0, 15.0, 5.0], axis=1) <= 10.0)
     assert nah_feld.sum() > 10 and np.median(p[:len(pos_f)][nah_feld]) < 0.05
     e = suche(pos, vel)
-    g = [x for x in e["gruppen"] if x["kompakt"]][0]
+    g = next(x for x in e["gruppen"] if x["kompakt"])
     assert len(g["p_mitglied"]) == g["anzahl"] and g["sichere_mitglieder"] >= 50
 
 

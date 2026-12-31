@@ -9,11 +9,11 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")  # ohne Bildschirm zeichnen (funktioniert auch auf Servern)
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 
-from .detektoren import wise_band_sauber  # noqa: E402
+from .detektoren import wise_band_sauber
 
 log = logging.getLogger(__name__)
 
@@ -127,10 +127,10 @@ def _dichte_karte(richtungen, pfad):
     b_beschriftung = richtungen.drop_duplicates("b_band").sort_values("b_band")
     ax.set_xticks(range(len(l_beschriftung)))
     ax.set_xticklabels([f"{a:.0f}–{e:.0f}°" for a, e in
-                        zip(l_beschriftung["l_von_grad"], l_beschriftung["l_bis_grad"])], fontsize=8)
+                        zip(l_beschriftung["l_von_grad"], l_beschriftung["l_bis_grad"], strict=True)], fontsize=8)
     ax.set_yticks(range(len(b_beschriftung)))
     ax.set_yticklabels([f"b {a:.0f}…{e:.0f}°" for a, e in
-                        zip(b_beschriftung["b_von_grad"], b_beschriftung["b_bis_grad"])], fontsize=8)
+                        zip(b_beschriftung["b_von_grad"], b_beschriftung["b_bis_grad"], strict=True)], fontsize=8)
     for (i, j), wert in np.ndenumerate(tabelle.values):
         if np.isfinite(wert):
             ax.text(j, i, f"{wert:+.1f}", ha="center", va="center", fontsize=8,
@@ -187,7 +187,7 @@ def erstelle_bericht(df, ergebnisse, mehrfach, dichte, richtungen, konfig, ist_d
     # Markdown-Bericht
     z = []
     z.append("# Gaia-Scanner – Bericht\n")
-    z.append(f"Erstellt: {datetime.now():%d.%m.%Y %H:%M}  \n")
+    z.append(f"Erstellt: {datetime.now().astimezone():%d.%m.%Y %H:%M}  \n")
     if ist_demo:
         z.append("\n> ⚠️ **DEMO-MODUS: Diese Daten sind künstlich erzeugt, nicht echt!** "
                  "Für echte Gaia-Daten das Programm ohne `--demo` starten.\n")
@@ -247,9 +247,7 @@ def erstelle_bericht(df, ergebnisse, mehrfach, dichte, richtungen, konfig, ist_d
     z.append(_markdown_tabelle(mehrfach, max_zeilen=20))
 
     z.append("\n## Diagramme\n\n")
-    for datei in erstellt:
-        if datei != "sektor_dichte.png":
-            z.append(f"![{datei}]({datei})\n\n")
+    z += [f"![{datei}]({datei})\n\n" for datei in erstellt if datei != "sektor_dichte.png"]
 
     z.append("\n## Einordnung\n\nEin Treffer bedeutet *statistisch ungewöhnlich*, nicht "
              "*unerklärlich*. Auch die Profis (Project Hephaistos, 2024) fanden unter ~5 Mio. "

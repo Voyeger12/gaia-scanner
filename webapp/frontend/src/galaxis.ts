@@ -84,12 +84,12 @@ export function artenZeile(arten: Record<string, number> | undefined): string {
 export function fehlalarmZeilen(a: Auswertung, detektoren: Record<string, DetektorInfo>): string {
   const eintraege = Object.entries(a.fehlalarme ?? {}).filter(([, f]) => f && f.erwartet !== null && f.erwartet !== undefined);
   if (!eintraege.length) return "";
-  return `<p class="kleingedruckt"><b>${t("galaxis.zufallErwartet")}</b><br>` + eintraege.map(([n, f]) =>
+  return `<p class="kleingedruckt"><b>${t("galaxis.zufallErwartet")}</b><br>${eintraege.map(([n, f]) =>
     t("galaxis.zufallZeile", { titel: esc(detektoren[n]?.titel ?? n), erwartet: ganz(f.erwartet ?? 0), treffer: ganz(a.treffer[n] ?? 0) })
     + artenZeile(f.arten)
     + (typeof f.fremd_erwartet === "number" ? `<br>${t("galaxis.fremdZeile", { erwartet: ganz(f.fremd_erwartet) })}` : typeof f.hintergrund_erwartet === "number"
       ? `<br>${t("galaxis.hintergrundZeile", { erwartet: ganz(f.hintergrund_erwartet), fehler: ganz(Math.max(1, f.hintergrund_fehler ?? 0)) })}` : ""))
-    .join("<br>") + `</p>`;
+    .join("<br>")}</p>`;
 }
 
 function leeresFeld(): SternFeld {

@@ -21,7 +21,7 @@ sys.path.insert(0, str(PROJEKT))
 
 from scanner import archiv, detektoren, kacheln, objekte  # noqa: E402
 from scanner.demo_daten import erzeuge_demo_daten  # noqa: E402
-from scanner.physik import entfernung_posterior
+from scanner.physik import entfernung_posterior  # noqa: E402
 from scanner.katalog import Katalog, bereite_kachel_auf, werte_je_id, zufallswert  # noqa: E402
 from scanner.konfiguration import lade_konfiguration  # noqa: E402
 from webapp import binaer  # noqa: E402
@@ -1107,7 +1107,7 @@ def test_api_mitbeweger_in_der_demo(api):
     r = api.get(f"/api/galaxis/mitbeweger/{int(s['id'][0])}?quelle=demo").json()
     assert {"anzahl", "geprueft", "zufall_erwartet", "treffer"} <= set(r) and r["geprueft"] > 0
     assert api.get(f"/api/galaxis/mitbeweger/{int(s['id'][0])}?quelle=demo&radius=9999").status_code == 422
-    kopf, spalten = hole_sterne(api, {"bereiche": {"distanz_pc": [None, 30]}})
+    _, spalten = hole_sterne(api, {"bereiche": {"distanz_pc": [None, 30]}})
     assert np.isfinite(spalten["ir_farbe"]).any() and np.isfinite(spalten["fidelity"]).any()
 
 
@@ -1220,7 +1220,7 @@ def test_zu_grosse_kachel_wird_in_teilen_nachgetragen(tmp_path, monkeypatch):
     k = g.abfrage["dr3"]
     werte = g._lade_in_teilen(archiv.baue_staub_abfrage, schicht(g.konfig, "nah"), k, 0, 1599, DownloadZustand())
     assert len(bereiche) == 4 and bereiche[0][0] == 0 and bereiche[-1][1] == 1599          # lückenlos halbiert
-    assert all(b[0] == a[1] + 1 for a, b in zip(bereiche, bereiche[1:])) and len(werte) == 8
+    assert all(b[0] == a[1] + 1 for a, b in zip(bereiche, bereiche[1:], strict=False)) and len(werte) == 8
     monkeypatch.setattr(archiv, "lade_kachel", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("Out of memory")))
     with pytest.raises(RuntimeError):                                                        # höchstens 4 Ebenen tief
         g._lade_in_teilen(archiv.baue_staub_abfrage, schicht(g.konfig, "nah"), k, 0, 1599, DownloadZustand())

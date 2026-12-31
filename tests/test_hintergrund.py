@@ -153,7 +153,7 @@ def test_schnelle_summe_gleich_der_rechnung_je_stern(band):
     for b in (np.full(n, 45.0), rng.uniform(-9.5, 9.5, n)):
         for x in (0.0, 0.8, 2.5):
             grenze = np.maximum(5.0 * s, x)
-            genau = sum(g * np.nansum(hintergrund.zufall(band, m, grenze - k * s, lo, b)) for k, g in zip(hintergrund._KNOTEN, hintergrund._GEWICHTE))
+            genau = sum(g * np.nansum(hintergrund.zufall(band, m, grenze - k * s, lo, b)) for k, g in zip(hintergrund._KNOTEN, hintergrund._GEWICHTE, strict=True))
             assert hintergrund.erwartete_faelle(band, m, s, lo, b, 5.0, [x])[0] == pytest.approx(genau, rel=5e-3)
 
 
@@ -314,7 +314,7 @@ def test_galaxien_tabelle_nimmt_form_vom_pol_und_hoehe_vom_himmel():
         return pd.concat(teile, ignore_index=True), pd.DataFrame({"feld": range(n_felder), "flaeche": 1.0})
     tief, himmel = feld(60, 60.0, 13.0), feld(60, 90.0, 11.5)                 # der Pol ist hier zufällig um ein Drittel zu leer
     t = zaehlung.galaxien_tabelle(tief, himmel, "w3", ziehungen=100)
-    n, e = dict(zip(t["mag"], t["je_quadratgrad"])), dict(zip(t["mag"], t["fehler"]))
+    n, e = dict(zip(t["mag"], t["je_quadratgrad"], strict=True)), dict(zip(t["mag"], t["fehler"], strict=True))
     for m in (11.0, 12.0, 13.0):                                              # 3 σ des angegebenen Fehlers
         assert abs(n[m] - 90 * 10 ** (0.6 * (m - 11))) < 3 * e[m] and e[m] < 0.06 * n[m]
     assert t["hoehe_himmel_zu_pol"] == pytest.approx(1.5, rel=0.1)
@@ -325,7 +325,7 @@ def test_trennung_aus_paaren():
     r = 24 * np.sqrt(rng.random(400_000))
     r = r[(r > 10) | ((r > 5) & (rng.random(len(r)) < (r - 5) / 5))]          # unter 5″ nie getrennt, ab 10″ immer
     v = zaehlung.verschmolzen_tabelle(pd.DataFrame({"r": r}), 1000)
-    a = dict(zip(v["abstand"], v["anteil"]))
+    a = dict(zip(v["abstand"], v["anteil"], strict=True))
     assert a[0.0] == a[2.75] == 1.0 and a[7.5] == pytest.approx(0.5, abs=0.03) and a[11.0] < 0.02 and a[18.0] == 0.0
 
 

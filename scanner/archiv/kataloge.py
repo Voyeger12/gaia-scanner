@@ -86,7 +86,7 @@ def lade_exoplaneten(max_distanz_pc: float, konfig_exo: dict,
                                    params={"query": adql, "format": "csv"}, timeout=60)
             antwort.raise_for_status()
             df = pd.read_csv(StringIO(antwort.text))
-        except Exception as fehler:
+        except Exception as fehler:       # noqa: BLE001 – Dienst gestört: ältere Daten benutzen
             log.warning("Exoplaneten-Katalog nicht erreichbar: %s", fehler)
             if datei.is_file():            # lieber alte Daten als gar keine
                 df = pd.read_csv(datei)
@@ -223,7 +223,7 @@ def lade_vizier_spalten(quelle: str, spalten: list[str], spiegel: list[str], tim
             if not df.empty:
                 return df
             fehler_liste.append(f"{url}: leere Antwort")
-        except Exception as fehler:     # nächsten Spiegel probieren
+        except Exception as fehler:     # noqa: BLE001 – nächsten Spiegel probieren
             fehler_liste.append(f"{url}: {type(fehler).__name__}")
     raise RuntimeError(f"Katalog {quelle} nicht erreichbar: " + "; ".join(fehler_liste))
 
@@ -244,6 +244,6 @@ def lade_vizier_katalog(objekt: dict, spiegel: list[str], timeout_s: float = 120
             if not df.empty:
                 return df
             fehler_liste.append(f"{url}: leere Antwort")
-        except Exception as fehler:     # nächsten Spiegel probieren
+        except Exception as fehler:     # noqa: BLE001 – nächsten Spiegel probieren
             fehler_liste.append(f"{url}: {type(fehler).__name__}")
     raise RuntimeError(f"Katalog {objekt['quelle']} nicht erreichbar: " + "; ".join(fehler_liste))

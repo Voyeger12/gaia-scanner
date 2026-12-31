@@ -1,4 +1,4 @@
-"""Prüft requirements.lock auf bekannte Sicherheitslücken (pip-audit, Datenbank von PyPI).
+"""Prüft requirements.lock und requirements-dev.txt auf bekannte Sicherheitslücken (pip-audit, Datenbank von PyPI).
 
 Nötig, weil GitHub nur requirements.txt auswertet: Indirekte Pakete wie Pillow und die genauen Versionen kennt Dependabot nicht.
 Eine begründete Ausnahme gilt nur, solange es keine reparierte Version gibt. Danach schlägt die Prüfung wieder fehl.
@@ -37,8 +37,8 @@ def bewerte(bericht: dict) -> tuple[list[str], list[str]]:
 
 
 if __name__ == "__main__":
-    lauf = subprocess.run([sys.executable, "-m", "pip_audit", "-r", "requirements.lock", "--no-deps", "--disable-pip", "-f", "json"],
-                          capture_output=True, text=True, encoding="utf-8")
+    lauf = subprocess.run([sys.executable, "-m", "pip_audit", "-r", "requirements.lock", "-r", "requirements-dev.txt", "--no-deps", "--disable-pip", "-f", "json"],
+                          capture_output=True, check=False, text=True, encoding="utf-8")
     if not lauf.stdout.strip():
         sys.exit(f"pip-audit lieferte keinen Bericht:\n{lauf.stderr}")
     bericht = json.loads(lauf.stdout)

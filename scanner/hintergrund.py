@@ -211,7 +211,7 @@ def erwartete_faelle(band: str, ohne_galaxie_mag, sigma_mag, l_grad, b_grad, sch
                 wert = np.interp(noetig, stufen, log_zahl, left=-30.0)
             aus += float(np.nansum(-np.expm1(-10.0 ** wert) * gewicht))
         return aus
-    return np.array(verteile(lambda x: sum(g * summe(x, n) for n, g in zip(_KNOTEN, _GEWICHTE)) if np.isfinite(x) else np.nan,
+    return np.array(verteile(lambda x: sum(g * summe(x, n) for n, g in zip(_KNOTEN, _GEWICHTE, strict=True)) if np.isfinite(x) else np.nan,
                              np.atleast_1d(np.asarray(ueberschuss_mag, float))))
 
 

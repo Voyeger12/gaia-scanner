@@ -58,7 +58,7 @@ export function alsCsv(d: SternFeld, indizes: Iterable<number>): string {
     zeilen.push([d.id.at(i), z(d.x[i]), z(d.y[i]), z(d.z[i]), z(d.dist[i]), z(d.vx[i], 2), z(d.vy[i], 2), z(d.vz[i], 2),
       z(d.bp_rp[i], 3), z(d.abs_g[i], 3), z(d.ruwe[i], 3), z(d.ir_farbe[i], 3), z(d.fidelity[i], 3), String(d.flags[i])].join(","));
   }
-  return zeilen.join("\n") + "\n";
+  return `${zeilen.join("\n")}\n`;
 }
 
 /** Stellen der gesuchten Gaia-Nummern im Feld (EIN Durchlauf, auch bei Millionen Sternen schnell). */

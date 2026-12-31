@@ -466,6 +466,7 @@ class Katalog:
             finally:
                 if con is not None:
                     con.close()
+        raise AssertionError("unerreichbar: Der zweite Versuch endet mit Ergebnis oder Fehler")
 
     def _sql(self, abfrage: str, parameter: list | None = None):
         """Neue DuckDB-Verbindung je Abfrage (sicher bei mehreren Threads) mit der

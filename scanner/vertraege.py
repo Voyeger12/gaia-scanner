@@ -126,8 +126,7 @@ DETEKTOR_EINGANG = Vertrag(
 
 DETEKTOR_ERGEBNIS = Vertrag(
     "Detektor → Auswertung", {"source_id": Spalte("nummer", leer=False)},
-    {**{s: _ANTEIL for s in ("p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr", "p_infrarot", "p_schnell", "p_hr", "p_hintergrund", "p_fremd",
-                             "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe", "rv_fehlmessung")}},
+    {**dict.fromkeys(("p_wert_infrarot", "p_wert_ruwe", "p_wert_schnell", "p_wert_hr", "p_infrarot", "p_schnell", "p_hr", "p_hintergrund", "p_fremd", "fdr_infrarot", "q_infrarot", "fdr_ruwe", "q_ruwe", "rv_fehlmessung"), _ANTEIL)},
     eindeutig="source_id")
 
 ALLE_FLAGS = 63                        # vier Detektoren (1, 2, 4, 8) + „unzuverlässig“ (16) + „Infrarot, Herkunft offen“ (32)
@@ -150,7 +149,7 @@ def pruefe_ergebnis(tabelle: pd.DataFrame, eingang: pd.DataFrame) -> pd.DataFram
 
 # Sterne für die Karte: Name -> Datentyp im Binärformat (webapp/binaer.py). Dieselbe Liste steht in frontend/src/api.ts (STERN_SPALTEN);
 # tests/test_vertraege.py vergleicht beide. Die Online-Demo (webapp/statisch.py) liefert diese Spalten und weitere für die Infotafel.
-STERNE_BINAER = {"id": "i8", **{s: "f4" for s in ("x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe", "ir_farbe", "fidelity")},
+STERNE_BINAER = {"id": "i8", **dict.fromkeys(("x", "y", "z", "vx", "vy", "vz", "bp_rp", "abs_g", "distanz_pc", "ruwe", "ir_farbe", "fidelity"), "f4"),
                  "flags": "u1", "rv_bekannt": "u1", "planeten": "u1", "argus": "u1"}
 
 

@@ -41,14 +41,13 @@ class SucheMixin:
             if treffer:
                 return {"gefunden": True, "art": "stern", "source_id": str(treffer[int(text)])}
 
-        klein = text.lower().replace("_", " ")
-        alle_objekte = self.objekte()["objekte"]        # EINMAL holen, nicht pro Schleife
-        for o in alle_objekte:
-            namen = [o["name"].lower()] + ([str(o["extra"].get("Name", "")).lower()] if o["extra"].get("Name") else [])
-            if klein in namen:
-                return {"gefunden": True, "art": "objekt", "objekt": o}
-        for o in alle_objekte:
-            if o["typ"] == "planetensystem" and any(klein == p.lower() for p in o["extra"].get("planeten", [])):
+        # Schreibweisen auf BEIDEN Seiten angleichen: "Melotte 25", "melotte_25" und "Melotte25" meinen denselben Haufen
+        eigenes = self._objekt_mit_namen([text])
+        if eigenes:
+            return {"gefunden": True, "art": "objekt", "objekt": eigenes}
+        gesucht = self._normiere(text)
+        for o in self.objekte()["objekte"]:
+            if o["typ"] == "planetensystem" and any(gesucht == self._normiere(p) for p in o["extra"].get("planeten", [])):
                 return {"gefunden": True, "art": "objekt", "objekt": o, "planet": text}
 
         try:
@@ -77,7 +76,7 @@ class SucheMixin:
             lr, br = np.radians(gal.l.deg), np.radians(gal.b.deg)
             return {"gefunden": True, "art": "ort", "name": name, "typ": info.get("objekttyp"),
                     "ort": {"x": d * np.cos(br) * np.cos(lr), "y": d * np.cos(br) * np.sin(lr), "z": d * np.sin(br)},
-                    "meldung": sprache.text(_z(f"'{name}' ist nicht im geladenen Katalog – zeige seine Position ({d:,.0f} pc).".replace(",", "."),
+                    "meldung": sprache.text(_z(f"'{name}' ist nicht im geladenen Katalog – zeige seine Position ({f'{d:,.0f}'.replace(',', '.')} pc).",
                                                f"'{name}' is not in the loaded catalogue – showing its position ({d:,.0f} pc)."))}
         return {"gefunden": False, "meldung": sprache.text(_z(f"'{name}' gefunden, aber ohne Entfernung – kann nicht in 3D gezeigt werden.",
                                                               f"'{name}' found, but without a distance – cannot be shown in 3D."))}
@@ -92,7 +91,7 @@ class SucheMixin:
         return "".join(ch for ch in n.lower() if ch.isalnum() or ch in "+-.")
 
     def _objekt_mit_namen(self, namen: list[str]) -> dict | None:
-        gesucht = {self._normiere(n) for n in namen if n}
+        gesucht = {n for n in map(self._normiere, namen) if n}
         for o in self.objekte()["objekte"]:
             kandidaten = [o["name"], str(o["extra"].get("Name") or "")]
             if any(self._normiere(k) in gesucht for k in kandidaten if k):

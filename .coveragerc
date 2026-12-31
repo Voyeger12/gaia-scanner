@@ -1,0 +1,13 @@
+# Testabdeckung: python -m tests.parallel_lauf --abdeckung
+[run]
+source = scanner, webapp
+branch = True
+parallel = True
+relative_files = True
+
+[report]
+skip_covered = True
+show_missing = True
+exclude_also =
+    if TYPE_CHECKING:
+    if __name__ == .__main__.:

@@ -346,7 +346,7 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
 function doppelsternHtml(bahnen: DoppelsternBahn[]): string {
   const spanne = (w: number | null, lo: number | null, hi: number | null) =>
     w === null ? "–" : `${zahl(w, 2)}${lo !== null && hi !== null ? ` <small>(${zahl(lo, 2)}–${zahl(hi, 2)})</small>` : ""}`;
-  return `<h3 style="margin-top:12px">${t("doppel.titel")}</h3>` + bahnen.map((b) => {
+  return `<h3 style="margin-top:12px">${t("doppel.titel")}</h3>${bahnen.map((b) => {
     const dunkel = b.m2_lower !== null && b.m1 !== null && b.m2_lower > b.m1 && (b.fluxratio ?? 0) < 0.1;
     return `<div class="treffer-karte" style="color:var(--signal)">
       <div class="t">${esc(b.nss_solution_type)}<span class="mono">${b.significance !== null ? t("doppel.signifikanz", { n: zahl(b.significance, 0) }) : ""}</span></div>
@@ -361,7 +361,7 @@ function doppelsternHtml(bahnen: DoppelsternBahn[]): string {
       </div>
       ${dunkel ? `<p>${t("doppel.dunkel")}</p>` : ""}
     </div>`;
-  }).join("");
+  }).join("")}`;
 }
 
 export function zeigePlanet(el: HTMLElement, p: Planet, sternName: string, a: PanelAktionen): void {
@@ -387,7 +387,7 @@ export function zeigePlanet(el: HTMLElement, p: Planet, sternName: string, a: Pa
         ${kachel(t("planet.radius"), zahl(p.pl_rade, 2), t("planet.erdradien"))}
         ${kachel(t("planet.masse"), zahl(p.pl_bmasse, 2), t("planet.erdmassen"))}
         ${kachel(t("planet.temperatur"), p.pl_eqt === null ? "–" : ganz(p.pl_eqt), p.pl_eqt === null ? "" : `K · ${ganz((p.pl_eqt ?? 0) - 273.15)} °C`)}
-        ${kachel(t("planet.dichte"), p.pl_rade && p.pl_bmasse ? zahl((5.51 * p.pl_bmasse) / Math.pow(p.pl_rade, 3), 2) : "–", p.pl_rade && p.pl_bmasse ? "g/cm³" : "")}
+        ${kachel(t("planet.dichte"), p.pl_rade && p.pl_bmasse ? zahl((5.51 * p.pl_bmasse) / p.pl_rade ** 3, 2) : "–", p.pl_rade && p.pl_bmasse ? "g/cm³" : "")}
       </div></div>
       <div class="hinweis">${t("planet.hinweis")}</div>
       <div class="abschnitt"><h3>${t("panel.weiterPruefen")}</h3><div class="verweise">
@@ -437,7 +437,7 @@ export function zeigeObjekt(el: HTMLElement, o: { typ: string; name: string; l: 
     art = HAUFEN_ART[String(e.Type)] ? t(HAUFEN_ART[String(e.Type)]) : art;
     kacheln.push(kachel(t("objekt.mitglieder"), ganz(e.N)));
     if (typeof e.logAge50 === "number") {
-      const jahre = Math.pow(10, e.logAge50);
+      const jahre = 10 ** e.logAge50;
       kacheln.push(kachel(t("objekt.alter"), jahre >= 1e9 ? zahl(jahre / 1e9, 2) : ganz(jahre / 1e6), t(jahre >= 1e9 ? "objekt.mrdJahre" : "objekt.mioJahre")));
     }
     kacheln.push(kachel(t("objekt.radius50"), zahl(e.r50pc, 1), "pc"));

@@ -203,8 +203,8 @@ def archiv_pruefungen(info: dict | None, simbad: dict | None, k: dict) -> list[d
                 f"SIMBAD: {name} (“{typ}”) – not a type that explains an infrared excess by itself.")))
 
     if info is None:
-        for id_ in ("wise_ausgedehnt", "wise_zuordnung", "wise_signal", "nachbarn", "gaia_klasse", "variabel"):
-            ergebnis.append(_check(id_, "artefakt", "unbekannt", _z("Archivdaten nicht verfügbar.", "Archive data not available.")))
+        ergebnis += [_check(id_, "artefakt", "unbekannt", _z("Archivdaten nicht verfügbar.", "Archive data not available."))
+                     for id_ in ("wise_ausgedehnt", "wise_zuordnung", "wise_signal", "nachbarn", "gaia_klasse", "variabel")]
         return ergebnis
 
     # WISE: ausgedehnte Quelle -> Galaxie, Nebel oder zwei verschmolzene Quellen

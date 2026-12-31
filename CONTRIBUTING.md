@@ -13,20 +13,27 @@ Erstelle einen eigenen Branch von `main`. Beschränke den Pull Request auf eine 
 Die [README](README.md) beschreibt die Einrichtung. Für den reproduzierbaren Python-Lauf mit Python 3.12 in einer frischen virtuellen Umgebung:
 
 ```sh
-python -m pip install -r requirements.txt -c requirements.lock
-python -m pytest -q
+python -m pip install -r requirements.txt -r requirements-dev.txt -c requirements.lock
+python -m tests.parallel_lauf              # alle Tests; mit --abdeckung: welche Zeilen kein Test ausführt
 python -m mypy
-python -m ruff check scanner webapp main.py tests --select F,B006,B008,E9,PLE
+python -m ruff check                       # Regeln in ruff.toml
+python -m pre_commit install --allow-missing-config   # einmalig: Codeprüfung vor jedem Commit
 ```
 
 Für die Oberfläche mit Node.js 22 in `webapp/frontend`:
 
 ```sh
 npm ci
-npm run check
+npm run check                              # TypeScript und Biome
 npm test
 npm run build
+npx playwright install chromium            # einmalig; oder BROWSER_KANAL=chrome für das installierte Chrome
+npm run test:browser
 ```
+
+Automatische Korrekturen von ruff immer mit dem vollständigen Regelwerk starten (`python -m ruff check --fix`), nie mit `--select` für eine einzelne Regel zusammen mit RUF100: Sonst hält ruff alle übrigen `noqa`-Begründungen für überflüssig und löscht sie.
+
+Fehler suchen: `python -m webapp --stufe debug` schreibt ausführlich nach `daten/protokoll/gaia-scanner.log`, auch Fehler aus dem Browser. `python -m tests.probe_app` startet die App mit einem Wegwerf-Datenordner ohne Internet. Startprofile für VS Code liegen in `.vscode/`. Nennenswerte Änderungen gehören in [CHANGELOG.md](CHANGELOG.md).
 
 Prüfe geänderte Ansichten auch im Browser auf Deutsch und Englisch. Ergänze bei Fehlerkorrekturen einen Regressionstest. Begründe numerische Toleranzen durch Messunsicherheit oder eine Referenzrechnung. Dokumentiere ausgelassene Prüfungen.
 

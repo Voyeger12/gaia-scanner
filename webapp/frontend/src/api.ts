@@ -1,7 +1,7 @@
 // Verbindung zum Python-Server. NUR diese Datei schickt Anfragen (wie archiv.py im Backend).
 
 import { Sternnummern } from "./nummern";
-import { dekodiere, ohneArgusLesbar, pruefeSterne } from "./binaer";
+import { type BinaerKopf, type Spalte, dekodiere, ohneArgusLesbar, pruefeSterne } from "./binaer";
 import { sprache } from "./i18n";
 import { NurLokal, STATISCH, statischeAntwort, sterneLaden } from "./statisch";
 
@@ -283,7 +283,7 @@ export const galaxisApi = {
   suche: (q: Quelle, text: string) => hole<GalaxisSuche>(`/api/galaxis/suche?quelle=${q}&q=${encodeURIComponent(text)}`),
 
   async sterne(q: Quelle, filter: GalaxisFilter): Promise<GalaxisSterne> {
-    let kopf, s;
+    let kopf: BinaerKopf, s: Record<string, Spalte>;
     if (STATISCH) {
       // Online-Demo: immer die ganze feste Auswahl (Filter brauchen den Server; "rest_vorhanden" ist
       // false, darum fragt die Karte beim Hineinzoomen nichts nach)

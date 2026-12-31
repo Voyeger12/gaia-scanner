@@ -154,7 +154,7 @@ def bewerte(df: pd.DataFrame, k: dict) -> dict:
             "von": float(zeit_zu_jahr(zeit[0])), "bis": float(zeit_zu_jahr(zeit[-1])),
             "naechte": int(len(np.unique(np.floor(zeit)))),
             "punkte": [[round(float(zeit_zu_jahr(t)), 4), round(float(r), 6), round(float(s), 2)]
-                       for t, r, s in zip(zeit, rel, z)]}
+                       for t, r, s in zip(zeit, rel, z, strict=True)]}
 
 
 def finde_dr4(dr3_id: int, bruecke: str) -> int | None:

@@ -41,7 +41,7 @@ export function gueteHtml(v: Validierung | null, titel: (detektor: string) => st
       + `</div>`);
   }
   const s = v.gruppensuche;
-  if (s && s.haufen) {
+  if (s?.haufen) {
     const zeilen = Object.entries(s.nach_entfernung_pc ?? {}).map(([b, w]) => `${esc(b)} pc: ${prozent(w.quote)} (${ganz(w.anzahl)})`);
     teile.push(`<div class="guete-detektor"><b>${t("guete.gruppen")}</b><div class="kleingedruckt">${t("guete.gruppenZeile", {
       gefunden: ganz(s.gefunden), n: ganz(s.haufen) })}<br>${zeilen.join(" · ")}</div></div>`);

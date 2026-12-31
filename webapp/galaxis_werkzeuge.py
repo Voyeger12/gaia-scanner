@@ -106,7 +106,7 @@ class WerkzeugMixin:
                 masse_ref = float(self._masse(ref)[0])
                 p_bindung = physik.bindung_wahrscheinlichkeit(
                     w_r1, w_n, masse_ref, self._masse(auswahl), n_mc)
-                for t, pw, pb, fehler_da in zip(treffer, p, p_bindung, w_n["fehler_bekannt"]):
+                for t, pw, pb, fehler_da in zip(treffer, p, p_bindung, w_n["fehler_bekannt"], strict=True):
                     if fehler_da:
                         t["wahrscheinlichkeit"] = round(float(pw), 3)
                         t["p_gebunden"] = round(float(pb), 3)
@@ -155,7 +155,7 @@ class WerkzeugMixin:
             if dr4 is None:
                 return {"status": "kein_partner"}
             return {**lichtkurve.bewerte(lichtkurve.lade(dr4, self.konfig["webapp"]["cache_ordner"]), k), "dr4_id": str(dr4)}
-        except Exception as fehler:                   # noqa: BLE001 – Archiv nicht erreichbar/überlastet
+        except Exception as fehler:                   # Archiv nicht erreichbar/überlastet
             log.warning("Lichtkurve für %s nicht ladbar: %s", source_id, fehler)
             raise ValueError(sprache.text(_z(f"Lichtkurve nicht ladbar ({type(fehler).__name__}). Das Archiv ist oft überlastet – später noch einmal versuchen.",
                                              f"Could not load the light curve ({type(fehler).__name__}). The archive is often overloaded – try again later."))) from fehler
@@ -206,9 +206,9 @@ class WerkzeugMixin:
                                        e["zeitraum_myr"], e["schritte"], e["potential"], e["sonne_pekuliar_kms"], e["z_sonne_pc"])
             ergebnis = {"status": "fertig", "rechenzeit_s": round(time.time() - start, 1),
                         "punkte": [[round(float(t), 3), round(float(x), 2), round(float(y), 2), round(float(z), 2)]
-                                   for t, x, y, z in zip(b["t_myr"], b["x"], b["y"], b["z"])],
+                                   for t, x, y, z in zip(b["t_myr"], b["x"], b["y"], b["z"], strict=True)],
                         **{k: json_wert(v) for k, v in b.items() if k not in ("t_myr", "x", "y", "z")}}
-        except Exception as fehler:                   # noqa: BLE001
+        except Exception as fehler:
             log.exception("Bahnberechnung fehlgeschlagen")
             with self._sperre:
                 self._bahnen[schluessel] = {"status": "fehler", "meldung": str(fehler)}
@@ -221,7 +221,7 @@ class WerkzeugMixin:
         if ergebnis.get("faecher_status"):
             try:
                 ergebnis = {**ergebnis, **self._bahn_faecher(w, e), "faecher_status": "fertig"}
-            except Exception as fehler:               # noqa: BLE001 – die Hauptbahn bleibt gültig
+            except Exception as fehler:               # die Hauptbahn bleibt gültig
                 log.exception("Bahnfächer fehlgeschlagen")
                 ergebnis = {**ergebnis, "faecher_status": "fehler", "faecher_meldung": str(fehler)}
         schreibe_text(json.dumps(ergebnis), datei)
@@ -256,7 +256,7 @@ class WerkzeugMixin:
                 kennzahlen[k].append(float(b[k]))
             if nr < anzeige:
                 i = np.unique(np.linspace(0, len(b["x"]) - 1, int(e["monte_carlo_schritte"])).round().astype(int))
-                faecher.append([[round(float(x), 1), round(float(y), 1), round(float(zz), 1)] for x, y, zz in zip(b["x"][i], b["y"][i], b["z"][i])])
+                faecher.append([[round(float(x), 1), round(float(y), 1), round(float(zz), 1)] for x, y, zz in zip(b["x"][i], b["y"][i], b["z"][i], strict=True)])
         streuung = {k: [round(float(p), 4) for p in np.percentile(v, [16, 50, 84])] for k, v in kennzahlen.items() if v}
         return {"streuung": streuung, "faecher": faecher, "monte_carlo": len(bahnen),
                 "faecher_zeit_s": round(time.time() - start, 1)}
@@ -332,7 +332,7 @@ class WerkzeugMixin:
                      "verworfen": len(ergebnis["gruppen"]) - len(gruppen),
                      "bekannte_im_katalog": int(len(bekannte)), "einstellung": e}
             schreibe_text(json.dumps(stand), datei)
-        except Exception as fehler:                   # noqa: BLE001
+        except Exception as fehler:
             log.exception("Gruppensuche fehlgeschlagen")
             stand = {"status": "fehler", "meldung": str(fehler)}
         with self._sperre:

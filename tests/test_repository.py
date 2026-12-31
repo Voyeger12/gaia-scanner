@@ -56,7 +56,7 @@ def test_links_der_doku_zeigen_auf_vorhandene_dateien():
             if pfad and not re.match(r"[a-z]+:", pfad) and not (seite.parent / pfad).exists():
                 fehlt.append(f"{seite.name}: {pfad}")
     for seite in (PROJEKT / "docs" / "index.html", PROJEKT / "docs" / "en" / "index.html"):
-        for pfad in re.findall(r'github\.com/[^/"]+/gaia-scanner/blob/main/([^"#]+)', seite.read_text(encoding="utf-8")):
-            if not (PROJEKT / pfad).is_file():
-                fehlt.append(f"{seite.parent.name}/{seite.name}: {pfad}")
+        fehlt += [f"{seite.parent.name}/{seite.name}: {pfad}"
+                  for pfad in re.findall(r'github\.com/[^/"]+/gaia-scanner/blob/main/([^"#]+)', seite.read_text(encoding="utf-8"))
+                  if not (PROJEKT / pfad).is_file()]
     assert not fehlt, fehlt

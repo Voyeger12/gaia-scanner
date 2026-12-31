@@ -53,7 +53,7 @@ class AuswertungMixin:
         """Auswertung während des Downloads: ein Fehler darf den Download NICHT stoppen."""
         try:
             self.werte_detektoren_aus(release, vollstaendig=vollstaendig)
-        except Exception:                             # noqa: BLE001
+        except Exception:
             log.exception("Zwischen-Auswertung der Detektoren fehlgeschlagen (%s)", release)
 
     def werte_detektoren_aus(self, quelle: str, vollstaendig: bool = True) -> int:
@@ -89,7 +89,8 @@ class AuswertungMixin:
         if "rv_fehlmessung" in daten:         # für ALLE Sterne: Der Katalog blendet falsche Radialgeschwindigkeiten danach überall aus
             werte["rv_fehlmessung"] = daten["rv_fehlmessung"]
         offen: pd.DataFrame = ergebnisse.infrarot_offen
-        for name, tabelle in ergebnisse.items():
+        for name, treffer in ergebnisse.items():
+            tabelle = treffer
             if not tabelle.empty:
                 flags.loc[flags["source_id"].isin(tabelle["source_id"]), "flags"] |= DETEKTOR_BITS[name]
             if name == "infrarot_ueberschuss" and len(offen):           # dieselben Werte auch für Überschüsse mit offener Herkunft

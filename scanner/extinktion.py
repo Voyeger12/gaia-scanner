@@ -30,11 +30,11 @@ FILTER = {"G": "G", "BP": "Gbp", "RP": "Grp"}
 TABELLE = Path(__file__).parent / "tabellen" / "extinktion_zgr23.json"
 STAUB_STUFEN = (0.01, 0.1, 0.25, 0.5, 1.0, 2.0)
 # Temperatur (K) -> log g auf der Hauptreihe (Pecaut & Mamajek 2013: rote Zwerge um 5, heißer als 5 000 K 4,0 bis 4,5)
-LOGG = {**{t: 5.0 for t in (2000, 2200, 2400, 2600, 2800, 3000, 3200, 3400, 3600, 3800, 4000, 4400)},
-        **{t: 4.5 for t in (4800, 5200, 5600, 6000, 6500)}, **{t: 4.0 for t in (7000, 8000, 9000, 10000, 12000, 15000, 20000, 30000)}}
+LOGG = {**dict.fromkeys((2000, 2200, 2400, 2600, 2800, 3000, 3200, 3400, 3600, 3800, 4000, 4400), 5.0),
+        **dict.fromkeys((4800, 5200, 5600, 6000, 6500), 4.5), **dict.fromkeys((7000, 8000, 9000, 10000, 12000, 15000, 20000, 30000), 4.0)}
 
 H, C, KB = 6.62607015e-34, 2.99792458e8, 1.380649e-23
-_integral = getattr(np, "trapezoid", None) or getattr(np, "trapz")   # numpy < 2: trapz
+_integral = getattr(np, "trapezoid", None) or getattr(np, "trapz")   # noqa: B009 – numpy < 2; mypy kennt trapz nicht mehr
 
 
 def planck(lam_nm: np.ndarray, teff: float) -> np.ndarray:

@@ -41,7 +41,7 @@ export function starteHud(karte: SternKarte, sgra: () => THREE.Vector3): void {
     const hoehe = $("#buehne").clientHeight || 1;
     const pcProPixel = (2 * abstand * Math.tan(((karte.kamera.fov / 2) * Math.PI) / 180)) / hoehe;
     const roh = pcProPixel * 110;
-    const p10 = Math.pow(10, Math.floor(Math.log10(roh)));
+    const p10 = 10 ** Math.floor(Math.log10(roh));
     const schoen = [5, 2, 1].map((f) => f * p10).find((v) => v <= roh) ?? p10;
     hud.balken.style.width = `${Math.round(schoen / pcProPixel)}px`;
     hud.text.textContent = entfernungText(schoen);

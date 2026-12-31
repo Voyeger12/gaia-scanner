@@ -82,7 +82,7 @@ def test_keine_persoenlichen_pfade_in_herkunft_und_demo(tmp_path):
     (tmp_path / "ok.json").write_text('{"katalog": "daten/katalog"}', encoding="utf-8")
     pruefe_ohne_persoenliches(tmp_path, heim=heim)
     (tmp_path / "schlecht.json").write_text('{"k": "C:\\\\Users\\\\erika\\\\x"}', encoding="utf-8")
-    with pytest.raises(RuntimeError, match="schlecht.json"):
+    with pytest.raises(RuntimeError, match=r"schlecht\.json"):
         pruefe_ohne_persoenliches(tmp_path, heim=heim)
 
 

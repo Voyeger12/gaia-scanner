@@ -97,7 +97,7 @@ export class Linien {
       this.verbindungen.linien.geometry.dispose();
       this.verbindungen = null;
     }
-    if (!v || !v.andere.length) return;
+    if (!v?.andere.length) return;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(v.andere.length * 6), 3));
     const linien = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x5ec8e5, transparent: true, opacity: 0.55, depthTest: false }));

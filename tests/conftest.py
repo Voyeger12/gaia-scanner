@@ -30,6 +30,15 @@ def ohne_internet():
 
 
 @pytest.fixture(autouse=True, scope="session")
+def ohne_echtes_protokoll(tmp_path_factory):
+    """Tests, die das ganze Programm starten, schreiben nicht in die Protokolldatei, die man zur Fehlersuche liest."""
+    from scanner import protokoll
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(protokoll, "DATEI", tmp_path_factory.mktemp("protokoll") / "gaia-scanner.log")
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
 def ohne_echten_schluesselbund():
     """Tests lesen und schreiben nie im Schlüsselbund des Rechners."""
     import keyring

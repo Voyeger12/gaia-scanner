@@ -1,6 +1,6 @@
 // Kamera: Flüge zu einem Ziel und das Mitfliegen mit Stern oder Sonne bei laufender Zeit.
 
-import * as THREE from "three";
+import type * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { fuehreNach, winkelUm } from "../kamera";
 import { glatt } from "./zubehoer";

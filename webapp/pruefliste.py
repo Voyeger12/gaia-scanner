@@ -207,7 +207,7 @@ class PruefDienst:
             self.zustand["meldung"] = _z(
                 f"Fertig: {len(auswahl)} geprüft." + (f" Archiv nicht erreichbar ({archiv_fehler}) – Archivprüfungen fehlen." if archiv_fehler else ""),
                 f"Done: {len(auswahl)} vetted." + (f" Archive not reachable ({archiv_fehler}) – archive checks missing." if archiv_fehler else ""))
-        except Exception as fehler:             # noqa: BLE001
+        except Exception as fehler:
             log.exception("Prüflauf abgebrochen")
             self.zustand["meldung"] = _z(f"Prüflauf abgebrochen: {fehler}", f"Vetting run aborted: {fehler}")
         finally:

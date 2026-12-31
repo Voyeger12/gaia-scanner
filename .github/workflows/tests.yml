@@ -28,13 +28,45 @@ jobs:
         # 3.12: genau die Versionen, mit denen die Ergebnisse entstanden sind; 3.10: die neuesten, die passen
         run: python -m pip install -r requirements.txt ${{ matrix.python == '3.12' && '-c requirements.lock' || '' }}
       - name: Tests
+        if: matrix.python != '3.12' || matrix.os != 'ubuntu-latest'
         run: python -m pytest -q
+      - name: Tests mit Messung der Abdeckung (fällt sie unter die Grenze, schlägt der Lauf fehl)
+        if: matrix.python == '3.12' && matrix.os == 'ubuntu-latest'
+        run: |
+          python -m pip install -r requirements-dev.txt -c requirements.lock
+          python -m coverage run -m pytest -q
+          python -m coverage combine
+          python -m coverage report --fail-under=83
       - name: Typprüfung (mypy)
         if: matrix.python == '3.12'
         run: python -m mypy
       - name: Statische Prüfung (ruff – ungenutzter Code, undefinierte Namen, typische Fehlermuster)
         if: matrix.python == '3.12'
-        run: python -m ruff check scanner webapp main.py tests --select F,B006,B008,E9,PLE
+        run: python -m ruff check
+
+  browser:
+    # Oberfläche im echten Browser: Online-Demo und App mit künstlichen Sternen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: webapp/frontend/package-lock.json
+      - run: python -m pip install -r requirements.txt -c requirements.lock
+      - run: npm ci
+        working-directory: webapp/frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: webapp/frontend
+      - run: npm run test:browser
+        working-directory: webapp/frontend
 
   oberflaeche:
     # Oberfläche: Typprüfung, Vitest-Tests (Picking, Belichtung) und Bauen

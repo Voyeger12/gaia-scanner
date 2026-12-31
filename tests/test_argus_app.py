@@ -35,11 +35,11 @@ def test_verdeckter_wert_hat_keinen_einfluss_auf_seine_vorhersage():
     r = REFERENZ
     x = r["x"].copy()
     x[r["zu"]] += 7.0
-    for a, b in zip(anwenden.vorhersage(NETZ, r["x"], r["da"], r["zu"], r["fehler"]), anwenden.vorhersage(NETZ, x, r["da"], r["zu"], r["fehler"])):
+    for a, b in zip(anwenden.vorhersage(NETZ, r["x"], r["da"], r["zu"], r["fehler"]), anwenden.vorhersage(NETZ, x, r["da"], r["zu"], r["fehler"]), strict=True):
         np.testing.assert_array_equal(a, b)
     da = r["da"].copy()
     da[r["zu"]] = ~da[r["zu"]]                                             # auch nicht, OB er gemessen wurde
-    for a, b in zip(anwenden.vorhersage(NETZ, r["x"], r["da"], r["zu"], r["fehler"]), anwenden.vorhersage(NETZ, r["x"], da, r["zu"], r["fehler"])):
+    for a, b in zip(anwenden.vorhersage(NETZ, r["x"], r["da"], r["zu"], r["fehler"]), anwenden.vorhersage(NETZ, r["x"], da, r["zu"], r["fehler"]), strict=True):
         np.testing.assert_array_equal(a, b)
 
 
@@ -83,10 +83,10 @@ def baue_paket(ordner: Path) -> ArgusPaket:
 
 
 def stern(**anders) -> dict:
-    return {**dict(source_id=NUMMERN[0], abs_g=5.0, phot_g_mean_mag=10.0, bp_rp=0.9, j_m=8.8, h_m=8.5, ks_m=8.4, w1mpro=8.35, w2mpro=8.4, w3mpro=6.3, w4mpro=8.2, ph_qual="AABU", ruwe=1.0,
-                   astrometric_excess_noise=0.0, v_tan_kms=10.0, farbguete_c_stern=0.01, phot_g_mean_flux_over_error=1000.0, parallax_over_error=100.0, ir_nachbar_abstand=30.0,
-                   wise_abstand=0.1, ext_flag=0.0, wise_mates=0.0, ipd_frac_multi_peak=0.0, ipd_gof_harmonic_amplitude=0.02, ks_msigcom=0.02, phot_bp_mean_flux_over_error=300.0,
-                   phot_rp_mean_flux_over_error=400.0, w1mpro_error=0.02, w3mpro_error=0.03, w4mpro_error=0.3, cc_flags="0000", distanz_pc=100.0, x=1.0, y=2.0, z=3.0, flags=0), **anders}
+    return {**{"source_id": NUMMERN[0], "abs_g": 5.0, "phot_g_mean_mag": 10.0, "bp_rp": 0.9, "j_m": 8.8, "h_m": 8.5, "ks_m": 8.4, "w1mpro": 8.35, "w2mpro": 8.4, "w3mpro": 6.3, "w4mpro": 8.2, "ph_qual": "AABU", "ruwe": 1.0,
+                   "astrometric_excess_noise": 0.0, "v_tan_kms": 10.0, "farbguete_c_stern": 0.01, "phot_g_mean_flux_over_error": 1000.0, "parallax_over_error": 100.0, "ir_nachbar_abstand": 30.0,
+                   "wise_abstand": 0.1, "ext_flag": 0.0, "wise_mates": 0.0, "ipd_frac_multi_peak": 0.0, "ipd_gof_harmonic_amplitude": 0.02, "ks_msigcom": 0.02, "phot_bp_mean_flux_over_error": 300.0,
+                   "phot_rp_mean_flux_over_error": 400.0, "w1mpro_error": 0.02, "w3mpro_error": 0.03, "w4mpro_error": 0.3, "cc_flags": "0000", "distanz_pc": 100.0, "x": 1.0, "y": 2.0, "z": 3.0, "flags": 0}, **anders}
 
 
 def test_paket_findet_sterne_ueber_die_ganze_nummer(tmp_path):
@@ -140,7 +140,7 @@ def app_mit_argus(tmp_path, monkeypatch):
 
 
 def test_rangliste_filtert_und_behaelt_die_plaetze(app_mit_argus):
-    hole = lambda **p: app_mit_argus.get("/api/argus/rangliste", params={"frage": "Staub", **p}).json()  # noqa: E731
+    hole = lambda **p: app_mit_argus.get("/api/argus/rangliste", params={"frage": "Staub", **p}).json()
     alle = hole()
     assert [s["platz"] for s in alle["sterne"]] == [1, 2, 3] and alle["sterne"][0]["source_id"] == str(NUMMERN[0])
     assert [s["gemeldet"] for s in alle["sterne"]] == [True, True, False]
@@ -152,7 +152,7 @@ def test_rangliste_filtert_und_behaelt_die_plaetze(app_mit_argus):
 
 
 def test_urteil_sagt_ehrlich_wenn_es_keins_gibt(app_mit_argus):
-    hole = lambda i, q="dr4": app_mit_argus.get(f"/api/argus/stern/{i}", params={"quelle": q}).json()  # noqa: E731
+    hole = lambda i, q="dr4": app_mit_argus.get(f"/api/argus/stern/{i}", params={"quelle": q}).json()
     gut = hole(NUMMERN[0])
     assert gut["beurteilt"] and [f["id"] for f in gut["fragen"]] == list(FRAGEN) and gut["fragen"][0]["gemeldet"] and gut["fragen"][0]["begruendung"]["merkmal"] == "g_w3"
     assert gut["fragen"][4]["begruendung"] is None

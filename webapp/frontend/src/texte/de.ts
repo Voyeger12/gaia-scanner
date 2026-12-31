@@ -266,6 +266,8 @@ export const de = {
   "zeit.genauigkeit": "Ort typisch auf ±{mit} bekannt, ohne Radialgeschwindigkeit ±{ohne}",
   "zeit.hinweisKosmisch": "Gezeigt sind die Sterne, die HEUTE um die Sonne stehen: Mit leicht verschiedenen Umlaufzeiten waren sie früher über die Galaxis verteilt und laufen künftig wieder auseinander – darum treffen sie sich bei 0. Die Grafikkarte löst für jeden Stern die Bewegungsgleichung im Massenmodell der Milchstraße von McMillan (2017), demselben wie bei „Bahn berechnen“. Das Modell ist achsensymmetrisch und zeitlich konstant (ohne Balken und Spiralarme). Sterne ohne gemessene Radialgeschwindigkeit: Bewegung entlang der Sichtlinie wie die Sonne. Objekte ohne Bewegungsdaten ab 1 Mio. Jahren ausgeblendet. Die Ortsangabe neben der Zeit stammt aus den Messfehlern echter Sterne; Balken und Spiralarme der Milchstraße sind nicht im Modell, der wahre Fehler ist also größer.",
   "hud.sonne": "SONNE",
+  "meldung.unerwartet": "Unerwarteter Fehler: {fehler}",
+  "meldung.grafikWeg": "Die Grafikkarte wurde zurückgesetzt. Bitte die Seite neu laden.",
   "meldung.serverWeg": "Server nicht erreichbar: {fehler}",
   "zeit.mrdJahre": "{n} Mrd. Jahre",
   "zeit.mioJahre": "{n} Mio. Jahre",

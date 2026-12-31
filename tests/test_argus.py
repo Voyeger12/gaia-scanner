@@ -10,11 +10,11 @@ from argus.vergleich import seltenheit
 
 
 def sterne(n: int = 3) -> pd.DataFrame:
-    werte = dict(source_id=0, abs_g=5.0, phot_g_mean_mag=10.0, bp_rp=0.9, j_m=8.8, h_m=8.5, ks_m=8.4, w1mpro=8.35, w2mpro=8.4,
-                 w3mpro=8.3, w4mpro=8.2, ph_qual="AABU", ruwe=1.0, astrometric_excess_noise=0.0, v_tan_kms=10.0,
-                 farbguete_c_stern=0.01, phot_g_mean_flux_over_error=1000.0, parallax_over_error=100.0, ir_nachbar_abstand=30.0, wise_abstand=0.1,
-                 ext_flag=0.0, wise_mates=0.0, ipd_frac_multi_peak=0.0, ipd_gof_harmonic_amplitude=0.02, ks_msigcom=0.02,
-                 phot_bp_mean_flux_over_error=300.0, phot_rp_mean_flux_over_error=400.0, w1mpro_error=0.02, w3mpro_error=np.nan, w4mpro_error=0.3)
+    werte = {"source_id": 0, "abs_g": 5.0, "phot_g_mean_mag": 10.0, "bp_rp": 0.9, "j_m": 8.8, "h_m": 8.5, "ks_m": 8.4, "w1mpro": 8.35, "w2mpro": 8.4,
+                 "w3mpro": 8.3, "w4mpro": 8.2, "ph_qual": "AABU", "ruwe": 1.0, "astrometric_excess_noise": 0.0, "v_tan_kms": 10.0,
+                 "farbguete_c_stern": 0.01, "phot_g_mean_flux_over_error": 1000.0, "parallax_over_error": 100.0, "ir_nachbar_abstand": 30.0, "wise_abstand": 0.1,
+                 "ext_flag": 0.0, "wise_mates": 0.0, "ipd_frac_multi_peak": 0.0, "ipd_gof_harmonic_amplitude": 0.02, "ks_msigcom": 0.02,
+                 "phot_bp_mean_flux_over_error": 300.0, "phot_rp_mean_flux_over_error": 400.0, "w1mpro_error": 0.02, "w3mpro_error": np.nan, "w4mpro_error": 0.3}
     return pd.DataFrame([werte] * n)
 
 

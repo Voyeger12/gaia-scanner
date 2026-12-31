@@ -18,7 +18,7 @@ import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -46,7 +46,7 @@ def felder(art: str) -> list[tuple[float, float, float]]:
         orte = [(0.0, 89.5)] + [(lam, b) for b in (88, 86) for lam in (0, 90, 180, 270)]
         orte += [(lam + (15 if b == 85 else 0), b) for b in (87, 85, 84) for lam in range(0, 360, 30)]
         g = SkyCoord([o[0] for o in orte] * u.deg, [o[1] for o in orte] * u.deg, frame="barycentrictrueecliptic").galactic
-        return [(round(float(lo), 3), round(float(b), 3), 0.5) for lo, b in zip(g.l.deg, g.b.deg)]
+        return [(round(float(lo), 3), round(float(b), 3), 0.5) for lo, b in zip(g.l.deg, g.b.deg, strict=True)]
     if art == "ebene":
         return [(float(lo), b, 0.25) for lo in EBENE_L for b in EBENE_B]
     aus = []
@@ -189,7 +189,7 @@ def ebene_tabelle(ebene, band: str) -> dict:
     stufen = np.asarray(GRUNDLAGE[band][2], float)
     flaeche = f["flaeche"].to_numpy(float)
     dichte, abweichung = np.zeros((len(f), len(stufen))), []
-    for b in sorted(set(abs(x) for x in EBENE_B)):                         # Rauschen und Mittelwert hängen von |b| ab
+    for b in sorted({abs(x) for x in EBENE_B}):                         # Rauschen und Mittelwert hängen von |b| ab
         drin = np.flatnonzero(np.abs(f["b"].to_numpy(float)) == b)
         neu = {alt: i for i, alt in enumerate(f["feld"].to_numpy(int)[drin])}
         teil = q[q["feld"].isin(neu)]
@@ -268,7 +268,7 @@ def baue_tabelle() -> dict:
     tief, himmel, ebene = (lies_felder(a) for a in ("tief", "himmel", "ebene"))
     paare, sterne = lade_paare()
     t: dict = {"quelle": "AllWISE (IRSA, allwise_p3as_psd), W2 - W3 > 1.5, cc_flags 0, rauschkorrigiert; erzeugt von scanner/hintergrund_zaehlung.py",
-               "gezaehlt_am": str(date.today()), "felder": {"tief": len(tief[1]), "himmel": len(himmel[1]), "ebene": len(ebene[1])},
+               "gezaehlt_am": str(datetime.now(timezone.utc).date()), "felder": {"tief": len(tief[1]), "himmel": len(himmel[1]), "ebene": len(ebene[1])},
                "galaxien": {b: galaxien_tabelle(tief, himmel, b) for b in GRUNDLAGE}, "verschmolzen": verschmolzen_tabelle(paare, sterne)}
     t["ebene"] = {"l": EBENE_L, "b": EBENE_B, **{b: ebene_tabelle(ebene, b) for b in GRUNDLAGE}}
     t["unsicherheit"] = {"w3": _fehler_der_zahl(t, "w3", (12.0, 12.5, 13.0)), "w4": _fehler_der_zahl(t, "w4", (8.5, 9.0, 9.5)),

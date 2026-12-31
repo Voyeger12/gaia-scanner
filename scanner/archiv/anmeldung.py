@@ -62,7 +62,7 @@ def gaia():
                 _anmeldung["angemeldet"] = True
                 _anmeldung["hinweis"] = None
                 _anmeldung["benutzer"] = benutzer
-                log.info("Beim Gaia-Archiv angemeldet als %s.", _anmeldung["benutzer"])
+                log.info("Beim Gaia-Archiv angemeldet.")
                 if klartext:
                     _stelle_klartext_um(datei, benutzer, passwort)
             except tresor.TresorFehler as fehler:
@@ -70,7 +70,7 @@ def gaia():
                                                      "bitte neu anmelden (Knopf „Anmelden“ in der App).",
                                                      "Stored credentials cannot be read – please log in again (“Log in” button in the app).")
                 log.warning(unlesbar["de"])
-            except Exception as fehler:   # nur der Fehlertyp wird gemeldet, nie Inhalte der Datei
+            except Exception as fehler:   # noqa: BLE001 – nur der Fehlertyp wird gemeldet, nie Inhalte der Datei
                 if ist_netzwerkfehler(fehler):
                     # Server überlastet/nicht erreichbar: NICHT als "falsches Passwort" werten,
                     # beim nächsten Archivzugriff erneut versuchen (diesmal anonym weiter).
@@ -101,8 +101,8 @@ def _sitzung_verwerfen(Gaia) -> None:
     """Altes Sitzungs-Cookie wegwerfen; beim nächsten gaia()-Aufruf wird neu angemeldet."""
     try:
         Gaia.logout()
-    except Exception:                         # Abmelden darf scheitern (Sitzung ist ja schon ungültig)
-        pass
+    except Exception as fehler:               # noqa: BLE001 – Abmelden darf scheitern (Sitzung ist ja schon ungültig)
+        log.debug("Abmelden beim Archiv: %s", type(fehler).__name__)
     # astroquery hält das Cookie in den Verbindungen von TAP- und Daten-Server -> sicher entfernen
     for tap in (Gaia, getattr(Gaia, "_GaiaClass__gaiadata", None)):
         if tap is None:
@@ -110,8 +110,8 @@ def _sitzung_verwerfen(Gaia) -> None:
         try:
             tap._TapPlus__getconnhandler().unset_cookie()
             tap._TapPlus__isLoggedIn = False
-        except Exception:
-            pass
+        except Exception as fehler:           # noqa: BLE001 – andere astroquery-Fassung: Das Cookie bleibt, die neue Anmeldung ersetzt es
+            log.warning("Altes Sitzungs-Cookie nicht entfernt (%s).", type(fehler).__name__)
     with _anmelde_sperre:
         _anmeldung["angemeldet"] = False
         _anmeldung["hinweis"] = _z("Archiv-Sitzung war abgelaufen – neu angemeldet.", "Archive session had expired – logged in again.")
@@ -156,7 +156,7 @@ def melde_an(pfad: str | Path, benutzer: str, passwort: str) -> tuple[bool, str]
     with _anmelde_sperre:
         try:
             Gaia.login(user=benutzer, password=passwort)
-        except Exception as fehler:
+        except Exception as fehler:           # noqa: BLE001 – je nach Störung verschiedene; gemeldet wird nur der Typ
             if ist_netzwerkfehler(fehler):
                 return False, sprache.text(_z(f"Das ESA-Archiv ist gerade nicht erreichbar ({type(fehler).__name__}). "
                                               "Bitte gleich nochmal versuchen. Nichts gespeichert.",
@@ -180,7 +180,7 @@ def melde_an(pfad: str | Path, benutzer: str, passwort: str) -> tuple[bool, str]
                                        f"Logged in as {benutzer}, but not stored (no secure password store). Please log in again after restarting the app.")
             log.warning("Zugangsdaten nicht gespeichert (%s).", grund)
             return True, sprache.text(_anmeldung["hinweis"])
-    log.info("Beim Gaia-Archiv angemeldet als %s (Zugangsdaten gespeichert).", benutzer)
+    log.info("Beim Gaia-Archiv angemeldet (Zugangsdaten gespeichert).")
     return True, sprache.text(_z(f"Angemeldet als {benutzer}. Ab jetzt eigene Warteschlange.", f"Logged in as {benutzer}. Own queue from now on."))
 
 
@@ -191,8 +191,8 @@ def melde_ab(pfad: str | Path) -> None:
         if _anmeldung["angemeldet"]:
             try:
                 Gaia.logout()
-            except Exception:
-                pass
+            except Exception as fehler:       # noqa: BLE001 – Archiv nicht erreichbar: lokal wird trotzdem abgemeldet
+                log.warning("Abmelden beim Archiv nicht bestätigt (%s).", type(fehler).__name__)
         _nur_im_speicher.clear()
         _anmeldung.update(angemeldet=False, fehler=None, benutzer=None, hinweis=None)
         try:

@@ -100,7 +100,7 @@ def _einsam_oder_verdunkelt(df: pd.DataFrame, konfig: dict, auswahl: dict) -> pd
         nachbarn = nachbarn_im_diagramm(farbe, hell, fr, hr)
     ergebnis = df.assign(nachbarn_im_diagramm=nachbarn).join(
         verdunkelung(df, konfig) if konfig.get("verdunkelung", True) else
-        pd.DataFrame({s: np.nan for s in ("unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall")}, index=df.index))
+        pd.DataFrame(dict.fromkeys(("unter_hauptreihe_mag", "verdunkelt_sigma", "min_metall"), np.nan), index=df.index))
     selten = bewertet & (nachbarn < grenze)
     dunkel = ((ergebnis["unter_hauptreihe_mag"] > 0) & (ergebnis["verdunkelt_sigma"] > schwelle_v)).to_numpy()
     ergebnis["hr_grund"] = np.where(selten & dunkel, "beides", np.where(dunkel, "verdunkelt", "selten"))

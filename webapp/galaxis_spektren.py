@@ -116,12 +116,12 @@ class SpektrenMixin:
                 eintrag: dict = next((e for e in k["kataloge"] if e["name"] == name), {})
                 info[name] = {"titel": eintrag.get("titel", name), "sterne": int(len(t)),
                               "versatz_kms": round(versatz[name]["versatz"], 3), "vergleichssterne": versatz[name]["paare"],
-                              "versatz_je_g": [[round(g, 2), round(v, 3)] for g, v in zip(versatz[name]["g"], versatz[name]["je_g"])]}
+                              "versatz_je_g": [[round(g, 2), round(v, 3)] for g, v in zip(versatz[name]["g"], versatz[name]["je_g"], strict=True)]}
             alle = spektren.kombiniere([t[t["source_id"].isin(sterne["source_id"])] for t in tabellen], versatz,
                                        sterne.set_index("source_id")["phot_g_mean_mag"])
             ohne_gaia = ~alle["source_id"].isin(gaia["source_id"])
             katalog.speichere_rv_spektro(alle.reset_index(drop=True), {
                 "erstellt_am": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kataloge": info,
                 "im_katalog": int(len(alle)), "neu_ohne_gaia": int(ohne_gaia.sum())})
-        except Exception:                             # noqa: BLE001 – darf die Auswertung nie verhindern
+        except Exception:                             # darf die Auswertung nie verhindern
             log.exception("Zuordnung der Spektroskopie-Werte fehlgeschlagen (%s)", quelle)

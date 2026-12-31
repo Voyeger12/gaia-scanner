@@ -128,7 +128,7 @@ class DownloadMixin:
         meldung: dict | str
         try:
             status, meldung = self._lade_schleife(release)       # meldung: zweisprachig {"de", "en"}
-        except Exception as fehler:                   # noqa: BLE001
+        except Exception as fehler:
             log.exception("Download abgebrochen")
             status, meldung = "fehler", _z(str(fehler), str(fehler))
         # Angehalten / pausiert / Fehler: was schon geladen ist, trotzdem auswerten –

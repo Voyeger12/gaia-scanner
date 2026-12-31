@@ -35,7 +35,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.exceptions import RequestValidationError
@@ -47,10 +47,12 @@ from scanner import archiv, sprache
 
 from scanner.konfiguration import lade_konfiguration
 
+from .browserfehler import Annahme, Browserfehler
 from .dienst import konfig_fuer_oberflaeche, ohne_nan
 from .galaxis import GalaxisDienst
 from .schutz import Herkunftsschutz
 from .pruefliste import PruefDienst, Pruefliste, snapshot_aus_details, status_texte
+from .zeitmessung import Zeitmessung
 
 STATISCH = Path(__file__).resolve().parent / "static"
 
@@ -114,6 +116,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     app.add_middleware(GZipMiddleware, minimum_size=2000)
     # Zuletzt hinzugefügt = läuft zuerst: fremde Webseiten kommen gar nicht bis zur App
     app.add_middleware(Herkunftsschutz, host=konfig["webapp"]["host"])
+    app.add_middleware(Zeitmessung)
 
     @app.middleware("http")
     async def sprache_der_anfrage(request, call_next):
@@ -124,6 +127,13 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         finally:
             sprache.zuruecksetzen(marke)
 
+    browserfehler = Annahme()
+
+    @app.post("/api/browserfehler", status_code=204)
+    def browserfehler_melden(f: Browserfehler, request: Request):
+        if not browserfehler.melde(f, request.headers.get("user-agent", "")):
+            raise HTTPException(429, "Zu viele Meldungen.")
+
     @app.get("/api/konfig")
     def konfig_api():
         return konfig_fuer_oberflaeche(konfig)
@@ -133,10 +143,10 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         """Fehler aus der Dienst-Schicht in passende HTTP-Antworten übersetzen."""
         try:
             return funktion(*args)
-        except KeyError:
-            raise HTTPException(404, sprache.text({"de": "Nicht im Katalog.", "en": "Not in the catalogue."}))
+        except KeyError as fehler:
+            raise HTTPException(404, sprache.text({"de": "Nicht im Katalog.", "en": "Not in the catalogue."})) from fehler
         except ValueError as fehler:
-            raise HTTPException(422, str(fehler))
+            raise HTTPException(422, str(fehler)) from fehler
 
     @app.get("/api/galaxis/status")
     def galaxis_status():
@@ -149,7 +159,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         try:
             (galaxis.starte_download if a.aktion == "start" else galaxis.stoppe_download)(a.release)
         except ValueError as fehler:
-            raise HTTPException(422, str(fehler))
+            raise HTTPException(422, str(fehler)) from fehler
         return galaxis.status()["downloads"]
 
     @app.post("/api/galaxis/auswerten")
@@ -157,7 +167,7 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         try:
             katalog = galaxis.katalog(quelle)
         except (KeyError, ValueError) as fehler:
-            raise HTTPException(422, str(fehler))
+            raise HTTPException(422, str(fehler)) from fehler
         if not katalog.hat_daten():
             raise HTTPException(409, sprache.text({"de": "Der Katalog ist noch leer.", "en": "The catalogue is still empty."}))
         galaxis.werte_detektoren_aus(quelle, vollstaendig=galaxis.ist_vollstaendig(quelle))
@@ -290,10 +300,10 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
     def kandidat_aendern(source_id: str, a: KandidatAenderung):
         try:
             return pruefliste.aendere(source_id, a.status, a.notiz)
-        except KeyError:
-            raise HTTPException(404, sprache.text({"de": "Kandidat nicht in der Prüfliste.", "en": "Candidate not in the vetting list."}))
+        except KeyError as fehler:
+            raise HTTPException(404, sprache.text({"de": "Kandidat nicht in der Prüfliste.", "en": "Candidate not in the vetting list."})) from fehler
         except ValueError as fehler:
-            raise HTTPException(422, str(fehler))
+            raise HTTPException(422, str(fehler)) from fehler
 
     @app.delete("/api/kandidaten/{source_id}")
     def kandidat_loeschen(source_id: str):

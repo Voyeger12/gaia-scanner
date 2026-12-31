@@ -71,8 +71,8 @@ def test_schnelle_sterne_fliegen_danach_in_alle_richtungen():
 def test_dichte_ist_auf_eins_normiert_und_kennt_die_querbewegung():
     s = np.linspace(-2500, 2500, 20_001)
     r = np.array([0.6, 0.64, 0.48])
-    for quer in (np.zeros(3), np.array([160.0, -120.0, -40.0])):
-        quer = quer - (quer @ r) * r
+    for v in (np.zeros(3), np.array([160.0, -120.0, -40.0])):
+        quer = v - (v @ r) * r
         f = rv_pruefung.dichte_wenn_echt(s, np.tile(quer, (len(s), 1)), np.tile(r, (len(s), 1)), np.full(len(s), 10.0))
         assert np.trapezoid(f, s) == pytest.approx(1.0, abs=1e-6)
     langsam, schnell = (rv_pruefung.dichte_wenn_echt([300.0], [q - (q @ r) * r], [r], [10.0])[0] for q in (np.zeros(3), np.array([300.0, -250.0, 0.0])))
@@ -106,7 +106,7 @@ def roh():
 
 def test_im_katalog_ueberall_dieselbe_entscheidung(tmp_path, roh):
     """Auswertung verwirft -> Karte, Mitbeweger und Details sehen nur noch die Querbewegung; Gaias Wert bleibt nachlesbar."""
-    df, falsch = roh
+    df, _ = roh
     k = Katalog(tmp_path, [SCHICHT], 0.5)
     k.speichere_kachel("nah", 0, bereite_kachel_auf(df, SCHICHT, 8178.0))
     daten = detektoren.bereite_vor(k.daten_fuer_detektoren(), KONFIG["hr_diagramm"], konfig_v=KONFIG["geschwindigkeit"])

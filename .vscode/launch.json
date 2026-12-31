@@ -1,0 +1,9 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "App (ausführliches Protokoll)", "type": "debugpy", "request": "launch", "module": "webapp", "args": ["--browser", "--stufe", "debug"], "cwd": "${workspaceFolder}", "justMyCode": false },
+    { "name": "Probe-App (künstliche Daten, ohne Internet)", "type": "debugpy", "request": "launch", "module": "tests.probe_app", "args": ["--port", "8124"], "cwd": "${workspaceFolder}" },
+    { "name": "Geöffnete Testdatei", "type": "debugpy", "request": "launch", "module": "pytest", "args": ["-q", "${file}"], "cwd": "${workspaceFolder}" },
+    { "name": "Oberfläche in Chrome (vorher: npm run dev)", "type": "chrome", "request": "launch", "url": "http://localhost:5173", "webRoot": "${workspaceFolder}/webapp/frontend" }
+  ]
+}

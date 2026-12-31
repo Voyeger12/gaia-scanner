@@ -5,3 +5,8 @@
 *.mp4 binary
 *.webp binary
 *.jpg binary
+# Oberfläche: überall gleiche Zeilenenden, damit Windows und Linux bitgleiche Dateien bauen (geprüft in tests.yml)
+webapp/frontend/** text=auto eol=lf
+webapp/static/index.html text eol=lf
+docs/demo/index.html text eol=lf
+*.bin binary

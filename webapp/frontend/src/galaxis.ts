@@ -1,7 +1,7 @@
 // Galaxis-Modus: Katalog laden (echt/Demo), Filter, Objekt-Ebenen, Mittelpunkt,
 // Nachladen beim Hineinzoomen ("Level of Detail"), Suche und Export.
 
-import { type Datenlage, datenlageHtml } from "./datenlage";
+import { type Datenlage, dateiZusatz, datenlageHtml } from "./datenlage";
 import { $, $$ } from "./dom";
 import { nachfrageAbstand } from "./nachfragen";
 import * as THREE from "three";
@@ -593,7 +593,7 @@ export class GalaxisModus {
       const { datei, geliefert, passend, datenlage } = await galaxisApi.exportiere(this.quelle, this.filter);
       const a = document.createElement("a");
       a.href = URL.createObjectURL(datei);
-      a.download = `gaia_galaxis_${this.quelle}${datenlage && datenlage !== "vollstaendig" ? `_${datenlage.toUpperCase()}` : ""}.zip`;
+      a.download = `gaia_galaxis_${this.quelle}${dateiZusatz(datenlage)}.zip`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       if (passend > geliefert) {

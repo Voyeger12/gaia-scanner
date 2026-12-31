@@ -10,6 +10,7 @@ Diese Datei ist der Einstieg für alle, die am Projekt arbeiten, Menschen wie KI
 |---|---|
 | Was kann die Software, wie richte ich sie ein? | [README](README.md) |
 | Wie ist sie gebaut, wie wird gerechnet? | [Technische Dokumentation](docs/technik.md) |
+| Was passiert bei fehlenden oder beschädigten Daten? | [Datenintegrität](docs/datenintegritaet.md) |
 | Welche Fehler gab es, und was war die Ursache? | [Engineering-Log](docs/technik.md#engineering-log) |
 | Warum wurde etwas so entschieden? | [Entscheidungen](docs/entscheidungen.md) |
 | Was hat sich geändert? | [Changelog](CHANGELOG.md) |

@@ -406,6 +406,7 @@ GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12
 |---|---|
 | [Technical documentation](technical.md) | data pipeline, astrometry, detectors, rendering, operations |
 | [Engineering log](technical.md#engineering-log) | problems from operation with cause and solution |
+| [Data integrity](datenintegritaet.md) (German) | behaviour with missing, damaged or unchecked data |
 | [Decisions](entscheidungen.md) (German) | design decisions with reasons and rejected alternatives |
 | [Contributing](../CONTRIBUTING.md) (German) | purpose, quality rules, approvals and workflow |
 | [Argus: model card](../argus/MODELLKARTE.en.md) | use, range of validity, results, limitations, licence |

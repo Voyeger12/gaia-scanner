@@ -20,6 +20,8 @@ VOLLSTAENDIG, UNVOLLSTAENDIG, NICHT_AUSWERTBAR = "vollstaendig", "unvollstaendig
 TITEL = {VOLLSTAENDIG: {"de": "Vollständige Datengrundlage", "en": "Complete data basis"},
          UNVOLLSTAENDIG: {"de": "Unvollständige Datengrundlage", "en": "Incomplete data basis"},
          NICHT_AUSWERTBAR: {"de": "Nicht auswertbar", "en": "Cannot be evaluated"}}
+# Zusatz im Dateinamen, in beiden Sprachen: Wer nur die Tabelle bekommt, soll es auch sehen
+DATEI_ZUSATZ = {VOLLSTAENDIG: "", UNVOLLSTAENDIG: "_UNVOLLSTAENDIG_INCOMPLETE", NICHT_AUSWERTBAR: "_NICHT-AUSWERTBAR_NOT-EVALUABLE"}
 UNBEKANNT = {"de": "Auswirkung unbekannt: Wie stark das Ergebnis abweicht, lässt sich ohne die fehlenden Daten nicht sagen.",
              "en": "Effect unknown: without the missing data it cannot be said how much the result deviates."}
 

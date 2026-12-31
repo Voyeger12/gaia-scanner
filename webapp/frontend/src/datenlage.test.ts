@@ -6,16 +6,16 @@ const lage = (zustand: Datenlage["zustand"], text = "2 Kacheln fehlen."): Datenl
 
 it("vollständig: kein Kasten, kein Zusatz im Dateinamen", () => {
   expect(datenlageHtml(lage("vollstaendig"))).toBe("");
-  expect(dateiZusatz(lage("vollstaendig"))).toBe("");
+  expect(dateiZusatz("vollstaendig") + dateiZusatz(null) + dateiZusatz(undefined)).toBe("");
   expect(datenlageHtml(undefined)).toBe("");
 });
 
-it("unvollständig: nennt Ursache UND Auswirkung, und der Dateiname trägt den Zustand", () => {
+it("unvollständig: nennt Ursache UND Auswirkung, und der Dateiname trägt den Zustand in beiden Sprachen", () => {
   const h = datenlageHtml(lage("unvollstaendig"));
   expect(h).toContain("2 Kacheln fehlen.");
   expect(h).toContain("Anzahlen sind zu klein.");
   expect(eingeschraenkt(lage("nicht_auswertbar"))).toBe(true);
-  expect(dateiZusatz(lage("unvollstaendig"))).toBe("_UNVOLLSTAENDIG");
+  expect(dateiZusatz("unvollstaendig")).toBe("_UNVOLLSTAENDIG_INCOMPLETE");
 });
 
 it("Texte vom Server werden nie als HTML ausgeführt", () => {

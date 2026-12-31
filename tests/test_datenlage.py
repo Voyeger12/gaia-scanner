@@ -192,6 +192,22 @@ def test_selbstreparatur_laeuft_nicht_im_kreis(demo, monkeypatch):
     assert versuche == ["demo"] and lage["zustand"] == "unvollstaendig"
 
 
+def test_neuer_schaden_wird_nach_fremder_reparatur_wieder_erneuert(demo, monkeypatch):
+    """Der erste Versuch scheitert, danach wird die Datei auf anderem Weg heil (z. B. Knopf „Neu auswerten“): Ein späterer Schaden ist ein neuer."""
+    client, dienst, kat = demo
+    versuche = []
+    monkeypatch.setattr(dienst, "_werte_sicher_aus", lambda q, vollstaendig: versuche.append(q))
+    datei = kat.ordner / "flags.parquet"
+    heil = datei.read_bytes()
+    for nr, schaden in enumerate((b"kaputt", b"wieder kaputt"), start=1):
+        datei.write_bytes(schaden)
+        client.get("/api/galaxis/status")
+        warte(lambda n=nr: len(versuche) == n, 5)
+        datei.write_bytes(heil)
+        client.get("/api/galaxis/status")
+    assert versuche == ["demo", "demo"]
+
+
 # ---------------------------------------------------------------- Exporte und Berichte
 def test_export_traegt_den_zustand_in_sich(demo, monkeypatch):
     client, dienst, kat = demo
@@ -206,7 +222,7 @@ def test_export_traegt_den_zustand_in_sich(demo, monkeypatch):
     assert a.headers["x-datenlage"] == lage["zustand"] == "vollstaendig" and "sterne.csv" in z.namelist() and "Complete data basis" in text
     kat.kachel_datei("nah", 5).write_bytes(b"kaputt")
     a, z, lage, text = export()
-    assert a.headers["x-datenlage"] == lage["zustand"] == "unvollstaendig" and "sterne_UNVOLLSTAENDIG.csv" in z.namelist() and "sterne.csv" not in z.namelist()
+    assert a.headers["x-datenlage"] == lage["zustand"] == "unvollstaendig" and "sterne_UNVOLLSTAENDIG_INCOMPLETE.csv" in z.namelist() and "sterne.csv" not in z.namelist()
     assert "beschädigte Kachel" in text and "damaged tile" in text and lage["gruende"][0]["kacheln"] == [5]
 
 

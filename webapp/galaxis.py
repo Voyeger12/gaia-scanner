@@ -192,7 +192,10 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         """Beschädigte Auswertung einmal aus den Sterndaten neu rechnen. True = gestartet. Je Schaden nur EIN Versuch: Ist die Platte
         selbst defekt, liefe es sonst im Kreis. Die beschädigten Dateien bleiben als Kopie (Endung .beschaedigt) für die Ursachensuche."""
         katalog = self.katalog(quelle)
-        if self.g.get("nur_lesen") or not katalog.hat_daten() or not (katalog.auswertung_beschaedigt() or katalog.spektroskopie_beschaedigt()):
+        if self.g.get("nur_lesen") or not katalog.hat_daten():
+            return False
+        if not (katalog.auswertung_beschaedigt() or katalog.spektroskopie_beschaedigt()):
+            self._heilung.pop(quelle, None)           # heil, egal auf welchem Weg: Ein späterer Schaden ist ein neuer
             return False
         dateien = [p for n in ("flags.parquet", "flags.json", "rv_spektro.parquet") if (p := katalog.ordner / n).is_file()]
         fassung = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in dateien)
@@ -445,5 +448,5 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
             }, indent=2, ensure_ascii=False, default=str))
             # Auch ohne die Metadaten erkennbar: Der Name der Tabelle nennt den Zustand (eine Kommentarzeile darin störte viele Programme)
             z.writestr("DATENLAGE.txt", datenlage.als_text(lage, ("de", "en"), "- ") + f"\n\nFestgestellt am / determined at: {lage['festgestellt_am']}\n")
-            z.writestr("sterne.csv" if lage["zustand"] == datenlage.VOLLSTAENDIG else f"sterne_{lage['zustand'].upper()}.csv", katalog.export_csv(filter_, grenze))
+            z.writestr(f"sterne{datenlage.DATEI_ZUSATZ[lage['zustand']]}.csv", katalog.export_csv(filter_, grenze))
         return puffer.getvalue(), info

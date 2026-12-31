@@ -17,7 +17,7 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 | [E9](#e9) | 17.12.2026 | Argus 1.0 ist eingefroren | gilt |
 | [E10](#e10) | 17.12.2026 | Argus rechnet in der App ohne PyTorch | gilt |
 | [E11](#e11) | 31.12.2026 | Archiv-Passwort nie im Klartext | gilt |
-| [E12](#e12) | 31.12.2026 | Jedes Ergebnis nennt seine Datenlage | Vorschlag, nicht freigegeben |
+| [E12](#e12) | 31.12.2026 | Jedes Ergebnis nennt seine Datenlage | gilt |
 | [E13](#e13) | 31.12.2026 | Gemeinsame Entwicklungsregeln an einer Stelle | gilt |
 
 <a id="e1"></a>
@@ -93,10 +93,10 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 <a id="e12"></a>
 ## E12: Jedes Ergebnis nennt seine Datenlage
 
-- **Grundsatz und Umsetzung sind getrennt:** „Kein Ergebnis täuscht Vollständigkeit vor“ ist ein [Qualitätsprinzip](../CONTRIBUTING.md#zweck-und-anforderungen). Dieser Eintrag beschreibt eine mögliche technische Umsetzung, die noch nicht freigegeben ist.
+- **Grundsatz und Umsetzung sind getrennt:** „Kein Ergebnis täuscht Vollständigkeit vor“ ist ein [Qualitätsprinzip](../CONTRIBUTING.md#zweck-und-anforderungen). Dieser Eintrag beschreibt die technische Umsetzung, Einzelheiten stehen unter [Datenintegrität](datenintegritaet.md).
 - **Warum:** Werden beschädigte oder fehlende Kacheln nur ausgelassen, ändern sich Anzahlen und Treffer, ohne dass es jemand sieht.
 - **Verworfen:** eine allgemeine Warnung in der App, die im Export verloren geht; ein Abbruch bei jeder Lücke.
-- **Folgen, falls freigegeben:** Drei Zustände: vollständig, unvollständig, nicht auswertbar. Der Zustand wird mit dem Ergebnis gespeichert und exportiert. Fehlt eine wesentliche Voraussetzung, gibt es kein Ergebnis.
+- **Folgen:** Drei Zustände: vollständig, unvollständig, nicht auswertbar. Der Zustand wird mit dem Ergebnis gespeichert und exportiert. Fehlt eine wesentliche Voraussetzung, gibt es kein Ergebnis.
 
 <a id="e13"></a>
 ## E13: Gemeinsame Entwicklungsregeln an einer Stelle

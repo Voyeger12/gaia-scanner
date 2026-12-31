@@ -120,7 +120,7 @@ export function auswahlTafel(el: HTMLElement, feld: SternFeld, indizes: number[]
     const url = URL.createObjectURL(new Blob([alsCsv(feld, indizes)], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `gaia_auswahl_${indizes.length}_sterne${dateiZusatz(a.datenlage)}.csv`;
+    link.download = `gaia_auswahl_${indizes.length}_sterne${dateiZusatz(a.datenlage?.zustand)}.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });

@@ -12,7 +12,9 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 
 ### Behoben
 - Unter Windows konnte das Lesen einer Kachel scheitern, während ein Download sie ersetzte.
-- Eine einzige beschädigte Datei ließ Karte und Status leer. Sie wird jetzt ausgelassen und angezeigt.
+- Eine einzige beschädigte Datei ließ Karte und Status leer. Sie wird jetzt ausgelassen, und jedes betroffene Ergebnis nennt die Lücke.
+- Ein ausgefallener Detektor stand im Bericht als „0 Treffer“. Dort steht jetzt „ausgefallen“.
+- Bei vollem Datenträger lud der Download weiter und verwarf jede Kachel. Er hält jetzt an.
 - Die Online-Demo lud mit der aktuellen Oberfläche keine Sterne.
 - Gleichzeitige Exporte überschritten die Zeitgrenze.
 
@@ -21,6 +23,8 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 - Three.js 0.188, Vite 8.4.6, TypeScript 7.1.2.
 
 ### Neu
+- Jedes Ergebnis und jeder Export nennt seine Datengrundlage: vollständig, unvollständig mit Ursache und Auswirkung, oder nicht auswertbar ([Datenintegrität](docs/datenintegritaet.md)).
+- Eine beschädigte Auswertung wird einmal aus den lokalen Daten neu gerechnet.
 - Protokolldatei `daten/protokoll/gaia-scanner.log`; mit `python -m webapp --stufe debug` ausführlich.
 - Unerwartete Fehler im Browser werden angezeigt und ins Protokoll geschrieben.
 - Dauer jeder Anfrage in den Entwicklerwerkzeugen des Browsers (`Server-Timing`).

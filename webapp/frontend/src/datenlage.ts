@@ -19,5 +19,6 @@ export function datenlageHtml(d: Datenlage | undefined): string {
     <ul>${d.gruende.map((g) => `<li>${esc(g.text)} <span>${esc(g.auswirkung)}</span></li>`).join("")}</ul></div>`;
 }
 
-/** Zusatz für Dateinamen: Die Tabelle soll auch ohne das Programm verraten, dass etwas fehlte. */
-export const dateiZusatz = (d: Datenlage | undefined): string => (eingeschraenkt(d) ? `_${d.zustand.toUpperCase()}` : "");
+/** Zusatz für Dateinamen, in beiden Sprachen: Die Tabelle soll auch ohne das Programm verraten, dass etwas fehlte (wie DATEI_ZUSATZ auf dem Server). */
+const DATEI_ZUSATZ: Record<string, string> = { unvollstaendig: "_UNVOLLSTAENDIG_INCOMPLETE", nicht_auswertbar: "_NICHT-AUSWERTBAR_NOT-EVALUABLE" };
+export const dateiZusatz = (zustand: string | null | undefined): string => DATEI_ZUSATZ[zustand ?? ""] ?? "";

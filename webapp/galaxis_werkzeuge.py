@@ -18,7 +18,8 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
-from scanner import archiv, lichtkurve, physik, sprache
+from scanner import archiv, datenlage, lichtkurve, physik, sprache
+from scanner.dateien import geduldig, ist_platte_voll, schreibe_text
 from scanner.katalog import Katalog
 
 from .dienst import QUALITAET_BIT, json_wert
@@ -45,6 +46,15 @@ class WerkzeugMixin:
     katalog: Callable[[str], Katalog]
     objekte: Callable[[], dict]
     fehler_faktor: Callable[[str], float]
+    datenlage: Callable[..., dict]
+
+    @staticmethod
+    def _merke(datei: Path, ergebnis: dict) -> None:
+        """Fertiges Ergebnis zwischenspeichern. Geht das nicht (Platte voll), ist es trotzdem gültig und wird gezeigt."""
+        try:
+            schreibe_text(json.dumps(ergebnis), datei)
+        except OSError as fehler:
+            log.warning("Ergebnis nicht zwischengespeichert (%s).", "Festplatte voll" if ist_platte_voll(fehler) else type(fehler).__name__)
 
     def mitbeweger(self, quelle: str, source_id: int, radius_pc: float | None, max_dv: float | None) -> dict:
         """Sterne in der Nähe mit (fast) gleicher Geschwindigkeit wie der gewählte Stern."""
@@ -61,6 +71,8 @@ class WerkzeugMixin:
         if not np.isfinite(np.array([ref["vx"], ref["vy"], ref["vz"]], float)).all():
             raise ValueError(sprache.text(_z("Für diesen Stern ist keine Eigenbewegung bekannt.", "No proper motion is known for this star.")))
         mitte = (float(ref["x"]), float(ref["y"]), float(ref["z"]))
+        # Der Vergleich beruht auf Geschwindigkeiten: Ungeprüfte Radialgeschwindigkeiten täuschten Mitbeweger vor oder verdeckten sie
+        lage = datenlage.verlange_auswertbar(self.datenlage(quelle, (mitte, radius), bewertung_noetig=True))
         nah = katalog.umgebung(*mitte, radius, ohne_bits=QUALITAET_BIT)     # Fehlmessungen zählen nicht
         nah = nah[nah["source_id"] != int(source_id)].reset_index(drop=True)
         faktor = self.fehler_faktor(quelle)                    # angegebene Parallaxenfehler sind etwas zu klein
@@ -105,7 +117,7 @@ class WerkzeugMixin:
                 masse_ref = float(self._masse(ref)[0])
                 p_bindung = physik.bindung_wahrscheinlichkeit(
                     w_r1, w_n, masse_ref, self._masse(auswahl), n_mc)
-                for t, pw, pb, fehler_da in zip(treffer, p, p_bindung, w_n["fehler_bekannt"]):
+                for t, pw, pb, fehler_da in zip(treffer, p, p_bindung, w_n["fehler_bekannt"], strict=True):
                     if fehler_da:
                         t["wahrscheinlichkeit"] = round(float(pw), 3)
                         t["p_gebunden"] = round(float(pb), 3)
@@ -119,7 +131,7 @@ class WerkzeugMixin:
         return {"anzahl": int(len(passt)), "geprueft": int(len(nah)), "zufall_erwartet": round(zufall, 1),
                 "gebunden": int(bindung["gebunden"].sum()) if bindung else 0,
                 "masse_sonnen": round(float(self._masse(ref)[0]), 2),
-                "radius_pc": radius, "max_dv_kms": dv, "treffer": treffer, "hinweis": hinweis,
+                "radius_pc": radius, "max_dv_kms": dv, "treffer": treffer, "hinweis": hinweis, "datenlage": datenlage.lokalisiert(lage),
                 "monte_carlo": n_mc if mit_fehlern else 0,
                 "wahrscheinlich": sum(1 for t in treffer if float(t.get("wahrscheinlichkeit") or 0) >= 0.9)}  # type: ignore[arg-type,misc]
 
@@ -154,7 +166,7 @@ class WerkzeugMixin:
             if dr4 is None:
                 return {"status": "kein_partner"}
             return {**lichtkurve.bewerte(lichtkurve.lade(dr4, self.konfig["webapp"]["cache_ordner"]), k), "dr4_id": str(dr4)}
-        except Exception as fehler:                   # noqa: BLE001 – Archiv nicht erreichbar/überlastet
+        except Exception as fehler:                   # Archiv nicht erreichbar/überlastet
             log.warning("Lichtkurve für %s nicht ladbar: %s", source_id, fehler)
             raise ValueError(sprache.text(_z(f"Lichtkurve nicht ladbar ({type(fehler).__name__}). Das Archiv ist oft überlastet – später noch einmal versuchen.",
                                              f"Could not load the light curve ({type(fehler).__name__}). The archive is often overloaded – try again later."))) from fehler
@@ -178,6 +190,7 @@ class WerkzeugMixin:
         if any(werte[k] is None for k in ("ra", "dec", "distanz_pc", "pmra", "pmdec")):
             raise ValueError(sprache.text(_z("Für diesen Stern fehlen Entfernung oder Eigenbewegung – keine Bahn möglich.",
                                              "Distance or proper motion missing for this star – no orbit possible.")))
+        lage = self._datenlage_bahn(quelle, werte, zeile.get("rv_quelle"))
         kb = self.konfig["bahnen"]
         einstellung = {"potential": kb["potential"], "zeitraum_myr": float(kb["zeitraum_myr"]),
                        "schritte": int(kb["schritte"]), "sonne_pekuliar_kms": list(self.konfig["geschwindigkeit"]["sonne_pekuliar_kms"]),
@@ -186,28 +199,40 @@ class WerkzeugMixin:
                        "monte_carlo_schritte": int(kb.get("monte_carlo_schritte", 201)),
                        "verfahren": 2,                       # erhöhen, wenn sich die Rechnung ändert: alte Ergebnisse im Zwischenspeicher gelten dann nicht mehr
                        "monte_carlo_anzeige": int(kb.get("monte_carlo_anzeige", 50))}
-        schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "s": int(source_id), "w": werte, "e": einstellung},
+        schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "s": int(source_id), "w": werte, "e": einstellung, "d": [g["art"] for g in lage["gruende"]]},
                                                          sort_keys=True, default=str))
         datei = self.katalog(quelle).ordner / "bahnen" / f"{schluessel}.json"
         with self._sperre:
             stand = self._bahnen.get(schluessel)
             if stand is None and datei.is_file():
-                stand = self._bahnen[schluessel] = json.loads(datei.read_text(encoding="utf-8"))
+                stand = self._bahnen[schluessel] = json.loads(geduldig(datei.read_text, encoding="utf-8"))
             if stand is None:
                 stand = self._bahnen[schluessel] = {"status": "rechnet", "c_teil": physik.galpy_mit_c()}
-                self._bahn_arbeiter.submit(contextvars.copy_context().run, self._rechne_bahn, schluessel, datei, werte, einstellung)
-        return {**stand, "population": self._population(werte)}
+                self._bahn_arbeiter.submit(contextvars.copy_context().run, self._rechne_bahn, schluessel, datei, werte, einstellung, lage)
+        return {**stand, "population": self._population(werte), **({"datenlage": datenlage.lokalisiert(stand["datenlage"])} if "datenlage" in stand else {})}
 
-    def _rechne_bahn(self, schluessel: str, datei: Path, w: dict, e: dict) -> None:
+    def _datenlage_bahn(self, quelle: str, werte: dict, rv_quelle) -> dict:
+        """Eine Bahn hängt nur an diesem Stern. Fehlende Kacheln spielen keine Rolle, seine Radialgeschwindigkeit umso mehr."""
+        hat_rv = werte["radial_velocity"] is not None
+        # Gaias Wert muss geprüft sein; Werte aus der Spektroskopie sind es durch ihre eigene Quelle
+        alle = self.datenlage(quelle, bewertung_noetig=hat_rv and rv_quelle == "gaia")["gruende"]
+        gruende = [g for g in alle if g["art"].startswith(("bewertung_", "spektroskopie_")) and (hat_rv or g["art"].startswith("spektroskopie_"))]
+        if not hat_rv:
+            gruende.append(datenlage.grund("ohne_radialgeschwindigkeit", "Die Radialgeschwindigkeit dieses Sterns ist nicht bekannt.", "The radial velocity of this star is not known.",
+                                           {"de": "Gerechnet wird mit 0 km/s. Form und Ausdehnung der Bahn können deutlich abweichen.",
+                                            "en": "The orbit is computed with 0 km/s. Its shape and extent may differ considerably."}))
+        return datenlage.verlange_auswertbar(datenlage.feststellen(gruende))
+
+    def _rechne_bahn(self, schluessel: str, datei: Path, w: dict, e: dict, lage: dict) -> None:
         start = time.time()
         try:
             b = physik.integriere_bahn(w["ra"], w["dec"], w["distanz_pc"], w["pmra"], w["pmdec"], w["radial_velocity"],
                                        e["zeitraum_myr"], e["schritte"], e["potential"], e["sonne_pekuliar_kms"], e["z_sonne_pc"])
-            ergebnis = {"status": "fertig", "rechenzeit_s": round(time.time() - start, 1),
+            ergebnis = {"status": "fertig", "datenlage": lage, "rechenzeit_s": round(time.time() - start, 1),
                         "punkte": [[round(float(t), 3), round(float(x), 2), round(float(y), 2), round(float(z), 2)]
-                                   for t, x, y, z in zip(b["t_myr"], b["x"], b["y"], b["z"])],
+                                   for t, x, y, z in zip(b["t_myr"], b["x"], b["y"], b["z"], strict=True)],
                         **{k: json_wert(v) for k, v in b.items() if k not in ("t_myr", "x", "y", "z")}}
-        except Exception as fehler:                   # noqa: BLE001
+        except Exception as fehler:
             log.exception("Bahnberechnung fehlgeschlagen")
             with self._sperre:
                 self._bahnen[schluessel] = {"status": "fehler", "meldung": str(fehler)}
@@ -220,13 +245,12 @@ class WerkzeugMixin:
         if ergebnis.get("faecher_status"):
             try:
                 ergebnis = {**ergebnis, **self._bahn_faecher(w, e), "faecher_status": "fertig"}
-            except Exception as fehler:               # noqa: BLE001 – die Hauptbahn bleibt gültig
+            except Exception as fehler:               # die Hauptbahn bleibt gültig
                 log.exception("Bahnfächer fehlgeschlagen")
                 ergebnis = {**ergebnis, "faecher_status": "fehler", "faecher_meldung": str(fehler)}
-        datei.parent.mkdir(parents=True, exist_ok=True)
-        datei.write_text(json.dumps(ergebnis), encoding="utf-8")
-        with self._sperre:
+        with self._sperre:                            # zuerst zeigen, dann speichern: Bei voller Platte blieb die Anzeige sonst ewig bei „rechnet“
             self._bahnen[schluessel] = ergebnis
+        self._merke(datei, ergebnis)
 
     def _bahn_faecher(self, w: dict, e: dict) -> dict:
         """Messfehler -> mehrere mögliche Bahnen (Monte-Carlo). Spannweite (16./50./84. Perzentil, entspricht ±1σ)
@@ -256,7 +280,7 @@ class WerkzeugMixin:
                 kennzahlen[k].append(float(b[k]))
             if nr < anzeige:
                 i = np.unique(np.linspace(0, len(b["x"]) - 1, int(e["monte_carlo_schritte"])).round().astype(int))
-                faecher.append([[round(float(x), 1), round(float(y), 1), round(float(zz), 1)] for x, y, zz in zip(b["x"][i], b["y"][i], b["z"][i])])
+                faecher.append([[round(float(x), 1), round(float(y), 1), round(float(zz), 1)] for x, y, zz in zip(b["x"][i], b["y"][i], b["z"][i], strict=True)])
         streuung = {k: [round(float(p), 4) for p in np.percentile(v, [16, 50, 84])] for k, v in kennzahlen.items() if v}
         return {"streuung": streuung, "faecher": faecher, "monte_carlo": len(bahnen),
                 "faecher_zeit_s": round(time.time() - start, 1)}
@@ -280,20 +304,23 @@ class WerkzeugMixin:
         einstellung = dict(k)
         # Der Sternbestand gehört zum Schlüssel: Nach neuen Kacheln wird neu gesucht
         bestand = katalog.statistik()["sterne"]
-        schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "m": mitte, "r": radius, "e": einstellung, "n": bestand},
+        lage = datenlage.verlange_auswertbar(self.datenlage(quelle, (mitte, radius), bewertung_noetig=True))
+        # Die Datenlage auch: Ein Ergebnis mit Lücken gilt nicht mehr, sobald sie geschlossen sind. Gespeichert behält es seinen Zustand
+        schluessel = archiv.cache_schluessel(json.dumps({"q": quelle, "m": mitte, "r": radius, "e": einstellung, "n": bestand,
+                                                         "d": [(g["art"], g.get("kacheln")) for g in lage["gruende"]]},
                                                          sort_keys=True))
         datei = katalog.ordner / "haufen" / f"{schluessel}.json"
         with self._sperre:
             stand = self._haufen.get(schluessel)
             if stand is None and datei.is_file():
-                stand = self._haufen[schluessel] = json.loads(datei.read_text(encoding="utf-8"))
+                stand = self._haufen[schluessel] = json.loads(geduldig(datei.read_text, encoding="utf-8"))
             if stand is None:
                 stand = self._haufen[schluessel] = {"status": "rechnet"}
                 self._haufen_arbeiter.submit(contextvars.copy_context().run, self._rechne_haufen, schluessel, datei,
-                                             quelle, mitte, radius, einstellung)
-        return stand
+                                             quelle, mitte, radius, einstellung, lage)
+        return {**stand, **({"datenlage": datenlage.lokalisiert(stand["datenlage"])} if "datenlage" in stand else {})}
 
-    def _rechne_haufen(self, schluessel: str, datei: Path, quelle: str, mitte: list[float], radius: float, e: dict) -> None:
+    def _rechne_haufen(self, schluessel: str, datei: Path, quelle: str, mitte: list[float], radius: float, e: dict, lage: dict) -> None:
         from scanner import haufen
 
         start = time.time()
@@ -326,14 +353,13 @@ class WerkzeugMixin:
                 for s in ("mitte", "v_quer", "v_raum"):
                     if g.get(s) is not None:
                         g[s] = [round(w, 2) for w in g[s]]
-            stand = {"status": "fertig", "rechenzeit_s": round(time.time() - start, 1), "geprueft": int(len(nah)),
+            stand = {"status": "fertig", "datenlage": lage, "rechenzeit_s": round(time.time() - start, 1), "geprueft": int(len(nah)),
                      "radius_pc": radius, "radius_effektiv_pc": round(radius_effektiv, 2), "mitte": mitte,
                      "zufall_gruppen": ergebnis["zufall_gruppen"], "gruppen": gruppen,
                      "verworfen": len(ergebnis["gruppen"]) - len(gruppen),
                      "bekannte_im_katalog": int(len(bekannte)), "einstellung": e}
-            datei.parent.mkdir(parents=True, exist_ok=True)
-            datei.write_text(json.dumps(stand), encoding="utf-8")
-        except Exception as fehler:                   # noqa: BLE001
+            self._merke(datei, stand)
+        except Exception as fehler:
             log.exception("Gruppensuche fehlgeschlagen")
             stand = {"status": "fehler", "meldung": str(fehler)}
         with self._sperre:

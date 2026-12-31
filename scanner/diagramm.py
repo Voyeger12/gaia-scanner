@@ -143,7 +143,7 @@ def p_zufaellig_allein(farbe, hell, farb_radius: float, hell_radius: float, k: i
         summe = np.bincount(stern, weights=abstand2, minlength=len(teil))
         return weniger_als_k_innen(zahl[teil], summe / WEITE ** 2, 1.0 / WEITE ** 2, k)
     teile = [wenige[start:start + 5000] for start in range(0, len(wenige), 5000)]
-    for teil, ergebnis_teil in zip(teile, verteile(rechne, teile)):
+    for teil, ergebnis_teil in zip(teile, verteile(rechne, teile), strict=True):
         p[teil] = ergebnis_teil
     ergebnis[ok] = p
     return ergebnis

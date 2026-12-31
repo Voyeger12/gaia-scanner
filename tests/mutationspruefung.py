@@ -122,7 +122,7 @@ def tests_bestehen(ordner: Path, tests: str, schnell: bool) -> bool:
     wahl = ["-k", f"not ({' or '.join(LANGSAM)})"] if schnell else []
     try:
         return subprocess.run([sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *wahl, *(f"tests/test_{t}.py" for t in tests.split())],
-                              cwd=ordner, capture_output=True, timeout=600).returncode == 0
+                              cwd=ordner, capture_output=True, check=False, timeout=600).returncode == 0
     except subprocess.TimeoutExpired:
         return False                                  # Endlosschleife durch den Fehler: auch das fällt auf
 
@@ -161,16 +161,16 @@ def main() -> int:
                 frei.put(ordner)
 
         # Gegenprobe: Ohne eingebauten Fehler müssen alle Tests bestehen, sonst zählte jeder Fehler als entdeckt
-        rot = [m for m, gut in zip(plan, pool.map(probe, plan)) if not gut]
+        rot = [m for m, gut in zip(plan, pool.map(probe, plan), strict=True) if not gut]
         if rot:
             print("Abbruch – diese Tests bestehen schon ohne eingebauten Fehler nicht:", ", ".join(rot))
             return 1
         print(f"Gegenprobe bestanden ({time.time() - beginn:.0f} s). {len(auftraege)} Fehler in {len(plan)} Modulen …", flush=True)
-        ergebnis = dict(zip(auftraege, pool.map(lambda a: lauf(a, True), auftraege)))
+        ergebnis = dict(zip(auftraege, pool.map(lambda a: lauf(a, True), auftraege), strict=True))
         offen = [a for a, (_, _, entdeckt) in ergebnis.items() if not entdeckt]
         if not nur_schnell:
             print(f"{len(auftraege) - len(offen)} entdeckt ({time.time() - beginn:.0f} s). {len(offen)} laufen auch gegen die langsamen Tests …", flush=True)
-            ergebnis |= dict(zip(offen, pool.map(lambda a: lauf(a, False), offen)))
+            ergebnis |= dict(zip(offen, pool.map(lambda a: lauf(a, False), offen), strict=True))
     for m in plan:
         hier = [e for (modul, _), e in ergebnis.items() if modul == m]
         print(f"{m}: {sum(e[2] for e in hier)} von {len(hier)} entdeckt")

@@ -21,7 +21,7 @@ sys.path.insert(0, str(PROJEKT))
 
 from scanner import archiv, detektoren, kacheln, objekte  # noqa: E402
 from scanner.demo_daten import erzeuge_demo_daten  # noqa: E402
-from scanner.physik import entfernung_posterior
+from scanner.physik import entfernung_posterior  # noqa: E402
 from scanner.katalog import Katalog, bereite_kachel_auf, werte_je_id, zufallswert  # noqa: E402
 from scanner.konfiguration import lade_konfiguration  # noqa: E402
 from webapp import binaer  # noqa: E402
@@ -1071,6 +1071,12 @@ def test_mitbeweger_rechnung_mit_und_ohne_radialgeschwindigkeit():
     assert not ohne.any()                           # fehlt sie beim Bezugsstern: nur Kandidaten
 
 
+def als_ausgewertet(katalog: Katalog) -> None:
+    """Auswertung ohne Treffer speichern – wie in der App nach jeder Kachel. Ohne sie gelten Geschwindigkeiten als ungeprüft (scanner/datenlage.py)."""
+    ids = katalog._df("SELECT source_id FROM sterne_gemessen")["source_id"].astype("int64")
+    katalog.speichere_flags(pd.DataFrame({"source_id": ids, "flags": 0}), {"sterne": len(ids), "treffer": {}})
+
+
 def test_mitbeweger_findet_gruppe_und_nicht_den_zufall(tmp_path):
     from webapp.dienst import QUALITAET_BIT
     from webapp.galaxis import GalaxisDienst
@@ -1089,6 +1095,7 @@ def test_mitbeweger_findet_gruppe_und_nicht_den_zufall(tmp_path):
     k_.speichere_kachel("nah", 0, bereite_kachel_auf(df.assign(l=0.0, b=0.0, ra=0.0, dec=0.0, parallax=25.0), k["galaxis"]["schichten"][0], 8178.0)
                         .assign(distanz_pc=d, distanz_lo=0.99 * d, distanz_hi=1.01 * d, x=df["x"].astype("float32"), y=df["y"].astype("float32"), z=df["z"].astype("float32"),
                                 vx=df["vx"].astype("float32"), vy=df["vy"].astype("float32"), vz=df["vz"].astype("float32")))
+    als_ausgewertet(k_)
     r = g.mitbeweger("dr3", 1, 12.0, 3.0)
     assert r["anzahl"] == gruppe - 1 and {int(t["source_id"]) for t in r["treffer"]} == set(range(2, gruppe + 1))
     assert r["zufall_erwartet"] < 3 and all(t["sicher"] for t in r["treffer"])
@@ -1107,7 +1114,7 @@ def test_api_mitbeweger_in_der_demo(api):
     r = api.get(f"/api/galaxis/mitbeweger/{int(s['id'][0])}?quelle=demo").json()
     assert {"anzahl", "geprueft", "zufall_erwartet", "treffer"} <= set(r) and r["geprueft"] > 0
     assert api.get(f"/api/galaxis/mitbeweger/{int(s['id'][0])}?quelle=demo&radius=9999").status_code == 422
-    kopf, spalten = hole_sterne(api, {"bereiche": {"distanz_pc": [None, 30]}})
+    _, spalten = hole_sterne(api, {"bereiche": {"distanz_pc": [None, 30]}})
     assert np.isfinite(spalten["ir_farbe"]).any() and np.isfinite(spalten["fidelity"]).any()
 
 
@@ -1220,7 +1227,7 @@ def test_zu_grosse_kachel_wird_in_teilen_nachgetragen(tmp_path, monkeypatch):
     k = g.abfrage["dr3"]
     werte = g._lade_in_teilen(archiv.baue_staub_abfrage, schicht(g.konfig, "nah"), k, 0, 1599, DownloadZustand())
     assert len(bereiche) == 4 and bereiche[0][0] == 0 and bereiche[-1][1] == 1599          # lückenlos halbiert
-    assert all(b[0] == a[1] + 1 for a, b in zip(bereiche, bereiche[1:])) and len(werte) == 8
+    assert all(b[0] == a[1] + 1 for a, b in zip(bereiche, bereiche[1:], strict=False)) and len(werte) == 8
     monkeypatch.setattr(archiv, "lade_kachel", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("Out of memory")))
     with pytest.raises(RuntimeError):                                                        # höchstens 4 Ebenen tief
         g._lade_in_teilen(archiv.baue_staub_abfrage, schicht(g.konfig, "nah"), k, 0, 1599, DownloadZustand())
@@ -1335,6 +1342,7 @@ def test_gebundener_partner_auch_jenseits_der_tempo_grenze(tmp_path):
     gal = SkyCoord(ra=roh["ra"].to_numpy() * u.deg, dec=roh["dec"].to_numpy() * u.deg).galactic
     roh["l"], roh["b"] = gal.l.deg, gal.b.deg
     g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0))
+    als_ausgewertet(g.kataloge["dr3"])
     sid_a, sid_b = int(roh.loc[0, "source_id"]), int(roh.loc[1, "source_id"])
     r = g.mitbeweger("dr3", sid_a, 5.0, 0.5)
     partner = [t for t in r["treffer"] if t["source_id"] == str(sid_b)]

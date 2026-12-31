@@ -1,0 +1,8 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Alle Python-Tests", "type": "shell", "command": "${command:python.interpreterPath}", "args": ["-m", "tests.parallel_lauf"], "group": { "kind": "test", "isDefault": true }, "problemMatcher": [] },
+    { "label": "Codeprüfung (ruff, mypy)", "type": "shell", "command": "${command:python.interpreterPath} -m ruff check; ${command:python.interpreterPath} -m mypy", "problemMatcher": [] },
+    { "label": "Oberfläche entwickeln (npm run dev)", "type": "npm", "script": "dev", "path": "webapp/frontend", "isBackground": true, "problemMatcher": [] }
+  ]
+}

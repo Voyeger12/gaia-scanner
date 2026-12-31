@@ -177,7 +177,7 @@ def test_abweichungen_gelten_nur_wo_sie_stehen(tmp_path):
     with pytest.raises(KonfigurationsFehler, match="ruwee"):                # Tippfehler fällt auf, statt still nichts zu tun
         lade_konfiguration(tmp_path / "x.toml")
     (tmp_path / "y.toml").write_text('basis = "fehlt.toml"\n', encoding="utf-8")
-    with pytest.raises(KonfigurationsFehler, match="fehlt.toml"):
+    with pytest.raises(KonfigurationsFehler, match=r"fehlt\.toml"):
         lade_konfiguration(tmp_path / "y.toml")
 
 

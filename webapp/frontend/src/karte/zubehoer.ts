@@ -63,12 +63,12 @@ export function beschriftung(text: string, klasse: string): CSS2DObject {
   return new CSS2DObject(div);
 }
 
-export function glatt(t: number): number { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+export function glatt(t: number): number { return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2; }
 
 /** "Schöne" Rasterweite: 1, 2, 2.5 oder 5 mal Zehnerpotenz. */
 export function rasterSchritt(radius: number): number {
   const roh = radius / 5;
-  const p = Math.pow(10, Math.floor(Math.log10(roh)));
+  const p = 10 ** Math.floor(Math.log10(roh));
   for (const f of [1, 2, 2.5, 5, 10]) if (f * p >= roh) return f * p;
   return 10 * p;
 }

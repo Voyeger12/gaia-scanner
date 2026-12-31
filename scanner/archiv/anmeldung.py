@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import sprache
+from . import tresor
 from .fehler import _z, DownloadAbgebrochen, ist_netzwerkfehler, ist_sitzung_abgelaufen
 
 log = logging.getLogger(__name__)
@@ -16,10 +17,12 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------- Anmeldung
 # Ohne Anmeldung teilen sich ALLE anonymen Nutzer eine Warteschlange (50 Aufträge).
 # Mit einem (kostenlosen) ESA-Cosmos-Konto gibt es eine eigene. Die Zugangsdaten
-# stehen in einer Textdatei (Zeile 1: Benutzername, Zeile 2: Passwort), die NUR
-# lokal liegt – erstellt mit "python main.py --anmelden".
+# werden nur lokal und nie im Klartext gespeichert (siehe tresor.py) – erstellt über den Knopf „Anmelden“ oder mit
+# "python main.py --anmelden". Klartextdateien aus älteren Versionen gelten weiter und werden nach der ersten
+# erfolgreichen Anmeldung umgestellt.
 _anmeldung: dict[str, Any] = {"datei": None, "angemeldet": False, "fehler": None, "benutzer": None}
 _anmelde_sperre = threading.Lock()
+_nur_im_speicher: list[tuple[str, str]] = []      # (Benutzer, Passwort), wenn sicheres Speichern nicht geht: gilt bis zum Beenden
 
 
 def _gaia_klasse():
@@ -34,6 +37,7 @@ def _gaia_klasse():
 def setze_zugangsdaten(pfad: str | Path | None) -> None:
     """Merkt sich, wo die Zugangsdaten-Datei liegt (angemeldet wird erst bei Bedarf)."""
     with _anmelde_sperre:
+        _nur_im_speicher.clear()
         _anmeldung.update(datei=Path(pfad) if pfad else None, angemeldet=False, fehler=None, benutzer=None, hinweis=None)
 
 
@@ -46,15 +50,27 @@ def gaia():
     Gaia = _gaia_klasse()
     with _anmelde_sperre:
         datei = _anmeldung["datei"]
-        if (datei is not None and datei.is_file() and not _anmeldung["angemeldet"]
-                and _anmeldung["fehler"] is None):
+        gespeichert = datei is not None and datei.is_file()
+        if (_nur_im_speicher or gespeichert) and not _anmeldung["angemeldet"] and _anmeldung["fehler"] is None:
             try:
-                Gaia.login(credentials_file=str(datei))
+                klartext = not _nur_im_speicher and tresor.ist_klartext(datei)
+                benutzer, passwort = _nur_im_speicher[0] if _nur_im_speicher else tresor.lies(datei)
+                if klartext:
+                    Gaia.login(credentials_file=str(datei))
+                else:
+                    Gaia.login(user=benutzer, password=passwort)
                 _anmeldung["angemeldet"] = True
                 _anmeldung["hinweis"] = None
-                _anmeldung["benutzer"] = datei.read_text(encoding="utf-8").splitlines()[0].strip()
-                log.info("Beim Gaia-Archiv angemeldet als %s.", _anmeldung["benutzer"])
-            except Exception as fehler:   # nur der Fehlertyp wird gemeldet, nie Inhalte der Datei
+                _anmeldung["benutzer"] = benutzer
+                log.info("Beim Gaia-Archiv angemeldet.")
+                if klartext:
+                    _stelle_klartext_um(datei, benutzer, passwort)
+            except tresor.TresorFehler as fehler:
+                _anmeldung["fehler"] = unlesbar = _z(f"Gespeicherte Zugangsdaten sind nicht lesbar ({fehler}) – "
+                                                     "bitte neu anmelden (Knopf „Anmelden“ in der App).",
+                                                     "Stored credentials cannot be read – please log in again (“Log in” button in the app).")
+                log.warning(unlesbar["de"])
+            except Exception as fehler:   # noqa: BLE001 – nur der Fehlertyp wird gemeldet, nie Inhalte der Datei
                 if ist_netzwerkfehler(fehler):
                     # Server überlastet/nicht erreichbar: NICHT als "falsches Passwort" werten,
                     # beim nächsten Archivzugriff erneut versuchen (diesmal anonym weiter).
@@ -69,12 +85,24 @@ def gaia():
     return Gaia
 
 
+def _stelle_klartext_um(datei: Path, benutzer: str, passwort: str) -> None:
+    """Klartextdatei einer älteren Version sicher speichern. Geht das nicht, bleibt sie, und der Status sagt es."""
+    try:
+        tresor.speichere(datei, benutzer, passwort)
+        log.info("Das gespeicherte Passwort liegt jetzt nicht mehr im Klartext vor.")
+    except (OSError, tresor.TresorFehler) as fehler:
+        grund = fehler if isinstance(fehler, tresor.TresorFehler) else type(fehler).__name__
+        _anmeldung["hinweis"] = _z(f"Das Passwort liegt noch im Klartext in {datei.name} ({grund}). „Abmelden“ löscht die Datei.",
+                                   f"The password is still stored as plain text in {datei.name}. “Log out” deletes the file.")
+        log.warning(_anmeldung["hinweis"]["de"])
+
+
 def _sitzung_verwerfen(Gaia) -> None:
     """Altes Sitzungs-Cookie wegwerfen; beim nächsten gaia()-Aufruf wird neu angemeldet."""
     try:
         Gaia.logout()
-    except Exception:                         # Abmelden darf scheitern (Sitzung ist ja schon ungültig)
-        pass
+    except Exception as fehler:               # noqa: BLE001 – Abmelden darf scheitern (Sitzung ist ja schon ungültig)
+        log.debug("Abmelden beim Archiv: %s", type(fehler).__name__)
     # astroquery hält das Cookie in den Verbindungen von TAP- und Daten-Server -> sicher entfernen
     for tap in (Gaia, getattr(Gaia, "_GaiaClass__gaiadata", None)):
         if tap is None:
@@ -82,8 +110,8 @@ def _sitzung_verwerfen(Gaia) -> None:
         try:
             tap._TapPlus__getconnhandler().unset_cookie()
             tap._TapPlus__isLoggedIn = False
-        except Exception:
-            pass
+        except Exception as fehler:           # noqa: BLE001 – andere astroquery-Fassung: Das Cookie bleibt, die neue Anmeldung ersetzt es
+            log.warning("Altes Sitzungs-Cookie nicht entfernt (%s).", type(fehler).__name__)
     with _anmelde_sperre:
         _anmeldung["angemeldet"] = False
         _anmeldung["hinweis"] = _z("Archiv-Sitzung war abgelaufen – neu angemeldet.", "Archive session had expired – logged in again.")
@@ -128,7 +156,7 @@ def melde_an(pfad: str | Path, benutzer: str, passwort: str) -> tuple[bool, str]
     with _anmelde_sperre:
         try:
             Gaia.login(user=benutzer, password=passwort)
-        except Exception as fehler:
+        except Exception as fehler:           # noqa: BLE001 – je nach Störung verschiedene; gemeldet wird nur der Typ
             if ist_netzwerkfehler(fehler):
                 return False, sprache.text(_z(f"Das ESA-Archiv ist gerade nicht erreichbar ({type(fehler).__name__}). "
                                               "Bitte gleich nochmal versuchen. Nichts gespeichert.",
@@ -139,10 +167,20 @@ def melde_an(pfad: str | Path, benutzer: str, passwort: str) -> tuple[bool, str]
                                           f"Login rejected ({type(fehler).__name__}). Check username/password "
                                           "– or the account has not been confirmed by e-mail yet. Nothing was stored."))
         pfad = Path(pfad)
-        pfad.write_text(f"{benutzer}\n{passwort}\n", encoding="utf-8")
         # Wir SIND jetzt angemeldet – Zustand direkt übernehmen
-        _anmeldung.update(datei=pfad, angemeldet=True, fehler=None, benutzer=benutzer)
-    log.info("Beim Gaia-Archiv angemeldet als %s (Zugangsdaten gespeichert).", benutzer)
+        _nur_im_speicher.clear()
+        _anmeldung.update(datei=pfad, angemeldet=True, fehler=None, benutzer=benutzer, hinweis=None)
+        try:
+            tresor.speichere(pfad, benutzer, passwort)
+        except (OSError, tresor.TresorFehler) as fehler:
+            # Nie im Klartext speichern: Dann gilt die Anmeldung nur, bis die App beendet wird
+            _nur_im_speicher.append((benutzer, passwort))
+            grund = fehler if isinstance(fehler, tresor.TresorFehler) else type(fehler).__name__
+            _anmeldung["hinweis"] = _z(f"Angemeldet als {benutzer}, aber nicht gespeichert ({grund}). Nach einem Neustart der App bitte neu anmelden.",
+                                       f"Logged in as {benutzer}, but not stored (no secure password store). Please log in again after restarting the app.")
+            log.warning("Zugangsdaten nicht gespeichert (%s).", grund)
+            return True, sprache.text(_anmeldung["hinweis"])
+    log.info("Beim Gaia-Archiv angemeldet (Zugangsdaten gespeichert).")
     return True, sprache.text(_z(f"Angemeldet als {benutzer}. Ab jetzt eigene Warteschlange.", f"Logged in as {benutzer}. Own queue from now on."))
 
 
@@ -153,10 +191,14 @@ def melde_ab(pfad: str | Path) -> None:
         if _anmeldung["angemeldet"]:
             try:
                 Gaia.logout()
-            except Exception:
-                pass
-        Path(pfad).unlink(missing_ok=True)
-        _anmeldung.update(angemeldet=False, fehler=None, benutzer=None)
+            except Exception as fehler:       # noqa: BLE001 – Archiv nicht erreichbar: lokal wird trotzdem abgemeldet
+                log.warning("Abmelden beim Archiv nicht bestätigt (%s).", type(fehler).__name__)
+        _nur_im_speicher.clear()
+        _anmeldung.update(angemeldet=False, fehler=None, benutzer=None, hinweis=None)
+        try:
+            tresor.loesche(pfad)
+        except tresor.TresorFehler as fehler:
+            log.warning("%s", fehler)
 
 
 def speichere_zugangsdaten_interaktiv(pfad: str | Path) -> bool:
@@ -169,6 +211,4 @@ def speichere_zugangsdaten_interaktiv(pfad: str | Path) -> bool:
     passwort = getpass.getpass("Passwort (wird nicht angezeigt, Einfügen mit Rechtsklick): ")
     geklappt, meldung = melde_an(pfad, benutzer, passwort)
     print(meldung)
-    if geklappt:
-        print("Hinweis: Die Datei enthält dein Passwort – nicht weitergeben oder hochladen.")
     return geklappt

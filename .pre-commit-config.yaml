@@ -1,0 +1,30 @@
+# Schnelle Prüfungen vor jedem Commit (Sekunden). Einrichten, einmal je Rechner:
+#   python -m pip install -r requirements-dev.txt -c requirements.lock
+#   python -m pre_commit install --allow-missing-config
+# Alles läuft mit den schon installierten Werkzeugen; es wird nichts nachgeladen. Die vollen Tests laufen auf GitHub.
+repos:
+  - repo: local
+    hooks:
+      - id: zugangsdaten
+        name: keine Zugangsdaten, Datenbanken oder Protokolle
+        entry: Diese Datei gehört nicht ins Repository
+        language: fail
+        files: (^|/)(zugang_gaia\.txt.*|\.env.*|.*\.(sqlite|log|pem|key))$
+      - id: ruff
+        name: ruff
+        entry: python -m ruff check
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: mypy
+        name: mypy
+        entry: python -m mypy
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: oberflaeche
+        name: Oberfläche (TypeScript, Biome)
+        entry: npm --prefix webapp/frontend run check
+        language: system
+        files: ^webapp/frontend/.*\.(ts|json)$
+        pass_filenames: false

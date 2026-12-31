@@ -2,8 +2,9 @@
 #  Was NICHT ins Repository gehört
 # ============================================================
 
-# NIEMALS hochladen: Zugangsdaten fürs Gaia-Archiv (enthält das Passwort im Klartext)
+# NIEMALS hochladen: Zugangsdaten fürs Gaia-Archiv (enthalten das verschlüsselte Passwort)
 zugang_gaia.txt
+zugang_gaia.txt.neu
 
 # Lokale Daten: Caches, heruntergeladene Kataloge, Prüfliste (mit persönlichen Notizen)
 daten/
@@ -23,13 +24,24 @@ venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
 
 # Frontend-Werkzeuge (das gebaute Frontend in webapp/static wird mit hochgeladen,
 # damit Nutzer kein Node.js brauchen)
 webapp/frontend/node_modules/
+webapp/frontend/coverage/
+webapp/frontend/test-results/
+webapp/frontend/playwright-report/
 
 # Editor / System
-.vscode/
+# .vscode: nur die gemeinsamen Einstellungen, nichts Persönliches
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/extensions.json
 .idea/
 .claude/
 .DS_Store

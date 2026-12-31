@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { links, werteVon, entpacke } from "./statisch";
+import { links, werteVon, entpacke, gleicherName } from "./statisch";
 
 describe("Online-Demo: Stern-Details im Browser", () => {
   const bestand = {
@@ -71,4 +71,11 @@ describe("Gepackte Sterndatei", () => {
     const kaputt = Uint8Array.of(0x1f, 0x8b, 1, 2, 3, 4).buffer;
     await expect(entpacke(kaputt)).rejects.toThrow();
   });
+});
+
+it("Suche: Unterstrich, Leerzeichen und Großschreibung sind gleichwertig, leere Namen passen nie", () => {
+  expect(gleicherName("Melotte_25", "melotte 25")).toBe(true);
+  expect(gleicherName("NGC 5139", "ngc5139")).toBe(true);
+  expect(gleicherName("TRAPPIST-1", "TRAPPIST 1")).toBe(false);
+  expect(gleicherName(undefined, "")).toBe(false);
 });

@@ -53,7 +53,7 @@ def z_werte_in_farbklassen(
         return z
 
     klassen = np.floor(farbe[gueltig] / bin_breite).astype(int)
-    for _, idx in wert[gueltig].groupby(klassen).groups.items():
+    for idx in wert[gueltig].groupby(klassen).groups.values():
         werte_klasse = wert.loc[idx]
         if len(werte_klasse) < min_sterne:
             continue
@@ -231,7 +231,7 @@ def z_werte_gleitend(farbe, wert, fehler=None, fenster: int = 401, min_sterne: i
         n_bereiche = int(max(1, min(60, mit_fehler.sum() // max(min_sterne, 200))))
         grenzen = np.unique(np.quantile(f[mit_fehler], np.linspace(0, 1, n_bereiche + 1)))
         mitten, werte = [], []
-        for a, b in zip(grenzen[:-1], grenzen[1:]):
+        for a, b in zip(grenzen[:-1], grenzen[1:], strict=True):
             teil = mit_fehler & (f >= a) & (f <= b)
             if teil.sum() < min_sterne:
                 continue

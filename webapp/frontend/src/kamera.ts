@@ -3,7 +3,7 @@
 // Idee: Pro Bild wird nur die ÄNDERUNG des Ankers (Stern oder Sonne) angewendet. Eigene
 // Kamerabewegungen mit der Maus bleiben dadurch als Versatz zum Anker erhalten.
 
-import * as THREE from "three";
+import type * as THREE from "three";
 
 export interface AnkerStand {
   pos: THREE.Vector3;      // Position des Ankers im letzten Bild

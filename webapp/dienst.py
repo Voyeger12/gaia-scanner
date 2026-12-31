@@ -71,7 +71,7 @@ class TessKatalog:
         t = tabelle
         idx, abstand = partner_im_umkreis(float(ra0), float(dec0), t["ra"], t["dec"], float(self.k["radius_bogensek"]))
         ergebnis = []
-        for i, a in zip(idx, abstand):
+        for i, a in zip(idx, abstand, strict=True):
             z = t.iloc[int(i)]
             status = str(z["tfopwg_disp"]) if pd.notna(z["tfopwg_disp"]) else ""
             ergebnis.append({

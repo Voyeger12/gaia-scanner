@@ -63,7 +63,7 @@ def test_nachbarschafts_scan_gibt_es_nicht_mehr(client):
     assert client.post("/api/kandidaten", json={"eintraege": [{"source_id": "1", "quelle": "scan"}]}).json()["fehler"]
 
 
-def test_anmeldefenster_api(tmp_path, monkeypatch):
+def test_anmeldefenster_api(tmp_path, monkeypatch, aufbewahrung):
     """Anmelden über die App: falsch -> 401 + nichts gespeichert; richtig -> gespeichert; abmelden -> gelöscht."""
     from tests.test_scanner import ErsatzGaia
     text = (PROJEKT / "konfiguration" / "config.toml").read_text(encoding="utf-8").replace(
@@ -86,7 +86,7 @@ def test_anmeldefenster_api(tmp_path, monkeypatch):
         status = antwort.json()
         assert status["angemeldet"] and status["benutzer"] == "testnutzer"
         assert "geheim" not in antwort.text                        # Passwort kommt nie zurück
-        assert datei.read_text(encoding="utf-8").splitlines() == ["testnutzer", "geheim"]
+        assert archiv.tresor.lies(datei) == ("testnutzer", "geheim") and b"geheim" not in datei.read_bytes()
         assert client.get("/api/anmeldung").json()["angemeldet"]
 
         assert client.delete("/api/anmeldung").json()["angemeldet"] is False

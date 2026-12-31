@@ -191,7 +191,7 @@ def _geschwindigkeit_zu_messwerten(ra, dec, d_pc, v_gal):
     return pmra, pmdec, (v * r_hat).sum(0)
 
 
-def erzeuge_demo_galaxis(r0_pc: float = 8178.0, z_sonne_pc: float = 20.8,
+def erzeuge_demo_galaxis(r0_pc: float = 8275.0, z_sonne_pc: float = 20.8,
                          anzahl_kandidaten: int = 1_500_000, seed: int = 11) -> pd.DataFrame:
     """Künstliche Milchstraße, 'beobachtet' wie von Gaia (Helligkeitsgrenze + Staub).
 

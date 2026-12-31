@@ -70,7 +70,7 @@ def groesstes_bahnmass(m1, abs_g, sterne: int) -> np.ndarray:
         moeglich = s <= sterne
         return np.max(np.where(moeglich, bahnmass(_Q, np.where(moeglich, s, 0.0)), 0.0), axis=1)
     teile = np.array_split(ok, max(1, len(ok) // 5000))
-    for teil, werte in zip(teile, verteile(rechne, teile)):
+    for teil, werte in zip(teile, verteile(rechne, teile), strict=True):
         ergebnis[teil] = werte
     return ergebnis
 

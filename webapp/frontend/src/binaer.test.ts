@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STERN_SPALTEN, dekodiere, pruefeSterne } from "./binaer";
+import { STERN_SPALTEN, dekodiere, ohneArgusLesbar, pruefeSterne } from "./binaer";
 
 /** Baut eine Datei wie webapp/binaer.py: Kopflänge, Kopf, Spalten an durch 8 teilbaren Stellen. */
 function kodiere(anzahl: number, spalten: Record<string, string>, laenge = anzahl): ArrayBuffer {
@@ -37,5 +37,14 @@ describe("Sterndaten vom Server", () => {
     expect(pruefe(kodiere(3, { ...STERN_SPALTEN, flags: "f4" }))).toThrow(/flags/);
     expect(pruefe(kodiere(3, STERN_SPALTEN, 2))).toThrow(/id/);
     expect(pruefe(kodiere(0, STERN_SPALTEN))).not.toThrow();
+  });
+
+  it("Online-Demo: eine ältere Sterndatei ohne Argus bleibt lesbar, andere Lücken nicht", () => {
+    const { argus: _, ...alt } = STERN_SPALTEN;
+    const lies = (p: ArrayBuffer) => { const d = dekodiere(p), m = ohneArgusLesbar(d.kopf, d.spalten); return pruefeSterne(m.kopf, m.spalten); };
+    expect([...lies(kodiere(3, alt)).argus]).toEqual([0, 0, 0]);
+    expect([...lies(kodiere(3, STERN_SPALTEN)).argus]).toEqual([16, 17, 18]);        // vorhandene Meldungen bleiben
+    const { vx: __, ...luecke } = alt;
+    expect(() => lies(kodiere(3, luecke))).toThrow(/vx/);
   });
 });

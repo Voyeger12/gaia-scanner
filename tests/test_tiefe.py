@@ -135,7 +135,7 @@ def test_goldstandard_bewertung():
                {"name": "E", "nummer": 3, "erwartet": [], "nicht": ["schnelllaeufer"], "quelle": ""},
                {"name": "F", "nummer": 0, "erwartet": [], "nicht": ["hr_sonderlinge"], "quelle": ""}]      # aufgelöst, Kachel fehlt
     tab = goldstandard.bewerte(objekte, {1, 2, 3}, {"infrarot_ueberschuss": {1}, "schnelllaeufer": {3}})
-    status = dict(zip(tab["name"] + "/" + tab["detektor"], tab["status"]))
+    status = dict(zip(tab["name"] + "/" + tab["detektor"], tab["status"], strict=True))
     assert status == {"A/infrarot_ueberschuss": "gefunden", "B/infrarot_ueberschuss": "verpasst",
                       "B/schnelllaeufer": "richtig still", "C/schnelllaeufer": "nicht im Katalog",
                       "D/schnelllaeufer": "nicht aufgelöst", "E/schnelllaeufer": "Fehlalarm", "F/hr_sonderlinge": "nicht im Katalog"}

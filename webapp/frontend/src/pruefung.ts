@@ -133,7 +133,7 @@ export class PruefUI {
 
   private async uebernehmen(): Promise<void> {
     const ir = this.k.irTreffer();
-    if (!ir || !ir.ids.length) { this.k.meldung(t("pruefui.keineIr")); return; }
+    if (!ir?.ids.length) { this.k.meldung(t("pruefui.keineIr")); return; }
     const r = await kandidatenApi.hinzufuegen(ir.ids.slice(0, 500), ir.quelle);
     this.k.meldung(t(r.vorhanden ? "meldung.prueflisteNeuVorhanden" : "meldung.prueflisteNeu", { neu: r.neu, vorhanden: r.vorhanden }));
     await this.laden();

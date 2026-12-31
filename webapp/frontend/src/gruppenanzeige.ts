@@ -5,6 +5,7 @@ import type { Haufensuche, SternFeld } from "./api";
 import { stellenVon } from "./auswahl";
 import { esc, ganz, zahl } from "./format";
 import { t } from "./i18n";
+import { datenlageHtml } from "./datenlage";
 import type { WerkzeugKontext } from "./werkzeuge";
 
 export interface GruppenQuelle {
@@ -58,7 +59,7 @@ function zeigeGruppen(el: HTMLElement, feld: SternFeld, r: Haufensuche, k: Werkz
   const alle = stellenVon(feld, gruppen.flatMap((g) => g.mitglieder));        // ein Durchlauf über alle Sterne
   const stellen = gruppen.map((g) => g.mitglieder.map((id) => alle.get(id)).filter((i): i is number => i !== undefined));
   const unbekannt = gruppen.some((g) => !g.bekannt);
-  el.innerHTML = `
+  el.innerHTML = `${datenlageHtml(r.datenlage)}
     <div class="treffer-karte" style="color:${gruppen.length && (r.zufall_gruppen ?? 0) === 0 ? "var(--ok)" : "var(--text-2)"}">
       <div class="t">${t("gr.anzahl", { n: ganz(gruppen.length) })}<span class="mono">${t("gr.zufall", { n: ganz(r.zufall_gruppen ?? 0) })}</span></div>
       <p>${t("gr.zusammenfassung", { geprueft: ganz(r.geprueft ?? 0), r: zahl(r.radius_pc, 0), verworfen: ganz(r.verworfen ?? 0) })}</p>

@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from scanner import sprache, vertraege
+from scanner.dateien import geduldig
 from scanner.herkunft import ohne_persoenliches
 from scanner.katalog import werte_je_id
 from scanner.konfiguration import STANDARD_KONFIG, lade_konfiguration
@@ -79,7 +80,7 @@ def waehle_sterne(dienst: GalaxisDienst, quelle: str, anzahl: int) -> pd.DataFra
     # Detektor-Zusatzwerte (hr_z, Infrarot-Kennzahlen …) aus der Auswertung
     flags_datei = katalog.ordner / "flags.parquet"
     if flags_datei.is_file():
-        zusatz = pd.read_parquet(flags_datei)
+        zusatz = geduldig(pd.read_parquet, flags_datei)
         zusatz = zusatz[[c for c in zusatz.columns if c in DETEKTOR_WERTE or c == "source_id"]]
         df = df.merge(zusatz, on="source_id", how="left")
     df["planeten"] = werte_je_id(df["dr3_source_id"], planeten).astype("uint8") if planeten else 0

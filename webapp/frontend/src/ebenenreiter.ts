@@ -18,7 +18,8 @@ export function richteInfoKnoepfeEin(): void {
     ev.preventDefault();
     ev.stopPropagation();                    // vor dem Klick auf die Zeile abfangen – sonst schaltet ⓘ die Ebene um
     const ziel = knopf.dataset.infoZiel ? document.getElementById(knopf.dataset.infoZiel) : null;
-    const auf = ziel ? (ziel.hidden = !ziel.hidden, !ziel.hidden) : knopf.closest(".ebene")!.classList.toggle("info-auf");
+    if (ziel) ziel.hidden = !ziel.hidden;
+    const auf = ziel ? !ziel.hidden : knopf.closest(".ebene")!.classList.toggle("info-auf");
     knopf.setAttribute("aria-expanded", String(auf));
   }, true);
 }

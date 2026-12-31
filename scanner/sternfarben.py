@@ -135,7 +135,7 @@ def lade_spektrum(teff: float, logg: float = 5.0, modell: str = "bt-settl-cifist
 def synthetische_farben(lam, fluss, filter_: dict) -> dict[str, float]:
     """Mittlerer Photonenfluss je Band (λ-gewichtet) -> instrumentelle Magnituden (Nullpunkt beliebig, er fällt
     beim Anschluss an die Farbtabelle heraus)."""
-    integral = getattr(np, "trapezoid", None) or getattr(np, "trapz")
+    integral = getattr(np, "trapezoid", None) or getattr(np, "trapz")   # noqa: B009 – wie in extinktion.py
     mag = {}
     for band, (fl, tr) in filter_.items():
         f = np.interp(fl, lam, fluss)
@@ -156,7 +156,7 @@ def main() -> None:
         m = synthetische_farben(lam, fluss, filter_)
         farben.append((t_modell, m["ks"] - m["w3"], m["ks"] - m["w4"]))
         print(f"{t_modell} K: Ks-W3 (instr.) {farben[-1][1]:.3f}, Ks-W4 {farben[-1][2]:.3f}, Spektrum bis {lam.max() / 1e4:.1f} um")
-    teff, w3, w4 = (np.array(s) for s in zip(*farben))
+    teff, w3, w4 = (np.array(s) for s in zip(*farben, strict=True))
     # Anschluss an K5V (4440 K) der Farbtabelle: Modellwert bei 4440 K (interpoliert) = Tabellenwert
     k5_w3, k5_w4 = float(photosphaere([1.43], "w3", modelle={})[0]), float(photosphaere([1.43], "w4", modelle={})[0])
     reihen = np.argsort(teff)

@@ -78,7 +78,7 @@ export function farbenFuer(d: SternFeld, modus: string): { farben: Float32Array;
 
 /** Grundgröße aus der absoluten Helligkeit: hellere Sterne größer (Leuchtkraft^~0,3). */
 export function leuchtGroesse(absG: number): number {
-  return Number.isFinite(absG) ? Math.min(6, Math.max(0.7, Math.pow(10, -0.12 * (absG - 10)))) : 1;
+  return Number.isFinite(absG) ? Math.min(6, Math.max(0.7, 10 ** (-0.12 * (absG - 10)))) : 1;
 }
 
 /** Größe je Stern. modus: "helligkeit" (Standard), "gleich" oder die id einer Eigenschaft. */

@@ -27,6 +27,7 @@ import { auswahlTafel, mitbewegerAbschnitt, type WerkzeugKontext } from "./werkz
 import { bahnAbschnitt } from "./bahnanzeige";
 import { lichtkurveAbschnitt } from "./lichtkurve";
 import { STATISCH } from "./statisch";
+import { sammleFehler, ueberwacheGrafik } from "./fehlerbericht";
 import { starteHud } from "./hud";
 import { Zeitleiste } from "./zeitleiste";
 import { gruppenAbschnitt } from "./gruppenanzeige";
@@ -53,10 +54,12 @@ const zustand = {
   auswahlToken: 0,
 };
 
+sammleFehler();                                      // zuerst: auch Fehler beim Aufbau der Karte sollen sichtbar werden
 uebersetzeSeite();                                   // statische Texte (data-i18n) in der gewählten Sprache
 $("#sprache-knopf").addEventListener("click", () => setzeSprache(sprache === "de" ? "en" : "de"));
 
 const karte = new SternKarte($("#karte"));
+ueberwacheGrafik(karte.renderer.domElement);
 karte.setzeMarkerFarben(MARKER_FARBEN);
 const zeit = new Zeitleiste(karte);
 const hr = new HrDiagramm($<HTMLCanvasElement>("#hr"));
@@ -396,7 +399,7 @@ karte.onHover = (i, x, y) => {
   zeigeTooltip(`<b>${esc(sternTitel(i))}</b><br>
     <span class="mono">${dist} · M<sub>G</sub> ${zahl(d.abs_g[i], 1)} · BP−RP ${zahl(d.bp_rp[i], 2)}</span>
     ${d.planeten[i] ? `<br><span style="color:${PLANETEN_FARBE}">● ${t(d.planeten[i] > 1 ? "tooltip.planeten" : "tooltip.planet", { n: d.planeten[i] })}</span>` : ""}
-    ${treffer ? "<br>" + treffer : ""}${d.argus[i] && zustand.ebenen.has("argus") ? `<br><span style="color:${ARGUS_FARBE}">● ${t("argus.gemeldet")}</span>` : ""}`, x, y);
+    ${treffer ? `<br>${treffer}` : ""}${d.argus[i] && zustand.ebenen.has("argus") ? `<br><span style="color:${ARGUS_FARBE}">● ${t("argus.gemeldet")}</span>` : ""}`, x, y);
 };
 karte.onHoverPlanet = (p, x, y) => {
   if (!p) return;
@@ -428,7 +431,7 @@ karte.onInteraktion = () => {
 karte.onKameraRuhe = () => { galaxis.kameraRuhe(); };
 hr.onWaehle = (i) => waehleStern(i, true);
 hr.onBereich = (menge) => {
-  hebeHervor(menge && menge.size ? menge : null);
+  hebeHervor(menge?.size ? menge : null);
   if (menge?.size) meldung(t("meldung.hrBereich", { n: ganz(menge.size) }));
 };
 /** Eine Gruppe in Karte und HR-Diagramm hervorheben (HR-Rechteck, Lasso, Mitbeweger); null = alles zeigen. */
@@ -496,6 +499,7 @@ const lasso = new Lasso($("#buehne"), $("#lasso-knopf"), (vieleck) => {
   hebeHervor(new Set(indizes));
   auswahlTafel(oeffnePanel(), a.feld, indizes, {
     unzuverlaessigBit: QUALITAET_BIT,
+    datenlage: galaxis.datenlage,
     titelVon: (b) => ({ id: EBENEN_BITS[b][0], titel: zustand.konfig?.detektoren[EBENEN_BITS[b][0]]?.titel ?? EBENEN_BITS[b][0] }),
     zurPruefliste: async (ids) => {
       try {

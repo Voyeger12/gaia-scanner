@@ -370,13 +370,13 @@ Alle Schwellen, Tabellennamen und Pfade stehen in `konfiguration/config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m tests.parallel_lauf   # 584 Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
+python -m tests.parallel_lauf   # alle Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # prüft die Tests mit eingebauten Fehlern (~25 min)
 
 cd webapp/frontend        # Node.js 22
 npm ci
-npm test                  # 104 Tests
+npm test                  # Tests der Oberfläche
 npm run dev               # Entwicklungsserver, dazu python -m webapp
 npm run build             # nach webapp/static/
 npm run build:demo        # Online-Demo, vorher python -m webapp.statisch
@@ -407,6 +407,9 @@ GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12
 |---|---|
 | [Technische Dokumentation](docs/technik.md) | Datenpipeline, Astrometrie, Detektoren, Rendering, Betrieb |
 | [Engineering-Log](docs/technik.md#engineering-log) | Probleme aus dem Betrieb mit Ursache und Lösung |
+| [Datenintegrität](docs/datenintegritaet.md) | Verhalten bei fehlenden, beschädigten oder ungeprüften Daten |
+| [Entscheidungen](docs/entscheidungen.md) | Richtungsentscheidungen mit Begründung und verworfenen Alternativen |
+| [Mitarbeit](CONTRIBUTING.md) | Zweck, Qualitätsregeln, Freigaben und Arbeitsablauf |
 | [Argus: Modellkarte](argus/MODELLKARTE.md) | Nutzung, Gültigkeitsbereich, Ergebnisse, Einschränkungen, Lizenz |
 | [Argus: Prüfplan](argus/PRUEFPLAN.md) | vorab festgelegte Kriterien der Final Holdout Evaluation |
 | [Argus: Versuchsreihen](argus/README.md) | Ablationen, Architekturvergleich, Paketbau |

@@ -15,6 +15,7 @@ from typing import Callable
 import pandas as pd
 
 from scanner import archiv
+from scanner.dateien import geduldig, schreibe_tabelle
 from scanner.katalog import Katalog, werte_je_id
 from scanner.objekte import planetensysteme, vereinheitliche
 
@@ -50,7 +51,7 @@ class ObjekteMixin:
                 try:
                     df = None
                     if datei.is_file() and time.time() - datei.stat().st_mtime < max_alter:
-                        df = pd.read_parquet(datei)
+                        df = geduldig(pd.read_parquet, datei)
                         df["extra"] = df["extra"].map(json.loads)
                         # Neue Zusatzspalten in config.toml -> alter Zwischenspeicher hat sie nicht: neu laden
                         vorhanden = set().union(*df["extra"]) if len(df) else set()
@@ -61,7 +62,7 @@ class ObjekteMixin:
                         df = vereinheitliche(roh, o)
                         speicher = df.copy()
                         speicher["extra"] = speicher["extra"].map(lambda e: json.dumps(e, ensure_ascii=False))
-                        speicher.to_parquet(datei, index=False)
+                        schreibe_tabelle(speicher, datei)
                     listen.append(df)
                 except Exception as f:                # noqa: BLE001 – ein Katalog darf ausfallen
                     log.warning("Objektkatalog %s: %s", o["typ"], f)

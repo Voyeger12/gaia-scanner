@@ -187,7 +187,7 @@ def test_treffer_im_nebel_fallen_weg():
                                                                      w3mpro=np.where(neben, 5.0, np.nan), ph_qual=np.where(neben, "AAAU", "AAUU"))
     offen: list = []
     t = detektoren.finde_infrarot_ueberschuss(pd.concat([df, f], ignore_index=True), IR, offen_aus=offen)
-    assert set(t["source_id"]) == set(range(20, 30)) and (t["p_fremd"] < 0.5).all() 
+    assert set(t["source_id"]) == set(range(20, 30)) and (t["p_fremd"] < 0.5).all()
     o = offen[0].set_index("source_id")                                          # nicht verworfen: gemessen, aber Herkunft offen
     assert (o.loc[range(10, 20), "ir_vorbehalt"] == "fremdes_licht").all() and (o.loc[range(10, 20), "staerke_sigma"] > 5).all()
     assert t.attrs["fehlalarme"]["offen"]["fremdes_licht"] == (o["ir_vorbehalt"] == "fremdes_licht").sum()
@@ -590,7 +590,7 @@ def test_zufallsgalaxien_bericht_stern_fuer_stern_nachgerechnet():
     t = t.set_index("source_id")
     sigma, normal = np.hypot(0.04, 0.03 * np.sqrt(2)), 0.10
     summe, quadrat, ebene, felder = 0.0, {"w3": 0.0, "w4": 0.0}, 0.0, {}
-    for i, z in df.drop(index=5).iterrows():
+    for _, z in df.drop(index=5).iterrows():
         m = z["ks_m"] - normal                                                  # Helligkeit, die der Stern allein hätte
         band = max(("w3", "w4"), key=lambda b: hintergrund.zufall(b, m, 5 * sigma, z["l"], z["b"])[0])
         n = hintergrund.erwartete_faelle(band, m, sigma, z["l"], z["b"], 5.0, [0.0])[0]

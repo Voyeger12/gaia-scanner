@@ -15,6 +15,7 @@ from typing import Callable
 import pandas as pd
 
 from scanner import archiv
+from scanner.dateien import geduldig, schreibe_tabelle
 from scanner.katalog import Katalog
 
 from .dienst import json_wert
@@ -51,18 +52,18 @@ class SpektrenMixin:
         for eintrag in k["kataloge"]:
             datei = ordner / f"{eintrag['name']}.parquet"
             try:
-                if not datei.is_file() or "fe_h" not in pq.read_schema(datei).names or time.time() - datei.stat().st_mtime > float(k["neu_laden_tage"]) * 86400:
+                if not datei.is_file() or "fe_h" not in geduldig(pq.read_schema, datei).names or time.time() - datei.stat().st_mtime > float(k["neu_laden_tage"]) * 86400:
                     self.spektren_status = {"status": "laedt", "katalog": eintrag["name"]}
                     spalten = [eintrag[s] for s in ("id", "rv", "fehler", "streuung", "besuche", "metall", "metall_fehler") if eintrag.get(s)]
                     spalten += eintrag.get("metall_flaggen", [])
-                    spektren.vereinheitliche(archiv.lade_vizier_spalten(eintrag["quelle"], spalten, self.g["vizier_spiegel"]),
-                                             eintrag).to_parquet(datei, index=False)
-                tabellen.append(pd.read_parquet(datei))
+                    schreibe_tabelle(spektren.vereinheitliche(
+                        archiv.lade_vizier_spalten(eintrag["quelle"], spalten, self.g["vizier_spiegel"]), eintrag), datei)
+                tabellen.append(geduldig(pd.read_parquet, datei))
             except Exception as f:                    # noqa: BLE001 – ein Katalog darf ausfallen
                 log.warning("Spektroskopie-Katalog %s: %s", eintrag["name"], f)
                 fehler[eintrag["name"]] = str(f)
                 if datei.is_file():                   # VizieR gestört: lieber die ältere Datei (evtl. ohne Metallgehalt) als gar nichts
-                    tabellen.append(pd.read_parquet(datei).reindex(columns=spektren.SPALTEN))
+                    tabellen.append(geduldig(pd.read_parquet, datei).reindex(columns=spektren.SPALTEN))
         self._spektren_roh = tabellen
         self.spektren_status = {"status": "fertig", "fehler": fehler}
         for quelle in ("dr4",):                       # DR3 ist nur noch Nachschlagewerk und wird nicht mehr ausgewertet
@@ -82,8 +83,8 @@ class SpektrenMixin:
         try:
             ordner.mkdir(parents=True, exist_ok=True)
             if not datei.is_file() or time.time() - datei.stat().st_mtime > float(self.konfig.get("spektren", {}).get("neu_laden_tage", 90)) * 86400:
-                pma.vereinheitliche(archiv.lade_vizier_spalten(pma.QUELLE, pma.SPALTEN, self.g["vizier_spiegel"])).to_parquet(datei, index=False)
-            self._pma = pd.read_parquet(datei).set_index("source_id")
+                schreibe_tabelle(pma.vereinheitliche(archiv.lade_vizier_spalten(pma.QUELLE, pma.SPALTEN, self.g["vizier_spiegel"])), datei)
+            self._pma = geduldig(pd.read_parquet, datei).set_index("source_id")
         except Exception as f:                        # noqa: BLE001 – nur eine Zusatz-Gegenprobe
             log.warning("Hipparcos–Gaia-Anomalie (Kervella 2022) nicht ladbar: %s", f)
 
@@ -115,12 +116,12 @@ class SpektrenMixin:
                 eintrag: dict = next((e for e in k["kataloge"] if e["name"] == name), {})
                 info[name] = {"titel": eintrag.get("titel", name), "sterne": int(len(t)),
                               "versatz_kms": round(versatz[name]["versatz"], 3), "vergleichssterne": versatz[name]["paare"],
-                              "versatz_je_g": [[round(g, 2), round(v, 3)] for g, v in zip(versatz[name]["g"], versatz[name]["je_g"])]}
+                              "versatz_je_g": [[round(g, 2), round(v, 3)] for g, v in zip(versatz[name]["g"], versatz[name]["je_g"], strict=True)]}
             alle = spektren.kombiniere([t[t["source_id"].isin(sterne["source_id"])] for t in tabellen], versatz,
                                        sterne.set_index("source_id")["phot_g_mean_mag"])
             ohne_gaia = ~alle["source_id"].isin(gaia["source_id"])
             katalog.speichere_rv_spektro(alle.reset_index(drop=True), {
                 "erstellt_am": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kataloge": info,
                 "im_katalog": int(len(alle)), "neu_ohne_gaia": int(ohne_gaia.sum())})
-        except Exception:                             # noqa: BLE001 – darf die Auswertung nie verhindern
+        except Exception:                             # darf die Auswertung nie verhindern
             log.exception("Zuordnung der Spektroskopie-Werte fehlgeschlagen (%s)", quelle)

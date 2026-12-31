@@ -152,7 +152,7 @@ def empfindlichkeitskarte(roh: pd.DataFrame, konfig: dict, art: str, staerke: fl
 
 def schwelle_50(stufen: list[dict]) -> float | None:
     """Stärke, ab der die Hälfte der Testfälle gefunden wird (linear interpoliert), None = nie erreicht."""
-    for a, b in zip(stufen, stufen[1:]):
+    for a, b in zip(stufen, stufen[1:], strict=False):
         if a["quote"] < 0.5 <= b["quote"]:
             return a["staerke"] + (0.5 - a["quote"]) / (b["quote"] - a["quote"]) * (b["staerke"] - a["staerke"])
     return stufen[0]["staerke"] if stufen and stufen[0]["quote"] >= 0.5 else None
@@ -203,7 +203,7 @@ def goldstandard_pruefen(konfig: dict, kat, pfad: str | Path, cache: Path) -> di
         nss_ids, nicht_uebernommen = archiv.lade_nss_bahnen(konfig["abfrage"], 1000.0 / 250.0)["source_id"], 0
     d = detektoren.bereite_vor(roh, konfig["hr_diagramm"], float(konfig["abfrage"].get("parallaxe_nullpunkt_mas", 0.0)), fehler_faktor(konfig), konfig["geschwindigkeit"])
     h = physik.hoehe_ueber_hauptreihe(d["bp_rp0"], d["abs_g0"], d["ist_weisser_zwerg"])
-    hoehe = dict(zip(d["source_id"].astype("int64"), h))
+    hoehe = dict(zip(d["source_id"].astype("int64"), h, strict=True))
     bahn = goldstandard.bahn_gegenprobe(pd.to_numeric(nss_ids).astype("int64"), ids,
                                         treffer["unsichtbare_begleiter"], hoehe,
                                         float(konfig["ruwe"].get("heller_begleiter_mag") or 0))
@@ -316,9 +316,9 @@ def haufen_einschleusen(konfig: dict, kat, felder: int = 12, groessen=(20, 40, 8
     from . import haufen
     h = konfig["haufen"]
     rng = np.random.default_rng(seed)
-    zeilen, fehlalarme = [], {m: 0 for m in merkmalsraeume}
+    zeilen, fehlalarme = [], dict.fromkeys(merkmalsraeume, 0)
     for d in entfernungen:
-        for f in range(felder):
+        for _ in range(felder):
             richtung = rng.normal(size=3); richtung /= np.linalg.norm(richtung)
             mitte = richtung * d
             nah = kat.umgebung(*[float(x) for x in mitte], radius_pc, ohne_bits=16)
@@ -385,7 +385,8 @@ def main() -> None:
     archiv.setze_zugangsdaten(k["abfrage"].get("zugangsdaten_datei"))         # eigene Warteschlange, falls angemeldet
     release = "dr4" if k["abfrage"].get("nss_dr4") else "dr3"                 # config_dr3.toml misst die alten DR3-Kacheln
     kat = Katalog(a.katalog or release_ordner(k["galaxis"]["katalog_ordner"], release), k["galaxis"]["schichten"], k["geschwindigkeit"]["rv_fehlmessung_grenze"])
-    stand = {"katalog": str(kat.ordner), "release": release, "kacheln": len(kat.vorhandene_kacheln("nah"))}
+    stand = {"katalog": str(kat.ordner), "release": release, "kacheln": len(kat.vorhandene_kacheln("nah")),
+             "datenlage": kat.datenlage(int(k["galaxis"]["kachel_stufe"]))}
     if a.haufen_einschleusen:
         from .herkunft import herkunft
         bericht_h = {"herkunft": herkunft(k, stand, kat.ordner), "haufen_einschleusen": haufen_einschleusen(k, kat)}
@@ -442,7 +443,7 @@ def main() -> None:
             karte = empfindlichkeitskarte(roh, k, art, anzahl=max(a.anzahl * 6, 1000), nullpunkt_mas=nullpunkt)
             bericht["arten"][art]["karte"] = karte
             print(f"   Karte bei Stärke {karte['staerke']} (Zeilen: Entfernung pc, Spalten: {', '.join(karte['spalten'])}):")
-            for z, q in zip(karte["zeilen"], karte["quote"]):
+            for z, q in zip(karte["zeilen"], karte["quote"], strict=True):
                 print(f"     {z:>12}: " + "  ".join("  –  " if v is None else f"{100 * v:4.0f}%" for v in q))
     Path(a.ziel).parent.mkdir(parents=True, exist_ok=True)
     Path(a.ziel).write_text(json.dumps(bericht, indent=2, ensure_ascii=False), encoding="utf-8")

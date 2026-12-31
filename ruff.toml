@@ -1,0 +1,25 @@
+# Statische Prüfung: python -m ruff check
+# argus/ fehlt absichtlich: Diese Dateien gehören zur eingefrorenen Referenz Argus 1.0 (Prüfsummen) und bleiben unverändert.
+target-version = "py310"
+include = ["scanner/**/*.py", "webapp/**/*.py", "tests/**/*.py", ".github/**/*.py", "main.py"]
+
+[lint]
+select = [
+    "F", "E4", "E7", "E9", "W",      # undefinierte Namen, ungenutzter Code, Syntax
+    "B", "PLE", "PLW", "RET503",     # typische Fehlermuster
+    "S",                             # Sicherheit (bandit)
+    "C4", "PERF", "UP017",           # unnötig langsame Muster
+    "DTZ", "LOG", "G", "T10",        # Zeitzonen, Logging, vergessene Haltepunkte
+    "RUF012", "RUF015", "RUF043", "RUF059", "RUF100", "BLE",
+]
+ignore = [
+    "PERF203",                       # try in Schleifen ist hier gewollt: Ein Eintrag darf scheitern, die übrigen laufen weiter
+    "E701", "E702", "E731", "E741",  # Hausstil: kurze Anweisungen in einer Zeile; l und b sind galaktische Koordinaten
+    "S603", "S607",                  # nur feste Aufrufe (git, pytest, pip-audit) ohne Eingaben von außen
+    "S608",                          # Abfragen einzeln geprüft (31.12.2026): nur feste Spalten, Zahlen, Pfade; Eingaben als Parameter. CodeQL verfolgt den Datenweg
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S104", "S311", "PLW0108", "RUF012"]
+"scanner/**" = ["S101"]              # assert nur für Programmfehler, nie zur Prüfung von Eingaben
+"webapp/**" = ["S101"]

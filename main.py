@@ -15,7 +15,7 @@ import logging
 import sys
 from pathlib import Path
 
-from scanner import archiv
+from scanner import archiv, protokoll
 from scanner.bericht import erstelle_bericht
 from scanner.pipeline import analysiere
 from scanner.demo_daten import erzeuge_demo_daten
@@ -36,10 +36,7 @@ def lies_argumente(argv=None) -> argparse.Namespace:
 
 def main(argv=None) -> int:
     args = lies_argumente(argv)
-    logging.basicConfig(
-        level=logging.DEBUG if args.ausfuehrlich else logging.INFO,
-        format="%(asctime)s  %(levelname)-7s %(message)s", datefmt="%H:%M:%S",
-    )
+    protokoll.einrichten("debug" if args.ausfuehrlich else "info")
     log = logging.getLogger("gaia_scanner")
 
     try:

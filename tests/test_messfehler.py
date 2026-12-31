@@ -91,7 +91,7 @@ def test_bindung_wahrscheinlichkeit_eines_engen_paares():
 def test_mitbeweger_und_bahn_im_dienst_mit_messfehlern(tmp_path):
     """Ganzer Weg im Galaxis-Dienst: Kachel mit Fehlerspalten -> Wahrscheinlichkeiten und Bahnfächer."""
     sys.path.insert(0, str(PROJEKT / "tests"))
-    from test_galaxis import bj_kachel, konfig_mit_tmp, schicht
+    from test_galaxis import als_ausgewertet, bj_kachel, konfig_mit_tmp, schicht
     from scanner.katalog import bereite_kachel_auf
     from scanner.konfiguration import lade_konfiguration
     from webapp.galaxis import GalaxisDienst
@@ -103,6 +103,7 @@ def test_mitbeweger_und_bahn_im_dienst_mit_messfehlern(tmp_path):
                     ("parallax_pmra_corr", -0.1), ("parallax_pmdec_corr", 0.0)):
         roh[s] = wert
     g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0))
+    als_ausgewertet(g.kataloge["dr3"])
     sid = int(roh["source_id"].iloc[0])
     r = g.mitbeweger("dr3", sid, 50.0, 15.0)
     assert r["monte_carlo"] == k["mitbeweger"]["monte_carlo"] and r["treffer"]

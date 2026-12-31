@@ -369,13 +369,13 @@ All thresholds, table names and paths are in `konfiguration/config.toml`.
 
 ```bash
 pip install -r requirements.txt
-python -m tests.parallel_lauf   # 584 tests on all cores, offline (one by one: python -m pytest)
+python -m tests.parallel_lauf   # all tests on all cores, offline (one by one: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # checks the tests with planted faults (~25 min)
 
 cd webapp/frontend        # Node.js 22
 npm ci
-npm test                  # 104 tests
+npm test                  # interface tests
 npm run dev               # development server, plus python -m webapp
 npm run build             # to webapp/static/
 npm run build:demo        # online demo, run python -m webapp.statisch first
@@ -406,6 +406,9 @@ GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12
 |---|---|
 | [Technical documentation](technical.md) | data pipeline, astrometry, detectors, rendering, operations |
 | [Engineering log](technical.md#engineering-log) | problems from operation with cause and solution |
+| [Data integrity](datenintegritaet.md) (German) | behaviour with missing, damaged or unchecked data |
+| [Decisions](entscheidungen.md) (German) | design decisions with reasons and rejected alternatives |
+| [Contributing](../CONTRIBUTING.md) (German) | purpose, quality rules, approvals and workflow |
 | [Argus: model card](../argus/MODELLKARTE.en.md) | use, range of validity, results, limitations, licence |
 | [Argus: test plan](../argus/PRUEFPLAN.md) (German) | criteria of the final holdout evaluation fixed in advance |
 | [Argus: experiments](../argus/README.md) (German) | ablations, architecture comparison, building the package |

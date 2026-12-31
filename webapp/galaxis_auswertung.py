@@ -15,7 +15,8 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
-from scanner import detektoren, herkunft
+from scanner import datenlage, detektoren, herkunft
+from scanner.dateien import geduldig
 from scanner.detektoren import HINTERGRUND_SPALTEN
 from scanner.katalog import Katalog
 
@@ -47,12 +48,13 @@ class AuswertungMixin:
     fehler_faktor: Callable[[str], float]
     detektor_konfig: Callable[[str], dict]
     _aktualisiere_rv: Callable[[str], None]
+    datenlage: Callable[..., dict]
 
     def _werte_sicher_aus(self, release: str, vollstaendig: bool) -> None:
         """Auswertung während des Downloads: ein Fehler darf den Download NICHT stoppen."""
         try:
             self.werte_detektoren_aus(release, vollstaendig=vollstaendig)
-        except Exception:                             # noqa: BLE001
+        except Exception:
             log.exception("Zwischen-Auswertung der Detektoren fehlgeschlagen (%s)", release)
 
     def werte_detektoren_aus(self, quelle: str, vollstaendig: bool = True) -> int:
@@ -88,7 +90,8 @@ class AuswertungMixin:
         if "rv_fehlmessung" in daten:         # für ALLE Sterne: Der Katalog blendet falsche Radialgeschwindigkeiten danach überall aus
             werte["rv_fehlmessung"] = daten["rv_fehlmessung"]
         offen: pd.DataFrame = ergebnisse.infrarot_offen
-        for name, tabelle in ergebnisse.items():
+        for name, treffer in ergebnisse.items():
+            tabelle = treffer
             if not tabelle.empty:
                 flags.loc[flags["source_id"].isin(tabelle["source_id"]), "flags"] |= DETEKTOR_BITS[name]
             if name == "infrarot_ueberschuss" and len(offen):           # dieselben Werte auch für Überschüsse mit offener Herkunft
@@ -119,7 +122,12 @@ class AuswertungMixin:
             ergebnis = pd.concat([ergebnis[~ergebnis["source_id"].isin(verdaechtig)], zusatz], ignore_index=True)
             ergebnis["source_id"] = ergebnis["source_id"].astype("int64")
             ergebnis["flags"] = ergebnis["flags"].astype("int64")
+        fehlgeschlagen = {n: t.attrs["fehler"] for n, t in ergebnisse.items() if t.attrs.get("fehler")}
+        # Fehlende Kacheln zählen; die alte Auswertung selbst nicht, denn sie wird hier gerade ersetzt
+        lage = datenlage.feststellen([g for g in self.datenlage(quelle)["gruende"] if g["art"] in ("kachel_fehlt", "kachel_beschaedigt", "spektroskopie_beschaedigt")]
+                                     + datenlage.aus_detektoren(fehlgeschlagen))
         katalog.speichere_flags(ergebnis, {
+            "datenlage": lage,
             "unzuverlaessig": int(len(verdaechtig)),
             "ohne_vertrauenswert": ohne_wert,
             "ausgewertet_am": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -128,7 +136,7 @@ class AuswertungMixin:
             "vollstaendig": bool(vollstaendig),
             "treffer": {n: int(len(ergebnisse.get(n, []))) for n in DETEKTOR_BITS},
             # Detektoren, die mit einem Fehler abgebrochen sind (deren „0 Treffer“ heißt dann NICHT „nichts gefunden“)
-            "fehlgeschlagen": {n: t.attrs["fehler"] for n, t in ergebnisse.items() if t.attrs.get("fehler")},
+            "fehlgeschlagen": fehlgeschlagen,
             # Gemeinsame Kontrolle (Benjamini-Hochberg über alle Detektoren): Treffer mit q < 5 % je Detektor
             "gesamt": gesamt_info,
             # Anteil der Treffer an den ausgewerteten Sternen – roh und für Gaias Lücken korrigiert (Cantat-Gaudin 2023)
@@ -182,7 +190,7 @@ class AuswertungMixin:
             if not pfad.is_file():
                 continue
             try:
-                inhalt = json.loads(pfad.read_text(encoding="utf-8"))
+                inhalt = json.loads(geduldig(pfad.read_text, encoding="utf-8"))
             except (OSError, ValueError):
                 continue
             # Nur Messungen am DR4-Katalog: Ältere Berichte (DR3) sagen nichts über die Treffer, die hier zu sehen sind

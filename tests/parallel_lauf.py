@@ -2,6 +2,7 @@
 
     python -m tests.parallel_lauf                    alle Tests
     python -m tests.parallel_lauf tests/test_dr4.py  nur diese Dateien (beliebige pytest-Auswahl)
+    python -m tests.parallel_lauf --abdeckung        dazu messen, welche Zeilen kein Test ausführt (braucht requirements-dev.txt)
 
 Jede Gruppe läuft in einem eigenen Programm, Tests können sich also nicht gegenseitig stören. Am Ende wird geprüft, dass wirklich jeder
 gefundene Test gelaufen ist; sonst endet der Lauf mit einem Fehler."""
@@ -20,10 +21,14 @@ PROJEKT = Path(__file__).resolve().parents[1]
 GRUPPE = 6
 
 
+ABDECKUNG = "--abdeckung" in sys.argv
+
+
 def _pytest(*argumente: str) -> subprocess.CompletedProcess:
     # je Programm wenige Rechen-Threads, sonst nehmen sich die Programme gegenseitig die Kerne weg
     umgebung = {**os.environ, "PYTHONUTF8": "1", "OMP_NUM_THREADS": "2", "OPENBLAS_NUM_THREADS": "2"}
-    return subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *argumente], cwd=PROJEKT, capture_output=True, text=True,
+    messen = ["-m", "coverage", "run"] if ABDECKUNG and "--collect-only" not in argumente else []
+    return subprocess.run([sys.executable, *messen, "-m", "pytest", "-q", "-p", "no:cacheprovider", *argumente], cwd=PROJEKT, capture_output=True, check=False, text=True,
                           encoding="utf-8", errors="replace", env=umgebung)
 
 
@@ -35,7 +40,7 @@ def zaehle(ausgabe: str) -> dict[str, int]:
 
 def main() -> int:
     beginn = time.time()
-    gefunden = _pytest("--collect-only", *sys.argv[1:])
+    gefunden = _pytest("--collect-only", *(a for a in sys.argv[1:] if a != "--abdeckung"))
     tests = [z.strip() for z in gefunden.stdout.splitlines() if "::" in z and not z.startswith(("ERROR", " "))]
     if gefunden.returncode or not tests:
         print(gefunden.stdout[-3000:], gefunden.stderr[-2000:])
@@ -55,6 +60,9 @@ def main() -> int:
     print(f"{', '.join(f'{n} {w}' for w, n in summe.items())} von {len(tests)} Tests in {time.time() - beginn:.0f} s ({arbeiter} gleichzeitig)")
     if gelaufen != len(tests):
         print(f"FEHLER: {len(tests) - gelaufen} Tests sind nicht gelaufen")
+    if ABDECKUNG:
+        for befehl in (["combine", "--quiet"], ["report"]):
+            subprocess.run([sys.executable, "-m", "coverage", *befehl], cwd=PROJEKT, check=True)
     return int(bool(schlecht) or gelaufen != len(tests))
 
 

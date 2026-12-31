@@ -46,15 +46,27 @@ def test_ohne_grundordner_gelten_pfade_ab_der_datei(tmp_path):
     assert lade_konfiguration(tmp_path / "config.toml")["galaxis"]["katalog_ordner"] == str(tmp_path / "daten" / "katalog")
 
 
+def _sprungmarken(datei: Path) -> set[str]:
+    """Marken wie bei GitHub: Überschrift klein, ohne Satzzeichen, Leerzeichen als Bindestrich; dazu von Hand gesetzte."""
+    text = datei.read_text(encoding="utf-8")
+    titel = re.findall(r"^#{1,6} +(.+?)\s*$", text, re.MULTILINE)
+    return {re.sub(r"[^\w\- ]", "", t.lower()).replace(" ", "-") for t in titel} | set(re.findall(r'<a (?:id|name)="([^"]+)"', text))
+
+
 def test_links_der_doku_zeigen_auf_vorhandene_dateien():
-    """Jeder Verweis in README und Doku (auch die GitHub-Links der Webseite) muss auf eine Datei im Repository zeigen."""
+    """Jeder Verweis in den Dokumenten (auch die GitHub-Links der Webseite) muss auf eine Datei im Repository zeigen, Sprungmarken auf eine Überschrift."""
     fehlt = []
-    for seite in (PROJEKT / "README.md", *sorted((PROJEKT / "docs").glob("*.md"))):
+    for seite in sorted(d for ordner in (".", "docs", "argus", ".github") for d in (PROJEKT / ordner).glob("*.md")):
         text = seite.read_text(encoding="utf-8")
         for ziel in re.findall(r'\]\(([^)\s]+)\)|(?:src|href)="([^"]+)"', text):
-            pfad = (ziel[0] or ziel[1]).split("#")[0]
-            if pfad and not re.match(r"[a-z]+:", pfad) and not (seite.parent / pfad).exists():
+            pfad, _, marke = (ziel[0] or ziel[1]).partition("#")
+            if re.match(r"[a-z]+:", pfad):
+                continue
+            datei = seite.parent / pfad if pfad else seite
+            if not datei.exists():
                 fehlt.append(f"{seite.name}: {pfad}")
+            elif marke and datei.suffix == ".md" and marke not in _sprungmarken(datei):
+                fehlt.append(f"{seite.name}: {pfad}#{marke}")
     for seite in (PROJEKT / "docs" / "index.html", PROJEKT / "docs" / "en" / "index.html"):
         fehlt += [f"{seite.parent.name}/{seite.name}: {pfad}"
                   for pfad in re.findall(r'github\.com/[^/"]+/gaia-scanner/blob/main/([^"#]+)', seite.read_text(encoding="utf-8"))

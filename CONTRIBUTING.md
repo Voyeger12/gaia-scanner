@@ -2,6 +2,104 @@
 
 Beiträge auf Deutsch und Englisch sind willkommen. Please submit issues and pull requests in German or English. Follow the [Code of Conduct](CODE_OF_CONDUCT.md) and report [security issues privately](SECURITY.md).
 
+Diese Datei ist der Einstieg für alle, die am Projekt arbeiten, Menschen wie KI-Agenten. Ihre Regeln gelten für die Plattform, für Argus und für alle weiteren Modelle. Regeln einzelner Bereiche ergänzen sie und schwächen sie nicht ab.
+
+**In short (English):** one topic per pull request, a regression test for every bug fix, no weakened tests, no scientific result without its data basis and uncertainty. Merging, releases, architecture changes and new scientific criteria need explicit approval by the project lead.
+
+| Frage | Dokument |
+|---|---|
+| Was kann die Software, wie richte ich sie ein? | [README](README.md) |
+| Wie ist sie gebaut, wie wird gerechnet? | [Technische Dokumentation](docs/technik.md) |
+| Welche Fehler gab es, und was war die Ursache? | [Engineering-Log](docs/technik.md#engineering-log) |
+| Warum wurde etwas so entschieden? | [Entscheidungen](docs/entscheidungen.md) |
+| Was hat sich geändert? | [Changelog](CHANGELOG.md) |
+| Wie wurde Argus geprüft, wofür gilt es? | [Prüfplan](argus/PRUEFPLAN.md), [Modellkarte](argus/MODELLKARTE.md), [Versuche](argus/README.md) |
+
+## Zweck und Anforderungen
+
+Gaia Scanner ist eine Forschungsplattform: Sie macht statistisch auffällige Sterne der Sonnenumgebung auffindbar und jeden Fund nachprüfbar. Argus 1.0 ist ihre erste neuronale Analysekomponente. Weitere Modelle und physikalische Simulationen sollen auf derselben Plattform aufbauen.
+
+**Für wen:** Menschen, die in Gaia-Daten selbst suchen und entdecken wollen, mit und ohne Fachausbildung, sowie Forschende, die einen Fund oder ein Verfahren nachrechnen möchten.
+
+**Bedienung:** Die App läuft lokal und startet ohne Programmierkenntnisse. Karte, Diagramme und Listen zeigen dieselbe Auswahl. Fachbegriffe werden erklärt, Deutsch und Englisch sind gleichwertig. Unsicherheit und fehlende Daten stehen dort, wo das Ergebnis steht.
+
+**Nicht verhandelbar:**
+
+1. Kein Ergebnis täuscht Vollständigkeit vor. Fehlt eine Grundlage, steht das am Ergebnis und im Export, oder es gibt kein Ergebnis.
+2. Eine Auffälligkeit ist ein Hinweis zur Prüfung und keine Entdeckung.
+3. Zugangsdaten und persönliche Angaben gelangen nie ins Repository, in Protokolle, Exporte oder Bilder.
+4. Tests, Erfolgskriterien und Vergleichswerte werden nicht angepasst, damit ein Ergebnis besteht.
+5. Eingefrorene Referenzen und versiegelte Prüfdaten bleiben unberührt.
+
+## Qualität
+
+| Bereich | Das heißt hier |
+|---|---|
+| Korrekte Funktion | Fehler werden an der Ursache behoben. Der Regressionstest schlägt nachweislich an, wenn der alte Fehler wieder eingebaut ist. |
+| Wissenschaft und Daten | Werte haben Einheit, Unsicherheit, Quelle und Datenstand. Vergleichswerte stammen aus einer unabhängigen Rechnung oder aus der Literatur. |
+| Sicherheit und Datenschutz | Schon beim Entwurf mitgedacht: Eingaben prüfen, wenig Rechte, keine Geheimnisse im Klartext, Abhängigkeiten auf bekannte Lücken prüfen. |
+| Robustheit | Fehlende, beschädigte oder gesperrte Dateien, volle Datenträger und Ausfälle fremder Dienste führen zu einer verständlichen Meldung. |
+| Wiederherstellbarkeit | Dateien werden vollständig oder gar nicht ersetzt. Abgebrochene Vorgänge lassen sich fortsetzen. |
+| Reproduzierbarkeit | Ein Ergebnis nennt Code-Stand, Einstellungen, Paketversionen und Prüfsummen der Daten. |
+| Wartbarkeit | Eine Aufgabe je Datei, Entscheidungen mit Begründung, keine Umbauten ohne Anlass. |
+| Bedienung | Einheitliche Gestaltung. Geänderte Ansichten werden in der laufenden App auf Deutsch und Englisch geprüft. |
+| Ressourcen | Speicher und Laufzeit werden vor großen Läufen abgeschätzt und danach gemessen. |
+
+Grüne Tests belegen weder vollständige Sicherheit noch wissenschaftliche Richtigkeit. Der Umfang der Prüfung richtet sich nach Risiko und Bedeutung der Änderung:
+
+| Änderung | Mindestens nötig |
+|---|---|
+| Dokumentation | Links und Aussagen gegen den Code prüfen |
+| Programmcode | betroffene Tests, Typprüfung und Codeprüfung; vor dem Pull Request alle Tests |
+| Oberfläche | zusätzlich Browsertests und Durchklicken in beiden Sprachen |
+| Wissenschaftliche Berechnung | zusätzlich Vergleich alter und neuer Ergebnisse **und** ein unabhängiger Nachweis, dass die neuen fachlich richtig sind (Referenzprogramm, Literaturwert oder Herleitung) |
+| Zugangsdaten, Netzwerk, Dateizugriff | zusätzlich Fehlerfälle und Missbrauch durchspielen |
+
+Ein bekannter Fehler wird behoben. Offen bleibt er nur, wenn er sich technisch nachweislich nicht beheben lässt oder die Behebung eine Freigabe braucht. Beides wird im Pull Request genannt.
+
+## Freigaben
+
+Maßgeblich sind Auswirkung, Risiko, Umkehrbarkeit und vereinbarter Umfang, nicht die Zahl der geänderten Zeilen. Innerhalb eines freigegebenen Arbeitspakets wird selbstständig gearbeitet. Eine Empfehlung ist keine Freigabe. Im Zweifel wird die Entscheidung mit Begründung vorgelegt.
+
+| Stufe | Beispiele | Vorgehen |
+|---|---|---|
+| **Klein** | Fehlerkorrekturen im Arbeitspaket, Tests, interne Vereinfachungen, Dokumentation, kleine Verbesserungen der Bedienung, unmittelbar zusammenhängende Sicherheits- und Robustheitsprobleme | umsetzen und berichten |
+| **Mittel** | neue Funktionen, deutlich anderes Verhalten der App, neue Abhängigkeiten oder Dienste, größere Umbauten, geänderte Schnittstellen, **jede Änderung, die wissenschaftliche Ergebnisse verändert** | vorschlagen, gern gebündelt, dann freigeben lassen |
+| **Groß** | grundlegende Architektur, Projektvision, wissenschaftliche Prüfkriterien, unumkehrbare Datenoperationen, jeder Download von Sterndaten und jede Archivabfrage bei der Entwicklung, erhebliche Folgen für Datenschutz oder Sicherheit, neue Forschungsphasen, Trainingsläufe außerhalb freigegebener Pakete, versiegelte Daten, Merge, Release und jede Veröffentlichung | ausdrückliche Freigabe durch die Projektleitung, jedes Mal |
+
+Eingriffe in fremde Arbeitsumgebungen (installierte Pakete, Hooks, Einstellungen des Repositorys) werden immer vorher erklärt: was, warum, welches Risiko, wie rückgängig. Das gilt auch für kleine Eingriffe.
+
+## Arbeitsablauf
+
+1. **Vorschlagen:** Vorschläge haben eine Nummer und nennen Nutzen, Aufwand, Risiko und den Zeitpunkt (jetzt, bald, später).
+2. **Abgrenzen:** ein Thema je Pull Request. Was unterwegs auffällt und nicht dazugehört, wird ein eigener Vorschlag.
+3. **Umsetzen und prüfen:** nach den Tabellen oben.
+4. **Berichten:** Der Stand hat feste Namen. Ausstehende Prüfungen werden immer dazugesagt.
+
+| Stand | Bedeutung |
+|---|---|
+| gebaut | Der Code ist geschrieben. |
+| getestet | Die genannten Prüfungen sind gelaufen und bestanden. |
+| zur Abnahme bereit | Alle nötigen Prüfungen sind bestanden, offene Punkte sind genannt. |
+| fertig | Die Projektleitung hat es abgenommen. |
+
+### Aus Fehlern lernen
+
+Bei wichtigen Erkenntnissen aus Fehlern, Tests und Reviews werden sechs Fragen beantwortet:
+
+1. Was haben wir gelernt?
+2. Warum ist das Problem entstanden?
+3. Warum wurde es nicht früher erkannt?
+4. Was ändern wir an Code, Architektur, Tests oder Regeln?
+5. Woran sehen wir, dass die Änderung hilft?
+6. Betrifft es auch andere Bereiche, also Plattform, Argus oder weitere Modelle?
+
+Ursache und Lösung kommen ins [Engineering-Log](docs/technik.md#engineering-log), eine neue Regel in diese Datei, eine Richtungsentscheidung in die [Entscheidungen](docs/entscheidungen.md).
+
+### Dokumentation
+
+Jede Regel und jede Tatsache steht an einer Stelle, andere Dokumente verlinken dorthin. Zahlen, die sich mit jedem Commit ändern, etwa die Anzahl der Tests, stehen nicht in der laufenden Dokumentation. Messergebnisse tragen Datum und Datenstand.
+
 ## Fehler eingrenzen
 
 Gib für Fehler die Version, das Betriebssystem und die Schritte zum Nachstellen an. Bei Darstellungsfehlern helfen Browser und GPU. Bei abweichenden Messwerten helfen Katalogversion, öffentliche Quellnummer, Einheit, Messunsicherheit und die Quelle des erwarteten Werts. Entferne private Daten aus Beispielen.
@@ -40,6 +138,8 @@ Prüfe geänderte Ansichten auch im Browser auf Deutsch und Englisch. Ergänze b
 ## Wissenschaftliche Beiträge
 
 - Halte Datenstand, Auswahl, Einheiten, Zufallsstartwerte, Umgebung und Vergleichsverfahren fest. Trenne künstliche Eingriffe und reale Beobachtungen.
+- Unterscheide etablierte Erkenntnis, eigenes Messergebnis, Deutung und Hypothese. Berichte negative Ergebnisse genauso wie positive.
+- Lege Fragestellung, Vergleichsverfahren, Erfolgskriterien und Abbruchbedingungen vor dem Versuch fest. Erweist sich ein Kriterium als ungültig, bleibt das ursprüngliche Ergebnis dokumentiert und die Korrektur wird getrennt davon ausgewiesen.
 - Entwickle ausschließlich auf dafür vorgesehenen Daten. Halte zusammengehörige Quellen in derselben Gruppe. Verwende versiegelte Daten und verbrauchte Schlusssterne weder zur Modellauswahl noch zur nachträglichen Anpassung von Grenzen.
 - Lasse eingefrorene Referenzen und Manifeste unverändert. Dokumentiere Nachprüfungen separat. Erläutere bei Modelländerungen auch Rechenaufwand, Unsicherheiten und Verschlechterungen.
 - Prüfe bei Änderungen an numerischen Abhängigkeiten die betroffenen Referenzwerte. Dokumentiere Änderungen an Lockfiles im selben Pull Request.

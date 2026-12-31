@@ -1,6 +1,6 @@
 """Datenlage eines Ergebnisses: Worauf beruht es, was fehlte, und was bedeutet das für die Aussage?
 
-Drei Zustände (Festlegung von Duncan und Lexy, 31.12.2026):
+Drei Zustände (docs/entscheidungen.md, E12):
   vollstaendig       alles da, was diese Auswertung braucht
   unvollstaendig     sinnvoll auswertbar, aber mit eingeschränkter Grundlage
   nicht_auswertbar   eine wesentliche Voraussetzung fehlt; es gibt dann bewusst kein Ergebnis

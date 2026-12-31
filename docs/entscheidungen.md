@@ -18,7 +18,7 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 | [E10](#e10) | 17.12.2026 | Argus rechnet in der App ohne PyTorch | gilt |
 | [E11](#e11) | 31.12.2026 | Archiv-Passwort nie im Klartext | gilt |
 | [E12](#e12) | 31.12.2026 | Jedes Ergebnis nennt seine Datenlage | Vorschlag, nicht freigegeben |
-| [E13](#e13) | 31.12.2026 | Gemeinsame Entwicklungsregeln an einer Stelle | in Abstimmung |
+| [E13](#e13) | 31.12.2026 | Gemeinsame Entwicklungsregeln an einer Stelle | gilt |
 
 <a id="e1"></a>
 ## E1: Lokale App mit Parquet-Kacheln und DuckDB

@@ -11,6 +11,7 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 - GitHub prüft alle festgelegten Python-Pakete auf bekannte Lücken und ob die gebauten Dateien genau dem Quelltext entsprechen.
 
 ### Behoben
+- Doppelsterne: Berichtigungen der ESA zu Gaia DR4 übernommen. In der Sonnenumgebung ändern sich 36 Sterne: vertauschte Massen, unhaltbare Begleitermassen und zurückgezogene Bahnen. Markierungen ändern sich erst mit der nächsten Auswertung.
 - Unter Windows konnte das Lesen einer Kachel scheitern, während ein Download sie ersetzte.
 - Eine einzige beschädigte Datei ließ Karte und Status leer. Sie wird jetzt ausgelassen, und jedes betroffene Ergebnis nennt die Lücke.
 - Ein ausgefallener Detektor stand im Bericht als „0 Treffer“. Dort steht jetzt „ausgefallen“.

@@ -53,6 +53,23 @@ def test_datei_ohne_benutzerordner_und_mit_stufe(datei):
     assert datei.read_text(encoding="utf-8").count("jetzt sichtbar") == 1             # zweimal einrichten: keine doppelten Zeilen
 
 
+def test_fremder_text_kann_keine_protokollzeile_vortaeuschen(datei, capsys):
+    """Antworten fremder Server und Namen aus Dateien landen im Protokoll. Jede echte Zeile beginnt mit der Uhrzeit, Fortsetzungen sind eingerückt."""
+    boese = "x\n2026-01-01 00:00:00,000 INFO    gefälscht\r\nzwei\u2028drei\x1b[31mrot"
+    protokoll.einrichten("info", datei)               # noch einmal: Das Terminal, das pytest beim Vorbereiten zeigte, ist jetzt geschlossen
+    log = logging.getLogger("probe")
+    log.warning("Antwort: %s", boese)
+    try:
+        raise ValueError(boese)
+    except ValueError:
+        log.exception("Fehler")
+    for text in (datei.read_text(encoding="utf-8"), capsys.readouterr().err):
+        zeilen = [z for z in text.splitlines() if z]
+        assert any("gefälscht" in z for z in zeilen) and "\x1b" not in text                     # nichts geht verloren, keine Steuerzeichen fürs Terminal
+        echte = [z for z in zeilen if not z.startswith("    ")]
+        assert not any("gefälscht" in z for z in echte) and sum("Antwort" in z or "Fehler" in z for z in echte) == 2
+
+
 def test_datei_waechst_nicht_unbegrenzt(datei):
     log = logging.getLogger("probe")
     for _ in range(700):

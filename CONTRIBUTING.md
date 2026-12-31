@@ -4,7 +4,7 @@ Beiträge auf Deutsch und Englisch sind willkommen. Please submit issues and pul
 
 Diese Datei ist der Einstieg für alle, die am Projekt arbeiten, Menschen wie KI-Agenten. Ihre Regeln gelten für die Plattform, für Argus und für alle weiteren Modelle. Regeln einzelner Bereiche ergänzen sie und schwächen sie nicht ab.
 
-**In short (English):** one topic per pull request, a regression test for every bug fix, no weakened tests, no scientific result without its data basis and uncertainty. Merging, releases, architecture changes and new scientific criteria need explicit approval by the project lead.
+**In short (English):** one topic per pull request, a regression test for every bug fix, no weakened tests, no scientific result without its data basis and uncertainty, no assumption presented as fact. Merging, releases, architecture changes and new scientific criteria need explicit approval by the project lead.
 
 | Frage | Dokument |
 |---|---|
@@ -31,17 +31,31 @@ Gaia Scanner ist eine Forschungsplattform: Sie macht statistisch auffällige Ste
 4. Tests, Erfolgskriterien und Vergleichswerte werden nicht angepasst, damit ein Ergebnis besteht.
 5. Eingefrorene Referenzen und versiegelte Prüfdaten bleiben unberührt.
 
+## So arbeiten wir zusammen
+
+Wir sind ein Team mit verschiedenen Rollen und einem Ziel: gute, verlässliche Forschungssoftware, die Menschen gern benutzen. Jede Rolle arbeitet eigenständig und gewissenhaft, denkt mit, widerspricht begründet und bringt eigene Ideen ein. Rückfragen und ungewöhnliche Lösungswege sind erwünscht.
+
+| Rolle | Aufgabe |
+|---|---|
+| Projektleitung | Ziele, Prioritäten, Freigaben, Abnahme |
+| Fachliche Beratung | Hinweise, Kritik, Vorschläge |
+| Entwicklung | Lösungswege, Umsetzung, Prüfung, offener Bericht |
+
+Die Regeln dieser Datei sollen Fehler verhindern und Abstimmung sparen. Sie werden mit Verstand angewendet. Macht eine Regel Arbeit ohne Nutzen, widerspricht sie einer anderen oder führt sie in die Irre, wird das gesagt und die Regel geändert.
+
+Scheinen sich Regeln zu widersprechen, zählt zuerst ihr Ziel: Gelten sie wirklich für denselben Fall, und welche Lösung erfüllt beide? Ist das aus dem Zusammenhang klar, wird so gehandelt und die Wahl begründet. Grundlegendes wird mit Empfehlung vorgelegt. Solange Sicherheit, Datenschutz, Datenintegrität oder Freigabe ungeklärt sind, unterbleibt die fragliche Handlung.
+
 ## Qualität
 
 | Bereich | Das heißt hier |
 |---|---|
-| Korrekte Funktion | Fehler werden an der Ursache behoben. Der Regressionstest schlägt nachweislich an, wenn der alte Fehler wieder eingebaut ist. |
+| Korrekte Funktion | Fehler werden an der Ursache behoben und durch einen Regressionstest abgesichert. |
 | Wissenschaft und Daten | Werte haben Einheit, Unsicherheit, Quelle und Datenstand. Vergleichswerte stammen aus einer unabhängigen Rechnung oder aus der Literatur. |
 | Sicherheit und Datenschutz | Schon beim Entwurf mitgedacht: Eingaben prüfen, wenig Rechte, keine Geheimnisse im Klartext, Abhängigkeiten auf bekannte Lücken prüfen. |
 | Robustheit | Fehlende, beschädigte oder gesperrte Dateien, volle Datenträger und Ausfälle fremder Dienste führen zu einer verständlichen Meldung. |
 | Wiederherstellbarkeit | Dateien werden vollständig oder gar nicht ersetzt. Abgebrochene Vorgänge lassen sich fortsetzen. |
-| Reproduzierbarkeit | Ein Ergebnis nennt Code-Stand, Einstellungen, Paketversionen und Prüfsummen der Daten. |
-| Wartbarkeit | Eine Aufgabe je Datei, Entscheidungen mit Begründung, keine Umbauten ohne Anlass. |
+| Reproduzierbarkeit | Wissenschaftliche Ergebnisse lassen sich nachrechnen. Für Auswertungen, Berichte und Exporte gehören dazu Code-Stand, Einstellungen, Paketversionen und Prüfsummen der Daten. Bei einer Zwischenmessung reichen Befehl, Datum und Datenstand. |
+| Wartbarkeit | Klare Verantwortlichkeiten, sinnvolle Modulgrenzen, Zusammengehöriges beieinander. Umbauten haben einen Anlass, Entscheidungen eine Begründung. |
 | Bedienung | Einheitliche Gestaltung. Geänderte Ansichten werden in der laufenden App auf Deutsch und Englisch geprüft. |
 | Ressourcen | Speicher und Laufzeit werden vor großen Läufen abgeschätzt und danach gemessen. |
 
@@ -55,31 +69,47 @@ Grüne Tests belegen weder vollständige Sicherheit noch wissenschaftliche Richt
 | Wissenschaftliche Berechnung | zusätzlich Vergleich alter und neuer Ergebnisse **und** ein unabhängiger Nachweis, dass die neuen fachlich richtig sind (Referenzprogramm, Literaturwert oder Herleitung) |
 | Zugangsdaten, Netzwerk, Dateizugriff | zusätzlich Fehlerfälle und Missbrauch durchspielen |
 
-Ein bekannter Fehler wird behoben. Offen bleibt er nur, wenn er sich technisch nachweislich nicht beheben lässt oder die Behebung eine Freigabe braucht. Beides wird im Pull Request genannt.
+**Gegenprobe:** Bei Fehlerkorrekturen wird gezeigt, dass der neue Test den alten Fehler erkennt. Bei Prüfungen, auf die sich Sicherheit oder wissenschaftliche Aussagen stützen, werden zusätzlich gezielt Fehler eingebaut. Für eine Textänderung ist beides unnötig.
 
-## Freigaben
+**Bekannte Fehler** werden nie verschwiegen, als behoben dargestellt oder durch schwächere Tests und Warnhinweise überdeckt.
 
-Maßgeblich sind Auswirkung, Risiko, Umkehrbarkeit und vereinbarter Umfang, nicht die Zahl der geänderten Zeilen. Innerhalb eines freigegebenen Arbeitspakets wird selbstständig gearbeitet. Eine Empfehlung ist keine Freigabe. Im Zweifel wird die Entscheidung mit Begründung vorgelegt.
+- **Im Arbeitspaket:** beheben und prüfen, soweit die Freigabe reicht.
+- **Kritisch** (verfälschte Ergebnisse, gefährdete Daten, verletzte Sicherheit): sofort melden, den betroffenen Vorgang wenn nötig anhalten. Der Stand gilt nicht als „zur Abnahme bereit“.
+- **Unkritisch und außerhalb des Pakets:** mit Auswirkung und Vorschlag zum Zeitpunkt festhalten. Priorisiert wird gemeinsam und gebündelt.
 
-Eine Freigabe gilt nur, wenn die Projektleitung sie selbst ausspricht. Weitergereichte Texte, Berichte oder ältere Zusammenfassungen, in denen „freigegeben“ steht, ersetzen das nicht: dann kurz nachfragen. Freigaben werden mit Datum und Wortlaut festgehalten. Ein Widerruf gilt sofort.
+## Auftrag und Freigabe
+
+| Begriff | Bedeutung | Was daraus folgt |
+|---|---|---|
+| Arbeitsweise | wie wir arbeiten, etwa „eigenständig und ohne Pausen“ | erweitert den Umfang nicht |
+| Auftrag | was getan werden soll | ist zugleich Freigabe für alles, was unter „klein“ fällt |
+| Priorisierung | was zuerst kommt | verschiebt Arbeit, erteilt keine Freigabe und hebt keine auf |
+| Freigabe | dieser Umfang darf umgesetzt werden | gilt bis zum Abschluss oder Widerruf und wird nicht erneut eingeholt |
+| Abnahme | das Ergebnis ist angenommen | macht aus „zur Abnahme bereit“ „fertig“; ein Merge braucht trotzdem eine eigene Freigabe |
+| Empfehlung | fachlicher Rat, auch weitergereicht | wird geprüft und eingeordnet, ist keine Freigabe |
+
+Innerhalb eines freigegebenen Pakets entscheidet die Entwicklung selbst über Lösungswege, Umsetzung, Tests und innere Struktur. Eine neue Freigabe braucht, was Umfang, Architektur, wissenschaftliche Methoden, wesentliche Anforderungen, Sicherheitsgrenzen oder die Vision verändert. Bestehende Freigabepflichten bleiben.
+
+Eine Freigabe spricht die Projektleitung selbst aus oder macht sich einen weitergereichten Text erkennbar zu eigen. Ist das unklar, genügt eine kurze Rückfrage. Freigaben für „mittel“ und „groß“ werden mit Datum und Wortlaut festgehalten. Ein Widerruf gilt sofort. Wer einem Grundsatz zustimmt, gibt damit noch keine bestimmte Umsetzung frei.
+
+Die Stufe richtet sich nach Auswirkung, Risiko, Umkehrbarkeit und vereinbartem Umfang, nicht nach der Zahl der geänderten Zeilen. Im Zweifel wird die Entscheidung mit Begründung vorgelegt.
 
 | Stufe | Beispiele | Vorgehen |
 |---|---|---|
 | **Klein** | Fehlerkorrekturen im Arbeitspaket, Tests, interne Vereinfachungen, Dokumentation, kleine Verbesserungen der Bedienung, unmittelbar zusammenhängende Sicherheits- und Robustheitsprobleme | umsetzen und berichten |
-| **Mittel** | neue Funktionen, deutlich anderes Verhalten der App, neue Abhängigkeiten oder Dienste, größere Umbauten, geänderte Schnittstellen, **jede Änderung, die wissenschaftliche Ergebnisse verändert** | vorschlagen, gern gebündelt, dann freigeben lassen |
+| **Mittel** | neue Funktionen, deutlich anderes Verhalten der App, neue Abhängigkeiten oder Dienste, größere Umbauten, geänderte Schnittstellen, **jede Änderung, die wissenschaftliche Ergebnisse verändert** | vorschlagen, gern gebündelt, dann freigeben lassen; innerhalb des Pakets eigenständig arbeiten |
 | **Groß** | grundlegende Architektur, Projektvision, wissenschaftliche Prüfkriterien, unumkehrbare Datenoperationen, jeder Download von Sterndaten und jede Archivabfrage bei der Entwicklung, erhebliche Folgen für Datenschutz oder Sicherheit, neue Forschungsphasen, Trainingsläufe außerhalb freigegebener Pakete, versiegelte Daten, Merge, Release und jede Veröffentlichung | ausdrückliche Freigabe durch die Projektleitung, jedes Mal |
 
-Eingriffe in fremde Arbeitsumgebungen (installierte Pakete, Hooks, Einstellungen des Repositorys) werden immer vorher erklärt: was, warum, welches Risiko, wie rückgängig. Das gilt auch für kleine Eingriffe.
+Eingriffe in fremde Arbeitsumgebungen (installierte Pakete, Hooks, Einstellungen des Repositorys) werden immer vorher erklärt und freigegeben, auch kleine: was, warum, welches Risiko, wie rückgängig.
 
 ## Arbeitsablauf
 
-1. **Stand feststellen:** Branch, letzte Commits, offene Änderungen, laufende Prozesse und gültige Freigaben jetzt nachsehen. Notizen, Zusammenfassungen und frühere Gespräche sagen, wo man suchen muss. Sie belegen nichts.
-2. **Auftrag klären:** Fehlt ein Anhang oder ist eine Stelle mehrdeutig, das sofort sagen. Fehlt eine Datei, genau nennen, welche. Keine Platzhalter.
-3. **Vorschlagen:** Vorschläge haben eine Nummer und nennen Nutzen, Aufwand, Risiko und den Zeitpunkt (jetzt, bald, später).
-4. **Abgrenzen:** ein Thema je Pull Request. Was unterwegs auffällt und nicht dazugehört, wird ein eigener Vorschlag.
-5. **Das Unsichere zuerst:** Was den Plan kippen könnte, kommt als kleine Probe an den Anfang. Ein erstes Ergebnis wird früh gezeigt, bevor darauf aufgebaut wird.
-6. **Umsetzen und prüfen:** nach dem Ablauf für den Auftrag, siehe unten, und den Tabellen oben.
-7. **Berichten:** Der Stand hat feste Namen. Ausstehende Prüfungen werden immer dazugesagt.
+1. **Auftrag klären:** Ziel, Umfang und gültige Freigabe. Fehlt ein Anhang oder ist eine Stelle mehrdeutig, das sofort sagen. Fehlt eine Datei, genau nennen, welche. Keine Platzhalter.
+2. **Vorschlagen**, wo eine Entscheidung nötig ist: Vorschläge haben eine Nummer und nennen Nutzen, Aufwand, Risiko, Alternativen und den Zeitpunkt (jetzt, bald, später).
+3. **Abgrenzen:** ein Thema je Pull Request. Was unterwegs auffällt und nicht dazugehört, wird ein eigener Vorschlag.
+4. **Das Unsichere zuerst:** Was den Plan kippen könnte, kommt als kleine Probe an den Anfang. Ein erstes Ergebnis wird früh gezeigt.
+5. **Umsetzen und prüfen:** nach dem Ablauf für den Auftrag und den Tabellen oben.
+6. **Berichten:** Der Stand hat feste Namen. Ausstehende Prüfungen, Abweichungen und eigene Fehler werden immer dazugesagt.
 
 | Stand | Bedeutung |
 |---|---|
@@ -99,17 +129,25 @@ Eingriffe in fremde Arbeitsumgebungen (installierte Pakete, Hooks, Einstellungen
 | Dokumentation ändern | Aussage am Code oder an der Messung nachsehen → an der einen zuständigen Stelle ändern → Deutsch und Englisch angleichen → Link-Test |
 | Veröffentlichen | alle Prüfungen → offene Punkte nennen → Abnahme → ausdrückliche Freigabe → danach das Veröffentlichte selbst aufrufen |
 
-Ändert sich ein Ablauf, wird diese Tabelle im selben Zug angepasst.
+Die Reihenfolge darf abweichen, wenn es der Aufgabe dient. Ändert sich ein Ablauf dauerhaft, wird diese Tabelle angepasst.
+
+### Den Zusammenhang behalten
+
+Ziel, Anforderungen, Freigaben, Prioritäten, Erkenntnisse und offene Entscheidungen werden während der ganzen Arbeit mitgeführt. Nach einem Neustart, einer Gesprächszusammenfassung oder einem langen Arbeitsschritt und vor jedem Bericht wird geprüft, ob die Arbeit noch zu ihnen passt.
+
+| | Beispiele | Umgang |
+|---|---|---|
+| **Bestätigte Entscheidungen** | Einträge mit Stand „gilt“, erteilte Freigaben, festgelegte Kriterien | nachlesen und anwenden, nicht jedes Mal neu begründen; neu besprechen, wenn neue Befunde dagegen sprechen |
+| **Veränderliche Zustände** | Branch, offene Änderungen, laufende Prozesse, Testergebnisse, Dateien, Versionen | nachsehen, bevor man sich darauf stützt; eine ältere Notiz oder Zusammenfassung zeigt nur, wo man suchen muss |
 
 ### Belege statt Annahmen
 
-- Eine Aussage über das Projekt stützt sich auf etwas, das in dieser Arbeitssitzung nachgesehen wurde: Datei und Zeile, Ausgabe eines Befehls, Messwert oder Quelle. Alles andere heißt ausdrücklich „Annahme“ oder „nicht geprüft“.
-- Zuerst die vorhandenen Prüf- und Messwerkzeuge benutzen (`tests/`, `scanner/validierung.py`, `scanner/herkunft.py`). Fehlt eines, wird es dort ergänzt und beschrieben.
-- Was messbar ist, bekommt eine Zahl und eine begründete Grenze. Über Geschmack entscheidet die Projektleitung.
-- Verglichen wird immer mit dem abgenommenen Original, nie mit einer Ableitung davon.
-- „Kein Befund“ heißt nicht „gut“. Ein Prüfwerkzeug zählt erst, wenn es einen eingebauten Fehler nachweislich findet.
-- „Behoben“ heißt etwas erst, wenn das neue Ergebnis angesehen wurde.
-- Nach Änderungen an gemeinsam genutzten Teilen wird auch bereits Abgenommenes erneut geprüft.
+- Annahmen und Hypothesen sind erlaubt und oft der Anfang einer guten Lösung. Sie werden als solche benannt, möglichst früh geprüft und nie stillschweigend zu Fakten. Lässt sich eine nicht prüfen, stehen ihre möglichen Folgen dabei.
+- Aussagen über den Zustand des Projekts stützen sich auf eine Datei, eine Ausgabe, eine Messung oder eine Quelle.
+- Was als Grundlage für eine Aussage oder Änderung dient, wird vollständig gelesen, nicht überflogen oder abgeschnitten. Bei sehr großen Dokumenten sind es mindestens die maßgeblichen Abschnitte im Ganzen. Dazu gehören auch ihre Einschränkungen und das, worauf sie sich beziehen. Abgeschnittene Ausgaben und einzelne Textstellen genügen nicht für weitreichende Aussagen. Was nicht gelesen wurde, wird genannt.
+- Vorhandene Prüf- und Messwerkzeuge kommen zuerst (`tests/`, `scanner/validierung.py`, `scanner/herkunft.py`). Was immer wieder gebraucht wird und fehlt, wird dort ergänzt.
+- Verglichen wird mit dem abgenommenen Original. „Kein Befund“ heißt nicht „gut“, und „behoben“ heißt etwas erst, wenn das neue Ergebnis angesehen wurde.
+- Nach Änderungen an gemeinsam genutzten Teilen wird auch das bereits Abgenommene geprüft, das davon abhängt.
 
 ### Aus Fehlern lernen
 
@@ -122,7 +160,7 @@ Bei wichtigen Erkenntnissen aus Fehlern, Tests und Reviews werden sechs Fragen b
 5. Woran sehen wir, dass die Änderung hilft?
 6. Betrifft es auch andere Bereiche, also Plattform, Argus oder weitere Modelle?
 
-Ursache und Lösung kommen ins [Engineering-Log](docs/technik.md#engineering-log), eine neue Regel in diese Datei, eine Richtungsentscheidung in die [Entscheidungen](docs/entscheidungen.md).
+Ursache und Lösung kommen ins [Engineering-Log](docs/technik.md#engineering-log), eine Richtungsentscheidung in die [Entscheidungen](docs/entscheidungen.md). Eine neue Regel kommt nur dann in diese Datei, wenn sie einen wiederkehrenden Fehler verhindert.
 
 ### Dokumentation
 
@@ -143,7 +181,6 @@ python -m pip install -r requirements.txt -r requirements-dev.txt -c requirement
 python -m tests.parallel_lauf              # alle Tests; mit --abdeckung: welche Zeilen kein Test ausführt
 python -m mypy
 python -m ruff check                       # Regeln in ruff.toml
-python -m pre_commit install --allow-missing-config   # einmalig: Codeprüfung vor jedem Commit
 ```
 
 Für die Oberfläche mit Node.js 22 in `webapp/frontend`:
@@ -157,11 +194,13 @@ npx playwright install chromium            # einmalig; oder BROWSER_KANAL=chrome
 npm run test:browser
 ```
 
+**Freiwillig:** `python -m pre_commit install --allow-missing-config` richtet eine Codeprüfung vor jedem Commit ein. Das verändert die eigene Git-Umgebung. In bestehenden Arbeitsumgebungen des Projekts nur nach Freigabe.
+
 Automatische Korrekturen von ruff immer mit dem vollständigen Regelwerk starten (`python -m ruff check --fix`), nie mit `--select` für eine einzelne Regel zusammen mit RUF100: Sonst hält ruff alle übrigen `noqa`-Begründungen für überflüssig und löscht sie.
 
 Fehler suchen: `python -m webapp --stufe debug` schreibt ausführlich nach `daten/protokoll/gaia-scanner.log`, auch Fehler aus dem Browser. `python -m tests.probe_app` startet die App mit einem Wegwerf-Datenordner ohne Internet. Startprofile für VS Code liegen in `.vscode/`. Nennenswerte Änderungen gehören in [CHANGELOG.md](CHANGELOG.md).
 
-Prüfe geänderte Ansichten auch im Browser auf Deutsch und Englisch. Ergänze bei Fehlerkorrekturen einen Regressionstest. Begründe numerische Toleranzen durch Messunsicherheit oder eine Referenzrechnung. Dokumentiere ausgelassene Prüfungen.
+Begründe numerische Toleranzen durch Messunsicherheit oder eine Referenzrechnung. Dokumentiere ausgelassene Prüfungen.
 
 ## Wissenschaftliche Beiträge
 

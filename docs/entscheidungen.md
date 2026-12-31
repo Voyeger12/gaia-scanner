@@ -2,7 +2,7 @@
 
 Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternativen und Folgen. Einzelne Fehler stehen im [Engineering-Log](technik.md#engineering-log), Rechenverfahren in der [Technischen Dokumentation](technik.md), Regeln für die Arbeit in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-**So wird die Liste geführt:** Einträge bleiben stehen. Gilt eine Entscheidung nicht mehr, wird nur ihr Stand auf „ersetzt durch E…“ gesetzt und eine neue ergänzt. Verbindlich sind ausschließlich Einträge mit dem Stand „gilt“. Die Einträge E1 bis E11 wurden am 31.12.2026 aus Doku, Code und Verlauf zusammengetragen; ihr Datum ist das der Umsetzung.
+**So wird die Liste geführt:** Einträge bleiben stehen. Gilt eine Entscheidung nicht mehr, wird nur ihr Stand auf „ersetzt durch E…“ gesetzt und eine neue ergänzt. Verbindlich sind ausschließlich Einträge mit dem Stand „gilt“. Eine geltende Entscheidung wird angewendet, ohne sie jedes Mal neu zu begründen; sprechen neue Befunde dagegen, wird sie neu besprochen. Die Einträge E1 bis E11 wurden am 31.12.2026 aus Doku, Code und Verlauf zusammengetragen; ihr Datum ist das der Umsetzung. Wo die damalige Begründung nicht schriftlich vorliegt, steht „rekonstruiert“.
 
 | Nr. | Datum | Entscheidung | Stand |
 |---|---|---|---|
@@ -18,18 +18,18 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 | [E10](#e10) | 17.12.2026 | Argus rechnet in der App ohne PyTorch | gilt |
 | [E11](#e11) | 31.12.2026 | Archiv-Passwort nie im Klartext | gilt |
 | [E12](#e12) | 31.12.2026 | Jedes Ergebnis nennt seine Datenlage | Vorschlag, nicht freigegeben |
-| [E13](#e13) | 31.12.2026 | Gemeinsame Entwicklungsregeln an einer Stelle | gilt |
+| [E13](#e13) | 31.12.2026 | Gemeinsame Entwicklungsregeln an einer Stelle | in Abstimmung |
 
 <a id="e1"></a>
 ## E1: Lokale App mit Parquet-Kacheln und DuckDB
 
-- **Warum:** Der Katalog liegt auf dem eigenen Rechner und lässt sich ohne Datenbankserver abfragen. Eine Datei je Himmelskachel macht den Download jederzeit unterbrechbar.
+- **Warum:** Eine Datei je Himmelskachel macht den Download jederzeit unterbrechbar und fortsetzbar. Rekonstruiert: Der Katalog lässt sich auf dem eigenen Rechner ohne Datenbankserver abfragen.
 - **Folgen:** Dateien können einzeln fehlen oder beschädigt sein. Damit muss jede Auswertung umgehen.
 
 <a id="e2"></a>
 ## E2: Online-Demo als statische Seite ohne Server
 
-- **Warum:** Jeder kann die Karte ohne Installation ausprobieren, und es gibt keinen Server zu betreiben oder abzusichern.
+- **Warum:** Jeder kann die Karte ohne Installation ausprobieren. Rekonstruiert: Es gibt keinen Server zu betreiben oder abzusichern.
 - **Folgen:** Die Demo ist ein Export mit begrenzten Funktionen. App und Demo werden aus demselben Quelltext gebaut und müssen beide geprüft werden.
 
 <a id="e3"></a>
@@ -43,13 +43,13 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 ## E4: WISE und 2MASS selbst zuordnen
 
 - **Warum:** Für DR4 gibt es keine fertige Zuordnung. Das eigene Verfahren stimmte an einer Kachel mit der offiziellen DR3-Zuordnung bei 14 391 von 14 392 (WISE) und 15 151 von 15 151 Sternen (2MASS) überein.
-- **Folgen:** Die Zuordnung ist eigener Code und braucht bei jeder Änderung diese Gegenprobe.
+- **Folgen:** Die Zuordnung ist eigener Code. Wird sie geändert, gehört diese Gegenprobe dazu.
 
 <a id="e5"></a>
 ## E5: Bahnen numerisch rechnen statt nähern
 
 - **Warum:** Die frühere Näherung (Schwingung um eine Kreisbahn) gilt nur für Scheibensterne und lag nach 1 Milliarde Jahren 3 300 bis 40 000 pc neben galpy.
-- **Verworfen:** die Näherung mit Hinweistext.
+- **Verworfen:** die bisherige Näherung.
 - **Folgen:** Zeitachse und „Bahn berechnen“ benutzen dasselbe Massenmodell (McMillan 2017) mit dessen eigenen Grundwerten. Der Zentrumsabstand von 8 275 pc in der Karte wird dort bewusst nicht eingesetzt, weil Modell und Grundwerte zusammen angepasst wurden.
 
 <a id="e6"></a>
@@ -75,13 +75,12 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 ## E9: Argus 1.0 ist eingefroren
 
 - **Warum:** Die veröffentlichten Ergebnisse müssen nachrechenbar bleiben. Die Schlussprüfung war einmalig, ihre Sterne sind verbraucht.
-- **Folgen:** Modelle, Prüfplan und Kriterien ändern sich nicht. Programme für App und Paketbau kamen danach hinzu; auch mit ihnen müssen die Urteile bitgenau dieselben bleiben. Verbesserungen am Modell werden ein neues Modell mit eigener Prüfung.
+- **Folgen:** Modelle, Prüfplan und Kriterien ändern sich nicht. Programme für App und Paketbau kamen danach hinzu; auch mit ihnen müssen die Urteile bitgenau dieselben bleiben. Änderungen am Modell gehören in eine neue Version mit neuen Prüfsternen ([Prüfplan](../argus/PRUEFPLAN.md)).
 
 <a id="e10"></a>
 ## E10: Argus rechnet in der App ohne PyTorch
 
-- **Warum:** Die App soll ohne Grafikkarte und ohne großes Zusatzpaket laufen.
-- **Verworfen:** PyTorch als Voraussetzung der App.
+- **Warum:** Rekonstruiert: Die App soll ohne Grafikkarte und ohne großes Zusatzpaket laufen.
 - **Folgen:** Die Rechnung gibt es zweimal. Ein Test vergleicht beide (Abweichung höchstens 1,5 · 10⁻¹³).
 
 <a id="e11"></a>
@@ -94,9 +93,10 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 <a id="e12"></a>
 ## E12: Jedes Ergebnis nennt seine Datenlage
 
+- **Grundsatz und Umsetzung sind getrennt:** „Kein Ergebnis täuscht Vollständigkeit vor“ ist ein [Qualitätsprinzip](../CONTRIBUTING.md#zweck-und-anforderungen). Dieser Eintrag beschreibt eine mögliche technische Umsetzung, die noch nicht freigegeben ist.
 - **Warum:** Werden beschädigte oder fehlende Kacheln nur ausgelassen, ändern sich Anzahlen und Treffer, ohne dass es jemand sieht.
 - **Verworfen:** eine allgemeine Warnung in der App, die im Export verloren geht; ein Abbruch bei jeder Lücke.
-- **Folgen:** Drei Zustände: vollständig, unvollständig, nicht auswertbar. Der Zustand wird mit dem Ergebnis gespeichert und exportiert. Fehlt eine wesentliche Voraussetzung, gibt es kein Ergebnis.
+- **Folgen, falls freigegeben:** Drei Zustände: vollständig, unvollständig, nicht auswertbar. Der Zustand wird mit dem Ergebnis gespeichert und exportiert. Fehlt eine wesentliche Voraussetzung, gibt es kein Ergebnis.
 
 <a id="e13"></a>
 ## E13: Gemeinsame Entwicklungsregeln an einer Stelle

@@ -86,7 +86,7 @@ def test_anmeldefenster_api(tmp_path, monkeypatch):
         status = antwort.json()
         assert status["angemeldet"] and status["benutzer"] == "testnutzer"
         assert "geheim" not in antwort.text                        # Passwort kommt nie zurück
-        assert datei.read_text(encoding="utf-8").splitlines() == ["testnutzer", "geheim"]
+        assert archiv.tresor.lies(datei) == ("testnutzer", "geheim")
         assert client.get("/api/anmeldung").json()["angemeldet"]
 
         assert client.delete("/api/anmeldung").json()["angemeldet"] is False

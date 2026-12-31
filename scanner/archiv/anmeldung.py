@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import sprache
+from . import tresor
 from .fehler import _z, DownloadAbgebrochen, ist_netzwerkfehler, ist_sitzung_abgelaufen
 
 log = logging.getLogger(__name__)
@@ -16,8 +17,10 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------- Anmeldung
 # Ohne Anmeldung teilen sich ALLE anonymen Nutzer eine Warteschlange (50 Aufträge).
 # Mit einem (kostenlosen) ESA-Cosmos-Konto gibt es eine eigene. Die Zugangsdaten
-# stehen in einer Textdatei (Zeile 1: Benutzername, Zeile 2: Passwort), die NUR
-# lokal liegt – erstellt mit "python main.py --anmelden".
+# stehen in einer Datei, die NUR lokal liegt – erstellt über den Knopf „Anmelden“ oder
+# mit "python main.py --anmelden". Unter Windows ist sie verschlüsselt (siehe tresor.py);
+# ältere Textdateien (Zeile 1: Benutzername, Zeile 2: Passwort) gelten weiter und werden
+# nach der ersten erfolgreichen Anmeldung verschlüsselt.
 _anmeldung: dict[str, Any] = {"datei": None, "angemeldet": False, "fehler": None, "benutzer": None}
 _anmelde_sperre = threading.Lock()
 
@@ -49,11 +52,23 @@ def gaia():
         if (datei is not None and datei.is_file() and not _anmeldung["angemeldet"]
                 and _anmeldung["fehler"] is None):
             try:
-                Gaia.login(credentials_file=str(datei))
+                verschluesselt = tresor.ist_verschluesselt(datei)
+                benutzer, passwort = tresor.lies(datei)
+                if verschluesselt:
+                    Gaia.login(user=benutzer, password=passwort)
+                else:
+                    Gaia.login(credentials_file=str(datei))
                 _anmeldung["angemeldet"] = True
                 _anmeldung["hinweis"] = None
-                _anmeldung["benutzer"] = datei.read_text(encoding="utf-8").splitlines()[0].strip()
+                _anmeldung["benutzer"] = benutzer
                 log.info("Beim Gaia-Archiv angemeldet als %s.", _anmeldung["benutzer"])
+                if tresor.VERSCHLUESSELT and not verschluesselt:
+                    _verschluessele_nachtraeglich(datei, benutzer, passwort)
+            except tresor.TresorFehler as fehler:
+                _anmeldung["fehler"] = unlesbar = _z(f"Gespeicherte Zugangsdaten sind nicht lesbar ({fehler}) – "
+                                                     "bitte neu anmelden (Knopf „Anmelden“ in der App).",
+                                                     "Stored credentials cannot be read – please log in again (“Log in” button in the app).")
+                log.warning(unlesbar["de"])
             except Exception as fehler:   # nur der Fehlertyp wird gemeldet, nie Inhalte der Datei
                 if ist_netzwerkfehler(fehler):
                     # Server überlastet/nicht erreichbar: NICHT als "falsches Passwort" werten,
@@ -67,6 +82,15 @@ def gaia():
                                               f"Login rejected ({type(fehler).__name__}) – check username/password (“Log in” button in the app).")
                     log.warning(abgelehnt["de"])
     return Gaia
+
+
+def _verschluessele_nachtraeglich(datei: Path, benutzer: str, passwort: str) -> None:
+    """Alte Klartextdatei verschlüsseln. Scheitert das, bleibt sie unverändert und die Anmeldung gilt trotzdem."""
+    try:
+        tresor.speichere(datei, benutzer, passwort)
+        log.info("Gespeicherte Zugangsdaten sind jetzt verschlüsselt.")
+    except (OSError, tresor.TresorFehler) as fehler:
+        log.warning("Zugangsdaten konnten nicht verschlüsselt werden (%s).", type(fehler).__name__)
 
 
 def _sitzung_verwerfen(Gaia) -> None:
@@ -139,7 +163,7 @@ def melde_an(pfad: str | Path, benutzer: str, passwort: str) -> tuple[bool, str]
                                           f"Login rejected ({type(fehler).__name__}). Check username/password "
                                           "– or the account has not been confirmed by e-mail yet. Nothing was stored."))
         pfad = Path(pfad)
-        pfad.write_text(f"{benutzer}\n{passwort}\n", encoding="utf-8")
+        tresor.speichere(pfad, benutzer, passwort)
         # Wir SIND jetzt angemeldet – Zustand direkt übernehmen
         _anmeldung.update(datei=pfad, angemeldet=True, fehler=None, benutzer=benutzer)
     log.info("Beim Gaia-Archiv angemeldet als %s (Zugangsdaten gespeichert).", benutzer)
@@ -170,5 +194,6 @@ def speichere_zugangsdaten_interaktiv(pfad: str | Path) -> bool:
     geklappt, meldung = melde_an(pfad, benutzer, passwort)
     print(meldung)
     if geklappt:
-        print("Hinweis: Die Datei enthält dein Passwort – nicht weitergeben oder hochladen.")
+        print("Hinweis: Die Datei enthält dein Passwort" + (" (verschlüsselt)" if tresor.VERSCHLUESSELT else "")
+              + " – nicht weitergeben oder hochladen.")
     return geklappt

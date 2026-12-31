@@ -1,0 +1,6 @@
+# Gebaute Dateien auslassen: Sie entstehen aus webapp/frontend/src (wird geprüft) und Three.js.
+# Bekannte Lücken in Three.js und den übrigen Paketen melden Dependabot und dependency-review.
+name: Gaia Scanner
+paths-ignore:
+  - webapp/static/assets
+  - docs/demo/assets

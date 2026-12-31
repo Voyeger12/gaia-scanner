@@ -1,7 +1,7 @@
 // Verbindung zum Python-Server. NUR diese Datei schickt Anfragen (wie archiv.py im Backend).
 
 import { Sternnummern } from "./nummern";
-import { dekodiere, pruefeSterne } from "./binaer";
+import { dekodiere, ohneArgusLesbar, pruefeSterne } from "./binaer";
 import { sprache } from "./i18n";
 import { NurLokal, STATISCH, statischeAntwort, sterneLaden } from "./statisch";
 
@@ -286,7 +286,8 @@ export const galaxisApi = {
     if (STATISCH) {
       // Online-Demo: immer die ganze feste Auswahl (Filter brauchen den Server; "rest_vorhanden" ist
       // false, darum fragt die Karte beim Hineinzoomen nichts nach)
-      ({ kopf, spalten: s } = await sterneLaden());
+      const b = await sterneLaden();
+      ({ kopf, spalten: s } = ohneArgusLesbar(b.kopf, b.spalten));
     } else {
       const antwort = await fetch(mitSprache(`/api/galaxis/sterne?quelle=${q}`), {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(filter) });

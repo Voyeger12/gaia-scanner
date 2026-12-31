@@ -7,6 +7,7 @@ Teile dieses Pakets (jeder darf nur die vor ihm stehenden benutzen):
   fehler         Fehler der Archive erkennen, einordnen und verständlich erklären.
   tabellen       Antworten der Archive in einheitliche Tabellen bringen.
   staubkarte     3D-Staubkarte (Edenhofer et al. 2024): nur die gebrauchten Teile der großen FITS-Datei laden.
+  tresor         Zugangsdaten auf diesem Rechner aufbewahren (unter Windows verschlüsselt).
   anmeldung      Anmeldung beim Gaia-Archiv: Zugangsdaten, Sitzung, Erneuerung.
   abfragen       ADQL-Abfragen zusammenbauen – reiner Text, kein Netzzugriff.
   gaia_laden     Daten aus dem Gaia-Archiv holen (Aufträge, Kacheln, einzelne Sterne).
@@ -15,7 +16,7 @@ Teile dieses Pakets (jeder darf nur die vor ihm stehenden benutzen):
 
 from __future__ import annotations
 
-from . import abfragen, anmeldung, fehler, gaia_laden, kataloge, staubkarte, tabellen
+from . import abfragen, anmeldung, fehler, gaia_laden, kataloge, staubkarte, tabellen, tresor
 from .fehler import (
     setze_netz_zeitlimit, ist_netzwerkfehler, ist_sitzung_abgelaufen, erklaere_archivfehler, ist_ueberlastet, ist_voruebergehend, ist_zu_gross,
     ArchivUeberlastet, DownloadAbgebrochen)
@@ -46,5 +47,5 @@ __all__ = [
     "lade_nss_bahnen", "lade_pruef_infos", "lade_staubkarte_teile", "lade_stern_details", "lade_text", "lade_toi", "lade_vizier_katalog",
     "lade_vizier_spalten", "melde_ab", "melde_an", "mit_sitzungs_erneuerung", "normalisiere", "parse_sesame", "parse_vizier_tsv",
     "setze_netz_zeitlimit", "setze_zugangsdaten", "spalten_name", "speichere_zugangsdaten_interaktiv", "staubkarte", "tabellen",
-    "tmass_verbindung", "zeige_spalten",
+    "tmass_verbindung", "tresor", "zeige_spalten",
 ]

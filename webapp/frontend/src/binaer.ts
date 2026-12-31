@@ -45,6 +45,13 @@ export const STERN_SPALTEN = {
 type Feld<K extends Kuerzel> = K extends "f4" ? Float32Array : K extends "u1" ? Uint8Array : K extends "i8" ? BigInt64Array : never;
 export type SternSpalten = { [N in keyof typeof STERN_SPALTEN]: Feld<(typeof STERN_SPALTEN)[N]> };
 
+/** Nur für die Online-Demo: Ihre Sterndatei kann älter sein als die Argus-Ansicht. Ohne die Spalte gilt "keine Meldung"; alles andere bleibt Pflicht. */
+export function ohneArgusLesbar(kopf: BinaerKopf, spalten: Record<string, Spalte>): { kopf: BinaerKopf; spalten: Record<string, Spalte> } {
+  if (kopf.spalten.some((s) => s.name === "argus")) return { kopf, spalten };
+  return { kopf: { ...kopf, spalten: [...kopf.spalten, { name: "argus", typ: "u1", anzahl: kopf.anzahl }] },
+           spalten: { ...spalten, argus: new Uint8Array(kopf.anzahl) } };
+}
+
 /** Prüft den Vertrag beim Empfang: alle Spalten da, richtiger Typ, richtige Länge. Sonst zeigte die Karte still falsche Sterne. */
 export function pruefeSterne(kopf: BinaerKopf, spalten: Record<string, Spalte>): SternSpalten {
   const typ = new Map(kopf.spalten.map((s) => [s.name, s.typ]));

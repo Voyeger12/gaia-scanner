@@ -59,9 +59,9 @@ def test_kopfzeilen_und_eingebettete_skripte(app):
     regeln = dict(teil.split(" ", 1) for teil in seite.headers["content-security-policy"].split("; "))
     assert regeln["script-src"] == "'self'" and regeln["frame-ancestors"] == "'none'" and regeln["object-src"] == "'none'"
     assert seite.headers["x-content-type-options"] == "nosniff" and seite.headers["x-frame-options"] == "DENY"
-    skripte = re.findall(r"<script\b[^>]*>", seite.text)
+    skripte = re.findall(r"<script\b[^>]*>", seite.text, flags=re.I)
     assert skripte and all(re.search(r'src="/assets/', s) for s in skripte)
-    assert not re.search(r"\son\w+\s*=", re.sub(r"<!--.*?-->", "", seite.text, flags=re.S))
+    assert not re.search(r"\son\w+\s*=", re.sub(r"<!--.*?-->", "", seite.text, flags=re.S), flags=re.I)
 
 
 def test_eigene_adresse_aus_der_konfiguration_ist_erlaubt():

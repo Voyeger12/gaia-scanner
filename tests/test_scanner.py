@@ -493,7 +493,49 @@ def test_anmelden_interaktiv_speichert_nur_bei_erfolg(tmp_path, ersatz_archiv, m
     g = ersatz_archiv(login_klappt=True)
     g.logout = lambda: None
     assert archiv.speichere_zugangsdaten_interaktiv(datei) is True
-    assert datei.read_text(encoding="utf-8").splitlines() == ["testnutzer", "geheim"]
+    assert archiv.tresor.lies(datei) == ("testnutzer", "geheim")
+    if sys.platform == "win32":
+        assert b"geheim" not in datei.read_bytes()         # unter Windows nie im Klartext
+    else:
+        assert datei.stat().st_mode & 0o077 == 0           # sonst nur für den eigenen Benutzer lesbar
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI gibt es nur unter Windows")
+def test_alte_klartextdatei_wird_nach_der_anmeldung_verschluesselt(tmp_path, ersatz_archiv):
+    g = ersatz_archiv()
+    ordner = tmp_path / "ablage"
+    ordner.mkdir()
+    datei = ordner / "zugang.txt"
+    datei.write_text("testnutzer\ngehäim\n", encoding="utf-8")
+    archiv.setze_zugangsdaten(datei)
+    archiv.lade_kachel("SELECT 1")
+    assert "gehäim".encode() not in datei.read_bytes() and archiv.tresor.lies(datei) == ("testnutzer", "gehäim")
+    assert [f.name for f in ordner.iterdir()] == ["zugang.txt"]        # keine Zwischendatei mit Passwort übrig
+    archiv.setze_zugangsdaten(datei)                       # wie nach einem Neustart
+    archiv.lade_kachel("SELECT 2")
+    assert g.logins[1] == {"user": "testnutzer", "password": "gehäim"} and archiv.anmelde_status()["angemeldet"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI gibt es nur unter Windows")
+def test_abgelehnte_klartextdatei_bleibt_unveraendert(tmp_path, ersatz_archiv):
+    ersatz_archiv(login_klappt=False)
+    datei = tmp_path / "zugang.txt"
+    datei.write_text("testnutzer\nfalsch\n", encoding="utf-8")
+    archiv.setze_zugangsdaten(datei)
+    archiv.lade_kachel("SELECT 1")
+    assert datei.read_text(encoding="utf-8") == "testnutzer\nfalsch\n"
+
+
+def test_unlesbare_zugangsdatei_meldet_sich_verstaendlich(tmp_path, ersatz_archiv):
+    """Datei von einem anderen Rechner oder beschädigt: anonym weiter, mit Hinweis auf „Anmelden“."""
+    g = ersatz_archiv()
+    datei = tmp_path / "zugang.txt"
+    datei.write_text(f"{archiv.tresor.KENNUNG}\nQUJD\n", encoding="utf-8")
+    archiv.setze_zugangsdaten(datei)
+    archiv.lade_kachel("SELECT 1")
+    archiv.lade_kachel("SELECT 2")
+    status = archiv.anmelde_status()
+    assert g.logins == [] and not status["angemeldet"] and "Anmelden" in status["fehler"]
 
 
 

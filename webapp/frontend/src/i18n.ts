@@ -16,12 +16,13 @@ const WOERTERBUCH: Record<Sprache, Record<Schluessel, string>> = { de, en };
 function ermittle(): Sprache {
   // Tests laufen immer auf Deutsch (unabhängig von der Spracheinstellung des Rechners/der CI)
   if (import.meta.env?.MODE === "test") return "de";
-  const gueltig = (s: string | null | undefined): s is Sprache => s === "de" || s === "en";
+  // gibt nie die Eingabe selbst zurück: Die Sprache steht später in Dateinamen (statisch.ts)
+  const gueltig = (s: string | null | undefined): Sprache | null => (s === "de" ? "de" : s === "en" ? "en" : null);
   try {
     const aus_adresse = typeof location !== "undefined" ? new URLSearchParams(location.search).get("lang") : null;
-    if (gueltig(aus_adresse)) return aus_adresse;
     const gespeichert = typeof localStorage !== "undefined" ? localStorage.getItem(SPEICHER) : null;
-    if (gueltig(gespeichert)) return gespeichert;
+    const gewaehlt = gueltig(aus_adresse) ?? gueltig(gespeichert);
+    if (gewaehlt) return gewaehlt;
   } catch { /* privates Fenster: kein Speicher */ }
   const browser = typeof navigator !== "undefined" ? navigator.language?.slice(0, 2) : "de";
   return browser === "de" ? "de" : browser ? "en" : "de";

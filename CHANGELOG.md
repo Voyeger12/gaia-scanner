@@ -5,12 +5,17 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 ## Unveröffentlicht
 
 ### Sicherheit
+- Der Export der Prüfliste enthält keine ausführbaren Formeln mehr: Notizen und Namen, die mit `=`, `+`, `-` oder `@` beginnen, bekommen ein Hochkomma vorangestellt.
+- Text aus fremden Quellen kann im Protokoll keine eigenen Zeilen vortäuschen, Steuerzeichen werden sichtbar gemacht.
+- Der erste Start installiert mit Python 3.12 genau die geprüften Paketversionen und bevorzugt diese Python-Version, wenn sie vorhanden ist.
+- [SECURITY.md](SECURITY.md) beschreibt Angriffswege, Schutz und Grenzen.
 - Das Passwort für das Gaia-Archiv wird nie mehr im Klartext gespeichert: Windows verschlüsselt es (DPAPI), unter Linux und macOS liegt es im Schlüsselbund des Systems. Eine vorhandene Klartextdatei wird nach der nächsten erfolgreichen Anmeldung umgestellt.
 - Ungültige Anfragen werden mit 422 beantwortet und die Eingabe nicht mehr zurückgeschickt.
 - Der Archiv-Benutzername steht nicht mehr im Protokoll.
 - GitHub prüft alle festgelegten Python-Pakete auf bekannte Lücken und ob die gebauten Dateien genau dem Quelltext entsprechen.
 
 ### Behoben
+- Nach einer abgebrochenen Einrichtung hielt der nächste Start die halbe Python-Umgebung für fertig. Sie wird jetzt entfernt und neu angelegt.
 - Unter Windows konnte das Lesen einer Kachel scheitern, während ein Download sie ersetzte.
 - Eine einzige beschädigte Datei ließ Karte und Status leer. Sie wird jetzt ausgelassen, und jedes betroffene Ergebnis nennt die Lücke.
 - Ein ausgefallener Detektor stand im Bericht als „0 Treffer“. Dort steht jetzt „ausgefallen“.

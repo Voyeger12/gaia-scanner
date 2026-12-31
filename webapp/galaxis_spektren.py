@@ -124,4 +124,4 @@ class SpektrenMixin:
                 "erstellt_am": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kataloge": info,
                 "im_katalog": int(len(alle)), "neu_ohne_gaia": int(ohne_gaia.sum())})
         except Exception:                             # darf die Auswertung nie verhindern
-            log.exception("Zuordnung der Spektroskopie-Werte fehlgeschlagen (%s)", quelle)
+            log.exception("Zuordnung der Spektroskopie-Werte fehlgeschlagen (%s)", katalog.ordner.name)

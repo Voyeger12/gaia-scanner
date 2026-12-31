@@ -52,6 +52,11 @@ SNAPSHOT_FELDER = ["ra", "dec", "l", "b", "x", "y", "z", "distanz_pc", "distanz_
                    "j_m", "h_m", "ks_m", "tmass_ph_qual", "tess", "fidelity"]
 
 
+def _als_text(wert):
+    """Text für eine CSV-Zelle. Beginnt er wie eine Formel, führt eine Tabellenkalkulation ihn aus; das Hochkomma davor kennzeichnet ihn als Text."""
+    return "'" + wert if isinstance(wert, str) and wert.startswith(("=", "+", "-", "@", "\t", "\r")) else wert
+
+
 def _jetzt() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -143,10 +148,10 @@ class Pruefliste:
         for k in self.liste():
             p = k["pruefung"] or {}
             u = p.get("urteil", {})
-            schreiber.writerow([k["source_id"], k["dr3_id"], k["name"], " ".join(k["detektoren"]), k["status_text"],
+            schreiber.writerow([_als_text(x) for x in (k["source_id"], k["dr3_id"], k["name"], " ".join(k["detektoren"]), k["status_text"],
                                 u.get("titel", ""), "; ".join(u.get("gruende", [])), k["notiz"],
                                 k["werte"].get("distanz_pc"), k["werte"].get("ra"), k["werte"].get("dec"),
-                                k["geprueft_am"], k["demo"]])
+                                k["geprueft_am"], k["demo"])])
         return puffer.getvalue()
 
 

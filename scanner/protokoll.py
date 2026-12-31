@@ -20,8 +20,17 @@ STUFEN = ("debug", "info", "warning", "error")
 _LAUT = ("matplotlib", "urllib3", "asyncio", "PIL", "fontTools", "httpcore", "httpx", "watchfiles", "keyring", "multipart", "python_multipart")
 
 
-class _OhnePersoenliches(logging.Formatter):
-    """Ersetzt den Benutzerordner durch „~“ – auch in Fehlerspuren – und macht Zeilenumbrüche aus fremdem Text unschädlich."""
+class _EineMeldung(logging.Formatter):
+    """Nur echte Meldungen beginnen am Zeilenanfang. Fortsetzungen (Fehlerspuren, Umbrüche in fremdem Text) sind eingerückt, damit fremder
+    Text keine Protokollzeile vortäuschen kann; Steuerzeichen werden sichtbar statt vom Terminal ausgeführt."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        zeilen = super().format(record).splitlines() or [""]
+        return "\n    ".join("".join(z if z.isprintable() or z == "\t" else repr(z)[1:-1] for z in zeile) for zeile in zeilen)
+
+
+class _OhnePersoenliches(_EineMeldung):
+    """Für die Datei: ersetzt zusätzlich den Benutzerordner durch „~“, auch in Fehlerspuren."""
 
     def format(self, record: logging.LogRecord) -> str:
         from .herkunft import ohne_persoenliches
@@ -38,7 +47,7 @@ def einrichten(stufe: str = "info", datei: Path | None = None) -> Path | None:
     for name in _LAUT:
         logging.getLogger(name).setLevel(logging.WARNING)
     terminal = logging.StreamHandler()
-    terminal.setFormatter(logging.Formatter("%(asctime)s  %(levelname)-7s %(message)s", datefmt="%H:%M:%S"))
+    terminal.setFormatter(_EineMeldung("%(asctime)s  %(levelname)-7s %(message)s", datefmt="%H:%M:%S"))
     behandler: list[logging.Handler] = [terminal]
     ziel: Path | None = datei or DATEI
     try:

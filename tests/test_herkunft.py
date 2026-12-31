@@ -45,6 +45,13 @@ def test_herkunft_nennt_pakete_und_datenstand(tmp_path):
     assert "numpy" in h["pakete"] and re.fullmatch(r"[0-9a-f]{16}", h["daten_stand"]["sha256_kurz"])
 
 
+def test_neue_nutzer_bekommen_die_geprueften_paketversionen():
+    """Ohne -c holte der erste Start die jeweils neuesten Versionen, die niemand mit diesem Programm geprüft hat."""
+    for name in ("start.bat", "start.sh"):
+        text = (herkunft.PROJEKT / name).read_text(encoding="utf-8")
+        assert "(3, 12)" in text and "-r requirements.txt -c requirements.lock" in text, name
+
+
 def test_lockdatei_vollstaendig_und_ohne_pfade():
     """Jede direkte Abhängigkeit steht mit genauer Version drin, und kein Dateipfad (pip freeze schreibt welche hinein)."""
     text = (herkunft.PROJEKT / "requirements.lock").read_text(encoding="utf-8")

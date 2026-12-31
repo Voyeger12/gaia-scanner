@@ -296,7 +296,7 @@ Ohne Installation: **[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo
 python -m venv .venv
 # Windows:      .venv\Scripts\activate
 # macOS/Linux:  source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt -c requirements.lock   # geprüfte Versionen für Python 3.12; sonst ohne -c
 python -m webapp --browser
 ```
 

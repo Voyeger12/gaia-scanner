@@ -141,6 +141,23 @@ def test_pruefliste_speichert_dauerhaft(tmp_path):
     assert neu.liste() == []
 
 
+def test_export_enthaelt_keine_formeln(tmp_path):
+    """Eine Tabellenkalkulation führt Zellen aus, die mit = + - @ beginnen. Notizen und Namen sind Text; Zahlen bleiben Zahlen."""
+    import csv
+    import io
+
+    from webapp.pruefliste import Pruefliste
+    liste = Pruefliste(tmp_path / "p.sqlite")
+    boese = ['=HYPERLINK("http://x","y")', "+1+1", "-2+3", "@SUM(A1)", "\t=1+1", "\r=1+1", "harmlos = gut"]
+    for i, text in enumerate(boese):
+        liste.hinzufuegen({"source_id": str(i), "name": text, "detektoren": [], "werte": {"dec": -12.5}})
+        liste.aendere(str(i), notiz=text)
+    zeilen = {z["source_id"]: z for z in csv.DictReader(io.StringIO(liste.export_csv(), newline=""))}
+    for i, text in enumerate(boese[:-1]):
+        assert zeilen[str(i)]["notiz"] == zeilen[str(i)]["name"] == "'" + text                   # das Hochkomma heißt überall: Text
+    assert zeilen["6"]["notiz"] == "harmlos = gut" and float(zeilen["0"]["dec"]) == -12.5
+
+
 def test_prueflauf_mit_archiv_und_demo(tmp_path, monkeypatch):
     from scanner import archiv
     from webapp.pruefliste import PruefDienst, Pruefliste

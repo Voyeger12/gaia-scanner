@@ -488,6 +488,7 @@ export const de = {
   "galaxis.ohneVertrauenswert": "Sterne mit unzuverlässiger Astrometrie sind schon beim Laden aussortiert",
   "galaxis.ungeprueft": ", {n} noch ungeprüft",
   "galaxis.zwischenstand": "Zwischenstand",
+  "galaxis.exportEingeschraenkt": "Der Export beruht auf eingeschränkten Daten. Einzelheiten stehen in DATENLAGE.txt.",
   "galaxis.beschaedigt": "Beschädigte Dateien ausgelassen: {n}. Ersetzen: „{knopf}“, danach „{auswerten}“.",
   "galaxis.nichtAusgewertet": "<span style=\"color:var(--gelb)\">noch nicht ausgewertet</span> – Sterne haben noch keine Markierungen.",
   "galaxis.wirdAngehalten": "Wird angehalten …",

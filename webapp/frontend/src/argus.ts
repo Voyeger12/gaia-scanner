@@ -4,6 +4,7 @@
 
 import { argusApi, type ArgusBegruendung, type ArgusFrage, type ArgusListe, type ArgusStatus, type ArgusStern, type SternFeld } from "./api";
 import { $, $$ } from "./dom";
+import { datenlageHtml } from "./datenlage";
 import { ARGUS_FARBE, DETEKTOR_FARBEN } from "./farben";
 import { esc, ganz, zahl } from "./format";
 import { t, type Schluessel } from "./i18n";
@@ -154,12 +155,12 @@ export class ArgusUI {
       if (token !== this.token) return;                     // inzwischen wurde eine andere Frage gewählt
       this.liste = l;
       $("#ar-zahl").textContent = t("argus.passend", { n: ganz(l.passend), alle: ganz(l.durchsucht) });
-      el.innerHTML = l.sterne.map((s) => `
+      el.innerHTML = datenlageHtml(l.datenlage) + (l.sterne.map((s) => `
         <div class="zeile" data-id="${s.source_id}" title="${esc(s.source_id)}">
           <span class="id">${ganz(s.platz)} · ${esc(s.source_id)}</span><span class="wert" title="${esc(merkmalName(s.merkmal))}">${esc(merkmalKurz(s.merkmal))}</span>
           <span class="neben">${s.abweichung !== null ? `<b>${esc(abweichungText(s.merkmal, s.abweichung, s.merkmal === "farbguete" || s.merkmal === "bp_rp" ? 2 : 1))}</b> · ` : ""}${s.detektoren.map((d) => `<i class="ar-punkt" style="background:${DETEKTOR_FARBEN[d]}" title="${esc(this.k.detektorTitel(d))}"></i>`).join("")}${zahl(s.distanz_pc, 0)} pc · G ${zahl(s.phot_g_mean_mag, 1)}${
             infrarot && s.stoerungen.length ? ` · <span class="ar-warnung" title="${esc(s.stoerungen.map((x) => t(STOERUNG[x])).join(" · "))}">${t("argus.stoerKurz")}</span>` : ""}</span>
-        </div>`).join("") || `<p class="kleingedruckt">${t("argus.leer")}</p>`;
+        </div>`).join("") || `<p class="kleingedruckt">${t("argus.leer")}</p>`);
       el.querySelectorAll<HTMLElement>("[data-id]").forEach((z) => z.addEventListener("click", () => {
         if (this.k.demo()) { this.k.meldung(t("argus.demoListe")); return; }
         this.k.oeffne(z.dataset.id!);
@@ -217,7 +218,7 @@ export class ArgusUI {
         const r = await argusApi.aehnliche(id);
         if (!aktiv()) return;
         const auch = r.sterne.filter((s) => s.argus).length;
-        ziel.innerHTML = `<p class="kleingedruckt">${t("argus.aehnlicheText", { n: ganz(r.sterne.length), alle: ganz(r.verglichen), auch: ganz(auch) })}</p><div class="liste">${r.sterne.map((s) => `
+        ziel.innerHTML = `${datenlageHtml(r.datenlage)}<p class="kleingedruckt">${t("argus.aehnlicheText", { n: ganz(r.sterne.length), alle: ganz(r.verglichen), auch: ganz(auch) })}</p><div class="liste">${r.sterne.map((s) => `
           <div class="zeile" data-id="${s.source_id}"><span class="id">${esc(s.source_id)}</span><span class="wert">${zahl(s.distanz_pc, 0)} pc</span>
           <span class="neben">${s.argus ? `<i class="ar-punkt" style="background:${ARGUS_FARBE}" title="${esc(t("argus.gemeldet"))}"></i>` : ""}${s.detektoren.map((d) => `<i class="ar-punkt" style="background:${DETEKTOR_FARBEN[d]}" title="${esc(this.k.detektorTitel(d))}"></i>`).join("")}M<sub>G</sub> ${zahl(s.abs_g, 1)} · BP−RP ${zahl(s.bp_rp, 2)}</span></div>`).join("")}</div>`;
         ziel.querySelectorAll<HTMLElement>("[data-id]").forEach((z) => z.addEventListener("click", () => this.k.oeffne(z.dataset.id!)));

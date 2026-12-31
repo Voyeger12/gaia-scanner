@@ -2,6 +2,7 @@
 
 import { Sternnummern } from "./nummern";
 import { type BinaerKopf, type Spalte, dekodiere, ohneArgusLesbar, pruefeSterne } from "./binaer";
+import type { Datenlage } from "./datenlage";
 import { sprache } from "./i18n";
 import { NurLokal, STATISCH, statischeAntwort, sterneLaden } from "./statisch";
 
@@ -42,6 +43,8 @@ export interface Treffer {
 }
 
 export interface SternDetails {
+  /** Ob Markierungen und Radialgeschwindigkeit dieses Sterns geprüft sind (scanner/datenlage.py) */
+  datenlage?: Datenlage;
   werte: Record<string, number | string | boolean | null>;
   treffer: Treffer[];
   planeten: Planet[];
@@ -154,6 +157,8 @@ export interface KatalogStatistik {
   schichten: Record<string, { kacheln: number; bytes: number; sterne?: number }>;
   auswertung: Auswertung | null;
   beschaedigt?: string[];          // unlesbare Dateien, die der Server auslässt
+  /** Worauf das Ergebnis beruht und was fehlte (scanner/datenlage.py) */
+  datenlage?: Datenlage;
 }
 
 export interface DownloadStatus {
@@ -192,6 +197,8 @@ export interface GalaxisSterne { feld: SternFeld; gesamt: number; grenze: number
 
 
 export interface Mitbeweger {
+  /** Worauf das Ergebnis beruht und was fehlte (scanner/datenlage.py) */
+  datenlage?: Datenlage;
   anzahl: number; geprueft: number; zufall_erwartet: number; radius_pc: number; max_dv_kms: number; hinweis: string | null;
   /** davon vermutlich gravitativ gebunden (weite Doppel-/Mehrfachsterne) */
   gebunden: number; masse_sonnen: number;
@@ -219,6 +226,8 @@ export interface Lichtkurve {
 }
 
 export interface Bahn {
+  /** Worauf das Ergebnis beruht und was fehlte (scanner/datenlage.py) */
+  datenlage?: Datenlage;
   status: "rechnet" | "fertig" | "fehler"; meldung?: string; c_teil?: boolean; rechenzeit_s?: number;
   punkte?: number[][]; rperi_kpc?: number; rapo_kpc?: number; zmax_kpc?: number; exzentrizitaet?: number;
   umlauf_myr?: number; ohne_radialgeschwindigkeit?: boolean; methode?: string; potential?: string;
@@ -231,6 +240,8 @@ export interface Bahn {
 
 /** Gruppensuche (HDBSCAN + Konvergenzpunkt) – erst "rechnet", dann "fertig". Nur signifikante Gruppen (CST, Hunt & Reffert 2021). */
 export interface Haufensuche {
+  /** Worauf das Ergebnis beruht und was fehlte (scanner/datenlage.py) */
+  datenlage?: Datenlage;
   status: "rechnet" | "fertig" | "fehler"; meldung?: string; rechenzeit_s?: number;
   geprueft?: number; radius_pc?: number; radius_effektiv_pc?: number; mitte?: number[];
   /** kompakte Gruppen in der Kontrollprobe mit vertauschten Bewegungen */
@@ -306,14 +317,14 @@ export const galaxisApi = {
   },
 
   /** ZIP-Export; geliefert < passend heißt: an der Grenze abgeschnitten. */
-  async exportiere(q: Quelle, filter: GalaxisFilter): Promise<{ datei: Blob; geliefert: number; passend: number }> {
+  async exportiere(q: Quelle, filter: GalaxisFilter): Promise<{ datei: Blob; geliefert: number; passend: number; datenlage: string | null }> {
     if (STATISCH) throw new NurLokal();
     const antwort = await fetch(mitSprache(`/api/galaxis/export?quelle=${q}`), {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(filter) });
     if (!antwort.ok) throw new Error(antwort.statusText);
     const geliefert = Number(antwort.headers.get("X-Export-Geliefert") ?? NaN);
     const passend = Number(antwort.headers.get("X-Export-Passend") ?? NaN);
-    return { datei: await antwort.blob(), geliefert, passend };
+    return { datei: await antwort.blob(), geliefert, passend, datenlage: antwort.headers.get("X-Datenlage") };
   },
 };
 
@@ -330,14 +341,14 @@ export interface ArgusStern { vorhanden: boolean; beurteilt: boolean; gruende: s
 export interface ArgusZeile {
   source_id: string; x: number; y: number; z: number; distanz_pc: number; phot_g_mean_mag: number | null; abs_g: number | null; bp_rp: number | null; detektoren: string[];
 }
-export interface ArgusListe { frage: string; durchsucht: number; passend: number; sterne: (ArgusZeile & { platz: number; anteil: number; gemeldet: boolean; merkmal: string | null; abweichung: number | null; stoerungen: string[] })[] }
+export interface ArgusListe { datenlage?: Datenlage; frage: string; durchsucht: number; passend: number; sterne: (ArgusZeile & { platz: number; anteil: number; gemeldet: boolean; merkmal: string | null; abweichung: number | null; stoerungen: string[] })[] }
 
 export const argusApi = {
   status: () => hole<ArgusStatus>("/api/argus"),
   rangliste: (frage: string, anzahl: number, nurNeue: boolean, ohneStoerung: boolean, nurHeller: boolean) =>
     hole<ArgusListe>(`/api/argus/rangliste?frage=${frage}&anzahl=${anzahl}&nur_neue=${nurNeue}&ohne_stoerung=${ohneStoerung}&nur_heller=${nurHeller}`),
   stern: (q: Quelle, id: string) => hole<ArgusStern>(`/api/argus/stern/${id}?quelle=${q}`),
-  aehnliche: (id: string) => hole<{ verglichen: number; sterne: (ArgusZeile & { abstand: number; argus: number })[] }>(`/api/argus/aehnliche/${id}`),
+  aehnliche: (id: string) => hole<{ datenlage?: Datenlage; verglichen: number; sterne: (ArgusZeile & { abstand: number; argus: number })[] }>(`/api/argus/aehnliche/${id}`),
 };
 
 // ====================================================================== Anmeldung beim Gaia-Archiv

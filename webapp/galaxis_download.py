@@ -19,7 +19,7 @@ import pandas as pd
 
 from scanner import archiv, sprache, vertraege
 from scanner import kachel_dr4
-from scanner.dateien import geduldig, schreibe_text
+from scanner.dateien import geduldig, ist_platte_voll, schreibe_text
 from scanner.kacheln import anzahl_kacheln, kachel_bereich, lade_reihenfolge
 from scanner.katalog import Katalog, bereite_kachel_auf
 
@@ -374,6 +374,9 @@ class DownloadMixin:
                 except Exception as fehler:           # noqa: BLE001
                     fehler_in_folge += 1
                     log.warning("Kachel %s/%d fehlgeschlagen: %s", schicht["name"], kachel, fehler)
+                    if ist_platte_voll(fehler):        # weiterladen hieße: jede Kachel aus dem Archiv holen und wegwerfen
+                        return "fehler", _z("Die Festplatte ist voll – angehalten. Fertige Kacheln sind unverändert; nach dem Freiräumen lädt 'Fortsetzen' den Rest.",
+                                            "The disk is full – stopped. Finished tiles are unchanged; after freeing space 'Resume' loads the rest.")
                     if fehler_in_folge >= 3:
                         if archiv.ist_voruebergehend(str(fehler)):       # das Archiv ist gestört, nicht unsere Abfrage
                             return "pausiert", _z("Das Gaia-Archiv ist gerade gestört (3 Fehler in Folge).", "The Gaia archive is currently failing (3 errors in a row).")

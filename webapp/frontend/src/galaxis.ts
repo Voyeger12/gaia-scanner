@@ -1,6 +1,7 @@
 // Galaxis-Modus: Katalog laden (echt/Demo), Filter, Objekt-Ebenen, Mittelpunkt,
 // Nachladen beim Hineinzoomen ("Level of Detail"), Suche und Export.
 
+import { type Datenlage, datenlageHtml } from "./datenlage";
 import { $, $$ } from "./dom";
 import { nachfrageAbstand } from "./nachfragen";
 import * as THREE from "three";
@@ -130,6 +131,9 @@ export class GalaxisModus {
     const s = this.status?.sgra ?? { x: 8275, y: -8.1, z: -6.6 };
     return new THREE.Vector3(s.x, s.y, s.z);
   }
+  /** Datenlage des gezeigten Katalogs (für Karte, Auswahl und Export) */
+  get datenlage(): Datenlage | undefined { return this.status?.kataloge[this.quelle]?.datenlage; }
+
   get r0(): number { return this.status?.r0_pc ?? 8275; }
 
   /** Lage und Bewegung der Sonne für die kosmische Zeitachse (null, solange der Server nicht geantwortet hat). */
@@ -312,7 +316,7 @@ export class GalaxisModus {
     // Beschädigte Dateien lässt der Server aus (sonst bliebe die Karte leer); hier steht, wie man sie ersetzt
     const kaputt = kat.beschaedigt?.length ? `<div class="kleingedruckt" style="color:var(--gelb)" title="${esc(kat.beschaedigt.join(", "))}">${t("galaxis.beschaedigt", { n: ganz(kat.beschaedigt.length), auswerten: t("galaxis.auswerten"),
       knopf: echt ? t(kat.sterne ? "galaxis.fortsetzen" : "galaxis.laden", { quelle: this.quelle.toUpperCase() }) : t(kat.sterne ? "galaxis.demoNeu" : "galaxis.demoErzeugen") })}</div>` : "";
-    $("#g-katalog").innerHTML = zeilen + auswertung + kaputt;
+    $("#g-katalog").innerHTML = zeilen + auswertung + kaputt + (kat.sterne ? datenlageHtml(kat.datenlage) : "");
 
     let knoepfe = "", text = "";
     if (echt) {
@@ -586,15 +590,16 @@ export class GalaxisModus {
   async exportieren(): Promise<void> {
     try {
       this.k.meldung(t("galaxis.exportLaeuft"));
-      const { datei, geliefert, passend } = await galaxisApi.exportiere(this.quelle, this.filter);
+      const { datei, geliefert, passend, datenlage } = await galaxisApi.exportiere(this.quelle, this.filter);
       const a = document.createElement("a");
       a.href = URL.createObjectURL(datei);
-      a.download = `gaia_galaxis_${this.quelle}.zip`;
+      a.download = `gaia_galaxis_${this.quelle}${datenlage && datenlage !== "vollstaendig" ? `_${datenlage.toUpperCase()}` : ""}.zip`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       if (passend > geliefert) {
         this.k.meldung(t("galaxis.exportAbgeschnitten", { n: ganz(geliefert), gesamt: ganz(passend) }), true);
       } else this.k.meldung(t("galaxis.exportFertig", { n: ganz(geliefert) }));
+      if (datenlage && datenlage !== "vollstaendig") this.k.meldung(t("galaxis.exportEingeschraenkt"), true);
     } catch (e) {
       this.k.meldung(t("galaxis.exportFehler", { fehler: (e as Error).message }), true);
     }

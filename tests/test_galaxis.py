@@ -1071,6 +1071,12 @@ def test_mitbeweger_rechnung_mit_und_ohne_radialgeschwindigkeit():
     assert not ohne.any()                           # fehlt sie beim Bezugsstern: nur Kandidaten
 
 
+def als_ausgewertet(katalog: Katalog) -> None:
+    """Auswertung ohne Treffer speichern – wie in der App nach jeder Kachel. Ohne sie gelten Geschwindigkeiten als ungeprüft (scanner/datenlage.py)."""
+    ids = katalog._df("SELECT source_id FROM sterne_gemessen")["source_id"].astype("int64")
+    katalog.speichere_flags(pd.DataFrame({"source_id": ids, "flags": 0}), {"sterne": len(ids), "treffer": {}})
+
+
 def test_mitbeweger_findet_gruppe_und_nicht_den_zufall(tmp_path):
     from webapp.dienst import QUALITAET_BIT
     from webapp.galaxis import GalaxisDienst
@@ -1089,6 +1095,7 @@ def test_mitbeweger_findet_gruppe_und_nicht_den_zufall(tmp_path):
     k_.speichere_kachel("nah", 0, bereite_kachel_auf(df.assign(l=0.0, b=0.0, ra=0.0, dec=0.0, parallax=25.0), k["galaxis"]["schichten"][0], 8178.0)
                         .assign(distanz_pc=d, distanz_lo=0.99 * d, distanz_hi=1.01 * d, x=df["x"].astype("float32"), y=df["y"].astype("float32"), z=df["z"].astype("float32"),
                                 vx=df["vx"].astype("float32"), vy=df["vy"].astype("float32"), vz=df["vz"].astype("float32")))
+    als_ausgewertet(k_)
     r = g.mitbeweger("dr3", 1, 12.0, 3.0)
     assert r["anzahl"] == gruppe - 1 and {int(t["source_id"]) for t in r["treffer"]} == set(range(2, gruppe + 1))
     assert r["zufall_erwartet"] < 3 and all(t["sicher"] for t in r["treffer"])
@@ -1335,6 +1342,7 @@ def test_gebundener_partner_auch_jenseits_der_tempo_grenze(tmp_path):
     gal = SkyCoord(ra=roh["ra"].to_numpy() * u.deg, dec=roh["dec"].to_numpy() * u.deg).galactic
     roh["l"], roh["b"] = gal.l.deg, gal.b.deg
     g.kataloge["dr3"].speichere_kachel("nah", 0, bereite_kachel_auf(roh, schicht(k, "nah"), 8178.0))
+    als_ausgewertet(g.kataloge["dr3"])
     sid_a, sid_b = int(roh.loc[0, "source_id"]), int(roh.loc[1, "source_id"])
     r = g.mitbeweger("dr3", sid_a, 5.0, 0.5)
     partner = [t for t in r["treffer"] if t["source_id"] == str(sid_b)]

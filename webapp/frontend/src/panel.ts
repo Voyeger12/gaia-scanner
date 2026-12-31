@@ -1,6 +1,7 @@
 // Detail-Paneel rechts: zeigt alles über einen Stern oder einen Planeten.
 
 import type { DoppelsternBahn, LiveDaten, Planet, SternDetails, Treffer } from "./api";
+import { datenlageHtml } from "./datenlage";
 import { DETEKTOR_FARBEN, PLANETEN_FARBE, planetenFarbe } from "./farben";
 import { prozentZahl, esc, ganz, LICHTJAHRE_PRO_PC, zahl } from "./format";
 import { t, type Schluessel } from "./i18n";
@@ -212,6 +213,7 @@ export function zeigeStern(el: HTMLElement, d: SternDetails, titel: string, a: P
       <div class="abzeichen">${chips}</div>
     </div>
     <div class="detail-inhalt">
+      ${datenlageHtml(d.datenlage)}
       ${d.treffer.length ? `<div class="abschnitt"><h3>${t("panel.auffaelligkeiten")}</h3>${d.treffer.map((tr) => `
         <div class="treffer-karte" style="color:${DETEKTOR_FARBEN[tr.detektor]}">
           <div class="t">${esc(tr.titel)}<span class="mono">${trefferKennzahl(tr)}</span></div>

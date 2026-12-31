@@ -232,14 +232,16 @@ def test_app_gibt_alle_haufen_einstellungen_weiter(tmp_path, monkeypatch):
     import pandas as pd
 
     from scanner.konfiguration import lade_konfiguration
-    from tests.test_galaxis import bj_kachel, konfig_mit_tmp, schicht
+    from tests.test_galaxis import als_ausgewertet, bj_kachel, konfig_mit_tmp, schicht
     from scanner.katalog import bereite_kachel_auf
     from webapp.galaxis import GalaxisDienst
     k = lade_konfiguration(konfig_mit_tmp(tmp_path, kachel_stufe=0))
     g = GalaxisDienst(k)
     df = bereite_kachel_auf(bj_kachel(5), schicht(k, "nah"), 8178.0)
     g.kataloge["dr3"].speichere_kachel("nah", 0, df)
+    als_ausgewertet(g.kataloge["dr3"])
     auftraege = []
     monkeypatch.setattr(g._haufen_arbeiter, "submit", lambda *a: auftraege.append(a))
     g.haufen("dr3", int(pd.Series(df["source_id"]).iloc[0]), 20.0)
-    assert auftraege[0][-1] == k["haufen"] and "radius_faktoren" in auftraege[0][-1]
+    assert auftraege[0][-2] == k["haufen"] and "radius_faktoren" in auftraege[0][-2]
+    assert auftraege[0][-1]["zustand"] == "unvollstaendig"                # eine von zwölf Kacheln: Das Ergebnis trägt es mit

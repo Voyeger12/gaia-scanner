@@ -374,6 +374,12 @@ body.ohne-daten #hud { display: none; }
 .zurueck { background: none; border: none; color: var(--daten); cursor: pointer; padding: 0; font-size: 12px; margin-bottom: 6px; font-family: var(--mono); }
 .hinweis { font-size: 12px; color: var(--text-3); border-left: 2px solid var(--linie-hell); padding: 3px 10px; margin-top: 10px; line-height: 1.5; }
 
+.datenlage { color: var(--text-2); border-left-color: var(--gelb); }
+.datenlage > b { color: var(--gelb); }
+.datenlage ul { margin: 4px 0 0; padding-left: 16px; }
+.datenlage li + li { margin-top: 4px; }
+.datenlage li span { color: var(--text-3); }
+
 /* ---------- Beschriftungen in der 3D-Karte ---------- */
 .label-ebene { position: absolute; inset: 0; pointer-events: none; }
 .label { font-size: 10.5px; white-space: nowrap; pointer-events: none; font-family: var(--mono); }

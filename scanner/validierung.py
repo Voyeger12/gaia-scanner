@@ -385,7 +385,8 @@ def main() -> None:
     archiv.setze_zugangsdaten(k["abfrage"].get("zugangsdaten_datei"))         # eigene Warteschlange, falls angemeldet
     release = "dr4" if k["abfrage"].get("nss_dr4") else "dr3"                 # config_dr3.toml misst die alten DR3-Kacheln
     kat = Katalog(a.katalog or release_ordner(k["galaxis"]["katalog_ordner"], release), k["galaxis"]["schichten"], k["geschwindigkeit"]["rv_fehlmessung_grenze"])
-    stand = {"katalog": str(kat.ordner), "release": release, "kacheln": len(kat.vorhandene_kacheln("nah"))}
+    stand = {"katalog": str(kat.ordner), "release": release, "kacheln": len(kat.vorhandene_kacheln("nah")),
+             "datenlage": kat.datenlage(int(k["galaxis"]["kachel_stufe"]))}
     if a.haufen_einschleusen:
         from .herkunft import herkunft
         bericht_h = {"herkunft": herkunft(k, stand, kat.ordner), "haufen_einschleusen": haufen_einschleusen(k, kat)}

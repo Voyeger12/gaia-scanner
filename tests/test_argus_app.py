@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from argus import anwenden
 from argus.anwenden import FRAGEN, ArgusPaket
 from argus.merkmale import BEWERTET, MERKMALE, PAARE
+from scanner import datenlage
 from tests.test_webapp import PROJEKT, ohne_echte_daten
 from webapp.galaxis_argus import stoerungen
 from webapp.server import erstelle_app
@@ -136,6 +137,8 @@ def app_mit_argus(tmp_path, monkeypatch):
               NUMMERN[3]: stern(source_id=NUMMERN[3], flags=32, ext_flag=1.0), NUMMERN[4]: stern(source_id=NUMMERN[4], bp_rp=np.nan), 77: stern(source_id=77, distanz_pc=900.0), 78: stern(source_id=78)}
     monkeypatch.setattr(g.kataloge["dr4"], "stern", lambda i: sterne.get(int(i)))
     monkeypatch.setattr(g, "_sterne_mit", lambda ids: pd.DataFrame([sterne[int(i)] for i in ids if int(i) in sterne]))
+    # Der Katalog ist hier durch einzelne Sterne ersetzt; seine Datenlage prüft tests/test_datenlage.py
+    monkeypatch.setattr(g, "datenlage", lambda quelle, gebiet=None, bewertung_noetig=False: datenlage.feststellen([]))
     return TestClient(app, base_url="http://localhost")
 
 

@@ -3,6 +3,7 @@
 
 import type { Mitbeweger, SternFeld } from "./api";
 import { alsCsv, kennzahlen, stellenVon } from "./auswahl";
+import { type Datenlage, dateiZusatz, datenlageHtml } from "./datenlage";
 import { DETEKTOR_FARBEN } from "./farben";
 import { esc, ganz, zahl } from "./format";
 import { t } from "./i18n";
@@ -52,7 +53,7 @@ function zeigeMitbeweger(el: HTMLElement, feld: SternFeld, selbst: number, r: Mi
   const punkt = (tr: Mitbeweger["treffer"][number]): Verbindungspunkt => ({ index: stellen.get(tr.source_id) ?? null, pos: [tr.x, tr.y, tr.z] });
   const sicher = r.treffer.filter((tr) => tr.sicher).length;
   const deutlich = r.anzahl > 3 && r.anzahl > 3 * r.zufall_erwartet;
-  el.innerHTML = `
+  el.innerHTML = `${datenlageHtml(r.datenlage)}
     <div class="treffer-karte" style="color:${deutlich ? "var(--ok)" : "var(--text-2)"}">
       <div class="t">${t("mb.anzahl", { n: ganz(r.anzahl) })}<span class="mono">${t("mb.zufall", { n: zahl(r.zufall_erwartet, 1) })}</span></div>
       <p>${t("mb.sicher", { sicher: ganz(sicher), kandidaten: ganz(r.treffer.length - sicher), geprueft: ganz(r.geprueft) })}</p>
@@ -84,6 +85,7 @@ export interface AuswahlAktionen {
   zurPruefliste: (ids: string[]) => void;
   aufheben: () => void;
   unzuverlaessigBit: number;
+  datenlage?: Datenlage;
 }
 
 export function auswahlTafel(el: HTMLElement, feld: SternFeld, indizes: number[], a: AuswahlAktionen): void {
@@ -94,7 +96,7 @@ export function auswahlTafel(el: HTMLElement, feld: SternFeld, indizes: number[]
     <div class="kopfbereich"><button class="mini" data-aw="zu" title="${t("hr.aufhebenTitel")}">✕</button>
       <div class="objekt-art">${t("lasso.titel")}</div><div class="objekt-name">${t("lasso.sterne", { n: ganz(k.anzahl) })}</div></div>
     <div class="detail-inhalt">
-      <p class="hinweis">${t("lasso.kegel")}</p>
+      ${datenlageHtml(a.datenlage)}<p class="hinweis">${t("lasso.kegel")}</p>
       <div class="abschnitt"><div class="werte">
         ${kachel(t("lasso.distMedian"), zahl(k.distMedian, 1), "pc")}
         ${kachel(t("lasso.spanne"), `${zahl(k.distMin, 0)}–${zahl(k.distMax, 0)}`, "pc")}
@@ -118,7 +120,7 @@ export function auswahlTafel(el: HTMLElement, feld: SternFeld, indizes: number[]
     const url = URL.createObjectURL(new Blob([alsCsv(feld, indizes)], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `gaia_auswahl_${indizes.length}_sterne.csv`;
+    link.download = `gaia_auswahl_${indizes.length}_sterne${dateiZusatz(a.datenlage)}.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });

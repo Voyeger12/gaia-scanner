@@ -20,6 +20,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import shutil
 import statistics
 import threading
 import time
@@ -35,7 +36,7 @@ import numpy as np
 import pandas as pd
 
 
-from scanner import archiv, herkunft, sprache, vertraege
+from scanner import archiv, datenlage, herkunft, sprache, vertraege
 from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
 from scanner.kacheln import anzahl_kacheln
 from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, release_ordner, sql_pfad, werte_je_id
@@ -82,6 +83,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         self._objekte_zeit = 0.0      # wann zuletzt (ggf. unvollständig) geladen
         self._planeten: pd.DataFrame | None = None
         self._export_sperre = threading.Lock()
+        self._heilung: dict[str, tuple] = {}         # Quelle -> Fassung der beschädigten Dateien, für die es schon versucht wurde
         self.tess = TessKatalog(konfig, konfig["webapp"]["cache_ordner"])
         self._sterne_fertig: tuple[tuple | None, bytes] = (None, b"")      # letzte Antwort von sterne_binaer
         self._sterne_sperre = threading.Lock()
@@ -180,6 +182,41 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         gesamt = anzahl_kacheln(int(self.g["kachel_stufe"]))
         return all(len(self.kataloge[quelle].vorhandene_kacheln(s["name"])) >= gesamt for s in self.g["schichten"])
 
+    # ---------------------------------------------------------------- Datenlage
+    def datenlage(self, quelle: str, gebiet: tuple | None = None, bewertung_noetig: bool = False) -> dict:
+        """Worauf beruht ein Ergebnis dieser Quelle? Siehe scanner/datenlage.py und Katalog.datenlage."""
+        demo = self._quelle(quelle) == "demo"         # Demo-Kacheln sind Zeilenblöcke ohne festen Ort am Himmel
+        return self.katalog(quelle).datenlage(None if demo else int(self.g["kachel_stufe"]), gebiet, bewertung_noetig)
+
+    def _heile_auswertung(self, quelle: str) -> bool:
+        """Beschädigte Auswertung einmal aus den Sterndaten neu rechnen. True = gestartet. Je Schaden nur EIN Versuch: Ist die Platte
+        selbst defekt, liefe es sonst im Kreis. Die beschädigten Dateien bleiben als Kopie (Endung .beschaedigt) für die Ursachensuche."""
+        katalog = self.katalog(quelle)
+        if self.g.get("nur_lesen") or not katalog.hat_daten() or not (katalog.auswertung_beschaedigt() or katalog.spektroskopie_beschaedigt()):
+            return False
+        dateien = [p for n in ("flags.parquet", "flags.json", "rv_spektro.parquet") if (p := katalog.ordner / n).is_file()]
+        fassung = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in dateien)
+        with self._sperre:
+            if self._auswerte_sperre.locked() or quelle in self._heilung:       # läuft gerade, oder schon versucht
+                return False
+            self._heilung[quelle] = fassung
+        log.warning("Auswertung von %s ist beschädigt und wird einmal neu gerechnet.", quelle)
+
+        def heile() -> None:
+            for p in dateien:
+                try:
+                    shutil.copy2(p, p.with_name(p.name + ".beschaedigt"))
+                except OSError as fehler:             # die Kopie ist nur für die Ursachensuche
+                    log.warning("Beschädigte Datei %s nicht aufgehoben (%s).", p.name, type(fehler).__name__)
+            self._werte_sicher_aus(quelle, vollstaendig=self.ist_vollstaendig(quelle))
+            if katalog.auswertung_beschaedigt() or katalog.spektroskopie_beschaedigt():
+                log.error("Auswertung von %s ließ sich nicht erneuern; es bleibt bei der Warnung.", quelle)
+            else:
+                with self._sperre:
+                    self._heilung.pop(quelle, None)          # geheilt: Ein späterer, neuer Schaden darf wieder einmal versucht werden
+        threading.Thread(target=heile, name=f"heilung-{quelle}", daemon=True).start()
+        return True
+
     # ---------------------------------------------------------------- Status
     def _download_status(self, release: str) -> dict:
         d = self.downloads[release]
@@ -197,13 +234,15 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
                 "tabelle": self.abfrage[release]["gaia_tabelle"]}
 
     def status(self) -> dict:
+        for q in SICHTBAR:
+            self._heile_auswertung(q)
         r0 = float(self.g["r0_pc"])
         l, b = np.radians(self.g["sgra_l"]), np.radians(self.g["sgra_b"])
         return {
             "downloads": {r: self._download_status(r) for r in self.downloads if r in SICHTBAR},
             "demo_status": self.demo_status,
             "archiv": archiv.anmelde_status(),
-            "kataloge": {q: self.kataloge[q].statistik() for q in SICHTBAR},
+            "kataloge": {q: {**self.kataloge[q].statistik(), "datenlage": datenlage.lokalisiert(self.datenlage(q))} for q in SICHTBAR},
             "schichten": [{"name": s["name"], "titel": sprache.text(_titel(s)), "entfernung": s["entfernung"]}
                           for s in self.g["schichten"]],
             "filter_spalten": {k: sprache.text(v) for k, v in FILTER_SPALTEN.items()},
@@ -322,7 +361,9 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         quelle = self._quelle(quelle)
         epoche = self.abfrage[self.release_von(quelle)]["referenzepoche"]
         werte["tess"] = self.tess.fuer_stern(werte, epoche, tabelle=self._demo_toi() if quelle == "demo" else None)
-        return {"werte": werte, "treffer": treffer, "planeten": planeten, "release": self.release_von(quelle),
+        # Was die gezeigten Werte und Markierungen DIESES Sterns betrifft; fehlende Nachbarkacheln gehören nicht dazu
+        lage = datenlage.feststellen([g for g in self.datenlage(quelle)["gruende"] if g["art"].startswith(("bewertung_", "spektroskopie_", "detektor_"))])
+        return {"werte": werte, "treffer": treffer, "planeten": planeten, "release": self.release_von(quelle), "datenlage": datenlage.lokalisiert(lage),
                 "demo": quelle == "demo", "links": links(werte, werte["dr3_source_id"] if quelle != "demo" else None)}
 
     def _demo_toi(self) -> pd.DataFrame:
@@ -379,7 +420,8 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
         katalog = self.katalog(quelle)
         grenze = int(self.g.get("max_export_sterne", 1_000_000))
         passend = katalog.anzahl(filter_)
-        info = {"geliefert": min(passend, grenze), "passend": passend}
+        lage = self.datenlage(quelle)
+        info = {"geliefert": min(passend, grenze), "passend": passend, "datenlage": lage["zustand"]}
         puffer = io.BytesIO()
         with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("metadaten.json", json.dumps({
@@ -393,6 +435,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
                 "katalog": katalog.statistik(),
                 "sterne_im_export": info["geliefert"], "sterne_passend": info["passend"],
                 "abgeschnitten": passend > grenze,
+                "datenlage": lage,
                 "hinweis": (f"Nur die {grenze:,} nächsten von {passend:,} passenden Sternen (Grenze max_export_sterne "
                             "in config.toml). Für alle: Filter enger stellen.").replace(",", ".") if passend > grenze else None,
                 "parallaxe_nullpunkt_mas": self.nullpunkt(quelle),
@@ -400,5 +443,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
                 "herkunft": herkunft.herkunft(self.detektor_konfig(quelle), {"auswertung": katalog.auswertung()}, katalog.ordner),
                 "zitierhinweis": ZITIERHINWEIS + " Distances: Bailer-Jones et al. (2021), AJ 161, 147.",
             }, indent=2, ensure_ascii=False, default=str))
-            z.writestr("sterne.csv", katalog.export_csv(filter_, grenze))
+            # Auch ohne die Metadaten erkennbar: Der Name der Tabelle nennt den Zustand (eine Kommentarzeile darin störte viele Programme)
+            z.writestr("DATENLAGE.txt", datenlage.als_text(lage, ("de", "en"), "- ") + f"\n\nFestgestellt am / determined at: {lage['festgestellt_am']}\n")
+            z.writestr("sterne.csv" if lage["zustand"] == datenlage.VOLLSTAENDIG else f"sterne_{lage['zustand'].upper()}.csv", katalog.export_csv(filter_, grenze))
         return puffer.getvalue(), info

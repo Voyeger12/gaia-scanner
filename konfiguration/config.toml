@@ -478,6 +478,7 @@ titel_en    = "Solar neighbourhood (< 250 pc, precisely measured)"
 bedingung   = "g.parallax > 4.0 AND g.parallax_over_error > 10"
 entfernung  = "parallaxe"
 mit_wise    = true               # nur hier laufen auch die Anomalie-Detektoren
+reichweite_pc = 250              # bis hier vollständig (Parallaxe > 4 mas, siehe bedingung); weiter draußen gibt es nur Stichproben
 
 [[galaxis.schichten]]
 name        = "hell"

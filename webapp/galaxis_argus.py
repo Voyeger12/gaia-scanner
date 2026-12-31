@@ -16,7 +16,7 @@ import pandas as pd
 
 from argus.anwenden import FRAGEN, ArgusPaket
 from argus.merkmale import BEWERTET, INFRAROT
-from scanner import sprache
+from scanner import datenlage, sprache
 from scanner.katalog import Katalog
 
 from .dienst import DETEKTOR_BITS, OFFEN_BIT, json_wert
@@ -48,6 +48,15 @@ class ArgusMixin:
     konfig: dict
     _quelle: Callable[[str], str]
     katalog: Callable[[str], Katalog]
+    datenlage: Callable[..., dict]
+
+    def _argus_lage(self, fehlend: int, bewertung_noetig: bool = False) -> dict:
+        """Argus urteilt über ein festes Datenpaket; die Anzeige braucht zusätzlich die Sterne aus dem Katalog."""
+        gruende = [g for g in self.datenlage("dr4", bewertung_noetig=bewertung_noetig)["gruende"] if g["art"].startswith("bewertung_") or g["wesentlich"]]
+        if fehlend:
+            gruende.append(datenlage.grund("sterne_fehlen", f"{fehlend} Stern(e) dieser Liste stehen nicht im geladenen Katalog.", f"{fehlend} star(s) of this list are not in the loaded catalogue.",
+                                           {"de": "Sie sind ausgelassen; die Plätze der übrigen bleiben richtig.", "en": "They are omitted; the ranks of the others remain correct."}))
+        return datenlage.verlange_auswertbar(datenlage.feststellen(gruende))
 
     def _argus_anlegen(self) -> None:
         ordner = self.konfig.get("argus", {}).get("ordner")
@@ -86,6 +95,7 @@ class ArgusMixin:
                 r = self.argus.rangliste(frage, TIEFE)
                 d = self._sterne_mit(r["source_id"].to_numpy(np.int64)).merge(r, on="source_id", how="left")
                 d["stoerungen"] = [stoerungen(z) for z in d.to_dict("records")]
+                d.attrs["fehlend"] = len(r) - len(d)
                 self._argus_listen[frage] = (stand, d)
             return self._argus_listen[frage][1]
 
@@ -102,6 +112,8 @@ class ArgusMixin:
         if frage not in FRAGEN:
             raise ValueError(sprache.text({"de": "Unbekannte Frage.", "en": "Unknown question."}))
         d = self._argus_tabelle(frage)
+        # „Nur neue“ vergleicht mit den klassischen Detektoren: Ohne deren Auswertung sähe alles neu aus
+        lage = self._argus_lage(int(d.attrs.get("fehlend", 0)), bewertung_noetig=nur_neue)
         ok = np.ones(len(d), dtype=bool)
         if nur_neue:
             ok &= (d["flags"].fillna(0).astype(int) & (sum(DETEKTOR_BITS.values()) | OFFEN_BIT)).to_numpy() == 0
@@ -112,7 +124,7 @@ class ArgusMixin:
             ok &= np.array([merkmale.get(int(j), "") in HELLIGKEITEN for j in d["merkmal"]], dtype=bool) & (d["abweichung"] < 0).to_numpy()   # kleinere Größenklasse = heller
         zeilen = [{**self._zeile(z), "platz": int(z["platz"]), "anteil": float(z["anteil"]), "gemeldet": bool(int(z["gemeldet"]) >> FRAGEN.index(frage) & 1),
                    "merkmal": merkmale.get(int(z["merkmal"])), "abweichung": json_wert(z["abweichung"]), "stoerungen": z["stoerungen"]} for z in d[ok].head(max(1, min(int(anzahl), 500))).to_dict("records")]
-        return {"frage": frage, "durchsucht": len(d), "passend": int(ok.sum()), "sterne": zeilen}
+        return {"frage": frage, "durchsucht": len(d), "passend": int(ok.sum()), "sterne": zeilen, "datenlage": datenlage.lokalisiert(lage)}
 
     @staticmethod
     def _merkmal_namen() -> dict[int, str]:
@@ -156,4 +168,4 @@ class ArgusMixin:
         ids, abstand, verglichen = treffer
         d = self._sterne_mit(ids)
         d = d.merge(pd.DataFrame({"source_id": ids, "abstand": abstand, "argus": self.argus.bits(ids)}), on="source_id")
-        return {"verglichen": verglichen, "sterne": [{**self._zeile(z), "abstand": float(z["abstand"]), "argus": int(z["argus"])} for z in d.to_dict("records")]}
+        return {"verglichen": verglichen, "datenlage": datenlage.lokalisiert(self._argus_lage(len(ids) - len(d))), "sterne": [{**self._zeile(z), "abstand": float(z["abstand"]), "argus": int(z["argus"])} for z in d.to_dict("records")]}

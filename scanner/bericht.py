@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from . import datenlage
+from .dateien import schreibe_text
 from .detektoren import wise_band_sauber
 
 log = logging.getLogger(__name__)
@@ -163,8 +166,14 @@ def erstelle_bericht(df, ergebnisse, mehrfach, dichte, richtungen, konfig, ist_d
     ordner.mkdir(parents=True, exist_ok=True)
 
     # CSV-Dateien
+    ausgefallen = {n: t.attrs["fehler"] for n, t in ergebnisse.items() if t.attrs.get("fehler")}
+    lage = datenlage.feststellen(datenlage.aus_detektoren(ausgefallen))
     for name, tabelle in ergebnisse.items():
-        tabelle.to_csv(ordner / f"{name}.csv", index=False)
+        if name in ausgefallen:           # keine leere Tabelle, die nach „nichts gefunden“ aussieht, und keine alte vom letzten Lauf
+            (ordner / f"{name}.csv").unlink(missing_ok=True)
+        else:
+            tabelle.to_csv(ordner / f"{name}.csv", index=False)
+    schreibe_text(json.dumps(lage, indent=2, ensure_ascii=False), ordner / "datenlage.json")
     mehrfach.to_csv(ordner / "mehrfach_auffaellige.csv", index=False)
     dichte.to_csv(ordner / "sektor_dichte.csv", index=False)
 
@@ -191,6 +200,7 @@ def erstelle_bericht(df, ergebnisse, mehrfach, dichte, richtungen, konfig, ist_d
     if ist_demo:
         z.append("\n> ⚠️ **DEMO-MODUS: Diese Daten sind künstlich erzeugt, nicht echt!** "
                  "Für echte Gaia-Daten das Programm ohne `--demo` starten.\n")
+    z.append(f"\n**{datenlage.TITEL[lage['zustand']]['de']}**" + (":\n\n" + "".join(f"- {g['text']['de']} {g['auswirkung']['de']}\n" for g in lage["gruende"]) if lage["gruende"] else "  \n"))
     z.append(f"\nDatenquelle: `{konfig['abfrage']['gaia_tabelle']}` + AllWISE  \n")
     z.append(f"Suchradius: {konfig['abfrage']['max_distanz_pc']} pc "
              f"(≈ {konfig['abfrage']['max_distanz_pc'] * 3.26:.0f} Lichtjahre)  \n")
@@ -211,7 +221,7 @@ def erstelle_bericht(df, ergebnisse, mehrfach, dichte, richtungen, konfig, ist_d
 
     z.append("\n## Zusammenfassung\n\n| Suche | Treffer |\n|---|---|\n")
     for name, tabelle in ergebnisse.items():
-        z.append(f"| {TITEL[name]} | {len(tabelle)} |\n")
+        z.append(f"| {TITEL[name]} | {'**ausgefallen**' if name in ausgefallen else len(tabelle)} |\n")
     z.append(f"| **Von mehreren Suchen gemeldet** | **{len(mehrfach)}** |\n")
 
     ir = ergebnisse.get("infrarot_ueberschuss", pd.DataFrame())
@@ -239,7 +249,7 @@ def erstelle_bericht(df, ergebnisse, mehrfach, dichte, richtungen, konfig, ist_d
 
     for name, tabelle in ergebnisse.items():
         z.append(f"\n## {TITEL[name]}\n\n{ERKLAERUNG[name]}\n\n")
-        z.append(_markdown_tabelle(tabelle))
+        z.append("_Dieser Detektor ist ausgefallen; es gibt kein Ergebnis._\n" if name in ausgefallen else _markdown_tabelle(tabelle))
 
     z.append("\n## Mehrfach auffällige Sterne\n\n"
              "Diese Sterne wurden von mindestens zwei Suchen gemeldet – hier lohnt sich "

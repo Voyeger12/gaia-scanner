@@ -11,6 +11,7 @@ Kein Netzwerk in diesem Modul: Heruntergeladen wird in archiv.py.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -20,7 +21,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from . import vertraege
+from . import datenlage, vertraege
 from .dateien import geduldig, schreibe_tabelle, schreibe_text
 from .physik import (absolute_helligkeit, entfernung_posterior, galaktisch_kartesisch, galaktozentrischer_radius, nullpunkt_je_stern,
                      raumgeschwindigkeit_galaktisch, tangentialgeschwindigkeit)
@@ -230,6 +231,7 @@ class Katalog:
         self.rv_fehlmessung_grenze = float(rv_fehlmessung_grenze)
         self.r0_pc = None if r0_pc is None else float(r0_pc)
         self._zustand: dict[Path, tuple[tuple[int, int], bool]] = {}      # Datei -> (Änderungszeit und Größe, lesbar?)
+        self._summe: tuple[tuple[int, int], str] = ((0, 0), "")            # Prüfsumme von flags.parquet, einmal je Fassung
         self.ordner = Path(ordner)
         self.schichten = schichten
         # DR3-Kacheln und Demo: Fehlt die Spalte dr3_source_id, ist die eigene Nummer die DR3-Nummer. In DR4 gilt das NICHT:
@@ -481,7 +483,7 @@ class Katalog:
             muster = f"[{', '.join(sql_pfad(p) for p in kacheln)}]"
         fall = " ".join(f"WHEN '{n}' THEN {p}" for n, p in self.prioritaet.items())
         flags = self.ordner / "flags.parquet"
-        mit_flags = self.nutzbar(flags)
+        mit_flags = self.nutzbar(flags) and not self.auswertung_beschaedigt()
         flags_join = f"LEFT JOIN read_parquet({sql_pfad(flags)}) AS f USING (source_id)" if mit_flags else ""
         flags_spalte = "coalesce(f.flags, 0)" if mit_flags else "0"
         # Ältere Kacheln (vor DR4-Unterstützung) haben keine Spalte dr3_source_id.
@@ -696,12 +698,104 @@ class Katalog:
         if not (datei.is_file() and self.nutzbar(self.ordner / "flags.parquet")):
             return None
         try:
-            return json.loads(geduldig(datei.read_text, encoding="utf-8"))
+            meta = json.loads(geduldig(datei.read_text, encoding="utf-8"))
         except (OSError, ValueError):
             return None
+        # Tabelle und Beschreibung sind zwei Dateien: Brach das Schreiben dazwischen ab, gehören sie nicht zusammen
+        return meta if meta.get("flags_sha256") in (None, self._flags_summe()) else None
+
+    def _flags_summe(self) -> str:
+        datei = self.ordner / "flags.parquet"
+        s = datei.stat()
+        if self._summe[0] != (s.st_mtime_ns, s.st_size):
+            self._summe = ((s.st_mtime_ns, s.st_size), hashlib.sha256(geduldig(datei.read_bytes)).hexdigest())
+        return self._summe[1]
+
+    def auswertung_beschaedigt(self) -> bool:
+        """Es gab eine Auswertung, aber sie ist nicht mehr benutzbar (im Gegensatz zu: noch nie ausgewertet)."""
+        return self.auswertung() is None and any((self.ordner / n).is_file() for n in ("flags.parquet", "flags.json"))
+
+    def spektroskopie_beschaedigt(self) -> bool:
+        datei = self.ordner / "rv_spektro.parquet"
+        return datei.is_file() and not self.nutzbar(datei)
+
+    # ---------------------------------------------------------------- Datenlage (scanner/datenlage.py)
+    def _kacheln_im_gebiet(self, stufe: int, mitte, radius_pc: float) -> set[int] | None:
+        """Himmelskacheln, in die eine Kugel hineinreicht (mit Rand, eher eine zu viel). None = alle: Die Sonne liegt in der Kugel."""
+        from astropy import units as u
+        from astropy_healpix import HEALPix
+
+        from .physik.grundlagen import ICRS_ZU_GALAKTISCH
+        m = np.asarray(mitte, float)
+        d = float(np.linalg.norm(m))
+        if d <= radius_pc:
+            return None
+        x, y, z = ICRS_ZU_GALAKTISCH.T @ (m / d)
+        treffer = HEALPix(nside=2 ** stufe, order="nested").cone_search_lonlat(np.arctan2(y, x) * u.rad, np.arcsin(np.clip(z, -1, 1)) * u.rad, np.arcsin(radius_pc / d) * u.rad)
+        return {int(i) for i in np.atleast_1d(treffer)}
+
+    def datenlage(self, stufe: int | None = None, gebiet: tuple | None = None, bewertung_noetig: bool = False) -> dict:
+        """Worauf beruht ein Ergebnis aus diesem Katalog? stufe: HEALPix-Stufe der Kacheln (None = Demo: Kacheln ohne festen Ort).
+        gebiet: (Mitte in Kartenkoordinaten, Radius in pc), None = ganzer Katalog. bewertung_noetig: Ohne Auswertung (Radialgeschwindigkeiten
+        geprüft, unzuverlässige Sterne markiert) ist das Ergebnis nicht belastbar.
+        Schichten, von denen noch keine Kachel geladen ist, sind eine Wahl des Benutzers und zählen nicht als fehlend."""
+        from .kacheln import anzahl_kacheln
+        g: list[dict] = []
+        dateien = {s["name"]: {int(p.stem.split("_")[1]) for p in self.ordner.glob(f"{s['name']}/kachel_*.parquet")} for s in self.schichten}
+        if not self.hat_daten():
+            return datenlage.feststellen([datenlage.grund("keine_sterne", "Es sind keine lesbaren Sterndaten vorhanden.", "There are no readable star data.",
+                                                          {"de": "Es gibt nichts auszuwerten.", "en": "There is nothing to evaluate."}, wesentlich=True)])
+        im_gebiet = self._kacheln_im_gebiet(stufe, *gebiet) if gebiet and stufe is not None else None
+        wo = ({"de": " im Suchgebiet", "en": " in the search area"} if gebiet and stufe is not None else {"de": "", "en": ""})
+        for s in self.schichten:
+            name = s["name"]
+            if not dateien[name]:
+                continue
+            da = self.vorhandene_kacheln(name)
+            kaputt = dateien[name] - da
+            fehlt = set(range(anzahl_kacheln(stufe))) - dateien[name] if stufe is not None else set()
+            if im_gebiet is not None:
+                kaputt, fehlt = kaputt & im_gebiet, fehlt & im_gebiet
+            folge = {"de": "Sterne aus diesen Himmelsgegenden fehlen: Anzahlen sind zu klein, Gruppen und Nachbarn dort können unentdeckt bleiben.",
+                     "en": "Stars from these parts of the sky are missing: counts are too low, groups and neighbours there may go unnoticed."}
+            titel = {"de": s.get("titel", name), "en": s.get("titel_en", s.get("titel", name))}
+            if kaputt:
+                g.append(datenlage.grund("kachel_beschaedigt", f"{len(kaputt)} beschädigte Kachel(n){wo['de']} ({titel['de']}).",
+                                         f"{len(kaputt)} damaged tile(s){wo['en']} ({titel['en']}).", folge, schicht=name, kacheln=sorted(kaputt)))
+            if fehlt:
+                g.append(datenlage.grund("kachel_fehlt", f"{len(fehlt)} Kachel(n){wo['de']} noch nicht geladen ({titel['de']}).",
+                                         f"{len(fehlt)} tile(s){wo['en']} not loaded yet ({titel['en']}).", folge, schicht=name, kacheln=sorted(fehlt)))
+        weit = [float(s["reichweite_pc"]) for s in self.schichten if s.get("reichweite_pc")]
+        if gebiet and weit and float(np.linalg.norm(gebiet[0])) + float(gebiet[1]) > max(weit):
+            g.append(datenlage.grund("nur_stichprobe", f"Das Suchgebiet reicht über {max(weit):g} pc hinaus; dort enthält der Katalog nur eine Stichprobe.",
+                                     f"The search area extends beyond {max(weit):g} pc, where the catalogue only holds a sample.",
+                                     {"de": "Jenseits dieser Entfernung fehlen die meisten Sterne; Gruppen werden dort kaum gefunden.",
+                                      "en": "Beyond this distance most stars are missing; groups are hardly found there."}))
+        meta = self.auswertung()
+        ungeprueft = {"de": "Falsche Radialgeschwindigkeiten und unzuverlässige Messungen sind nicht aussortiert.",
+                      "en": "Wrong radial velocities and unreliable measurements are not filtered out."}
+        if meta is None:
+            kaputt_ = self.auswertung_beschaedigt()
+            g.append(datenlage.grund("bewertung_beschaedigt" if kaputt_ else "bewertung_fehlt",
+                                     "Die Auswertung der Sterne ist beschädigt." if kaputt_ else "Die Sterne sind noch nicht ausgewertet.",
+                                     "The evaluation of the stars is damaged." if kaputt_ else "The stars have not been evaluated yet.", ungeprueft, wesentlich=bewertung_noetig))
+        else:
+            damals = ((meta.get("herkunft") or {}).get("daten") or {}).get("kacheln") or {}
+            neu = sum(max(0, len(self.vorhandene_kacheln(n)) - int(v)) for n, v in damals.items() if n in dateien)
+            if neu:
+                g.append(datenlage.grund("bewertung_veraltet", f"{neu} Kachel(n) kamen nach der letzten Auswertung dazu.", f"{neu} tile(s) were added after the last evaluation.",
+                                         {"de": "Bei ihren Sternen fehlen Markierungen und die Prüfung der Radialgeschwindigkeiten.",
+                                          "en": "Their stars lack markers and the check of radial velocities."}))
+            g += datenlage.aus_detektoren(meta.get("fehlgeschlagen") or {})
+        if self.spektroskopie_beschaedigt():
+            g.append(datenlage.grund("spektroskopie_beschaedigt", "Die Radialgeschwindigkeiten aus der Spektroskopie sind beschädigt.", "The spectroscopic radial velocities are damaged.",
+                                     {"de": "Es gelten Gaias eigene Werte; manchen Sternen fehlt die Radialgeschwindigkeit ganz.",
+                                      "en": "Gaia's own values are used; some stars have no radial velocity at all."}))
+        return datenlage.feststellen(g)
 
     def speichere_flags(self, flags: pd.DataFrame, meta: dict) -> None:
         vertraege.FLAGS.pruefe(flags)
         self.ordner.mkdir(parents=True, exist_ok=True)
         schreibe_tabelle(flags, self.ordner / "flags.parquet")
+        meta = {**meta, "flags_sha256": self._flags_summe()}
         schreibe_text(json.dumps(meta, indent=2, ensure_ascii=False), self.ordner / "flags.json")

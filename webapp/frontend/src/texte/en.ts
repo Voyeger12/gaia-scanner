@@ -490,6 +490,7 @@ export const en: Record<Schluessel, string> = {
   "galaxis.ohneVertrauenswert": "Stars with unreliable astrometry are already rejected while loading",
   "galaxis.ungeprueft": ", {n} not yet checked",
   "galaxis.zwischenstand": "Interim result",
+  "galaxis.exportEingeschraenkt": "The export is based on restricted data. See DATENLAGE.txt for details.",
   "galaxis.beschaedigt": "Damaged files skipped: {n}. To replace them: “{knopf}”, then “{auswerten}”.",
   "galaxis.nichtAusgewertet": "<span style=\"color:var(--gelb)\">not evaluated yet</span> – stars have no markers yet.",
   "galaxis.wirdAngehalten": "Stopping …",

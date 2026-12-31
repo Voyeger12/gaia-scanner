@@ -32,6 +32,7 @@ Die interaktive Dokumentation gibt es automatisch unter /docs.
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,7 @@ from pydantic import BaseModel, Field
 
 from scanner import archiv, sprache
 
+from scanner.dateien import ist_platte_voll
 from scanner.konfiguration import lade_konfiguration
 
 from .browserfehler import Annahme, Browserfehler
@@ -232,7 +234,8 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
                         headers={"Content-Disposition": f'attachment; filename="gaia_galaxis_{quelle}.zip"',
                                  # damit die Oberfläche warnen kann, wenn nicht alles hineinpasste
                                  "X-Export-Geliefert": str(info["geliefert"]), "X-Export-Passend": str(info["passend"]),
-                                 "Access-Control-Expose-Headers": "X-Export-Geliefert, X-Export-Passend"})
+                                 "X-Datenlage": info["datenlage"],
+                                 "Access-Control-Expose-Headers": "X-Export-Geliefert, X-Export-Passend, X-Datenlage"})
 
     # ---- Argus
     @app.get("/api/argus")
@@ -324,6 +327,14 @@ def erstelle_app(konfig_pfad: str) -> FastAPI:
         # Ohne die Eingabe selbst: Sie kann Unendlich enthalten (kein gültiges JSON) oder ein Passwort
         liste = [{"type": e["type"], "loc": [str(x) for x in e["loc"]], "msg": e["msg"]} for e in fehler.errors()]
         return Response(json.dumps({"detail": liste}), status_code=422, media_type="application/json")
+
+    @app.exception_handler(OSError)
+    @app.exception_handler(sqlite3.OperationalError)
+    async def platte_voll(_, fehler: Exception):
+        if not ist_platte_voll(fehler):
+            raise fehler                              # alles andere bleibt ein Programmfehler (500, mit Fehlerspur im Protokoll)
+        return JSONResponse({"detail": sprache.text({"de": "Die Festplatte ist voll. Es wurde nichts gespeichert; vorhandene Daten sind unverändert.",
+                                                     "en": "The disk is full. Nothing was saved; existing data are unchanged."})}, status_code=507)
 
     app.state.galaxis = galaxis   # für Tests erreichbar
     app.state.pruefdienst = pruefdienst

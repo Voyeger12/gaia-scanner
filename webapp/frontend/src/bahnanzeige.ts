@@ -2,6 +2,7 @@
 // Gerechnet wird auf dem Server (scanner/physik.integriere_bahn); hier steht nur Oberfläche.
 
 import type { Bahn } from "./api";
+import { datenlageHtml } from "./datenlage";
 import { esc, zahl } from "./format";
 import { t, type Schluessel } from "./i18n";
 
@@ -76,7 +77,7 @@ function bahnHtml(b: Bahn): string {
   const faecher = b.faecher_status === "rechnet" ? `<p class="lade-text">${t("bahn.faecherRechnet")}</p>`
     : b.monte_carlo ? `<p class="kleingedruckt">${t("bahn.faecher", { n: b.monte_carlo })}</p>`
     : b.faecher_status === "fehler" ? "" : `<p class="kleingedruckt">${t("bahn.ohneFehler")}</p>`;
-  return `
+  return `${datenlageHtml(b.datenlage)}
     <div class="werte">
       ${kachel(t("bahn.peri"), mitSpanne(b.rperi_kpc, s.rperi_kpc, 2), "kpc")}
       ${kachel(t("bahn.apo"), mitSpanne(b.rapo_kpc, s.rapo_kpc, 2), "kpc")}
@@ -86,6 +87,6 @@ function bahnHtml(b: Bahn): string {
     </div>
     ${faecher}
     <h3 style="margin-top:12px">${t("bahn.zugehoerigkeit")}</h3>${pop}
-    ${b.ohne_radialgeschwindigkeit ? `<p class="hinweis">${t("bahn.ohneRv")}</p>` : ""}
+    ${b.ohne_radialgeschwindigkeit && !b.datenlage ? `<p class="hinweis">${t("bahn.ohneRv")}</p>` : ""}
     <p class="kleingedruckt">${t("bahn.legende", { modell: esc(b.potential), r0: zahl(b.ro_kpc, 2), v0: zahl(b.vo_kms, 1), s: zahl(b.rechenzeit_s, 1) })}</p>`;
 }

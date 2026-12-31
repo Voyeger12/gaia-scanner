@@ -499,6 +499,7 @@ const lasso = new Lasso($("#buehne"), $("#lasso-knopf"), (vieleck) => {
   hebeHervor(new Set(indizes));
   auswahlTafel(oeffnePanel(), a.feld, indizes, {
     unzuverlaessigBit: QUALITAET_BIT,
+    datenlage: galaxis.datenlage,
     titelVon: (b) => ({ id: EBENEN_BITS[b][0], titel: zustand.konfig?.detektoren[EBENEN_BITS[b][0]]?.titel ?? EBENEN_BITS[b][0] }),
     zurPruefliste: async (ids) => {
       try {

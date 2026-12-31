@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from . import vertraege
+from .dateien import geduldig, schreibe_tabelle, schreibe_text
 from .physik import (absolute_helligkeit, entfernung_posterior, galaktisch_kartesisch, galaktozentrischer_radius, nullpunkt_je_stern,
                      raumgeschwindigkeit_galaktisch, tangentialgeschwindigkeit)
 
@@ -245,36 +246,10 @@ class Katalog:
             return set()
         return {int(p.stem.split("_")[1]) for p in ordner.glob("kachel_*.parquet")}
 
-    @staticmethod
-    def _schreibe_sicher(df: pd.DataFrame, ziel: Path) -> None:
-        """Erst in eine Hilfsdatei schreiben, dann umbenennen ("atomar"): So sieht ein
-        gleichzeitig lesender Thread nie eine halb geschriebene Datei, und bei einem
-        Absturz bleibt keine kaputte Datei zurück."""
-        import time as _zeit
-        ziel.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ziel.with_name(ziel.name + ".tmp")
-        df.to_parquet(tmp, index=False)
-        for versuch in range(20):
-            try:
-                tmp.replace(ziel)
-                return
-            except PermissionError:      # Windows: Datei wird gerade gelesen -> kurz warten
-                _zeit.sleep(0.05 * (versuch + 1))
-        tmp.replace(ziel)
-
-    @staticmethod
-    def _schreibe_json_sicher(inhalt: dict, ziel: Path) -> None:
-        """Wie _schreibe_sicher, für die kleinen Beschreibungsdateien (flags.json, rv_spektro.json):
-        wer gleichzeitig liest, sieht die alte oder die neue Datei, nie eine halbe."""
-        ziel.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ziel.with_name(ziel.name + ".tmp")
-        tmp.write_text(json.dumps(inhalt, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(ziel)
-
     def speichere_kachel(self, schicht: str, kachel: int, df: pd.DataFrame) -> None:
         """Wirft VertragsFehler, wenn die Tabelle keine gültige Kachel ist – dann bleibt die Datei, wie sie war."""
         vertraege.KACHEL.pruefe(df)
-        self._schreibe_sicher(df, self.kachel_datei(schicht, kachel))
+        schreibe_tabelle(df, self.kachel_datei(schicht, kachel))
 
     def kacheln_ohne_spalte(self, schicht: str, spalte: str) -> list[int]:
         """Kacheln aus einer älteren Version, denen eine Spalte ganz fehlt – größte zuerst
@@ -283,7 +258,7 @@ class Katalog:
         fehlend = []
         for nr in self.vorhandene_kacheln(schicht):
             datei = self.kachel_datei(schicht, nr)
-            if spalte not in pq.read_schema(datei).names:
+            if spalte not in geduldig(pq.read_schema, datei).names:
                 fehlend.append((-datei.stat().st_size, nr))
         return [nr for _, nr in sorted(fehlend)]
 
@@ -293,7 +268,7 @@ class Katalog:
         import pyarrow.parquet as pq
         leer = []
         for nr in sorted(self.vorhandene_kacheln(schicht)):
-            kopf = pq.ParquetFile(self.kachel_datei(schicht, nr))
+            kopf = geduldig(pq.ParquetFile, self.kachel_datei(schicht, nr))
             try:
                 if spalte not in kopf.schema_arrow.names or not kopf.metadata.num_rows:
                     continue
@@ -307,7 +282,7 @@ class Katalog:
 
     def trage_nach(self, schicht: str, kachel: int, werte: pd.DataFrame, spalten: str | list[str]) -> None:
         """Spalten in eine vorhandene Kachel ergänzen (Zuordnung über die exakte source_id)."""
-        df = jeder_stern_einmal(pd.read_parquet(self.kachel_datei(schicht, kachel)))
+        df = jeder_stern_einmal(geduldig(pd.read_parquet, self.kachel_datei(schicht, kachel)))
         ziel = pd.Index(df["source_id"].to_numpy(dtype=np.int64))
         for spalte in [spalten] if isinstance(spalten, str) else spalten:
             if KATALOG_SPALTEN.get(spalte) == "Int64":                       # 19-stellige Nummern: nie über Kommazahlen
@@ -330,10 +305,10 @@ class Katalog:
         """Hat die Kachel die Werte für den Nullpunkt je Stern, rechnet aber noch pauschal (ein Wert für alle)?"""
         import pyarrow.parquet as pq
         datei = self.kachel_datei(schicht, kachel)
-        namen = pq.read_schema(datei).names
+        namen = geduldig(pq.read_schema, datei).names
         if "nu_eff_used_in_astrometry" not in namen or "parallaxe_nullpunkt" not in namen:
             return False            # ganz alte Kachel: wird ohnehin über die fehlende Nullpunkt-Spalte neu gerechnet
-        werte = pd.read_parquet(datei, columns=["parallaxe_nullpunkt", "nu_eff_used_in_astrometry"])
+        werte = geduldig(pd.read_parquet, datei, columns=["parallaxe_nullpunkt", "nu_eff_used_in_astrometry"])
         return bool(werte["nu_eff_used_in_astrometry"].notna().any() and werte["parallaxe_nullpunkt"].nunique() <= 1)
 
     def braucht_entfernung_neu(self, schicht: str, kachel: int, fehler_faktor: float = 1.0) -> bool:
@@ -342,9 +317,9 @@ class Katalog:
         import pyarrow.parquet as pq
         datei = self.kachel_datei(schicht, kachel)
         spalten = ["parallax", "parallax_error", "parallaxe_nullpunkt", "distanz_pc"]
-        if not set(spalten) <= set(pq.read_schema(datei).names):
+        if not set(spalten) <= set(geduldig(pq.read_schema, datei).names):
             return False            # wird schon über die fehlende Nullpunkt-Spalte neu gerechnet
-        w = pd.read_parquet(datei, columns=spalten).astype(float).dropna()
+        w = geduldig(pd.read_parquet, datei, columns=spalten).astype(float).dropna()
         w = w[w["parallax_error"] > 0]
         w = w.loc[(w["parallax_error"] / w["parallax"].abs()).nlargest(100).index]
         soll = entfernung_posterior(w["parallax"] - w["parallaxe_nullpunkt"], w["parallax_error"] * fehler_faktor, (0.5,))[:, 0]
@@ -358,7 +333,7 @@ class Katalog:
         die die Kachel bisher nicht hatte, werden NICHT ergänzt (sonst sähe das Nachtragen von
         Staub- oder Qualitätswerten sie fälschlich als "schon vorhanden" an).
         """
-        alt = pd.read_parquet(self.kachel_datei(schicht["name"], kachel))
+        alt = geduldig(pd.read_parquet, self.kachel_datei(schicht["name"], kachel))
         neu = bereite_kachel_auf(alt, schicht, r0_pc, nullpunkt_mas, je_stern, fehler_faktor)
         behalten = [s for s in neu.columns if s in alt.columns or s == "parallaxe_nullpunkt"]
         self.speichere_kachel(schicht["name"], kachel, neu[behalten])
@@ -476,7 +451,7 @@ class Katalog:
             quelle = f"SELECT *, {leer} FROM ({quelle})"
         rv_join, rv_spalten = self._rv_sicht()
         import pyarrow.parquet as pq
-        fehlmessung = "f.rv_fehlmessung" if flags.is_file() and "rv_fehlmessung" in pq.read_schema(flags).names else "NULL::DOUBLE"
+        fehlmessung = "f.rv_fehlmessung" if flags.is_file() and "rv_fehlmessung" in geduldig(pq.read_schema, flags).names else "NULL::DOUBLE"
         con.execute(f"""
             CREATE VIEW sterne_gemessen AS
             SELECT k.* {rv_spalten}, {flags_spalte}::INTEGER AS flags, {fehlmessung} AS rv_fehlmessung
@@ -508,7 +483,7 @@ class Katalog:
         fe_h = ""
         if datei.is_file():                       # Dateien aus älteren Versionen haben noch keinen Metallgehalt
             import pyarrow.parquet as pq
-            fe_h = ", r.fe_h AS fe_h_spektro" if "fe_h" in pq.read_schema(datei).names else ""
+            fe_h = ", r.fe_h AS fe_h_spektro" if "fe_h" in geduldig(pq.read_schema, datei).names else ""
         if not datei.is_file():
             return "", (f", k.radial_velocity AS rv_gaia, CASE WHEN {gaia_ok} THEN 'gaia' END AS rv_quelle, "
                         f"k.radial_velocity_error AS rv_fehler")
@@ -525,15 +500,15 @@ class Katalog:
     def speichere_rv_spektro(self, df: pd.DataFrame, meta: dict) -> None:
         """Ergebnis von spektren.kombiniere (+ Beschreibung) im Katalogordner ablegen."""
         self.ordner.mkdir(parents=True, exist_ok=True)
-        self._schreibe_sicher(df, self.ordner / "rv_spektro.parquet")
-        self._schreibe_json_sicher(meta, self.ordner / "rv_spektro.json")
+        schreibe_tabelle(df, self.ordner / "rv_spektro.parquet")
+        schreibe_text(json.dumps(meta, indent=2, ensure_ascii=False), self.ordner / "rv_spektro.json")
 
     def rv_spektro_info(self) -> dict | None:
         datei = self.ordner / "rv_spektro.json"
         if not (datei.is_file() and (self.ordner / "rv_spektro.parquet").is_file()):
             return None
         try:
-            return json.loads(datei.read_text(encoding="utf-8"))
+            return json.loads(geduldig(datei.read_text, encoding="utf-8"))
         except (OSError, ValueError):
             return None
 
@@ -670,12 +645,12 @@ class Katalog:
         if not (datei.is_file() and (self.ordner / "flags.parquet").is_file()):
             return None
         try:
-            return json.loads(datei.read_text(encoding="utf-8"))
+            return json.loads(geduldig(datei.read_text, encoding="utf-8"))
         except (OSError, ValueError):
             return None
 
     def speichere_flags(self, flags: pd.DataFrame, meta: dict) -> None:
         vertraege.FLAGS.pruefe(flags)
         self.ordner.mkdir(parents=True, exist_ok=True)
-        self._schreibe_sicher(flags, self.ordner / "flags.parquet")
-        self._schreibe_json_sicher(meta, self.ordner / "flags.json")
+        schreibe_tabelle(flags, self.ordner / "flags.parquet")
+        schreibe_text(json.dumps(meta, indent=2, ensure_ascii=False), self.ordner / "flags.json")

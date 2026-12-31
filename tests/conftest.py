@@ -29,6 +29,14 @@ def ohne_internet():
         yield
 
 
+@pytest.fixture(autouse=True, scope="session")
+def ohne_echten_schluesselbund():
+    """Tests lesen und schreiben nie im Schlüsselbund des Rechners."""
+    import keyring
+    from keyring.backends.fail import Keyring
+    keyring.set_keyring(Keyring())
+
+
 @pytest.fixture(autouse=True)
 def ohne_lokale_staubkarte(monkeypatch):
     from scanner import staubkarte
@@ -40,3 +48,33 @@ def ohne_pma_download(monkeypatch):
     """Tests laden nie die Hipparcos–Gaia-Tabelle aus dem Internet (VizieR)."""
     from webapp.galaxis import GalaxisDienst
     monkeypatch.setattr(GalaxisDienst, "_lade_pma", lambda self, ordner: None)
+
+
+class ErsatzSchluesselbund:
+    """Schlüsselbund im Speicher (wie macOS-Schlüsselbund oder Secret Service unter Linux)."""
+
+    def __init__(self, priority=5):
+        self.priority, self.eintraege = priority, {}
+
+    def get_password(self, dienst, benutzer):
+        return self.eintraege.get((dienst, benutzer))
+
+    def set_password(self, dienst, benutzer, passwort):
+        self.eintraege[dienst, benutzer] = passwort
+
+    def delete_password(self, dienst, benutzer):
+        del self.eintraege[dienst, benutzer]
+
+
+@pytest.fixture(params=["dpapi", "schluesselbund"])
+def aufbewahrung(request, monkeypatch):
+    """Beide Arten der Aufbewahrung; die Schlüsselbund-Seite läuft auf jedem System."""
+    if request.param == "dpapi" and sys.platform != "win32":
+        pytest.skip("DPAPI gibt es nur unter Windows")
+    import keyring
+
+    from scanner.archiv import tresor
+    bund = ErsatzSchluesselbund()
+    monkeypatch.setattr(keyring, "get_keyring", lambda: bund)
+    monkeypatch.setattr(tresor, "_mit_dpapi", lambda: request.param == "dpapi")
+    return bund

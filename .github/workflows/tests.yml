@@ -54,4 +54,9 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      - run: npx vite build --outDir /tmp/build-pruefung
+      - name: Gebaute Dateien entsprechen genau dem Quelltext (App und Online-Demo)
+        run: |
+          npm run build
+          npm run build:demo
+          git -C ../.. add -A webapp/static docs/demo
+          git -C ../.. diff --cached --exit-code --stat

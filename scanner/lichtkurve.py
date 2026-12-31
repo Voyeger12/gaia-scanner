@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .dateien import geduldig, schreibe_text
 from .physik import MAD_ZU_SIGMA
 
 SPALTEN = ["transit_id", "g_n_obs", "g_obs_time", "g_flux", "g_flux_error", "g_mag", "bp_obs_time", "bp_flux", "bp_flux_error",
@@ -50,13 +51,10 @@ def lade(dr4_id: int, cache_ordner: str | Path, timeout_s: float = 120) -> pd.Da
     from . import archiv
     datei = Path(cache_ordner) / f"lichtkurve_dr4_{int(dr4_id)}.csv"
     if datei.is_file():
-        return lies_csv(datei.read_text(encoding="utf-8"))
+        return lies_csv(geduldig(datei.read_text, encoding="utf-8"))
     text = archiv.lade_lichtkurve_text(dr4_id, timeout_s)
     df = lies_csv(text)
-    datei.parent.mkdir(parents=True, exist_ok=True)
-    tmp = datei.with_suffix(".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(datei)
+    schreibe_text(text, datei)
     return df
 
 

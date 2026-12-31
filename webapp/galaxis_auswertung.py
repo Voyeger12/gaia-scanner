@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from scanner import detektoren, herkunft
+from scanner.dateien import geduldig
 from scanner.detektoren import HINTERGRUND_SPALTEN
 from scanner.katalog import Katalog
 
@@ -182,7 +183,7 @@ class AuswertungMixin:
             if not pfad.is_file():
                 continue
             try:
-                inhalt = json.loads(pfad.read_text(encoding="utf-8"))
+                inhalt = json.loads(geduldig(pfad.read_text, encoding="utf-8"))
             except (OSError, ValueError):
                 continue
             # Nur Messungen am DR4-Katalog: Ältere Berichte (DR3) sagen nichts über die Treffer, die hier zu sehen sind

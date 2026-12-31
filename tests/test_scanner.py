@@ -482,61 +482,91 @@ def test_falsche_zugangsdaten_anonym_weiter(tmp_path, ersatz_archiv):
     assert "falsch" not in status["fehler"]
 
 
-def test_anmelden_interaktiv_speichert_nur_bei_erfolg(tmp_path, ersatz_archiv, monkeypatch):
+def test_anmelden_interaktiv_speichert_nur_bei_erfolg(tmp_path, ersatz_archiv, monkeypatch, aufbewahrung):
     import builtins
     import getpass
     monkeypatch.setattr(builtins, "input", lambda _: "testnutzer")
     monkeypatch.setattr(getpass, "getpass", lambda _: "geheim")
     datei = tmp_path / "zugang.txt"
     ersatz_archiv(login_klappt=False)
-    assert archiv.speichere_zugangsdaten_interaktiv(datei) is False and not datei.exists()
+    assert archiv.speichere_zugangsdaten_interaktiv(datei) is False and not datei.exists() and not aufbewahrung.eintraege
     g = ersatz_archiv(login_klappt=True)
     g.logout = lambda: None
     assert archiv.speichere_zugangsdaten_interaktiv(datei) is True
     assert archiv.tresor.lies(datei) == ("testnutzer", "geheim")
-    if sys.platform == "win32":
-        assert b"geheim" not in datei.read_bytes()         # unter Windows nie im Klartext
-    else:
-        assert datei.stat().st_mode & 0o077 == 0           # sonst nur für den eigenen Benutzer lesbar
+    assert b"geheim" not in datei.read_bytes()                         # nie im Klartext
+    archiv.melde_ab(datei)
+    assert not datei.exists() and not aufbewahrung.eintraege           # Abmelden löscht beides
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI gibt es nur unter Windows")
-def test_alte_klartextdatei_wird_nach_der_anmeldung_verschluesselt(tmp_path, ersatz_archiv):
+def test_klartextdatei_wird_nach_der_anmeldung_umgestellt(tmp_path, ersatz_archiv, aufbewahrung):
     g = ersatz_archiv()
     ordner = tmp_path / "ablage"
     ordner.mkdir()
     datei = ordner / "zugang.txt"
-    datei.write_text("testnutzer\ngehäim\n", encoding="utf-8")
+    datei.write_text("testnutzer\ngehäim\n", encoding="utf-8-sig")     # so speichert der Windows-Editor
     archiv.setze_zugangsdaten(datei)
     archiv.lade_kachel("SELECT 1")
     assert "gehäim".encode() not in datei.read_bytes() and archiv.tresor.lies(datei) == ("testnutzer", "gehäim")
-    assert [f.name for f in ordner.iterdir()] == ["zugang.txt"]        # keine Zwischendatei mit Passwort übrig
+    assert [f.name for f in ordner.iterdir()] == ["zugang.txt"]        # keine Zwischendatei übrig
     archiv.setze_zugangsdaten(datei)                       # wie nach einem Neustart
     archiv.lade_kachel("SELECT 2")
     assert g.logins[1] == {"user": "testnutzer", "password": "gehäim"} and archiv.anmelde_status()["angemeldet"]
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI gibt es nur unter Windows")
-def test_abgelehnte_klartextdatei_bleibt_unveraendert(tmp_path, ersatz_archiv):
+def test_abgelehnte_klartextdatei_bleibt_unveraendert(tmp_path, ersatz_archiv, aufbewahrung):
     ersatz_archiv(login_klappt=False)
     datei = tmp_path / "zugang.txt"
     datei.write_text("testnutzer\nfalsch\n", encoding="utf-8")
     archiv.setze_zugangsdaten(datei)
     archiv.lade_kachel("SELECT 1")
-    assert datei.read_text(encoding="utf-8") == "testnutzer\nfalsch\n"
+    assert datei.read_text(encoding="utf-8") == "testnutzer\nfalsch\n" and not aufbewahrung.eintraege
 
 
-def test_unlesbare_zugangsdatei_meldet_sich_verstaendlich(tmp_path, ersatz_archiv):
+@pytest.mark.parametrize("prioritaet", [0, 0.5])           # 0 = keiner vorhanden, 0.5 = Ersatz, der selbst in Textdateien schreibt
+def test_ohne_sicheren_speicher_bleibt_das_passwort_nur_im_arbeitsspeicher(tmp_path, ersatz_archiv, monkeypatch, prioritaet):
+    import keyring
+    from tests.conftest import ErsatzSchluesselbund
+    bund = ErsatzSchluesselbund(prioritaet)
+    monkeypatch.setattr(keyring, "get_keyring", lambda: bund)
+    monkeypatch.setattr(archiv.tresor, "_mit_dpapi", lambda: False)
+    g = ersatz_archiv()
+    g.logout = lambda: None
+    datei = tmp_path / "zugang.txt"
+    geklappt, meldung = archiv.melde_an(datei, "testnutzer", "geheim")
+    assert geklappt and "nicht gespeichert" in meldung and "geheim" not in meldung
+    assert list(tmp_path.iterdir()) == [] and not bund.eintraege
+    archiv.anmeldung._sitzung_verwerfen(g)                 # Sitzung abgelaufen: Anmeldung gelingt trotzdem erneut
+    archiv.lade_kachel("SELECT 1")
+    assert g.logins[-1] == {"user": "testnutzer", "password": "geheim"} and archiv.anmelde_status()["angemeldet"]
+    archiv.melde_ab(datei)
+    archiv.lade_kachel("SELECT 2")
+    assert len(g.logins) == 2 and not archiv.anmelde_status()["angemeldet"]       # nach dem Abmelden vergessen
+
+
+def test_klartextdatei_ohne_sicheren_speicher_wird_gemeldet(tmp_path, ersatz_archiv, monkeypatch):
+    monkeypatch.setattr(archiv.tresor, "_mit_dpapi", lambda: False)
+    ersatz_archiv()
+    datei = tmp_path / "zugang.txt"
+    datei.write_text("testnutzer\ngeheim\n", encoding="utf-8")
+    archiv.setze_zugangsdaten(datei)
+    archiv.lade_kachel("SELECT 1")
+    status = archiv.anmelde_status()
+    assert status["angemeldet"] and "Klartext" in status["hinweis"] and "geheim" not in str(status)
+
+
+@pytest.mark.parametrize("inhalt", [f"{archiv.tresor.DPAPI}\nQUJD\n", f"{archiv.tresor.DPAPI}\n###\n",
+                                    f"{archiv.tresor.SCHLUESSELBUND}\ntestnutzer\n", "nur eine Zeile\n", ""])
+def test_unlesbare_zugangsdatei_meldet_sich_verstaendlich(tmp_path, ersatz_archiv, inhalt):
     """Datei von einem anderen Rechner oder beschädigt: anonym weiter, mit Hinweis auf „Anmelden“."""
     g = ersatz_archiv()
     datei = tmp_path / "zugang.txt"
-    datei.write_text(f"{archiv.tresor.KENNUNG}\nQUJD\n", encoding="utf-8")
+    datei.write_text(inhalt, encoding="utf-8")
     archiv.setze_zugangsdaten(datei)
     archiv.lade_kachel("SELECT 1")
     archiv.lade_kachel("SELECT 2")
     status = archiv.anmelde_status()
     assert g.logins == [] and not status["angemeldet"] and "Anmelden" in status["fehler"]
-
 
 
 def test_netzwerkfehler_ist_kein_falsches_passwort(tmp_path, ersatz_archiv):

@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from scanner import archiv, lichtkurve, physik, sprache
+from scanner.dateien import geduldig, schreibe_text
 from scanner.katalog import Katalog
 
 from .dienst import QUALITAET_BIT, json_wert
@@ -192,7 +193,7 @@ class WerkzeugMixin:
         with self._sperre:
             stand = self._bahnen.get(schluessel)
             if stand is None and datei.is_file():
-                stand = self._bahnen[schluessel] = json.loads(datei.read_text(encoding="utf-8"))
+                stand = self._bahnen[schluessel] = json.loads(geduldig(datei.read_text, encoding="utf-8"))
             if stand is None:
                 stand = self._bahnen[schluessel] = {"status": "rechnet", "c_teil": physik.galpy_mit_c()}
                 self._bahn_arbeiter.submit(contextvars.copy_context().run, self._rechne_bahn, schluessel, datei, werte, einstellung)
@@ -223,8 +224,7 @@ class WerkzeugMixin:
             except Exception as fehler:               # noqa: BLE001 – die Hauptbahn bleibt gültig
                 log.exception("Bahnfächer fehlgeschlagen")
                 ergebnis = {**ergebnis, "faecher_status": "fehler", "faecher_meldung": str(fehler)}
-        datei.parent.mkdir(parents=True, exist_ok=True)
-        datei.write_text(json.dumps(ergebnis), encoding="utf-8")
+        schreibe_text(json.dumps(ergebnis), datei)
         with self._sperre:
             self._bahnen[schluessel] = ergebnis
 
@@ -286,7 +286,7 @@ class WerkzeugMixin:
         with self._sperre:
             stand = self._haufen.get(schluessel)
             if stand is None and datei.is_file():
-                stand = self._haufen[schluessel] = json.loads(datei.read_text(encoding="utf-8"))
+                stand = self._haufen[schluessel] = json.loads(geduldig(datei.read_text, encoding="utf-8"))
             if stand is None:
                 stand = self._haufen[schluessel] = {"status": "rechnet"}
                 self._haufen_arbeiter.submit(contextvars.copy_context().run, self._rechne_haufen, schluessel, datei,
@@ -331,8 +331,7 @@ class WerkzeugMixin:
                      "zufall_gruppen": ergebnis["zufall_gruppen"], "gruppen": gruppen,
                      "verworfen": len(ergebnis["gruppen"]) - len(gruppen),
                      "bekannte_im_katalog": int(len(bekannte)), "einstellung": e}
-            datei.parent.mkdir(parents=True, exist_ok=True)
-            datei.write_text(json.dumps(stand), encoding="utf-8")
+            schreibe_text(json.dumps(stand), datei)
         except Exception as fehler:                   # noqa: BLE001
             log.exception("Gruppensuche fehlgeschlagen")
             stand = {"status": "fehler", "meldung": str(fehler)}

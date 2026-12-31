@@ -1,6 +1,8 @@
-# Gebaute Dateien auslassen: Sie entstehen aus webapp/frontend/src (wird geprüft) und Three.js.
-# Bekannte Lücken in Three.js und den übrigen Paketen melden Dependabot und dependency-review.
+# Gebaute Dateien auslassen: Sie entstehen aus webapp/frontend/src (wird hier geprüft) und Three.js. Dass sie genau dem
+# Quelltext entsprechen, prüft der Auftrag "oberflaeche" in tests.yml; bekannte Lücken in Three.js melden Dependabot und dependency-review.
 name: Gaia Scanner
+queries:
+  - uses: security-extended      # auch Regeln mit mittlerer Schwere
 paths-ignore:
   - webapp/static/assets
   - docs/demo/assets

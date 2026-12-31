@@ -2,7 +2,7 @@
 #  Was NICHT ins Repository gehört
 # ============================================================
 
-# NIEMALS hochladen: Zugangsdaten fürs Gaia-Archiv (enthält das Passwort; unter Windows verschlüsselt)
+# NIEMALS hochladen: Zugangsdaten fürs Gaia-Archiv (enthalten das verschlüsselte Passwort)
 zugang_gaia.txt
 zugang_gaia.txt.neu
 

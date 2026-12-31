@@ -14,12 +14,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import subprocess
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
+
+from .dateien import geduldig, schreibe_text
 
 PROJEKT = Path(__file__).resolve().parents[1]
 
@@ -123,7 +124,7 @@ def daten_stand(konfig: dict, alles_neu: bool = False) -> dict:
     ordner = Path(konfig["galaxis"]["katalog_ordner"])
     merkzettel = ordner / "pruefsummen.json"
     try:
-        alt = json.loads(merkzettel.read_text(encoding="utf-8"))["dateien"]
+        alt = json.loads(geduldig(merkzettel.read_text, encoding="utf-8"))["dateien"]
     except (OSError, ValueError, KeyError):
         alt = {}
     neu, beschaedigt = {}, []
@@ -133,7 +134,7 @@ def daten_stand(konfig: dict, alles_neu: bool = False) -> dict:
             s = datei.stat()
             bekannt = alt.get(name)
             gleich = bool(bekannt) and bekannt["bytes"] == s.st_size and bekannt["zeit_ns"] == s.st_mtime_ns
-            summe = bekannt["sha256"] if gleich and not alles_neu else _pruefsumme(datei)
+            summe = bekannt["sha256"] if gleich and not alles_neu else geduldig(_pruefsumme, datei)
         except OSError:                          # wird gerade ersetzt (Download läuft) -> beim nächsten Mal
             continue
         if gleich and summe != bekannt["sha256"]:
@@ -141,9 +142,7 @@ def daten_stand(konfig: dict, alles_neu: bool = False) -> dict:
             summe = bekannt["sha256"]            # alte Prüfsumme behalten, sonst gälte der Schaden beim nächsten Mal als normal
         neu[name] = {"sha256": summe, "bytes": s.st_size, "zeit_ns": s.st_mtime_ns}
     if neu != alt and neu:
-        vorlaeufig = merkzettel.with_suffix(".tmp")
-        vorlaeufig.write_text(json.dumps({"dateien": neu}, indent=1), encoding="utf-8")
-        os.replace(vorlaeufig, merkzettel)
+        schreibe_text(json.dumps({"dateien": neu}, indent=1), merkzettel)
     gesamt = hashlib.sha256("".join(f"{n}:{d['sha256']}\n" for n, d in sorted(neu.items())).encode()).hexdigest()
     return {"stand": gesamt[:16], "dateien": len(neu), "bytes": sum(d["bytes"] for d in neu.values()), "beschaedigt": beschaedigt}
 

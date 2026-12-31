@@ -19,6 +19,7 @@ import pandas as pd
 
 from scanner import archiv, sprache, vertraege
 from scanner import kachel_dr4
+from scanner.dateien import geduldig, schreibe_text
 from scanner.kacheln import anzahl_kacheln, kachel_bereich, lade_reihenfolge
 from scanner.katalog import Katalog, bereite_kachel_auf
 
@@ -74,15 +75,14 @@ class DownloadMixin:
         stand der Download stundenlang still, bis jemand „Fortsetzen“ klickte."""
         datei = self._wunsch_datei(release)
         try:
-            datei.parent.mkdir(parents=True, exist_ok=True)
-            datei.write_text(json.dumps({"soll_laufen": bool(laufen), "seit": time.time()}), encoding="utf-8")
+            schreibe_text(json.dumps({"soll_laufen": bool(laufen), "seit": time.time()}), datei)
         except OSError as fehler:                 # nur eine Bequemlichkeit – darf nie den Download stören
             log.warning("Download-Wunsch nicht gespeichert: %s", fehler)
 
     def soll_laufen(self, release: str) -> bool:
         """War der Download vor dem Neustart gewollt? (Datei fehlt oder ist kaputt: nein)"""
         try:
-            return bool(json.loads(self._wunsch_datei(release).read_text(encoding="utf-8")).get("soll_laufen"))
+            return bool(json.loads(geduldig(self._wunsch_datei(release).read_text, encoding="utf-8")).get("soll_laufen"))
         except (OSError, ValueError):
             return False
 
@@ -265,7 +265,7 @@ class DownloadMixin:
                 return
             d.meldung = _z(f"Gemessenes Wackeln nachtragen: Kachel {i + 1}/{len(offen)}", f"Adding measured wobble: tile {i + 1}/{len(offen)}")
             von, bis = kachel_bereich(int(self.g["kachel_stufe"]), nr)
-            kachel = pd.read_parquet(katalog.kachel_datei(schicht["name"], nr), columns=["source_id", "nss_periode"])
+            kachel = geduldig(pd.read_parquet, katalog.kachel_datei(schicht["name"], nr), columns=["source_id", "nss_periode"])
             try:
                 werte = kachel_dr4.lade_wackeln(schicht, konfig_abfrage, von, bis, kachel, lambda adql: self._mit_wiederholung(
                     lambda: archiv.lade_kachel(adql, abbrechen=lambda: d.stopp, zeitlimit_s=60 * float(self.g["kachel_zeitlimit_min"])), d))

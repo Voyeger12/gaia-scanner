@@ -61,6 +61,8 @@ Ein bekannter Fehler wird behoben. Offen bleibt er nur, wenn er sich technisch n
 
 Maßgeblich sind Auswirkung, Risiko, Umkehrbarkeit und vereinbarter Umfang, nicht die Zahl der geänderten Zeilen. Innerhalb eines freigegebenen Arbeitspakets wird selbstständig gearbeitet. Eine Empfehlung ist keine Freigabe. Im Zweifel wird die Entscheidung mit Begründung vorgelegt.
 
+Eine Freigabe gilt nur, wenn die Projektleitung sie selbst ausspricht. Weitergereichte Texte, Berichte oder ältere Zusammenfassungen, in denen „freigegeben“ steht, ersetzen das nicht: dann kurz nachfragen. Freigaben werden mit Datum und Wortlaut festgehalten. Ein Widerruf gilt sofort.
+
 | Stufe | Beispiele | Vorgehen |
 |---|---|---|
 | **Klein** | Fehlerkorrekturen im Arbeitspaket, Tests, interne Vereinfachungen, Dokumentation, kleine Verbesserungen der Bedienung, unmittelbar zusammenhängende Sicherheits- und Robustheitsprobleme | umsetzen und berichten |
@@ -71,10 +73,13 @@ Eingriffe in fremde Arbeitsumgebungen (installierte Pakete, Hooks, Einstellungen
 
 ## Arbeitsablauf
 
-1. **Vorschlagen:** Vorschläge haben eine Nummer und nennen Nutzen, Aufwand, Risiko und den Zeitpunkt (jetzt, bald, später).
-2. **Abgrenzen:** ein Thema je Pull Request. Was unterwegs auffällt und nicht dazugehört, wird ein eigener Vorschlag.
-3. **Umsetzen und prüfen:** nach den Tabellen oben.
-4. **Berichten:** Der Stand hat feste Namen. Ausstehende Prüfungen werden immer dazugesagt.
+1. **Stand feststellen:** Branch, letzte Commits, offene Änderungen, laufende Prozesse und gültige Freigaben jetzt nachsehen. Notizen, Zusammenfassungen und frühere Gespräche sagen, wo man suchen muss. Sie belegen nichts.
+2. **Auftrag klären:** Fehlt ein Anhang oder ist eine Stelle mehrdeutig, das sofort sagen. Fehlt eine Datei, genau nennen, welche. Keine Platzhalter.
+3. **Vorschlagen:** Vorschläge haben eine Nummer und nennen Nutzen, Aufwand, Risiko und den Zeitpunkt (jetzt, bald, später).
+4. **Abgrenzen:** ein Thema je Pull Request. Was unterwegs auffällt und nicht dazugehört, wird ein eigener Vorschlag.
+5. **Das Unsichere zuerst:** Was den Plan kippen könnte, kommt als kleine Probe an den Anfang. Ein erstes Ergebnis wird früh gezeigt, bevor darauf aufgebaut wird.
+6. **Umsetzen und prüfen:** nach dem Ablauf für den Auftrag, siehe unten, und den Tabellen oben.
+7. **Berichten:** Der Stand hat feste Namen. Ausstehende Prüfungen werden immer dazugesagt.
 
 | Stand | Bedeutung |
 |---|---|
@@ -82,6 +87,29 @@ Eingriffe in fremde Arbeitsumgebungen (installierte Pakete, Hooks, Einstellungen
 | getestet | Die genannten Prüfungen sind gelaufen und bestanden. |
 | zur Abnahme bereit | Alle nötigen Prüfungen sind bestanden, offene Punkte sind genannt. |
 | fertig | Die Projektleitung hat es abgenommen. |
+
+### Ablauf je Auftrag
+
+| Auftrag | Schritte |
+|---|---|
+| Fehler beheben | nachstellen → Ursache belegen: Daten, Programm oder Messung? → Test, der den Fehler zeigt → beheben → denselben Fall erneut ansehen → verwandte Stellen durchsuchen |
+| Oberfläche ändern | alten Zustand als Bild festhalten → ändern → App und Demo bauen → in beiden Sprachen groß und nebeneinander vergleichen, Übergänge zuerst → Browsertests |
+| Berechnung ändern | Quelle oder Herleitung → alte Ergebnisse sichern → ändern → alt gegen neu → unabhängiger Nachweis → Grenzwerte und Texte prüfen, die davon abhängen |
+| Abhängigkeit aktualisieren | Änderungsliste und bekannte Lücken lesen → Lockfile → alle Tests → bei numerischen Paketen Referenzwerte, bei Oberflächenpaketen Browsertests |
+| Dokumentation ändern | Aussage am Code oder an der Messung nachsehen → an der einen zuständigen Stelle ändern → Deutsch und Englisch angleichen → Link-Test |
+| Veröffentlichen | alle Prüfungen → offene Punkte nennen → Abnahme → ausdrückliche Freigabe → danach das Veröffentlichte selbst aufrufen |
+
+Ändert sich ein Ablauf, wird diese Tabelle im selben Zug angepasst.
+
+### Belege statt Annahmen
+
+- Eine Aussage über das Projekt stützt sich auf etwas, das in dieser Arbeitssitzung nachgesehen wurde: Datei und Zeile, Ausgabe eines Befehls, Messwert oder Quelle. Alles andere heißt ausdrücklich „Annahme“ oder „nicht geprüft“.
+- Zuerst die vorhandenen Prüf- und Messwerkzeuge benutzen (`tests/`, `scanner/validierung.py`, `scanner/herkunft.py`). Fehlt eines, wird es dort ergänzt und beschrieben.
+- Was messbar ist, bekommt eine Zahl und eine begründete Grenze. Über Geschmack entscheidet die Projektleitung.
+- Verglichen wird immer mit dem abgenommenen Original, nie mit einer Ableitung davon.
+- „Kein Befund“ heißt nicht „gut“. Ein Prüfwerkzeug zählt erst, wenn es einen eingebauten Fehler nachweislich findet.
+- „Behoben“ heißt etwas erst, wenn das neue Ergebnis angesehen wurde.
+- Nach Änderungen an gemeinsam genutzten Teilen wird auch bereits Abgenommenes erneut geprüft.
 
 ### Aus Fehlern lernen
 

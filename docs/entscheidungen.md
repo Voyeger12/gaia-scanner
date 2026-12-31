@@ -17,14 +17,14 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 | [E9](#e9) | 17.12.2026 | Argus 1.0 ist eingefroren | gilt |
 | [E10](#e10) | 17.12.2026 | Argus rechnet in der App ohne PyTorch | gilt |
 | [E11](#e11) | 31.12.2026 | Archiv-Passwort nie im Klartext | gilt |
-| [E12](#e12) | 31.12.2026 | Jedes Ergebnis nennt seine Datenlage | gilt, Umsetzung in Prüfung |
+| [E12](#e12) | 31.12.2026 | Jedes Ergebnis nennt seine Datenlage | Vorschlag, nicht freigegeben |
 | [E13](#e13) | 31.12.2026 | Gemeinsame Entwicklungsregeln an einer Stelle | gilt |
 
 <a id="e1"></a>
 ## E1: Lokale App mit Parquet-Kacheln und DuckDB
 
 - **Warum:** Der Katalog liegt auf dem eigenen Rechner und lässt sich ohne Datenbankserver abfragen. Eine Datei je Himmelskachel macht den Download jederzeit unterbrechbar.
-- **Folgen:** Dateien können einzeln fehlen oder beschädigt sein. Damit muss jede Auswertung umgehen (E12).
+- **Folgen:** Dateien können einzeln fehlen oder beschädigt sein. Damit muss jede Auswertung umgehen.
 
 <a id="e2"></a>
 ## E2: Online-Demo als statische Seite ohne Server
@@ -62,7 +62,7 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 ## E7: Unglaubwürdige Radialgeschwindigkeiten gelten als unbekannt
 
 - **Warum:** 4 300 von 10 300 Schnellläufern beruhten auf falsch erkannten Spektrallinien.
-- **Folgen:** `scanner/rv_pruefung.py` entscheidet für Detektor, Karte und Zeitachse gemeinsam. Ohne diese Prüfung gibt es keine Aussage zur Raumgeschwindigkeit.
+- **Folgen:** `scanner/rv_pruefung.py` entscheidet für Detektor, Karte und Zeitachse gemeinsam.
 
 <a id="e8"></a>
 ## E8: Argus ergänzt die klassischen Detektoren

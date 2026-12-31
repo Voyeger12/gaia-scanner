@@ -27,7 +27,8 @@ CSP = "; ".join((
     "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"))
 KOPFZEILEN = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"}
 # Die automatische API-Dokumentation von FastAPI lädt ihre Skripte von einem fremden Server und enthält ein eingebettetes Skript.
-OHNE_CSP = ("/docs", "/redoc")
+# Eingeschaltet wird sie nur mit --stufe debug (webapp/__main__.py); sonst gibt es diese Seiten nicht.
+API_DOKU = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc"})
 
 
 def rechnername(host: str) -> str:
@@ -53,10 +54,12 @@ def ablehnungsgrund(kopf: Headers, pfad: str, erlaubt: frozenset[str]) -> str | 
 
 
 class Herkunftsschutz:
-    """ASGI-Zwischenschicht, siehe oben. 'host' = Adresse aus config.toml ([webapp] host), zusätzlich zu localhost erlaubt."""
+    """ASGI-Zwischenschicht, siehe oben. 'host' = Adresse aus config.toml ([webapp] host), zusätzlich zu localhost erlaubt.
+    ohne_csp: Seiten, die fremde Skripte laden dürfen."""
 
-    def __init__(self, app: ASGIApp, host: str = "127.0.0.1") -> None:
+    def __init__(self, app: ASGIApp, host: str = "127.0.0.1", ohne_csp: frozenset[str] = frozenset()) -> None:
         self.app = app
+        self.ohne_csp = ohne_csp
         self.erlaubt = EIGENE_NAMEN | {rechnername(host) or host}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -71,7 +74,7 @@ class Herkunftsschutz:
                 kopf = MutableHeaders(scope=nachricht)
                 for name, wert in KOPFZEILEN.items():
                     kopf[name] = wert
-                if not pfad.startswith(OHNE_CSP):
+                if pfad not in self.ohne_csp:
                     kopf["Content-Security-Policy"] = CSP
             await send(nachricht)
 

@@ -199,7 +199,7 @@ npm run test:browser
 
 Automatische Korrekturen von ruff immer mit dem vollständigen Regelwerk starten (`python -m ruff check --fix`), nie mit `--select` für eine einzelne Regel zusammen mit RUF100: Sonst hält ruff alle übrigen `noqa`-Begründungen für überflüssig und löscht sie.
 
-Fehler suchen: `python -m webapp --stufe debug` schreibt ausführlich nach `daten/protokoll/gaia-scanner.log`, auch Fehler aus dem Browser. `python -m tests.probe_app` startet die App mit einem Wegwerf-Datenordner ohne Internet. Startprofile für VS Code liegen in `.vscode/`. Nennenswerte Änderungen gehören in [CHANGELOG.md](CHANGELOG.md).
+Fehler suchen: `python -m webapp --stufe debug` schreibt ausführlich nach `daten/protokoll/gaia-scanner.log`, auch Fehler aus dem Browser, und bietet unter `/docs` die technische API-Dokumentation an. `python -m tests.probe_app` startet die App mit einem Wegwerf-Datenordner ohne Internet. Startprofile für VS Code liegen in `.vscode/`. Nennenswerte Änderungen gehören in [CHANGELOG.md](CHANGELOG.md).
 
 Begründe numerische Toleranzen durch Messunsicherheit oder eine Referenzrechnung. Dokumentiere ausgelassene Prüfungen.
 

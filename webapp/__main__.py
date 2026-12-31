@@ -5,6 +5,7 @@ Optionen:
   --port 8001      anderen Port verwenden (Standard aus config.toml)
   --config DATEI   andere Konfigurationsdatei
   --stufe debug    ausführliches Protokoll (Standard: info); Datei: daten/protokoll/gaia-scanner.log
+                   dazu die technische API-Dokumentation unter /docs (lädt Skripte aus dem Internet)
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ def main() -> None:
         # kurz warten, bis der Server Anfragen annimmt
         threading.Timer(1.5, lambda: webbrowser.open(adresse)).start()
     # log_config=None: uvicorn schreibt in dasselbe Protokoll. Einzelne Anfragen meldet webapp/zeitmessung.py (langsame immer, alle mit --stufe debug)
-    uvicorn.run(erstelle_app(args.config), host=web["host"], port=port, log_config=None, access_log=False)
+    uvicorn.run(erstelle_app(args.config, api_doku=args.stufe == "debug"), host=web["host"], port=port, log_config=None, access_log=False)
 
 
 if __name__ == "__main__":

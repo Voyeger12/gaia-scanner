@@ -5,6 +5,7 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 ## Unveröffentlicht
 
 ### Sicherheit
+- Die technische API-Dokumentation (`/docs`, `/redoc`, `/openapi.json`) lädt Skripte von einem fremden Server. Es gibt sie nur noch mit `--stufe debug`.
 - Der Export der Prüfliste enthält keine ausführbaren Formeln mehr: Notizen und Namen, die mit `=`, `+`, `-` oder `@` beginnen, bekommen ein Hochkomma vorangestellt.
 - Text aus fremden Quellen kann im Protokoll keine eigenen Zeilen vortäuschen, Steuerzeichen werden sichtbar gemacht.
 - Der erste Start installiert mit Python 3.12 genau die geprüften Paketversionen und bevorzugt diese Python-Version, wenn sie vorhanden ist.

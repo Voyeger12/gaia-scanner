@@ -26,7 +26,7 @@ Argus (neuronales Netz, echte Sterne bis 250 pc):
   GET  /argus/rangliste?frage=…      die auffälligsten Sterne einer Frage
   GET  /argus/stern/{sid}            Urteil mit Begründung
   GET  /argus/aehnliche/{sid}        Sterne mit der ähnlichsten inneren Darstellung
-Die interaktive Dokumentation gibt es automatisch unter /docs.
+Die interaktive Dokumentation gibt es unter /docs, wenn das Programm mit --stufe debug läuft.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ from scanner.konfiguration import lade_konfiguration
 from .browserfehler import Annahme, Browserfehler
 from .dienst import konfig_fuer_oberflaeche, ohne_nan
 from .galaxis import GalaxisDienst
-from .schutz import Herkunftsschutz
+from .schutz import API_DOKU, Herkunftsschutz
 from .pruefliste import PruefDienst, Pruefliste, snapshot_aus_details, status_texte
 from .zeitmessung import Zeitmessung
 
@@ -107,17 +107,19 @@ class SichereJSONAntwort(JSONResponse):
         return super().render(ohne_nan(content))
 
 
-def erstelle_app(konfig_pfad: str) -> FastAPI:
+def erstelle_app(konfig_pfad: str, api_doku: bool = False) -> FastAPI:
+    """api_doku: /docs, /redoc und /openapi.json anbieten. Sie laden Skripte von cdn.jsdelivr.net, darum nur zum Entwickeln."""
     konfig = lade_konfiguration(konfig_pfad)
     # Zugangsdaten (falls vorhanden) – die Anmeldung selbst passiert beim ersten Archivzugriff
     archiv.setze_zugangsdaten(konfig["abfrage"].get("zugangsdaten_datei"))
     archiv.setze_netz_zeitlimit(konfig["abfrage"].get("netz_zeitlimit_s"))
     galaxis = GalaxisDienst(konfig)
-    app = FastAPI(title="Gaia-Scanner", version="3.0", default_response_class=SichereJSONAntwort)
+    app = FastAPI(title="Gaia-Scanner", version="3.0", default_response_class=SichereJSONAntwort,
+                  docs_url="/docs" if api_doku else None, redoc_url="/redoc" if api_doku else None, openapi_url="/openapi.json" if api_doku else None)
     # Antworten komprimieren: die Sternliste schrumpft dadurch auf ~1/4
     app.add_middleware(GZipMiddleware, minimum_size=2000)
     # Zuletzt hinzugefügt = läuft zuerst: fremde Webseiten kommen gar nicht bis zur App
-    app.add_middleware(Herkunftsschutz, host=konfig["webapp"]["host"])
+    app.add_middleware(Herkunftsschutz, host=konfig["webapp"]["host"], ohne_csp=API_DOKU if api_doku else frozenset())
     app.add_middleware(Zeitmessung)
 
     @app.middleware("http")

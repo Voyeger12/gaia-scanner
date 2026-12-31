@@ -453,6 +453,6 @@ The solar neighbourhood contains all stars within 250 pc with parallax/error abo
 
 <div align="center">
 
-Code: [MIT licence](../LICENSE). Gaia data by ESA: [CC BY-NC 3.0 IGO](https://www.cosmos.esa.int/web/gaia-users/license), non-commercial only; this covers `scanner/tabellen/esa_dr4_doppelsterne.json` and the stars of the online demo. · Developed with AI assistance (Claude Code)
+Code: [MIT licence](../LICENSE). Gaia data by ESA: [CC BY-NC 3.0 IGO](https://www.cosmos.esa.int/web/gaia-users/license), non-commercial only; this covers `scanner/tabellen/esa_dr4_*.json` and the stars of the online demo. · Developed with AI assistance (Claude Code)
 
 </div>

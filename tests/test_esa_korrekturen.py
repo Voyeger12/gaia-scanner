@@ -71,6 +71,20 @@ def test_nur_dr4(lies, ordner):
     assert d["m2"].tolist() == [2.0, 2.0] and d["nss_typ"].notna().all()
 
 
+def test_falsche_g_helligkeit_wird_ersetzt(tmp_path):
+    """Der bekannte falsche Wert, und nur der: Steht inzwischen ein anderer da, hat ihn die ESA oder ein neuer Download berichtigt."""
+    sterne = esa_korrekturen.helligkeit()["sterne"]
+    assert len({s[0] for s in sterne}) == esa_korrekturen.helligkeit()["anzahl"] == 79
+    nr, alt, neu = max(sterne, key=lambda s: abs(s[1] - s[2]))
+    nr2, alt2, _ = sterne[0]
+    for ordner, erwartet in (("katalog_dr4", [neu, neu - 5, alt2 + 1, 10.0]), ("katalog", [alt, alt - 5, alt2 + 1, 10.0])):
+        kat = Katalog(tmp_path / ordner, [{"name": "nah"}])
+        d = pd.DataFrame({"source_id": [nr, nr2], "schicht": "nah", "phot_g_mean_mag": [alt, alt2 + 1], "abs_g": [alt - 5, 10.0]}).astype({"abs_g": "float32"})
+        schreibe_tabelle(d, kat.kachel_datei("nah", 0))
+        z = kat._df("SELECT * FROM sterne").set_index("source_id")
+        assert [z.phot_g_mean_mag[nr], z.abs_g[nr], z.phot_g_mean_mag[nr2], z.abs_g[nr2]] == pytest.approx(erwartet, abs=1e-5)
+
+
 def test_ohne_lichtverhaeltnis_und_mit_null(lies):
     d = lies([zeile(TAUSCH[0], licht=None), zeile(TAUSCH[1], licht=0.0)])
     assert d["begleiter_licht"].tolist() == [None, None] and d["m1"].tolist() == [2.0, 2.0]

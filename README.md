@@ -454,6 +454,6 @@ Die Sonnenumgebung umfasst alle Sterne bis 250 pc mit Parallaxe/Fehler über 10.
 
 <div align="center">
 
-Programm: [MIT-Lizenz](LICENSE). Gaia-Daten der ESA: [CC BY-NC 3.0 IGO](https://www.cosmos.esa.int/web/gaia-users/license), nur nicht kommerziell. Das betrifft `scanner/tabellen/esa_dr4_doppelsterne.json` und die Sterne der Online-Demo. · Entwickelt mit KI-Unterstützung (Claude Code)
+Programm: [MIT-Lizenz](LICENSE). Gaia-Daten der ESA: [CC BY-NC 3.0 IGO](https://www.cosmos.esa.int/web/gaia-users/license), nur nicht kommerziell. Das betrifft `scanner/tabellen/esa_dr4_*.json` und die Sterne der Online-Demo. · Entwickelt mit KI-Unterstützung (Claude Code)
 
 </div>

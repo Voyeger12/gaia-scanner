@@ -10,6 +10,26 @@ Nenne die Version oder den Commit, Betriebssystem, betroffene Komponente, mögli
 
 Meldungen zum aktuellen Stand von `main`, zur öffentlichen Demo und zu veröffentlichten Argus-Paketen sind willkommen. Bitte gib bei älteren Versionen den genauen Tag an. Eine Rückportierung auf frühere Versionen ist nicht garantiert.
 
+## Wovor die App schützt
+
+Gaia Scanner läuft auf dem eigenen Rechner und hat keine Benutzerverwaltung. Schützenswert sind die Zugangsdaten zum Gaia-Archiv, die Prüfliste mit eigenen Notizen und die Richtigkeit der Ergebnisse.
+
+| Angriffsweg | Schutz | Ort |
+|---|---|---|
+| Eine fremde Webseite im selben Browser schickt Anfragen an die App (CSRF, DNS-Rebinding) | Prüfung von `Host`, `Origin` und `Sec-Fetch-Site`, strenge Content-Security-Policy | `webapp/schutz.py` |
+| Jemand kopiert die Zugangsdaten-Datei | Windows: DPAPI; Linux und macOS: Schlüsselbund. Nie im Klartext, nie im Protokoll | `scanner/archiv/tresor.py` |
+| Präparierte Eingaben an die Schnittstelle | geprüfte Typen, Parameter statt Text in Datenbankabfragen, Spaltennamen aus einer festen Liste | `webapp/server.py`, `scanner/katalog.py` |
+| Schadtext in Antworten fremder Archive | Ausgabe als Text statt HTML, keine Formeln im Export der Prüfliste, keine vorgetäuschten Protokollzeilen | `webapp/frontend/src/format.ts`, `webapp/pruefliste.py`, `scanner/protokoll.py` |
+| Beschädigte oder unvollständige Daten verfälschen Ergebnisse | jedes Ergebnis nennt seine Datengrundlage | [Datenintegrität](docs/datenintegritaet.md) |
+| Unsichere oder ausgetauschte Pakete | feste Versionen (`requirements.lock`, `package-lock.json`), Prüfung auf bekannte Lücken bei jedem Pull Request und wöchentlich, GitHub-Aktionen auf feste Commits gesetzt | `.github/` |
+| Gebaute Dateien enthalten anderen Code als der Quelltext | automatischer Vergleich bei jedem Pull Request | `.github/workflows/tests.yml` |
+
+**Nicht abgedeckt:**
+
+- Programme, die unter demselben Benutzerkonto laufen, können die App bedienen und das Archiv-Passwort abfragen.
+- Die App ist nicht für den Betrieb im Netzwerk gedacht. Die Einstellung `host` in `konfiguration/config.toml` deshalb auf `127.0.0.1` lassen.
+- Die festen Paketversionen gelten für Python 3.12. Mit anderen Versionen installiert der erste Start die neuesten passenden Pakete.
+
 ## Argus-Pakete prüfen
 
 Lade die Dateien aus dem [offiziellen Release](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0).

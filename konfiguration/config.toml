@@ -552,10 +552,11 @@ dip_sigma             = 5.0    # Einbruch: so viele Streuungen unter dem Median 
 dip_bestaetigung_sigma = 3.0   # ... und BP + RP im selben Durchgang sind so deutlich mitgefallen
 dip_gruppe_tage       = 1.0    # Messungen innerhalb eines Tages gehören zum selben Ereignis
 # Zweites Kriterium für Sterne, die dauernd schwanken (enge Doppelsterne): Streuung über dem Vielfachen des Messfehlers
-# UND überwiegend nach unten (M > 0,25, Cody et al. 2014). Gemessen am 15.12.2026: beide Kriterien zusammen erkennen
-# 20 von 20 bekannten Bedeckungsveränderlichen; von 60 laut Gaia unveränderlichen Sternen zeigt keiner einen
-# bestätigten Einbruch, einer gilt fälschlich als dauernd veränderlich.
-schwankt_faktor       = 5.0
+# UND überwiegend nach unten (M > 0,25, Cody et al. 2014). Geeicht am 01.01.2027 mit den Messfehlern der ESA samt Zusatzfehler
+# (docs/eichung_lichtkurven.md): Prüfhälfte 10 von 10 Bedeckungsveränderlichen erkannt, 1 von 19 ruhigen Sternen auffällig.
+# Vorher 5.0 mit den zu kleinen Fehlern aus den Lichtkurven-Dateien.
+zusatzfehler          = true   # laut ESA fehlender Teil des Messfehlers (scanner/tabellen/esa_dr4_lichtkurvenfehler.json)
+schwankt_faktor       = 2.0
 schwankt_asymmetrie   = 0.25
 
 # ============================================================

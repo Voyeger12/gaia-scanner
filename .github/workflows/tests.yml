@@ -18,44 +18,50 @@ jobs:
         run: |
           python -m venv .venv; .venv/Scripts/python -m pip install -q -r requirements.txt -c requirements.lock pyinstaller; .venv/Scripts/python -m pip list | grep -i pyinstaller | sed 's/^/MESSUNG /'
           echo 0.1.0 > VERSION; .venv/Scripts/python proto/pruefe.py quelle "$RUNNER_TEMP/d_quelle" .venv/Scripts/python.exe proto/start_app.py
+      - name: BLAS ohne Intel
+        shell: cmd
+        run: |
+          call "C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise\\VC\\Auxiliary\\Build\\vcvars64.bat" || for /f "delims=" %%i in ('"%ProgramFiles(x86)%\\Microsoft Visual Studio\\Installer\\vswhere.exe" -latest -property installationPath') do call "%%i\\VC\\Auxiliary\\Build\\vcvars64.bat"
+          cd proto && ..\.venv\Scripts\python blas_ersatz.py
       - name: PyInstaller bauen
         shell: bash
         run: |
           s=$(date +%s); .venv/Scripts/python -m PyInstaller --noconfirm --distpath dist --workpath bau proto/gaia.spec > bau.log 2>&1 || tail -30 bau.log
-          echo "MESSUNG PyInstaller Bauzeit $(( $(date +%s)-s )) s, Ordner $(du -sm dist/GaiaScanner | cut -f1) MB, Dateien $(find dist/GaiaScanner -type f | wc -l)"
-      - name: Setup mit Inno
+          echo "MESSUNG PyInstaller ohne MKL: $(( $(date +%s)-s )) s, Ordner $(du -sm dist/GaiaScanner | cut -f1) MB"; du -sm dist/GaiaScanner/_internal/* | sort -rn | head -12 | sed 's/^/MESSUNG Groesse /'
+      - name: Setup 2 bauen
         shell: pwsh
         run: |
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Select-Object -Last 2 }
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"; $env:QUELLE = "$pwd\dist\GaiaScanner"; $env:START = "GaiaScanner.exe"; $env:STARTARG = ""
-          foreach ($v in "0.1.0","0.2.0") { $env:GV = $v; Set-Content dist\GaiaScanner\_internal\VERSION $v; $t = Get-Date; & $iscc proto\setup.iss | Out-Null; "MESSUNG Inno $v " + [int]((Get-Date)-$t).TotalSeconds + " s, Setup " + [int]((Get-Item proto\aus\GaiaScanner-Setup-$v.exe).Length/1MB) + " MB" }
-      - name: Lebenszyklus Inno
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Select-Object -Last 1 }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"; $env:QUELLE = "$pwd\dist\GaiaScanner"
+          foreach ($v in "0.1.0","0.2.0","0.3.0") { $env:GV = $v; Set-Content dist\GaiaScanner\_internal\VERSION $v; if ($v -eq "0.3.0") { Set-Content dist\GaiaScanner\_internal\DEFEKT "x" }; & $iscc proto\setup2.iss | Select-Object -Last 2; "MESSUNG Setup2 $v " + [int]((Get-Item proto\aus\GS2-$v.exe -ErrorAction SilentlyContinue).Length/1MB) + " MB" }
+          Remove-Item dist\GaiaScanner\_internal\DEFEKT
+      - name: Lebenszyklus 2
         shell: pwsh
         run: |
-          $s = "proto\aus\GaiaScanner-Setup"; $d = "$env:RUNNER_TEMP\d_inno"; $log = "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER"
-          $t = Get-Date; $p = Start-Process "$s-0.1.0.exe" -ArgumentList $log -Wait -PassThru; $app = "$env:LOCALAPPDATA\Programs\Gaia Scanner"
-          "MESSUNG Installation ohne Admin: Code $($p.ExitCode), $([int]((Get-Date)-$t).TotalSeconds) s, Ordner da: $(Test-Path $app)"
-          .venv\Scripts\python proto\pruefe.py inno $d "$app\GaiaScanner.exe"; Start-Sleep 3
-          Set-Content "$d\meine_notiz.txt" "bleibt"; $vor = (Get-ChildItem $d -Recurse -File | Get-FileHash | Sort-Object Path | ForEach-Object Hash) -join ""
-          Set-Content "$app\alte_datei.txt" "aus alter Version"
-          $env:PRUEF = "--laufen-lassen"; .venv\Scripts\python proto\pruefe.py inno-laeuft $d "$app\GaiaScanner.exe"; $env:PRUEF = ""
-          $vor = (Get-ChildItem $d -Recurse -File -Exclude *.log | Get-FileHash | Sort-Object Path | ForEach-Object Hash) -join ""
-          $p = Start-Process "$s-0.2.0.exe" -ArgumentList $log -Wait -PassThru; $nach = (Get-ChildItem $d -Recurse -File -Exclude *.log | Get-FileHash | Sort-Object Path | ForEach-Object Hash) -join ""
-          "MESSUNG Update bei laufender App: Code $($p.ExitCode), Version $(Get-Content "$app\_internal\VERSION"), Daten unverändert: $($vor -eq $nach), alte Datei weg: $(-not (Test-Path "$app\alte_datei.txt")), läuft noch: $([bool](Get-Process GaiaScanner -ErrorAction SilentlyContinue))"
-          .venv\Scripts\python proto\pruefe.py inno-nach-update $d "$app\GaiaScanner.exe"; Start-Sleep 3
-          $b = [IO.File]::ReadAllBytes("$pwd\$s-0.2.0.exe"); $b[[int]($b.Length*0.7)] = $b[[int]($b.Length*0.7)] -bxor 255; [IO.File]::WriteAllBytes("$pwd\kaputt.exe", $b); $p = Start-Process .\kaputt.exe -ArgumentList $log -Wait -PassThru
-          "MESSUNG verändertes Setup: Code $($p.ExitCode), App danach vollständig: $((Get-ChildItem $app -Recurse -File).Count) Dateien, Exe da: $(Test-Path "$app\GaiaScanner.exe")"
-          $p = Start-Process "$s-0.1.0.exe" -ArgumentList $log -Wait -PassThru; "MESSUNG ältere Version über neuere (Rückschritt) möglich: Code $($p.ExitCode), Version $(Get-Content "$app\_internal\VERSION" -ErrorAction SilentlyContinue)"
-          $p = Start-Process (Get-ChildItem "$app\unins*.exe").FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru; Start-Sleep 5
-          "MESSUNG Deinstallation: Code $($p.ExitCode), Programmordner weg: $(-not (Test-Path $app)), Notiz da: $(Test-Path "$d\meine_notiz.txt")"
-          "MESSUNG Signatur: $((Get-AuthenticodeSignature "$s-0.1.0.exe").Status)"
+          $app = "$env:LOCALAPPDATA\Programs\Gaia Scanner 2"; $d = "$env:RUNNER_TEMP\d2"; $a = "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER"
+          function Stand($was, $p) { "MESSUNG $was : Code $($p.ExitCode), aktuell $(Get-Content "$app\aktuell.txt" -ErrorAction SilentlyContinue), vorhanden $((Get-ChildItem $app -Directory -ErrorAction SilentlyContinue).Name -join ' ')" }
+          function Setup($f) { Start-Process $f -ArgumentList $a -Wait -PassThru }
+          function Lauf($n) { .venv\Scripts\python proto\pruefe.py $n $d "$app\$(Get-Content "$app\aktuell.txt")\GaiaScanner.exe"; Start-Sleep 3 }
+          $p = Setup "proto\aus\GS2-0.1.0.exe"; Stand "Erstinstallation" $p; Lauf "v2-erst"; Set-Content "$d\meine_notiz.txt" "bleibt"
+          $b = [IO.File]::ReadAllBytes("$pwd\proto\aus\GS2-0.2.0.exe"); $i = [int]($b.Length*0.7); $b[$i] = $b[$i] -bxor 255; [IO.File]::WriteAllBytes("$pwd\kaputt.exe", $b); $p = Setup ".\kaputt.exe"; Stand "verändertes Setup" $p; Lauf "v2-nach-kaputt"
+          $p = Setup "proto\aus\GS2-0.3.0.exe"; Stand "Update, dessen Selbsttest scheitert" $p
+          $p = Setup "proto\aus\GS2-0.2.0.exe"; Stand "gutes Update" $p; Lauf "v2-update"
+          $p = Setup "proto\aus\GS2-0.1.0.exe"; Stand "Rückschritt" $p
+          $u = (Get-ChildItem "$app\unins*.exe").FullName; $p = Start-Process $u -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru; Start-Sleep 6
+          "MESSUNG Deinstallation 2: Code $($p.ExitCode), Programmordner weg: $(-not (Test-Path $app)), Rest: $((Get-ChildItem $app -Recurse -ErrorAction SilentlyContinue | Select-Object -First 3).FullName -join ' '), Notiz da: $(Test-Path "$d\meine_notiz.txt")"
       - name: Velopack
         shell: pwsh
+        timeout-minutes: 15
         continue-on-error: true
         run: |
-          dotnet tool install -g vpk 2>&1 | Select-Object -Last 1; $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
-          foreach ($v in "0.1.0","0.2.0") { Set-Content dist\GaiaScanner\_internal\VERSION $v; $t = Get-Date; vpk pack -u GaiaScannerProto -v $v -p dist\GaiaScanner -e GaiaScanner.exe -o velo 2>&1 | Select-Object -Last 3; "MESSUNG Velopack $v " + [int]((Get-Date)-$t).TotalSeconds + " s" }
+          dotnet tool install -g vpk 2>&1 | Select-Object -Last 1; $env:PATH += ";$env:USERPROFILE\.dotnet\tools"; $d = "$env:RUNNER_TEMP\dv"
+          foreach ($v in "0.1.0","0.2.0") { Set-Content dist\GaiaScanner\_internal\VERSION $v; $t = Get-Date; vpk pack -u GaiaProto -v $v -p dist\GaiaScanner -e GaiaScanner.exe -o velo --skipVeloAppCheck 2>&1 | Select-Object -Last 2; "MESSUNG Velopack $v " + [int]((Get-Date)-$t).TotalSeconds + " s" }
           Get-ChildItem velo | ForEach-Object { "MESSUNG Velopack Datei $($_.Name) $([math]::Round($_.Length/1MB,1)) MB" }
+          $app = "$env:LOCALAPPDATA\GaiaProto"; function Stand($w) { "MESSUNG Velopack $w : Version $(Get-Content "$app\current\_internal\VERSION" -ErrorAction SilentlyContinue), Exe da $(Test-Path "$app\current\GaiaScanner.exe")" }
+          $alt = Get-ChildItem velo\*0.1.0*full.nupkg; $neu = Get-ChildItem velo\*0.2.0*full.nupkg
+          Start-Process (Get-ChildItem velo\*Setup.exe).FullName -ArgumentList "--silent" ; Start-Sleep 60; Get-Process GaiaScanner -ErrorAction SilentlyContinue | Stop-Process -Force; Stand "installiert (Setup = neueste)"
+          & "$app\Update.exe" --silent apply --norestart --package $alt.FullName 2>&1 | Select-Object -Last 2; Start-Sleep 20; Stand "ältere Version angewendet"
+          $b = [IO.File]::ReadAllBytes($neu.FullName); $i = [int]($b.Length*0.5); $b[$i] = $b[$i] -bxor 255; [IO.File]::WriteAllBytes("$pwd\velo\kaputt-0.2.0-full.nupkg", $b); & "$app\Update.exe" --silent apply --norestart --package "$pwd\velo\kaputt-0.2.0-full.nupkg" 2>&1 | Select-Object -Last 3; Start-Sleep 20; Stand "verändertes Paket angewendet"
   andere:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

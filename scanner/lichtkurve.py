@@ -12,6 +12,8 @@ Aufruf: python -m scanner.lichtkurve 2081900940499099136 [weitere Nummern] [--re
 
 from __future__ import annotations
 
+import functools
+import json
 import time
 from io import StringIO
 from pathlib import Path
@@ -22,8 +24,9 @@ import pandas as pd
 from .dateien import geduldig, schreibe_text
 from .physik import MAD_ZU_SIGMA
 
-SPALTEN = ["transit_id", "g_n_obs", "g_obs_time", "g_flux", "g_flux_error", "g_mag", "bp_obs_time", "bp_flux", "bp_flux_error",
-           "rp_obs_time", "rp_flux", "rp_flux_error", "transit_proc_flags"]
+SPALTEN = ["transit_id", "g_n_obs", "g_obs_time", "g_flux", "g_flux_error", "g_mag", "bp_obs_time", "bp_flux", "bp_flux_error", "bp_mag",
+           "rp_obs_time", "rp_flux", "rp_flux_error", "rp_mag", "transit_proc_flags"]
+ZUSATZFEHLER = Path(__file__).resolve().parent / "tabellen" / "esa_dr4_lichtkurvenfehler.json"
 # transit_proc_flags (DR4-Doku, epoch_photometry): Bit 14 = Problem beim Zentrieren, Bit 15 = Lage des Satelliten unklar
 SCHLECHTE_BITS = (1 << 14) | (1 << 15)
 TAGE_PRO_JAHR = 365.25
@@ -58,9 +61,31 @@ def lade(dr4_id: int, cache_ordner: str | Path, timeout_s: float = 120) -> pd.Da
     return df
 
 
+@functools.cache
+def _zusatzfehler_tabelle() -> dict:
+    return json.loads(ZUSATZFEHLER.read_text(encoding="utf-8"))["baender"]
+
+
+def zusatzfehler(band: str, mag: float) -> float:
+    """Was den angegebenen Messfehlern laut ESA fehlt (Elektronen je Sekunde, quadratisch zu addieren; nur DR4). Zwischen den
+    Stützstellen linear, außerhalb der Tabelle der Randwert, wie von der ESA beschrieben. Ohne Helligkeit unbekannt (NaN)."""
+    t = _zusatzfehler_tabelle()[band]
+    return float(np.interp(mag, t["mag"], t["zusatzfehler"])) if np.isfinite(mag) else float("nan")
+
+
+def messfehler(df: pd.DataFrame, band: str, mit_zusatz: bool = True) -> np.ndarray:
+    """Messfehler je Durchgang. Der Zusatz richtet sich nach der mittleren Helligkeit des Sterns, nicht nach der einzelnen Messung:
+    Sonst bekäme gerade ein Einbruch einen anderen Fehler als der Rest der Kurve."""
+    e = pd.to_numeric(df[f"{band}_flux_error"], errors="coerce").to_numpy(float)
+    if not mit_zusatz:
+        return e
+    mag = pd.to_numeric(df[f"{band}_mag"], errors="coerce").to_numpy(float)
+    return np.hypot(e, zusatzfehler(band, float(np.median(mag[np.isfinite(mag)])) if np.isfinite(mag).any() else float("nan")))
+
+
 def _abweichung(fluss, fehler) -> tuple[np.ndarray, np.ndarray, float]:
     """(relativer Fluss − 1, Abweichung nach UNTEN in σ, Streuung). σ je Messung = das Größere aus angegebenem Fehler
-    und robuster Streuung der ganzen Kurve: Die angegebenen Fehler sind laut ESA zu klein (bekanntes Problem in DR4).
+    und robuster Streuung der ganzen Kurve: Auch mit dem Zusatzfehler der ESA (messfehler) kann ein Stern stärker schwanken.
     Folge: Bei stark veränderlichen Sternen zählt nur, was deutlich über ihr übliches Schwanken hinausgeht."""
     f, e = np.asarray(fluss, float), np.asarray(fehler, float)
     if np.isfinite(f).sum() < 3:
@@ -133,16 +158,17 @@ def bewerte(df: pd.DataFrame, k: dict) -> dict:
     ergebnis: dict = {"messungen": int(gut.sum()), "verworfen": int(len(df) - gut.sum()), "dips": [], "aufhellungen": 0}
     if gut.sum() < int(k["min_messungen"]):
         return {**ergebnis, "status": "zu_wenig"}
-    rel, z, streuung = _abweichung(d["g_flux"], d["g_flux_error"])
+    e_g, e_bp, e_rp = (messfehler(d, b, bool(k.get("zusatzfehler", True))) for b in ("g", "bp", "rp"))
+    rel, z, streuung = _abweichung(d["g_flux"], e_g)
     bp, rp = (pd.to_numeric(d[s], errors="coerce").to_numpy(float) for s in ("bp_flux", "rp_flux"))
-    e_xp = np.hypot(*(pd.to_numeric(d[s], errors="coerce").to_numpy(float) for s in ("bp_flux_error", "rp_flux_error")))
+    e_xp = np.hypot(e_bp, e_rp)
     rel_xp, _, streuung_xp = _abweichung(bp + rp, e_xp)            # nur Durchgänge mit beiden Farben
     sigma_xp = np.fmax(e_xp / np.nanmedian(bp + rp), streuung_xp) if np.isfinite(streuung_xp) else np.full(len(d), np.nan)
     z = np.nan_to_num(z, nan=0.0)
     dips = _ereignisse(zeit, z, rel, rel_xp, sigma_xp, k)
     hoch = _ereignisse(zeit, -z, -rel, -rel_xp, sigma_xp, k)
     bestaetigt = [e for e in dips if e["urteil"] == "bestaetigt"]
-    fehler_median = float(np.nanmedian(d["g_flux_error"] / np.nanmedian(d["g_flux"])))
+    fehler_median = float(np.nanmedian(e_g / np.nanmedian(d["g_flux"])))
     m = asymmetrie(d["g_mag"])
     # Enge Doppelsterne ändern ihre Helligkeit DAUERND – dann gibt es keinen Normalwert, von dem ein Einbruch absticht.
     # Zweites Kriterium: viel mehr Streuung als Messfehler, und zwar überwiegend nach unten (Cody et al. 2014).

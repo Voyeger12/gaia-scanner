@@ -27,6 +27,7 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 - Gleichzeitige Exporte überschritten die Zeitgrenze.
 
 ### Geändert
+- Lichtkurven: Die Messfehler enthalten jetzt den Zusatzfehler der ESA. Die Schwelle für „dauernd veränderlich“ ist dafür neu geeicht (2-fach statt 5-fach), Plan und Ergebnis stehen in [docs/eichung_lichtkurven.md](docs/eichung_lichtkurven.md).
 - Abstand der Sonne zum Milchstraßenzentrum: 8275 pc (GRAVITY Collaboration 2021) statt 8178 pc.
 - Three.js 0.188, Vite 8.4.6, TypeScript 7.1.2.
 

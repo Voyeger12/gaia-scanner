@@ -193,13 +193,17 @@ def test_wackel_groesse_waechst_mit_wurzel_der_messungen():
 
 
 # ---------------------------------------------------------------- Lichtkurve
+F12 = 280_000.0
+
+
 def kurve(n=80, seed=0, streuung=0.002):
     rng = np.random.default_rng(seed)
-    f = 1000 * (1 + rng.normal(0, streuung, n))
-    return pd.DataFrame({"transit_id": range(n), "g_n_obs": 9, "g_obs_time": 1700 + np.arange(n) * 25.0, "g_flux": f, "g_flux_error": 1.0,
-                         "g_mag": 12 - 2.5 * np.log10(f / 1000), "bp_obs_time": 0.0, "bp_flux": 500 * (1 + rng.normal(0, streuung, n)),
-                         "bp_flux_error": 1.0, "rp_obs_time": 0.0, "rp_flux": 600 * (1 + rng.normal(0, streuung, n)),
-                         "rp_flux_error": 1.0, "transit_proc_flags": 8756})
+    # Flüsse in Elektronen je Sekunde, wie sie zu diesen Helligkeiten gehören (G = 12: rund 280 000): Der Zusatzfehler der ESA ist absolut
+    f = F12 * (1 + rng.normal(0, streuung, n))
+    return pd.DataFrame({"transit_id": range(n), "g_n_obs": 9, "g_obs_time": 1700 + np.arange(n) * 25.0, "g_flux": f, "g_flux_error": 0.001 * F12,
+                         "g_mag": 12 - 2.5 * np.log10(f / F12), "bp_obs_time": 0.0, "bp_flux": 0.5 * F12 * (1 + rng.normal(0, streuung, n)),
+                         "bp_flux_error": 0.001 * F12, "bp_mag": 12.3, "rp_obs_time": 0.0, "rp_flux": 0.6 * F12 * (1 + rng.normal(0, streuung, n)),
+                         "rp_flux_error": 0.001 * F12, "rp_mag": 11.5, "transit_proc_flags": 8756})
 
 
 def test_ruhiger_stern_hat_keine_einbrueche():
@@ -255,11 +259,44 @@ def test_enges_doppelsternpaar_schwankt_dauernd():
     df, phase = kurve(), np.linspace(0, 31, 80)
     for s in ("g_flux", "bp_flux", "rp_flux"):
         df[s] *= 1 - 0.3 * np.sin(phase) ** 8                              # breite, häufige Bedeckungen
-    df["g_mag"] = 12 - 2.5 * np.log10(df["g_flux"] / 1000)
+    df["g_mag"] = 12 - 2.5 * np.log10(df["g_flux"] / F12)
     e = lichtkurve.bewerte(df, {**K["lichtkurve"], "dip_sigma": 1e9})       # nur das zweite Kriterium prüfen
     assert e["status"] == "schwankt" and e["asymmetrie"] > 0.25
-    df["g_flux_error"] = 100.0                                              # gleiche Streuung, aber nur Messfehler
+    df["g_flux_error"] = 0.1 * F12                                              # gleiche Streuung, aber nur Messfehler
     assert lichtkurve.bewerte(df, {**K["lichtkurve"], "dip_sigma": 1e9})["status"] == "ruhig"
+
+
+def test_zusatzfehler_der_esa():
+    """Werte aus AdditionalErrorsGfov.csv; dazwischen linear, außerhalb der Randwert; je Farbkanal eine eigene Tabelle."""
+    z = lichtkurve.zusatzfehler
+    assert z("g", 12.25) == pytest.approx(194.4165612792375) and z("g", 12.0) == pytest.approx((523.8249944506883 + 194.4165612792375) / 2)
+    assert z("g", 1.0) == z("g", 3.25) and z("g", 25.0) == z("g", 20.75) == pytest.approx(1.8111288420435656)
+    assert z("bp", 22.75) == pytest.approx(35.12173503353885) and z("rp", 21.5) == pytest.approx((40.56513487817125 + 48.21502151749953) / 2)      # Lücke in der Tabelle
+    assert np.isnan(z("g", float("nan")))
+
+
+def test_eichung_waehlt_den_kleinsten_genuegenden_faktor():
+    from scanner import lichtkurve_eichung as e
+    assert e.waehle_faktor([kurve(seed=s) for s in range(4)], K["lichtkurve"]) == 1.5
+    wild, phase = kurve(), np.linspace(0, 31, 80)
+    for s in ("g_flux", "bp_flux", "rp_flux"):
+        wild[s] *= 1 - 0.3 * np.sin(phase) ** 8
+    wild["g_mag"] = 12 - 2.5 * np.log10(wild["g_flux"] / F12)
+    assert e.waehle_faktor([wild, wild], K["lichtkurve"]) is None and e.waehle_faktor([wild, kurve()], K["lichtkurve"]) == 1.5
+    assert e.bereich(0, 20) == (0.0, pytest.approx(0.1684, abs=1e-4)) and e.bereich(10, 10) == (pytest.approx(0.6915, abs=1e-4), 1.0)
+    t = pd.read_csv(e.STERNE)                                              # die Auswahl des Plans, exakt und ohne den Kontrollfall
+    assert t.groupby("gruppe").size().to_dict() == {"andere": 15, "bedeckung": 25, "ruhig": 40} and t["source_id"].is_unique
+    assert t["source_id"].dtype == "int64" and 2081900940499099136 not in set(t["source_id"])
+
+
+def test_messfehler_haengt_nicht_an_der_einzelnen_messung():
+    df = kurve(20, streuung=0.0)
+    df.loc[5, "g_mag"] = 15.0                                              # ein Einbruch
+    e = lichtkurve.messfehler(df, "g")
+    assert np.unique(e).size == 1 and e[0] == pytest.approx(np.hypot(0.001 * F12, lichtkurve.zusatzfehler("g", 12.0)))
+    assert np.unique(lichtkurve.messfehler(df, "g", mit_zusatz=False)).tolist() == [0.001 * F12]
+    df["g_mag"] = np.nan
+    assert np.isnan(lichtkurve.messfehler(df, "g")).all()
 
 
 def test_asymmetrie_vorzeichen():

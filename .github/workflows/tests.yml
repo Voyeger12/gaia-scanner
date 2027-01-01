@@ -1,52 +1,16 @@
-# Führt bei jedem Hochladen alle automatischen Tests aus (ohne Internetzugriff auf die Archive).
-name: Tests
-
-on:
-  push:
-  pull_request:
-
+# NUR UNTERSUCHUNG (Pakete E und F), wird nicht gemergt: Wie verhält sich die App unter Linux und macOS?
+name: Plattformen
+on: push
 permissions:
   contents: read
-
 jobs:
-  tests:
+  probe:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.10", "3.12"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python }}
-          cache: pip
-      - name: Abhängigkeiten installieren
-        # 3.12: genau die Versionen, mit denen die Ergebnisse entstanden sind; 3.10: die neuesten, die passen
-        run: python -m pip install -r requirements.txt ${{ matrix.python == '3.12' && '-c requirements.lock' || '' }}
-      - name: Tests
-        if: matrix.python != '3.12' || matrix.os != 'ubuntu-latest'
-        run: python -m pytest -q
-      - name: Tests mit Messung der Abdeckung (fällt sie unter die Grenze, schlägt der Lauf fehl)
-        if: matrix.python == '3.12' && matrix.os == 'ubuntu-latest'
-        run: |
-          python -m pip install -r requirements-dev.txt -c requirements.lock
-          python -m coverage run -m pytest -q
-          python -m coverage combine
-          python -m coverage report --fail-under=83
-      - name: Typprüfung (mypy)
-        if: matrix.python == '3.12'
-        run: python -m mypy
-      - name: Statische Prüfung (ruff – ungenutzter Code, undefinierte Namen, typische Fehlermuster)
-        if: matrix.python == '3.12'
-        run: python -m ruff check
-
-  browser:
-    # Oberfläche im echten Browser: Online-Demo und App mit künstlichen Sternen
-    runs-on: ubuntu-latest
+        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,41 +18,32 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: pip
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: webapp/frontend/package-lock.json
-      - run: python -m pip install -r requirements.txt -c requirements.lock
-      - run: npm ci
-        working-directory: webapp/frontend
-      - run: npx playwright install --with-deps chromium
-        working-directory: webapp/frontend
-      - run: npm run test:browser
-        working-directory: webapp/frontend
-
-  oberflaeche:
-    # Oberfläche: Typprüfung, Vitest-Tests (Picking, Belichtung) und Bauen
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: webapp/frontend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: webapp/frontend/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - name: Gebaute Dateien entsprechen genau dem Quelltext (App und Online-Demo)
+      - name: Startskript wie ein Anwender
         run: |
-          npm run build
-          npm run build:demo
-          git -C ../.. add -A webapp/static docs/demo
-          git -C ../.. diff --cached --exit-code --stat
+          umask; ls -l start.sh
+          (BROWSER=true ./start.sh > start.log 2>&1 &)
+          for i in $(seq 1 240); do curl -sf -o /dev/null http://127.0.0.1:8000/ && break; sleep 2; done
+          echo "MESSUNG Start nach $((i*2)) s: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)"
+          (ss -ltn 2>/dev/null || netstat -an -p tcp | grep LISTEN) | grep 8000 | sed 's/^/MESSUNG lauscht: /'
+          find daten -maxdepth 2 -exec ls -ld {} \; | awk '{print "MESSUNG Rechte:", $1, $NF}' | head -20
+      - name: Zweiter Start nach neuer Anforderung (Update nachgestellt)
+        run: |
+          pkill -f "m webapp" || true; sleep 2; echo "humanize==4.12.0" >> requirements.txt
+          (BROWSER=true ./start.sh > start2.log 2>&1 &) ; sleep 15
+          .venv/bin/python -c "import humanize" 2>/dev/null && echo "MESSUNG neues Paket nach Update: installiert" || echo "MESSUNG neues Paket nach Update: FEHLT"
+          pkill -f "m webapp" || true; git checkout requirements.txt
+      - name: TLS, Schlüsselbund, Dateirechte
+        run: |
+          .venv/bin/python - <<'PY'
+          import os, stat, ssl, sys, tempfile; from pathlib import Path
+          c = ssl.create_default_context(); print("MESSUNG", sys.platform, sys.version.split()[0], ssl.OPENSSL_VERSION, "ab", c.minimum_version.name)
+          import keyring; b = keyring.get_keyring(); print("MESSUNG Schlüsselbund:", type(b).__module__, "Priorität", getattr(b, "priority", None))
+          from scanner.archiv import tresor; d = Path(tempfile.mkdtemp()) / "zugang.txt"
+          try:
+              tresor.speichere(d, "testnutzer", "nur-ein-testwert"); print("MESSUNG gespeichert, Datei-Rechte", oct(stat.S_IMODE(d.stat().st_mode)), "Passwort in Datei:", "nur-ein-testwert" in d.read_text()); print("MESSUNG zurückgelesen:", tresor.lies(d) == ("testnutzer", "nur-ein-testwert")); tresor.loesche(d)
+          except Exception as e: print("MESSUNG nicht gespeichert:", type(e).__name__, e, "| Datei angelegt:", d.exists())
+          PY
+      - name: Alle Tests
+        run: |
+          .venv/bin/python -m pip install -q -r requirements-dev.txt -c requirements.lock || .venv/bin/python -m pip install -q pytest httpx
+          .venv/bin/python -m pytest -q 2>&1 | tail -25 | sed 's/^/MESSUNG Tests: /'

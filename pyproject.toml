@@ -27,7 +27,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-test = ["pytest>=7.0", "httpx>=0.25"]
+test = ["pytest>=7.0", "httpx>=0.25", "pyyaml>=6.0"]
 pruefung = ["mypy>=1.8", "ruff>=0.5", "coverage>=7.18", "pre-commit>=4.7", "pip-audit>=2.10"]
 daten = ["truststore>=0.9"]          # nur zum Erzeugen von Tabellen (scanner/isochronen.py)
 dev = [{ include-group = "test" }, { include-group = "pruefung" }, { include-group = "daten" }]

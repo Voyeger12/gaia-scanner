@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+import yaml  # type: ignore[import-untyped]
 
 import einrichten
 from scanner import blas_weiterleitung as blas
@@ -55,6 +56,40 @@ def test_kein_fremder_installationscode_und_versionen_sind_ueberall_gleich():
     for name in ("start.bat", "start.sh"):
         t = (PROJEKT / name).read_text(encoding="utf-8")
         assert "einrichten.py" in t and "pip install" not in t and ".".join(map(str, ziel)) in t, name
+
+
+# ---------------------------------------------------------------- Pflichtprüfung auf GitHub
+def maengel_der_sammelpruefung(text: str) -> list[str]:
+    """Wege, auf denen `alle-pruefungen` grün würde, obwohl eine Prüfung fehlt oder scheitert."""
+    jobs = yaml.safe_load(text)["jobs"]
+    sammel = jobs.pop("alle-pruefungen")
+    schritt, fehler = sammel["steps"][0], []
+    if sorted(sammel["needs"]) != sorted(jobs):
+        fehler.append("nicht jeder Job wird verlangt")
+    if sammel.get("if") != "always()":
+        fehler.append("läuft nach einem Fehler nicht und gilt dann als übersprungen")
+    if schritt["run"] != f'test "$ERGEBNISSE" = "{" ".join(["success"] * len(jobs))}"' or schritt["env"]["ERGEBNISSE"] != "${{ join(needs.*.result, ' ') }}":
+        fehler.append("verlangt nicht von jedem Job Erfolg")
+    for name, job in [*jobs.items(), ("alle-pruefungen", sammel)]:
+        if "continue-on-error" in job or any("continue-on-error" in s for s in job["steps"]):
+            fehler.append(f"{name} darf scheitern")
+        if name != "alle-pruefungen" and "if" in job:
+            fehler.append(f"{name} kann ausfallen")
+    m = jobs["tests"]["strategy"]["matrix"]
+    laeufe = {(o, v) for o in m["os"] for v in m["python"]} | {(i["os"], i["python"]) for i in m["include"]}
+    if not laeufe >= {("ubuntu-latest", "3.14"), ("windows-latest", "3.14"), ("macos-latest", "3.14"), ("ubuntu-latest", "3.13"), ("windows-latest", "3.13")} or "exclude" in m:
+        fehler.append("ein System oder eine Python-Version fehlt")
+    return fehler
+
+
+def test_sammelpruefung_meldet_nur_bei_vollem_erfolg_gruen():
+    text = (PROJEKT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+    assert maengel_der_sammelpruefung(text) == []
+    for alt, neu in (("needs: [tests, einrichtung, ", "needs: [tests, "), ("    if: always()\n", ""), ("success success success success success", "success success success success"),
+                     ("  browser:\n", "  browser:\n    continue-on-error: true\n"), ("  browser:\n", "  browser:\n    if: github.event_name == 'push'\n"),
+                     ("      - run: npm test\n", "      - run: npm test\n        continue-on-error: true\n"), (", macos-latest]\n        python:", "]\n        python:"),
+                     ("  oberflaeche:\n", "  neuer-job:\n    runs-on: ubuntu-latest\n    steps: []\n  oberflaeche:\n")):
+        assert text.count(alt) == 1 and maengel_der_sammelpruefung(text.replace(alt, neu)), alt
 
 
 # ---------------------------------------------------------------- Einrichtung

@@ -43,9 +43,18 @@ Ziele für `main`, gerechnet ab dem Tag, an dem eine Korrektur verfügbar ist:
 | hoch | betrifft eine Funktion, die Gaia Scanner benutzt | 30 Tage |
 | mittel, niedrig | nur unter besonderen Umständen | 90 Tage |
 
-Betrifft eine Lücke nur Teile eines Pakets, die Gaia Scanner nicht benutzt, steht die Begründung in `.github/paketpruefung.py`. Gaia Scanner ist ein ehrenamtliches Projekt, die Ziele sind keine Garantie. Python wird gewechselt, bevor die benutzte Version keine fertigen Installationsdateien mit Korrekturen mehr bekommt.
+Betrifft eine Lücke nur Teile eines Pakets, die Gaia Scanner nicht benutzt, steht die Begründung in `.github/paketpruefung.py`. Gaia Scanner ist ein ehrenamtliches Projekt. Die Fristen sind Ziele nach Risiko und keine Garantie.
+
+- **Unmittelbar ausnutzbar:** Schutz kommt sofort, nicht erst zum Fristende, zum Beispiel durch Abschalten der betroffenen Funktion oder eine Warnung an Anwender.
+- **Frist nicht einzuhalten:** Ursache, verbleibendes Risiko und vorübergehender Schutz werden dokumentiert. Was vor einer Korrektur nicht öffentlich sein darf, steht in einem vertraulichen Security Advisory.
+
+Python wird gewechselt, bevor die benutzte Version keine fertigen Installationsdateien mit Korrekturen mehr bekommt.
 
 **Bestandsliste (SBOM):** GitHub erzeugt bei jedem Push eine Liste aller Anwenderpakete im Format CycloneDX. Lokal: `python .github/paketlisten.py --sbom gaia-scanner.cdx.json`.
+
+## Maßstab
+
+Grundlage für Entwurf und Prüfung sind der [OWASP Application Security Verification Standard 5.0.0](https://owasp.org/www-project-application-security-verification-standard/) (Stufe 2) und [Grundschutz++](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek) des BSI. Jede zutreffende Anforderung wird einzeln bewertet. Noch sind nicht alle erfüllt, eine Zertifizierung gibt es nicht.
 
 ## Argus-Pakete prüfen
 
@@ -69,3 +78,7 @@ Bei einer Abweichung die Dateien nicht laden. Prüfsummen allein belegen keine U
 ## Private reporting
 
 Please use [private reporting](https://github.com/Voyeger12/gaia-scanner/security/advisories/new) or, if unavailable, the [Code of Conduct contact](CODE_OF_CONDUCT.md). German and English are welcome. Include the affected version, environment, impact and minimal steps using synthetic data. Remove credentials and personal information. Coordinate disclosure privately before sharing details publicly. Verify downloads against the SHA-256 values above before extraction.
+
+**Security updates:** Targets for `main`, counted from the day a fix is available: critical 7 days, high 30 days, medium and low 90 days. These are risk-based targets, not a guarantee. Directly exploitable vulnerabilities get immediate protective measures. If a deadline cannot be met, cause, remaining risk and temporary protection are documented. Supported runtimes are Python 3.14 and 3.13. Every push produces a software bill of materials (SBOM) in CycloneDX format.
+
+**Standards:** Design and review follow OWASP ASVS 5.0.0 (level 2) and BSI Grundschutz++. Every applicable requirement is assessed individually. Not all of them are met yet, and there is no certification.

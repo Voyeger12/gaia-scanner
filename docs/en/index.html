@@ -123,7 +123,7 @@
     <div class="zelle"><b>Exposure &amp; tone mapping</b><span>Screen grid, luminous area per cell from a sample, 97 % quantile → brightness per star; Khronos PBR Neutral preserves colour in dense regions. Detector rings as a separate pass on the same GPU buffers.</span></div>
     <div class="zelle"><b>Camera anchors</b><span>For videos: the camera co-rotates with the orbit around the centre, the anchor stays still in the frame; your own camera moves are kept as an offset.</span></div>
     <div class="zelle"><b>Internationalisation</b><span>Typed dictionaries (<code>Record&lt;Key, string&gt;</code> – TypeScript reports missing strings), language per request on the server via a <code>ContextVar</code>, vetting results stored bilingually and localised on display.</span></div>
-    <div class="zelle"><b>Quality</b><span>Automated tests with pytest and Vitest (physics invariants, stellar orbits against galpy, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows × Python 3.10/3.12 plus frontend build; credentials stay local.</span></div>
+    <div class="zelle"><b>Quality</b><span>Automated tests with pytest and Vitest (physics invariants, stellar orbits against galpy, language bundle, simulated archive, identical demo behaviour), mypy type checking, detectors measured by injection–recovery and a literature gold standard, expected false alarms per evaluation; CI on Ubuntu/Windows/macOS with Python 3.14, plus 3.13 on Ubuntu/Windows, plus frontend build; packages with checksums, security assessed against OWASP ASVS and BSI Grundschutz++; credentials stay local.</span></div>
   </div>
   <p class="hinweis" style="margin-top:12px">In depth with an architecture diagram: <a href="https://github.com/Voyeger12/gaia-scanner/blob/main/docs/technical.md">technical deep dive in the README</a>.</p>
 
@@ -150,7 +150,7 @@
 
   <h2 id="installation"><i>04</i>Installation</h2>
   <ol class="schritte">
-    <li><b>Install Python 3.10+</b> – <a href="https://www.python.org/downloads/">python.org</a> (Windows: tick “Add python.exe to PATH”). Node.js is not needed.</li>
+    <li><b>Install Python 3.14</b> – <a href="https://www.python.org/downloads/">python.org</a> (Windows: tick “Add python.exe to PATH”). Python 3.13 works too, Node.js is not needed.</li>
     <li><b>Download</b> – unzip the <a href="https://github.com/Voyeger12/gaia-scanner/archive/refs/heads/main.zip">ZIP</a> or
       <pre>git clone https://github.com/Voyeger12/gaia-scanner.git</pre></li>
     <li><b>Start</b> – Windows: double-click <code>start.bat</code> · macOS/Linux: <code>./start.sh</code>.

@@ -52,7 +52,7 @@ Scheinen sich Regeln zu widersprechen, zählt zuerst ihr Ziel: Gelten sie wirkli
 |---|---|
 | Korrekte Funktion | Fehler werden an der Ursache behoben und durch einen Regressionstest abgesichert. |
 | Wissenschaft und Daten | Werte haben Einheit, Unsicherheit, Quelle und Datenstand. Vergleichswerte stammen aus einer unabhängigen Rechnung oder aus der Literatur. |
-| Sicherheit und Datenschutz | Schon beim Entwurf mitgedacht: Eingaben prüfen, wenig Rechte, keine Geheimnisse im Klartext, Abhängigkeiten auf bekannte Lücken prüfen. |
+| Sicherheit und Datenschutz | Schon beim Entwurf mitgedacht: Eingaben prüfen, wenig Rechte, keine Geheimnisse im Klartext, Abhängigkeiten auf bekannte Lücken prüfen. Maßstab sind OWASP ASVS 5.0.0 und BSI Grundschutz++ ([SECURITY.md](SECURITY.md#maßstab)). |
 | Robustheit | Fehlende, beschädigte oder gesperrte Dateien, volle Datenträger und Ausfälle fremder Dienste führen zu einer verständlichen Meldung. |
 | Wiederherstellbarkeit | Dateien werden vollständig oder gar nicht ersetzt. Abgebrochene Vorgänge lassen sich fortsetzen. |
 | Reproduzierbarkeit | Wissenschaftliche Ergebnisse lassen sich nachrechnen. Für Auswertungen, Berichte und Exporte gehören dazu Code-Stand, Einstellungen, Paketversionen und Prüfsummen der Daten. Bei einer Zwischenmessung reichen Befehl, Datum und Datenstand. |
@@ -186,6 +186,8 @@ python -m ruff check                       # Regeln in ruff.toml
 ```
 
 **Pakete ändern:** Eintrag in `pyproject.toml`, dann `uv lock` und `python .github/paketlisten.py`. Daraus entstehen `requirements.txt` und `requirements-dev.txt` mit Prüfsummen, beide nie von Hand ändern. Neue Versionen werden erst sieben Tage nach ihrem Erscheinen übernommen. Ein dringendes Sicherheitsupdate geht sofort mit `uv lock --upgrade-package NAME --exclude-newer-package NAME=false`. Änderungen an Rechenpaketen brauchen einen Vergleich alt gegen neu am Katalog.
+
+**Pflichtprüfungen auf GitHub:** `alle-pruefungen` fasst Tests, Einrichtung, Paketlisten, Browser und Oberfläche zusammen und wird nur grün, wenn jede davon erfolgreich war. Ein neuer Job in `tests.yml` muss dort unter `needs` stehen, sonst schlägt ein Test fehl.
 
 Für die Oberfläche mit Node.js 22 in `webapp/frontend`:
 

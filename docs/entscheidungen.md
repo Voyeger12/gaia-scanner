@@ -19,6 +19,8 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 | [E11](#e11) | 31.12.2026 | Archiv-Passwort nie im Klartext | gilt |
 | [E12](#e12) | 31.12.2026 | Jedes Ergebnis nennt seine Datenlage | gilt |
 | [E13](#e13) | 31.12.2026 | Gemeinsame Entwicklungsregeln an einer Stelle | gilt |
+| [E14](#e14) | 01.01.2027 | Python 3.14 und 3.13, Pakete mit Prüfsummen über uv | gilt |
+| [E15](#e15) | 01.01.2027 | OpenBLAS statt Intel MKL | gilt |
 
 <a id="e1"></a>
 ## E1: Lokale App mit Parquet-Kacheln und DuckDB
@@ -104,3 +106,17 @@ Richtungsentscheidungen für Gaia Scanner mit Begründung, verworfenen Alternati
 - **Warum:** Regeln lagen verstreut in Dokumenten, Notizen und Gesprächen. Neue Mitwirkende und KI-Agenten sollen ohne Vorgeschichte arbeiten können.
 - **Verworfen:** ein eigenes Dokument je Thema (Qualität, Architektur, Roadmap), weil Vorhandenes dadurch doppelt gepflegt würde; Regeln nur für einen bestimmten KI-Anbieter.
 - **Folgen:** [CONTRIBUTING.md](../CONTRIBUTING.md) gilt für Plattform, Argus und weitere Modelle. Dateien für einzelne Werkzeuge verweisen darauf.
+
+<a id="e14"></a>
+## E14: Python 3.14 und 3.13, Pakete mit Prüfsummen über uv
+
+- **Warum:** Ältere Python-Installationen bringen OpenSSL 3.0 mit, das seit September 2026 keine Sicherheitsupdates mehr bekommt. Die frühere Paketliste galt ohne Prüfsummen und nicht für jedes System gleich.
+- **Verworfen:** Python 3.10 bis 3.12 weiter unterstützen; Pakete beim Installieren selbst bauen lassen, weil dabei fremder Code läuft.
+- **Folgen:** `uv.lock` ist die Quelle, `requirements.txt` und `requirements-dev.txt` entstehen daraus. Anwender brauchen nur Python. Neue Versionen werden erst sieben Tage nach ihrem Erscheinen übernommen, Sicherheitsupdates sofort.
+
+<a id="e15"></a>
+## E15: OpenBLAS statt Intel MKL
+
+- **Warum:** galpys schneller C-Teil verlangt unter Windows eine Datei aus Intels MKL (rund 600 MB, nicht quelloffen). SciPy bringt mit OpenBLAS bereits eine quelloffene Bibliothek mit denselben Funktionen mit.
+- **Verworfen:** MKL behalten; Bahnen ohne C-Teil rechnen (rund 30-mal langsamer).
+- **Folgen:** Eine 14 KB große Datei ohne ausführbaren Code leitet die Aufrufe um und wird vor jedem Laden geprüft. Der Vergleich alt gegen neu steht in der [Technischen Dokumentation](technik.md).

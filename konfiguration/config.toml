@@ -99,7 +99,7 @@ max_dv_kms     = 3.0       # so groß darf der Geschwindigkeits-Unterschied sein
 max_radius_pc  = 50.0      # Obergrenzen für die Eingaben in der Oberfläche
 max_dv_grenze  = 15.0
 max_treffer    = 400
-monte_carlo    = 200       # Messfehler: so viele Ziehungen je Treffer (Wahrscheinlichkeit "bewegt sich mit", "gebunden")
+monte_carlo    = 1024      # Messfehler: so viele gleichmäßige Stützpunkte je Treffer, Zweierpotenz (Wahrscheinlichkeit "bewegt sich mit", "gebunden")
 
 [haufen]
 # Werkzeug "Gruppen finden": Sternhaufen und Bewegungsgruppen ohne Vorwissen suchen (scanner/haufen.py).

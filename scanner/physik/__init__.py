@@ -38,7 +38,7 @@ from .bahn import galpy_c_vorbereiten, galpy_mit_c, integriere_bahn
 from .massen import (
     G_PC_KMS2_PRO_MSONNE, HAUPTREIHE_M_G, HAUPTREIHE_MASSE, MASSE_WEISSER_ZWERG, MANN_BEREICH, ROTER_ZWERG_MIN_M_G, ROTER_ZWERG_MIN_BP_RP,
     masse_aus_ks, masse_aus_helligkeit, gebunden_pruefung)
-from .messfehler import ziehe_messwerte, bewegung_aus_ziehungen, mitbewegung_wahrscheinlichkeit, bindung_wahrscheinlichkeit
+from .messfehler import ziehe_messwerte, stuetzpunkte, korrelations_wurzel, bewegung_aus_ziehungen, mitbewegung_wahrscheinlichkeit, bindung_wahrscheinlichkeit
 
 __all__ = [
     "galpy_c_vorbereiten", "querkomponente", "himmelsebene", "AE_PRO_PC", "ENTFERNUNG_SKALENLAENGE_PC", "G_PC_KMS2_PRO_MSONNE", "HAUPTREIHE_MASSE", "HAUPTREIHE_M_G", "ICRS_ZU_GALAKTISCH",
@@ -47,10 +47,10 @@ __all__ = [
     "bewegung", "bewegung_aus_ziehungen", "bh_q_werte", "bindung_wahrscheinlichkeit", "distanz_pc", "empirische_fdr", "entfernung",
     "entfernung_posterior", "farbguete_c_stern", "fisher_kombiniert", "galaktisch_kartesisch", "galaktozentrischer_radius", "galpy_mit_c",
     "gebunden_pruefung", "geschwindigkeit_lsr", "geschwindigkeitsabstand", "gespiegelte_fehlalarme", "grundlagen", "hoehe_ueber_hauptreihe",
-    "integriere_bahn", "masse_aus_helligkeit", "masse_aus_ks", "massen", "messfehler", "mitbewegung_wahrscheinlichkeit", "normal_verteilung",
+    "integriere_bahn", "korrelations_wurzel", "masse_aus_helligkeit", "masse_aus_ks", "massen", "messfehler", "mitbewegung_wahrscheinlichkeit", "normal_verteilung",
     "nullpunkt_je_stern", "p_scheibenstern", "partner_im_umkreis", "photometrie", "populations_wahrscheinlichkeit",
     "populations_wahrscheinlichkeit_quer", "position", "position_zur_epoche", "raumgeschwindigkeit_galaktisch", "robuste_schwelle_je_klasse",
-    "robuste_statistik", "sektor_volumen", "statistik", "staub", "staub_entlang", "tangentialgeschwindigkeit", "tempo_gegen_lsr",
+    "robuste_statistik", "sektor_volumen", "statistik", "staub", "staub_entlang", "stuetzpunkte", "tangentialgeschwindigkeit", "tempo_gegen_lsr",
     "verkleinere_nest", "wahrscheinlichkeit_ueber_schwelle", "winkelabstand_bogensek", "wirksame_parallaxe", "z_werte_gleitend",
     "z_werte_in_farbklassen", "ziehe_entfernungen", "ziehe_messwerte", "zufalls_mitbeweger",
 ]

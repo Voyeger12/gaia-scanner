@@ -57,16 +57,3 @@ jobs:
           $p = Setup "proto\aus\GS2-0.1.0.exe"; Stand "Rückschritt" $p
           $u = (Get-ChildItem "$app\unins*.exe").FullName; $p = Start-Process $u -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru; Start-Sleep 6
           "MESSUNG Deinstallation 2: Code $($p.ExitCode), Programmordner weg: $(-not (Test-Path $app)), Rest: $((Get-ChildItem $app -Recurse -ErrorAction SilentlyContinue | Select-Object -First 3).FullName -join ' '), Notiz da: $(Test-Path "$d\meine_notiz.txt")"
-      - name: Velopack
-        shell: pwsh
-        timeout-minutes: 15
-        continue-on-error: true
-        run: |
-          dotnet tool install -g vpk 2>&1 | Select-Object -Last 1; $env:PATH += ";$env:USERPROFILE\.dotnet\tools"; $d = "$env:RUNNER_TEMP\dv"
-          foreach ($v in "0.1.0","0.2.0") { Set-Content dist\GaiaScanner\_internal\VERSION $v; $t = Get-Date; vpk pack -u GaiaProto -v $v -p dist\GaiaScanner -e GaiaScanner.exe -o velo --skipVeloAppCheck 2>&1 | Select-Object -Last 2; "MESSUNG Velopack $v " + [int]((Get-Date)-$t).TotalSeconds + " s" }
-          Get-ChildItem velo | ForEach-Object { "MESSUNG Velopack Datei $($_.Name) $([math]::Round($_.Length/1MB,1)) MB" }
-          $app = "$env:LOCALAPPDATA\GaiaProto"; function Stand($w) { "MESSUNG Velopack $w : Version $(Get-Content "$app\current\_internal\VERSION" -ErrorAction SilentlyContinue), Exe da $(Test-Path "$app\current\GaiaScanner.exe")" }
-          $alt = Get-ChildItem velo\*0.1.0*full.nupkg; $neu = Get-ChildItem velo\*0.2.0*full.nupkg
-          Start-Process (Get-ChildItem velo\*Setup.exe).FullName -ArgumentList "--silent" ; Start-Sleep 60; Get-Process GaiaScanner -ErrorAction SilentlyContinue | Stop-Process -Force; Stand "installiert (Setup = neueste)"
-          & "$app\Update.exe" --silent apply --norestart --package $alt.FullName 2>&1 | Select-Object -Last 2; Start-Sleep 20; Stand "ältere Version angewendet"
-          $b = [IO.File]::ReadAllBytes($neu.FullName); $i = [int]($b.Length*0.5); $b[$i] = $b[$i] -bxor 255; [IO.File]::WriteAllBytes("$pwd\velo\kaputt-0.2.0-full.nupkg", $b); & "$app\Update.exe" --silent apply --norestart --package "$pwd\velo\kaputt-0.2.0-full.nupkg" 2>&1 | Select-Object -Last 3; Start-Sleep 20; Stand "verändertes Paket angewendet"

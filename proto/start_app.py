@@ -16,6 +16,8 @@ def main() -> None:
         if "-c" in sys.argv[1:] or "-m" in sys.argv[1:]: os._exit(1)
     sys.path.insert(0, str(PROGRAMM)); t = time.time()
     if getattr(sys, "frozen", False):
+        ob = PROGRAMM / "Library" / "bin" / "gsopenblas.dll"
+        if ob.is_file(): import ctypes; ctypes.CDLL(str(ob))      # muss vor der Weiterleitung geladen sein
         from scanner.physik import galpy_c_vorbereiten; galpy_c_vorbereiten()
         import galpy.util._load_extension_libs as lib; lib._checked_openmp_issue = True   # sucht nur nach Conda-Mischungen, startet dafuer sys.executable
     if "--selbsttest" in sys.argv:      # nach der Installation, vor dem Umschalten: 0 = in Ordnung

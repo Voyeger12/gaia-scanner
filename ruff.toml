@@ -1,14 +1,14 @@
 # Statische Prüfung: python -m ruff check
 # argus/ fehlt absichtlich: Diese Dateien gehören zur eingefrorenen Referenz Argus 1.0 (Prüfsummen) und bleiben unverändert.
-target-version = "py310"
-include = ["scanner/**/*.py", "webapp/**/*.py", "tests/**/*.py", ".github/**/*.py", "main.py"]
+target-version = "py313"
+include = ["scanner/**/*.py", "webapp/**/*.py", "tests/**/*.py", ".github/**/*.py", "main.py", "einrichten.py"]
 
 [lint]
 select = [
     "F", "E4", "E7", "E9", "W",      # undefinierte Namen, ungenutzter Code, Syntax
     "B", "PLE", "PLW", "RET503",     # typische Fehlermuster
     "S",                             # Sicherheit (bandit)
-    "C4", "PERF", "UP017",           # unnötig langsame Muster
+    "C4", "PERF",                    # unnötig langsame Muster
     "DTZ", "LOG", "G", "T10",        # Zeitzonen, Logging, vergessene Haltepunkte
     "RUF012", "RUF015", "RUF043", "RUF059", "RUF100", "BLE",
 ]

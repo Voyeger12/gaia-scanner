@@ -22,14 +22,30 @@ Gaia Scanner läuft auf dem eigenen Rechner und hat keine Benutzerverwaltung. Sc
 | Schadtext in Antworten fremder Archive | Ausgabe als Text statt HTML, keine Formeln im Export der Prüfliste, keine vorgetäuschten Protokollzeilen | `webapp/frontend/src/format.ts`, `webapp/pruefliste.py`, `scanner/protokoll.py` |
 | Fremde Skripte auf der technischen API-Seite `/docs` | nur mit `--stufe debug` vorhanden, sonst abgeschaltet | `webapp/server.py` |
 | Beschädigte oder unvollständige Daten verfälschen Ergebnisse | jedes Ergebnis nennt seine Datengrundlage | [Datenintegrität](docs/datenintegritaet.md) |
-| Unsichere oder ausgetauschte Pakete | feste Versionen (`requirements.lock`, `package-lock.json`), Prüfung auf bekannte Lücken bei jedem Pull Request und wöchentlich, GitHub-Aktionen auf feste Commits gesetzt | `.github/` |
+| Ausgetauschte Pakete | feste Versionen mit Prüfsummen für alle Systeme (`uv.lock`, `requirements.txt`, `package-lock.json`); beim Installieren läuft kein fremder Code; GitHub-Aktionen auf feste Commits gesetzt | `einrichten.py`, `.github/` |
+| Bekannte Lücken in Paketen, Python oder OpenSSL | Prüfung bei jedem Pull Request und wöchentlich; die App warnt, wenn Python oder OpenSSL nicht mehr versorgt werden | `.github/paketpruefung.py`, `scanner/laufzeit.py` |
+| Eine abgebrochene Einrichtung hinterlässt eine halbe Umgebung | die neue entsteht daneben und wird erst nach einer Prüfung benutzt | `einrichten.py` |
 | Gebaute Dateien enthalten anderen Code als der Quelltext | automatischer Vergleich bei jedem Pull Request | `.github/workflows/tests.yml` |
 
 **Nicht abgedeckt:**
 
 - Programme, die unter demselben Benutzerkonto laufen, können die App bedienen und das Archiv-Passwort abfragen.
 - Die App ist nicht für den Betrieb im Netzwerk gedacht. Die Einstellung `host` in `konfiguration/config.toml` deshalb auf `127.0.0.1` lassen.
-- Die festen Paketversionen gelten für Python 3.12. Mit anderen Versionen installiert der erste Start die neuesten passenden Pakete.
+- Unter Linux hängt OpenSSL von der Distribution ab. Ob sie ältere Versionen noch versorgt, kann die App nicht erkennen.
+
+## Sicherheitsupdates
+
+Ziele für `main`, gerechnet ab dem Tag, an dem eine Korrektur verfügbar ist:
+
+| Schwere | Beispiel | Ziel |
+|---|---|---|
+| kritisch | wird ausgenutzt, oder fremder Code ohne Zutun | 7 Tage |
+| hoch | betrifft eine Funktion, die Gaia Scanner benutzt | 30 Tage |
+| mittel, niedrig | nur unter besonderen Umständen | 90 Tage |
+
+Betrifft eine Lücke nur Teile eines Pakets, die Gaia Scanner nicht benutzt, steht die Begründung in `.github/paketpruefung.py`. Gaia Scanner ist ein ehrenamtliches Projekt, die Ziele sind keine Garantie. Python wird gewechselt, bevor die benutzte Version keine fertigen Installationsdateien mit Korrekturen mehr bekommt.
+
+**Bestandsliste (SBOM):** GitHub erzeugt bei jedem Push eine Liste aller Anwenderpakete im Format CycloneDX. Lokal: `python .github/paketlisten.py --sbom gaia-scanner.cdx.json`.
 
 ## Argus-Pakete prüfen
 

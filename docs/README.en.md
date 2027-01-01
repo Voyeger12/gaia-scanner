@@ -261,7 +261,7 @@ Analyses and exports store the commit, package versions, a fingerprint of the se
 | Data unchanged | SHA-256 per file | | `python -m scanner.herkunft --pruefe` |
 | Figures on this page | catalogue and test reports | | `python docs/gestaltung/bauen.py` |
 
-- **Continuous integration:** Ubuntu and Windows with Python 3.10 and 3.12, type checking with mypy, tests and build of the interface
+- **Continuous integration:** Windows, macOS and Ubuntu with Python 3.14, plus 3.13, type checking with mypy, tests and build of the interface
 - **Mutation testing:** faults planted in copies of the program reveal gaps in test coverage
 - **Data contracts:** columns, types and value ranges are checked at six hand-overs
 - **Model release:** weights, calibration, split and reports versioned with checksums, frozen code as tag `argus-1.0-eingefroren`
@@ -270,7 +270,7 @@ Analyses and exports store the commit, package versions, a fingerprint of the se
 
 ## Quickstart
 
-You need [Python 3.10+](https://www.python.org/downloads/). The interface is included ready-built.
+You need [Python 3.14](https://www.python.org/downloads/) (3.13 works too). The interface is included ready-built.
 
 ```bash
 git clone https://github.com/Voyeger12/gaia-scanner.git
@@ -282,7 +282,7 @@ cd gaia-scanner
 | Windows | double-click `start.bat` |
 | macOS, Linux | `bash start.sh` |
 
-The first start sets up the environment (1–3 minutes) and opens `http://127.0.0.1:8000`.
+The first start sets up the environment (1–5 minutes) and opens `http://127.0.0.1:8000`. If an update changes the packages, the next start takes care of it. Every package is compared with its checksum.
 
 1. **Load the star catalogue:** Galaxy → **Data** tab → **Gaia DR4** → start loading. The sky arrives in 192 tiles, about 3–4 minutes each, resumable at any time. A free [ESA account](https://www.cosmos.esa.int/web/gaia-users/register) gives you your own queue.
 2. **Activate Argus:** unpack [argus-1.0-app.zip](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0) (231 MB) into the `daten/` folder and restart the app.
@@ -296,7 +296,8 @@ Without installation: the **[online demo](https://voyeger12.github.io/gaia-scann
 python -m venv .venv
 # Windows:      .venv\Scripts\activate
 # macOS/Linux:  source .venv/bin/activate
-pip install -r requirements.txt -c requirements.lock   # tested versions for Python 3.12; otherwise omit -c
+python -m pip install --require-hashes --only-binary :all: -r requirements.txt
+python -m scanner.blas_weiterleitung   # Windows: fast orbit code
 python -m webapp --browser
 ```
 
@@ -368,7 +369,8 @@ All thresholds, table names and paths are in `konfiguration/config.toml`.
 <summary><b>Development</b></summary>
 
 ```bash
-pip install -r requirements.txt
+uv sync                         # environment with all tools; without uv see CONTRIBUTING.md
+uv run python -m scanner.blas_weiterleitung   # Windows: fast orbit code
 python -m tests.parallel_lauf   # all tests on all cores, offline (one by one: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # checks the tests with planted faults (~25 min)
@@ -381,7 +383,7 @@ npm run build             # to webapp/static/
 npm run build:demo        # online demo, run python -m webapp.statisch first
 ```
 
-GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12 and builds the interface.
+GitHub Actions checks every push on Windows, macOS and Ubuntu with Python 3.14, plus 3.13, and builds the interface.
 
 </details>
 
@@ -393,8 +395,8 @@ GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12
 | Error 429, “archive overloaded” | Resume later or sign in with an ESA account |
 | “Sign-in rejected” | Check the credentials; confirm new accounts by e-mail first |
 | Object catalogues missing | VizieR is unreachable; retried every 10 minutes |
-| `start.bat` aborts | Install Python with “Add to PATH”, delete `.venv`, start again |
-| “Compute orbit” takes about 25 s (Windows) | Run `pip install -r requirements.txt` again (package `mkl`) |
+| `start.bat` aborts | Install Python 3.14 with “Add to PATH”, start again |
+| “Compute orbit” takes about 25 s (Windows) | Run `python -m scanner.blas_weiterleitung` |
 
 </details>
 

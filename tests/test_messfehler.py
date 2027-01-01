@@ -155,7 +155,7 @@ def test_mitbeweger_und_bahn_im_dienst_mit_messfehlern(tmp_path):
 
 
 def test_galpy_rechnet_mit_c_teil():
-    """E13: galpys schneller C-Integrator muss laden (Windows: braucht das Paket mkl, siehe requirements.txt).
+    """E13: galpys schneller C-Integrator muss laden (Windows: über scanner/blas_weiterleitung.py).
     Fällt er weg, rechnet galpy ~30-mal langsamer – das soll ein Test bemerken, nicht erst ein Nutzer."""
     assert physik.galpy_mit_c()
 

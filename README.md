@@ -261,7 +261,7 @@ Auswertungen und Exporte speichern Commit, Paketversionen, einen Fingerabdruck d
 | Daten unverändert | SHA-256 je Datei | | `python -m scanner.herkunft --pruefe` |
 | Grafiken dieser Seite | Katalog und Prüfberichte | | `python docs/gestaltung/bauen.py` |
 
-- **Continuous Integration:** Ubuntu und Windows mit Python 3.10 und 3.12, Typprüfung mit mypy, Tests und Build der Oberfläche
+- **Continuous Integration:** Windows, macOS und Ubuntu mit Python 3.14, dazu 3.13, Typprüfung mit mypy, Tests und Build der Oberfläche
 - **Mutation Testing:** eingebaute Fehler in Kopien des Programms zeigen Lücken in der Testabdeckung
 - **Datenverträge:** Spalten, Typen und Wertebereiche werden an sechs Übergaben geprüft
 - **Modell-Release:** Gewichte, Kalibrierung, Aufteilung und Berichte versioniert mit Prüfsummen, eingefrorener Code als Tag `argus-1.0-eingefroren`
@@ -270,7 +270,7 @@ Auswertungen und Exporte speichern Commit, Paketversionen, einen Fingerabdruck d
 
 ## Quickstart
 
-Voraussetzung ist [Python 3.10+](https://www.python.org/downloads/). Die Oberfläche liegt gebaut bei.
+Voraussetzung ist [Python 3.14](https://www.python.org/downloads/) (3.13 geht auch). Die Oberfläche liegt gebaut bei.
 
 ```bash
 git clone https://github.com/Voyeger12/gaia-scanner.git
@@ -282,7 +282,7 @@ cd gaia-scanner
 | Windows | Doppelklick auf `start.bat` |
 | macOS, Linux | `bash start.sh` |
 
-Der erste Start richtet die Umgebung ein (1–3 Minuten) und öffnet `http://127.0.0.1:8000`.
+Der erste Start richtet die Umgebung ein (1–5 Minuten) und öffnet `http://127.0.0.1:8000`. Ändern sich die Pakete durch ein Update, macht der nächste Start das von selbst. Jedes Paket wird mit seiner Prüfsumme verglichen.
 
 1. **Sternkatalog laden:** Galaxis → Reiter **Daten** → **Gaia DR4** → Laden starten. Der Himmel kommt in 192 Kacheln, rund 3–4 Minuten je Kachel, jederzeit fortsetzbar. Ein kostenloses [ESA-Konto](https://www.cosmos.esa.int/web/gaia-users/register) gibt eine eigene Warteschlange.
 2. **Argus aktivieren:** [argus-1.0-app.zip](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0) (231 MB) in den Ordner `daten/` entpacken und die App neu starten.
@@ -296,7 +296,8 @@ Ohne Installation: **[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo
 python -m venv .venv
 # Windows:      .venv\Scripts\activate
 # macOS/Linux:  source .venv/bin/activate
-pip install -r requirements.txt -c requirements.lock   # geprüfte Versionen für Python 3.12; sonst ohne -c
+python -m pip install --require-hashes --only-binary :all: -r requirements.txt
+python -m scanner.blas_weiterleitung   # Windows: schneller Bahnteil
 python -m webapp --browser
 ```
 
@@ -369,7 +370,8 @@ Alle Schwellen, Tabellennamen und Pfade stehen in `konfiguration/config.toml`.
 <summary><b>Entwicklung</b></summary>
 
 ```bash
-pip install -r requirements.txt
+uv sync                         # Umgebung mit allen Werkzeugen; ohne uv siehe CONTRIBUTING.md
+uv run python -m scanner.blas_weiterleitung   # Windows: schneller Bahnteil
 python -m tests.parallel_lauf   # alle Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # prüft die Tests mit eingebauten Fehlern (~25 min)
@@ -382,7 +384,7 @@ npm run build             # nach webapp/static/
 npm run build:demo        # Online-Demo, vorher python -m webapp.statisch
 ```
 
-GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12 und baut die Oberfläche.
+GitHub Actions prüft jeden Push auf Windows, macOS und Ubuntu mit Python 3.14, dazu 3.13, und baut die Oberfläche.
 
 </details>
 
@@ -394,8 +396,8 @@ GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12
 | Fehler 429, „Archiv überlastet“ | Später fortsetzen oder mit ESA-Konto anmelden |
 | „Anmeldung abgelehnt“ | Zugangsdaten prüfen; neue Konten zuerst per E-Mail bestätigen |
 | Objektkataloge fehlen | VizieR ist nicht erreichbar; neuer Versuch alle 10 Minuten |
-| `start.bat` bricht ab | Python mit „Add to PATH“ installieren, `.venv` löschen, neu starten |
-| „Bahn berechnen“ dauert rund 25 s (Windows) | `pip install -r requirements.txt` erneut ausführen (Paket `mkl`) |
+| `start.bat` bricht ab | Python 3.14 mit „Add to PATH“ installieren, neu starten |
+| „Bahn berechnen“ dauert rund 25 s (Windows) | `python -m scanner.blas_weiterleitung` ausführen |
 
 </details>
 

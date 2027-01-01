@@ -14,8 +14,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.10", "3.12"]
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.14"]                 # damit wird ausgeliefert (.python-version)
+        include:
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: windows-latest, python: "3.13"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,25 +27,60 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - name: Abhängigkeiten installieren
-        # 3.12: genau die Versionen, mit denen die Ergebnisse entstanden sind; 3.10: die neuesten, die passen
-        run: python -m pip install -r requirements.txt ${{ matrix.python == '3.12' && '-c requirements.lock' || '' }}
+          cache-dependency-path: requirements-dev.txt
+      - name: Pakete nur mit passender Prüfsumme und ohne fremden Installationscode
+        run: "python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt"
+      - name: Schneller Bahnteil unter Windows ohne Intel MKL
+        run: python -m scanner.blas_weiterleitung
       - name: Tests
-        if: matrix.python != '3.12' || matrix.os != 'ubuntu-latest'
-        run: python -m pytest -q
+        if: matrix.python != '3.14' || matrix.os != 'ubuntu-latest'
+        run: python -m tests.parallel_lauf
       - name: Tests mit Messung der Abdeckung (fällt sie unter die Grenze, schlägt der Lauf fehl)
-        if: matrix.python == '3.12' && matrix.os == 'ubuntu-latest'
+        if: matrix.python == '3.14' && matrix.os == 'ubuntu-latest'
         run: |
-          python -m pip install -r requirements-dev.txt -c requirements.lock
           python -m coverage run -m pytest -q
           python -m coverage combine
           python -m coverage report --fail-under=83
       - name: Typprüfung (mypy)
-        if: matrix.python == '3.12'
+        if: matrix.python == '3.14'
         run: python -m mypy
       - name: Statische Prüfung (ruff – ungenutzter Code, undefinierte Namen, typische Fehlermuster)
-        if: matrix.python == '3.12'
+        if: matrix.python == '3.14'
         run: python -m ruff check
+
+  einrichtung:
+    # Der Weg der Anwender: einrichten, ein zweites Mal ohne Arbeit, nach einer geänderten Paketliste neu, bei falscher Prüfsumme unverändert
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m tests.pruefe_einrichtung
+
+  paketlisten:
+    # Listen passen zu uv.lock, Bestandsliste (SBOM) ist vollständig
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - run: uv run --no-project --python 3.14 python .github/paketlisten.py --pruefe
+      - run: uv run --no-project --python 3.14 python .github/paketlisten.py --sbom gaia-scanner.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: gaia-scanner.cdx.json
 
   browser:
     # Oberfläche im echten Browser: Online-Demo und App mit künstlichen Sternen
@@ -53,14 +91,15 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: pip
+          cache-dependency-path: requirements-dev.txt
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: webapp/frontend/package-lock.json
-      - run: python -m pip install -r requirements.txt -c requirements.lock
+      - run: "python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt"
       - run: npm ci
         working-directory: webapp/frontend
       - run: npx playwright install --with-deps chromium
@@ -92,3 +131,13 @@ jobs:
           npm run build:demo
           git -C ../.. add -A webapp/static docs/demo
           git -C ../.. diff --cached --exit-code --stat
+
+  alle-pruefungen:
+    # Eine einzige Pflichtprüfung für main: Ändern sich Systeme oder Versionen oben, bleibt die Regel gültig
+    if: always()
+    needs: [tests, einrichtung, paketlisten, browser, oberflaeche]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$ERGEBNISSE" = "success success success success success"
+        env:
+          ERGEBNISSE: ${{ join(needs.*.result, ' ') }}

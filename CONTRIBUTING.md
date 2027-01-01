@@ -175,14 +175,17 @@ Gib für Fehler die Version, das Betriebssystem und die Schritte zum Nachstellen
 
 Erstelle einen eigenen Branch von `main`. Beschränke den Pull Request auf eine nachvollziehbare Änderung. Gib an, wie du den Fehler reproduziert und die Lösung geprüft hast. Für KI-gestützte Beiträge beschreibe kurz, welche Teile du mit Werkzeugen erstellt und wie du sie überprüft hast.
 
-Die [README](README.md) beschreibt die Einrichtung. Für den reproduzierbaren Python-Lauf mit Python 3.12 in einer frischen virtuellen Umgebung:
+Die [README](README.md) beschreibt die Einrichtung. Für den reproduzierbaren Python-Lauf mit Python 3.14 genügt [uv](https://docs.astral.sh/uv/) mit `uv sync`. Ohne uv in einer frischen virtuellen Umgebung:
 
 ```sh
-python -m pip install -r requirements.txt -r requirements-dev.txt -c requirements.lock
+python -m pip install --require-hashes --only-binary :all: -r requirements-dev.txt
+python -m scanner.blas_weiterleitung       # Windows: schneller Bahnteil
 python -m tests.parallel_lauf              # alle Tests; mit --abdeckung: welche Zeilen kein Test ausführt
 python -m mypy
 python -m ruff check                       # Regeln in ruff.toml
 ```
+
+**Pakete ändern:** Eintrag in `pyproject.toml`, dann `uv lock` und `python .github/paketlisten.py`. Daraus entstehen `requirements.txt` und `requirements-dev.txt` mit Prüfsummen, beide nie von Hand ändern. Neue Versionen werden erst sieben Tage nach ihrem Erscheinen übernommen. Ein dringendes Sicherheitsupdate geht sofort mit `uv lock --upgrade-package NAME --exclude-newer-package NAME=false`. Änderungen an Rechenpaketen brauchen einen Vergleich alt gegen neu am Katalog.
 
 Für die Oberfläche mit Node.js 22 in `webapp/frontend`:
 

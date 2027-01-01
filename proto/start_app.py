@@ -10,7 +10,14 @@ def datenordner() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "gaia-scanner"
 
 def main() -> None:
-    multiprocessing.freeze_support(); sys.path.insert(0, str(PROGRAMM)); t = time.time()
+    multiprocessing.freeze_support()
+    if getattr(sys, "frozen", False):
+        # Manche Bibliotheken rufen sys.executable als "Python" auf. In der gepackten App waere das die App selbst: nie ein zweites Mal starten
+        if "-c" in sys.argv[1:] or "-m" in sys.argv[1:]: os._exit(1)
+    sys.path.insert(0, str(PROGRAMM)); t = time.time()
+    if getattr(sys, "frozen", False):
+        from scanner.physik import galpy_c_vorbereiten; galpy_c_vorbereiten()
+        import galpy.util._load_extension_libs as lib; lib._checked_openmp_issue = True   # sucht nur nach Conda-Mischungen, startet dafuer sys.executable
     if "--selbsttest" in sys.argv:      # nach der Installation, vor dem Umschalten: 0 = in Ordnung
         import faulthandler, tempfile, importlib
         if sys.platform == "win32": import ctypes; ctypes.windll.kernel32.SetErrorMode(0x8007)   # keine Fehlerfenster

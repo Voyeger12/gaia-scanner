@@ -50,7 +50,7 @@ Betrifft eine Lücke nur Teile eines Pakets, die Gaia Scanner nicht benutzt, ste
 
 Python wird gewechselt, bevor die benutzte Version keine fertigen Installationsdateien mit Korrekturen mehr bekommt.
 
-**Bestandsliste (SBOM):** GitHub erzeugt bei jedem Push eine Liste aller Anwenderpakete im Format CycloneDX. Lokal: `python .github/paketlisten.py --sbom gaia-scanner.cdx.json`.
+**Bestandsliste (SBOM):** GitHub erzeugt bei jedem Push eine Liste aller Anwenderpakete (Python und die Bibliotheken der Oberfläche) im Format CycloneDX. Lokal: `python .github/paketlisten.py --sbom gaia-scanner.cdx.json`.
 
 ## Maßstab
 

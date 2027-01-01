@@ -25,7 +25,7 @@ Gaia Scanner ist eine Forschungssoftware, die 3,64 Millionen Sterne der Sonnenum
 
 ## Scientific & Engineering Highlights
 
-<img src="docs/bilder/highlights.webp" alt="Highlights: 3 641 552 analysierte Sterne. Zehn Transformer mit je 917 482 Parametern. 64,9 % Recall statt 41,3 % mit Gradient Boosting bei neun synthetischen Aufgaben. 255 546 Sterne im Final Holdout. ROC-AUC 0,975 bei 47 Staubscheiben und 0,909 bei 90 kataklysmischen Veränderlichen. Rund 150 FPS bei 4,87 Millionen Sternen. 500 000 Bahnen in 73 ms. 823 automatisierte Tests." width="100%">
+<img src="docs/bilder/highlights.webp" alt="Highlights: 3 641 552 analysierte Sterne. Zehn Transformer mit je 917 482 Parametern. 64,9 % Recall statt 41,3 % mit Gradient Boosting bei neun synthetischen Aufgaben. 255 546 Sterne im Final Holdout. ROC-AUC 0,975 bei 47 Staubscheiben und 0,909 bei 90 kataklysmischen Veränderlichen. Rund 150 FPS bei 4,87 Millionen Sternen. 500 000 Bahnen in 73 ms. 824 automatisierte Tests." width="100%">
 
 Recall bei einem Meldebudget von 0,1 % je Frage. Was die einzelnen Prüfungen aussagen, steht unter [Wie die Ergebnisse zu lesen sind](#wie-die-ergebnisse-zu-lesen-sind).
 

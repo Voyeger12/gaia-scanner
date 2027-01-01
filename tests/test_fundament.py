@@ -58,6 +58,17 @@ def test_kein_fremder_installationscode_und_versionen_sind_ueberall_gleich():
         assert "einrichten.py" in t and "pip install" not in t and ".".join(map(str, ziel)) in t, name
 
 
+def test_bestandsliste_nennt_die_bibliotheken_der_oberflaeche():
+    spez = importlib.util.spec_from_file_location("paketlisten", PROJEKT / ".github/paketlisten.py")
+    modul = importlib.util.module_from_spec(spez)
+    spez.loader.exec_module(modul)
+    ordner = PROJEKT / "webapp/frontend"
+    eintraege = {e["name"]: e for e in modul.oberflaeche(json.loads((ordner / "package-lock.json").read_text(encoding="utf-8")))}
+    verlangt = json.loads((ordner / "package.json").read_text(encoding="utf-8"))
+    assert set(verlangt["dependencies"]) <= set(eintraege) and not set(verlangt["devDependencies"]) & set(eintraege)
+    assert all(e["purl"] == f"pkg:npm/{n}@{e['version']}" and e["hashes"][0]["alg"] == "SHA-512" and len(e["hashes"][0]["content"]) == 128 for n, e in eintraege.items())
+
+
 # ---------------------------------------------------------------- Pflichtprüfung auf GitHub
 def maengel_der_sammelpruefung(text: str) -> list[str]:
     """Wege, auf denen `alle-pruefungen` grün würde, obwohl eine Prüfung fehlt oder scheitert."""

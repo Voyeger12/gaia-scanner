@@ -2,9 +2,10 @@
 
     python .github/paketlisten.py             requirements.txt und requirements-dev.txt schreiben
     python .github/paketlisten.py --pruefe    nur vergleichen (GitHub)
-    python .github/paketlisten.py --sbom X    Bestandsliste (SBOM, CycloneDX) der Anwenderpakete nach X schreiben
+    python .github/paketlisten.py --sbom X    Bestandsliste (SBOM, CycloneDX) der Anwenderpakete (Python und Oberfläche) nach X schreiben
 """
 
+import base64
 import json
 import subprocess
 import sys
@@ -27,13 +28,26 @@ def liste(name: str) -> str:
     return f"# {kopf}\n# Erzeugt aus uv.lock: python .github/paketlisten.py. Nicht von Hand ändern.\n{inhalt}"
 
 
+def oberflaeche(sperrliste: dict) -> list[dict]:
+    """Bibliotheken, die in der gebauten Oberfläche stecken (package-lock.json ohne Entwicklerwerkzeuge), als Einträge der SBOM."""
+    aus = []
+    for pfad, p in sperrliste["packages"].items():
+        if pfad and not p.get("dev"):
+            name, (art, summe) = pfad.split("node_modules/")[-1], p["integrity"].split("-", 1)
+            purl = f"pkg:npm/{name.replace('@', '%40')}@{p['version']}"
+            aus.append({"type": "library", "bom-ref": purl, "name": name, "version": p["version"], "purl": purl,
+                        "hashes": [{"alg": art.upper().replace("SHA", "SHA-"), "content": base64.b64decode(summe).hex()}]})
+    return aus
+
+
 def main(args: list[str]) -> int:
     uv("lock", "--check")                                # uv.lock muss zu pyproject.toml passen
     if "--sbom" in args:
         sbom = json.loads(uv("export", "--locked", "--no-dev", "--format", "cyclonedx1.5", "--preview-features", "sbom-export"))
+        sbom["components"] += (js := oberflaeche(json.loads((PROJEKT / "webapp/frontend/package-lock.json").read_text(encoding="utf-8"))))
         ohne = [k["name"] for k in sbom["components"] if not k.get("version") or not k.get("purl")]
-        erwartet = sum("==" in z for z in liste("requirements.txt").splitlines())
-        if ohne or len(sbom["components"]) < erwartet:
+        erwartet = sum("==" in z for z in liste("requirements.txt").splitlines()) + len(js)
+        if not js or ohne or len(sbom["components"]) < erwartet:
             print(f"SBOM unvollständig: {len(sbom['components'])} von {erwartet} Paketen, ohne Version oder Herkunft: {ohne}")
             return 1
         Path(args[args.index("--sbom") + 1]).write_text(json.dumps(sbom, indent=1), encoding="utf-8")

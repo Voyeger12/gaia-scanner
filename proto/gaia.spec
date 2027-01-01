@@ -10,7 +10,9 @@ b += [(str(f.locate()), ".") for f in im.distribution("galpy").files if f.parent
 if sys.platform != "win32":
     from pathlib import Path; q = Path(im.distribution("galpy").locate_file("galpy.libs"))
     if q.is_dir(): b += [(str(f), "galpy.libs") for f in q.iterdir()]
-if sys.platform == "win32" and Path("blas_ersatz/mkl_rt.3.dll").is_file(): b += [(str(f.resolve()), "Library/bin") for f in Path("blas_ersatz").glob("*.dll")]
+if sys.platform == "win32":
+    E = Path(SPECPATH) / "blas_ersatz"; assert (E / "mkl_rt.3.dll").is_file(), "BLAS-Ersatz fehlt"     # lieber abbrechen als still ohne bauen
+    b += [(str(f), "Library/bin") for f in E.glob("*.dll")]
 a = Analysis(["start_app.py"], pathex=[".."], datas=d, binaries=b, hiddenimports=h, excludes=["pytest", "mypy", "ruff", "tkinter", "IPython", "torch", "mkl"])
 exe = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name="GaiaScanner", console=False, upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name="GaiaScanner", upx=False)

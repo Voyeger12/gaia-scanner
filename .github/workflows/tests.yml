@@ -1,94 +1,28 @@
-# Führt bei jedem Hochladen alle automatischen Tests aus (ohne Internetzugriff auf die Archive).
-name: Tests
-
-on:
-  push:
-  pull_request:
-
+# NUR UNTERSUCHUNG (Paket E/F, Stufe 5), wird nicht gemergt
+name: Python und Pakete
+on: push
 permissions:
   contents: read
-
 jobs:
-  tests:
+  pakete:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env: {PYTHONUTF8: "1"}
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.10", "3.12"]
+      matrix: {os: [ubuntu-latest, windows-latest], python: ["3.13", "3.14"]}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        with: {persist-credentials: false}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python }}
-          cache: pip
-      - name: Abhängigkeiten installieren
-        # 3.12: genau die Versionen, mit denen die Ergebnisse entstanden sind; 3.10: die neuesten, die passen
-        run: python -m pip install -r requirements.txt ${{ matrix.python == '3.12' && '-c requirements.lock' || '' }}
-      - name: Tests
-        if: matrix.python != '3.12' || matrix.os != 'ubuntu-latest'
-        run: python -m pytest -q
-      - name: Tests mit Messung der Abdeckung (fällt sie unter die Grenze, schlägt der Lauf fehl)
-        if: matrix.python == '3.12' && matrix.os == 'ubuntu-latest'
+        with: {python-version: "3.12"}
+      - shell: bash
         run: |
-          python -m pip install -r requirements-dev.txt -c requirements.lock
-          python -m coverage run -m pytest -q
-          python -m coverage combine
-          python -m coverage report --fail-under=83
-      - name: Typprüfung (mypy)
-        if: matrix.python == '3.12'
-        run: python -m mypy
-      - name: Statische Prüfung (ruff – ungenutzter Code, undefinierte Namen, typische Fehlermuster)
-        if: matrix.python == '3.12'
-        run: python -m ruff check
-
-  browser:
-    # Oberfläche im echten Browser: Online-Demo und App mit künstlichen Sternen
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: webapp/frontend/package-lock.json
-      - run: python -m pip install -r requirements.txt -c requirements.lock
-      - run: npm ci
-        working-directory: webapp/frontend
-      - run: npx playwright install --with-deps chromium
-        working-directory: webapp/frontend
-      - run: npm run test:browser
-        working-directory: webapp/frontend
-
-  oberflaeche:
-    # Oberfläche: Typprüfung, Vitest-Tests (Picking, Belichtung) und Bauen
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: webapp/frontend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: webapp/frontend/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - name: Gebaute Dateien entsprechen genau dem Quelltext (App und Online-Demo)
-        run: |
-          npm run build
-          npm run build:demo
-          git -C ../.. add -A webapp/static docs/demo
-          git -C ../.. diff --cached --exit-code --stat
+          python -m pip install -q uv; echo "MESSUNG $(uv --version)"
+          s=$(date +%s); uv pip compile laufzeit.in test.in --universal --generate-hashes --python-version 3.13 -o alles.txt -q && echo "MESSUNG Liste für alle Systeme: $(grep -c '==' alles.txt) Pakete, $(grep -c 'sha256' alles.txt) Prüfsummen, $(( $(date +%s)-s )) s, Prüfwert $(sha256sum alles.txt | cut -c1-12)"
+          uv pip compile laufzeit.in --universal --generate-hashes --python-version 3.13 -o lauf.txt -q; echo "MESSUNG nur zum Ausführen nötig: $(grep -c '==' lauf.txt) Pakete"
+          uv venv -q --managed-python --python ${{ matrix.python }} .v; P=.v/bin/python; [ -f $P ] || P=.v/Scripts/python.exe
+          s=$(date +%s); uv pip sync -q --require-hashes --python $P alles.txt && echo "MESSUNG Installation mit Prüfsummen: $(( $(date +%s)-s )) s, $(du -sm .v | cut -f1) MB" || echo "MESSUNG Installation FEHLGESCHLAGEN"
+          $P -c "import sys, ssl; print('MESSUNG Python', sys.version.split()[0], ssl.OPENSSL_VERSION)"
+          sed 's/sha256:\(..\)/sha256:00/' alles.txt > falsch.txt; uv venv -q --managed-python --python ${{ matrix.python }} .w; W=${P/.v/.w}; uv pip sync -q --require-hashes --python $W falsch.txt > f.log 2>&1 && echo "MESSUNG falsche Prüfsumme: ANGENOMMEN" || echo "MESSUNG falsche Prüfsumme: abgelehnt, $(grep -im1 'hash' f.log | cut -c1-90)"
+          $P -m pytest -q -x --maxfail=15 -p no:cacheprovider > t.log 2>&1; tail -18 t.log | grep -E "passed|failed|FAILED|ERROR" | sed 's/^/MESSUNG Tests /' | cut -c1-260

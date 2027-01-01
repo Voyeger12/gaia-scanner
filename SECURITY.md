@@ -20,6 +20,7 @@ Gaia Scanner läuft auf dem eigenen Rechner und hat keine Benutzerverwaltung. Sc
 | Jemand kopiert die Zugangsdaten-Datei | Windows: DPAPI; Linux und macOS: Schlüsselbund. Nie im Klartext, nie im Protokoll | `scanner/archiv/tresor.py` |
 | Präparierte Eingaben an die Schnittstelle | geprüfte Typen, Parameter statt Text in Datenbankabfragen, Spaltennamen aus einer festen Liste | `webapp/server.py`, `scanner/katalog.py` |
 | Schadtext in Antworten fremder Archive | Ausgabe als Text statt HTML, keine Formeln im Export der Prüfliste, keine vorgetäuschten Protokollzeilen | `webapp/frontend/src/format.ts`, `webapp/pruefliste.py`, `scanner/protokoll.py` |
+| Fremde Skripte auf der technischen API-Seite `/docs` | nur mit `--stufe debug` vorhanden, sonst abgeschaltet | `webapp/server.py` |
 | Beschädigte oder unvollständige Daten verfälschen Ergebnisse | jedes Ergebnis nennt seine Datengrundlage | [Datenintegrität](docs/datenintegritaet.md) |
 | Unsichere oder ausgetauschte Pakete | feste Versionen (`requirements.lock`, `package-lock.json`), Prüfung auf bekannte Lücken bei jedem Pull Request und wöchentlich, GitHub-Aktionen auf feste Commits gesetzt | `.github/` |
 | Gebaute Dateien enthalten anderen Code als der Quelltext | automatischer Vergleich bei jedem Pull Request | `.github/workflows/tests.yml` |

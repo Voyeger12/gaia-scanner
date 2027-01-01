@@ -5,6 +5,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.test_galaxis import konfig_mit_tmp
 from tests.test_webapp import PROJEKT, ohne_echte_daten
 from webapp import schutz
 from webapp.server import erstelle_app
@@ -62,6 +63,17 @@ def test_kopfzeilen_und_eingebettete_skripte(app):
     skripte = re.findall(r"<script\b[^>]*>", seite.text, flags=re.I)
     assert skripte and all(re.search(r'src="/assets/', s) for s in skripte)
     assert not re.search(r"\son\w+\s*=", re.sub(r"<!--.*?-->", "", seite.text, flags=re.S), flags=re.I)
+
+
+@pytest.mark.parametrize("pfad", ["/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"])
+def test_api_dokumentation_nur_auf_wunsch(app, tmp_path, pfad):
+    """Die Seite lädt Skripte ohne feste Version von einem fremden Server. Sie liefen mit vollem Zugriff auf die App."""
+    zu = TestClient(app, base_url="http://localhost").get(pfad)
+    assert zu.status_code == 404 and "script-src 'self'" in zu.headers["content-security-policy"]
+    offen = TestClient(erstelle_app(str(konfig_mit_tmp(tmp_path)), api_doku=True), base_url="http://localhost")
+    assert offen.get(pfad).status_code == 200
+    assert "content-security-policy" in offen.get("/").headers and "content-security-policy" in offen.get("/docs-nicht").headers
+    assert offen.get(pfad, headers={"host": "boese.example"}).status_code == 403                  # der übrige Schutz gilt auch dort
 
 
 def test_eigene_adresse_aus_der_konfiguration_ist_erlaubt():

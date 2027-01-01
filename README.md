@@ -420,7 +420,7 @@ GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12
 | Quelle | Verwendung |
 |---|---|
 | Gaia DR4 (ESA) | Ort, Parallaxe, Bewegung, Helligkeiten, Sternwerte, Lichtkurven |
-| Gaia DR4, Doppelstern-Tabellen | Bahnen, Beschleunigungen, Massen |
+| Gaia DR4, Doppelstern-Tabellen | Bahnen, Beschleunigungen, Massen; mit den Berichtigungen der ESA vom 02.12.2026 |
 | AllWISE, 2MASS (IRSA) | Infrarot W1–W4, J, H, Ks; Zuordnung über Ort und Eigenbewegung |
 | APOGEE DR17, GALAH DR3 | Radialgeschwindigkeiten, Metallgehalte |
 | Edenhofer et al. (2024) | 3D-Staubkarte bis 260 pc |
@@ -454,6 +454,6 @@ Die Sonnenumgebung umfasst alle Sterne bis 250 pc mit Parallaxe/Fehler über 10.
 
 <div align="center">
 
-[MIT-Lizenz](LICENSE) · Entwickelt mit KI-Unterstützung (Claude Code)
+Programm: [MIT-Lizenz](LICENSE). Gaia-Daten der ESA: [CC BY-NC 3.0 IGO](https://www.cosmos.esa.int/web/gaia-users/license), nur nicht kommerziell. Das betrifft `scanner/tabellen/esa_dr4_*.json` und die Sterne der Online-Demo. · Entwickelt mit KI-Unterstützung (Claude Code)
 
 </div>

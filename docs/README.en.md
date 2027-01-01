@@ -419,7 +419,7 @@ GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12
 | Source | Use |
 |---|---|
 | Gaia DR4 (ESA) | Position, parallax, motion, magnitudes, stellar parameters, light curves |
-| Gaia DR4 binary tables | Orbits, accelerations, masses |
+| Gaia DR4 binary tables | Orbits, accelerations, masses; with ESA's corrections of 2 December 2026 |
 | AllWISE, 2MASS (IRSA) | Infrared W1–W4, J, H, Ks; matched by position and proper motion |
 | APOGEE DR17, GALAH DR3 | Radial velocities, metallicities |
 | Edenhofer et al. (2024) | 3D dust map out to 260 pc |
@@ -453,6 +453,6 @@ The solar neighbourhood contains all stars within 250 pc with parallax/error abo
 
 <div align="center">
 
-[MIT licence](../LICENSE) · Developed with AI assistance (Claude Code)
+Code: [MIT licence](../LICENSE). Gaia data by ESA: [CC BY-NC 3.0 IGO](https://www.cosmos.esa.int/web/gaia-users/license), non-commercial only; this covers `scanner/tabellen/esa_dr4_*.json` and the stars of the online demo. · Developed with AI assistance (Claude Code)
 
 </div>

@@ -21,7 +21,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from . import datenlage, vertraege
+from . import datenlage, esa_korrekturen, vertraege
 from .dateien import geduldig, schreibe_tabelle, schreibe_text
 from .physik import (absolute_helligkeit, entfernung_posterior, galaktisch_kartesisch, galaktozentrischer_radius, nullpunkt_je_stern,
                      raumgeschwindigkeit_galaktisch, tangentialgeschwindigkeit)
@@ -237,6 +237,8 @@ class Katalog:
         # DR3-Kacheln und Demo: Fehlt die Spalte dr3_source_id, ist die eigene Nummer die DR3-Nummer. In DR4 gilt das NICHT:
         # Rund 5 % der Sterne haben keinen DR3-Partner, und ihre DR4-Nummer kann in DR3 ein anderer Stern sein.
         self.eigene_nummer_ist_dr3 = not self.ordner.name.endswith("_dr4")
+        # Die Berichtigungen der ESA nennen DR4-Nummern; dieselbe Nummer kann in DR3 ein anderer Stern sein
+        self.esa_berichtigt = self.ordner.name.endswith("_dr4")
         self.prioritaet = {s["name"]: i for i, s in enumerate(schichten)}  # vorne = genauer
         # Anteil je Schicht in der Übersicht (dichte Schichten sonst ein weißer Fleck)
         self.anteile = {s["name"]: float(s.get("anteil_uebersicht", 1.0)) for s in schichten}
@@ -502,6 +504,8 @@ class Katalog:
         if fehlend:
             leer = ", ".join(f"NULL::{_SQL_TYP[KATALOG_SPALTEN[s]]} AS {s}" for s in fehlend)
             quelle = f"SELECT *, {leer} FROM ({quelle})"
+        if self.esa_berichtigt:
+            quelle = esa_korrekturen.sicht(quelle)
         rv_join, rv_spalten = self._rv_sicht()
         import pyarrow.parquet as pq
         fehlmessung = "f.rv_fehlmessung" if mit_flags and "rv_fehlmessung" in geduldig(pq.read_schema, flags).names else "NULL::DOUBLE"

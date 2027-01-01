@@ -36,7 +36,7 @@ import numpy as np
 import pandas as pd
 
 
-from scanner import archiv, datenlage, herkunft, sprache, vertraege
+from scanner import archiv, datenlage, esa_korrekturen, herkunft, sprache, vertraege
 from scanner.demo_daten import erzeuge_demo_daten, erzeuge_demo_galaxis, erzeuge_demo_toi
 from scanner.kacheln import anzahl_kacheln
 from scanner.katalog import FILTER_SPALTEN, Katalog, bereite_kachel_auf, release_ordner, sql_pfad, werte_je_id
@@ -439,6 +439,7 @@ class GalaxisDienst(DownloadMixin, SpektrenMixin, AuswertungMixin, ObjekteMixin,
                 "sterne_im_export": info["geliefert"], "sterne_passend": info["passend"],
                 "abgeschnitten": passend > grenze,
                 "datenlage": lage,
+                "esa_berichtigungen": esa_korrekturen.stand() if katalog.esa_berichtigt else None,
                 "hinweis": (f"Nur die {grenze:,} nächsten von {passend:,} passenden Sternen (Grenze max_export_sterne "
                             "in config.toml). Für alle: Filter enger stellen.").replace(",", ".") if passend > grenze else None,
                 "parallaxe_nullpunkt_mas": self.nullpunkt(quelle),

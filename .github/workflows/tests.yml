@@ -18,20 +18,26 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Startskript wie ein Anwender
+      - name: Einrichtung durch das Startskript, App danach ohne Internet
         run: |
-          umask; ls -l start.sh
-          (BROWSER=true ./start.sh > start.log 2>&1 &)
-          for i in $(seq 1 240); do curl -sf -o /dev/null http://127.0.0.1:8000/ && break; sleep 2; done
-          echo "MESSUNG Start nach $((i*2)) s: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)"
-          (ss -ltn 2>/dev/null || netstat -an -p tcp | grep LISTEN) | grep 8000 | sed 's/^/MESSUNG lauscht: /'
-          find daten -maxdepth 2 -exec ls -ld {} \; | awk '{print "MESSUNG Rechte:", $1, $NF}' | head -20
+          umask | sed 's/^/MESSUNG umask /'; ls -l start.sh | awk '{print "MESSUNG start.sh", $1}'
+          # Das echte Startskript, nur die letzte Zeile startet die Probe-App (kein Internet, Wegwerf-Ordner) statt der App
+          grep -q '^exec .venv/bin/python -m webapp --browser' start.sh
+          sed 's/^exec .*/echo "MESSUNG Startskript fertig"/' start.sh > probe.sh; chmod +x probe.sh
+          s=$(date +%s); ./probe.sh 2>&1 | tail -3; echo "MESSUNG Einrichtung $(( $(date +%s) - s )) s"
+          nohup .venv/bin/python -m tests.probe_app --port 8124 > probe.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8124/ && break; sleep 2; done
+          echo "MESSUNG App antwortet: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8124/), fremder Name: $(curl -s -o /dev/null -w '%{http_code}' -H 'Host: boese.example' http://127.0.0.1:8124/)"
+          .venv/bin/python - <<'PY'
+          import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("192.0.2.1", 9)); ip = s.getsockname()[0]; t = socket.socket(); t.settimeout(3)
+          print("MESSUNG über die Netzadresse erreichbar:", t.connect_ex((ip, 8124)) == 0)
+          PY
+          pkill -f probe_app || true
       - name: Zweiter Start nach neuer Anforderung (Update nachgestellt)
         run: |
-          pkill -f "m webapp" || true; sleep 2; echo "humanize==4.12.0" >> requirements.txt
-          (BROWSER=true ./start.sh > start2.log 2>&1 &) ; sleep 15
+          echo "humanize==4.12.0" >> requirements.txt; ./probe.sh 2>&1 | tail -1
           .venv/bin/python -c "import humanize" 2>/dev/null && echo "MESSUNG neues Paket nach Update: installiert" || echo "MESSUNG neues Paket nach Update: FEHLT"
-          pkill -f "m webapp" || true; git checkout requirements.txt
+          git checkout requirements.txt
       - name: TLS, Schlüsselbund, Dateirechte
         run: |
           .venv/bin/python - <<'PY'

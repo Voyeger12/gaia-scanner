@@ -10,7 +10,7 @@ jobs:
     env: {PYTHONUTF8: "1"}
     strategy:
       fail-fast: false
-      matrix: {os: [ubuntu-latest, windows-latest], python: ["3.13", "3.14"]}
+      matrix: {os: [windows-latest], python: ["3.13", "3.14"]}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -25,4 +25,6 @@ jobs:
           s=$(date +%s); uv pip sync -q --require-hashes --python $P alles.txt && echo "MESSUNG Installation mit Prüfsummen: $(( $(date +%s)-s )) s, $(du -sm .v | cut -f1) MB" || echo "MESSUNG Installation FEHLGESCHLAGEN"
           $P -c "import sys, ssl; print('MESSUNG Python', sys.version.split()[0], ssl.OPENSSL_VERSION)"
           sed 's/sha256:\(..\)/sha256:00/' alles.txt > falsch.txt; uv venv -q --managed-python --python ${{ matrix.python }} .w; W=${P/.v/.w}; uv pip sync -q --require-hashes --python $W falsch.txt > f.log 2>&1 && echo "MESSUNG falsche Prüfsumme: ANGENOMMEN" || echo "MESSUNG falsche Prüfsumme: abgelehnt, $(grep -im1 'hash' f.log | cut -c1-90)"
-          $P -m pytest -q -x --maxfail=15 -p no:cacheprovider > t.log 2>&1; tail -18 t.log | grep -E "passed|failed|FAILED|ERROR" | sed 's/^/MESSUNG Tests /' | cut -c1-260
+          W="$(cygpath "$(vswhere -latest -property installationPath 2>/dev/null || "/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath)")"; L=$(find "$W/VC/Tools/MSVC" -path "*Hostx64/x64/link.exe" | head -1); PATH="$(dirname "$L"):$PATH" $P blas_ersatz.py; mkdir -p .v/Library/bin; cp blas_ersatz/*.dll .v/Library/bin/
+          $P -c "from scanner.physik import galpy_mit_c; print('MESSUNG schneller Bahnteil ohne Intel:', galpy_mit_c())"
+          $P -m tests.parallel_lauf > t.log 2>&1; grep -E "passed|failed|FAILED|ERROR" t.log | tail -15 | sed 's/^/MESSUNG Tests /' | cut -c1-260

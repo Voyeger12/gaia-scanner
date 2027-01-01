@@ -34,6 +34,7 @@ def galpy_c_vorbereiten() -> bool:
         return False
     try:
         os.add_dll_directory(str(datei.parent))
+        if (ob := datei.with_name("gsopenblas.dll")).is_file(): ctypes.CDLL(str(ob))
         ctypes.CDLL(str(datei))
         return True
     except OSError:

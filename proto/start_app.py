@@ -11,14 +11,14 @@ def datenordner() -> Path:
 
 def main() -> None:
     multiprocessing.freeze_support(); sys.path.insert(0, str(PROGRAMM)); t = time.time()
-    d = datenordner(); (d / "konfiguration").mkdir(parents=True, exist_ok=True); eigene = d / "konfiguration" / "config.toml"
-    if not eigene.exists():      # nur Abweichungen; die Vorgaben bleiben beim Programm und werden mit ihm ersetzt
-        eigene.write_text("# Eigene Einstellungen\n", encoding="utf-8")
-    wirksam = d / "konfiguration" / "wirksam.toml"
-    wirksam.write_text(f'basis = "{(PROGRAMM / "konfiguration" / "config.toml").as_posix()}"\ngrundordner = ".."\n' + ('[spektren]\naktiv = false\n' if os.environ.get("GAIA_PROBE") else ""), encoding="utf-8")
-    for n in ("config_dr3.toml",):
-        q = PROGRAMM / "konfiguration" / n
-        if q.is_file(): (d / "konfiguration" / n).write_text(q.read_text(encoding="utf-8").replace('basis = "config.toml"', f'basis = "{(PROGRAMM / "konfiguration" / "config.toml").as_posix()}"'), encoding="utf-8")
+    d = datenordner(); k = d / "konfiguration"; k.mkdir(parents=True, exist_ok=True); import re
+    # Prototyp: Vorgaben je Start neu aus dem Programm; die Trennung Vorgaben/eigene Einstellungen braucht eine Änderung in scanner/konfiguration.py
+    vorgabe = (PROGRAMM / "konfiguration" / "config.toml").read_text(encoding="utf-8")
+    if os.environ.get("GAIA_PROBE"): vorgabe = re.sub(r"(\[spektren\][^\[]*?\naktiv\s*=\s*)true", r"\1false", vorgabe)
+    wirksam = k / "config.toml"; wirksam.write_text(vorgabe, encoding="utf-8")
+    for q in (PROGRAMM / "konfiguration").glob("*.toml"):
+        if q.name != "config.toml": (k / q.name).write_text(q.read_text(encoding="utf-8"), encoding="utf-8")
+    os.chdir(d)                  # einige Pfade (Staubkarte) gelten ab dem aktuellen Ordner
     if os.environ.get("GAIA_PROBE"):   # Messung ohne Internet
         import socket; echt = socket.getaddrinfo
         def nur(h, *a, **k):

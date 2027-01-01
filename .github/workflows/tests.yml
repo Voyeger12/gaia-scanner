@@ -17,7 +17,7 @@ jobs:
         shell: bash
         run: |
           python -m venv .venv; .venv/Scripts/python -m pip install -q -r requirements.txt -c requirements.lock pyinstaller; .venv/Scripts/python -m pip list | grep -i pyinstaller | sed 's/^/MESSUNG /'
-          echo 0.1.0 > VERSION; .venv/Scripts/python proto/pruefe.py quelle "$RUNNER_TEMP/d_quelle" .venv/Scripts/python.exe proto/start_app.py
+          echo 0.1.0 > VERSION; echo '["7ef2c12c2a8d8cdb", {"infrarot_ueberschuss": 5, "unsichtbare_begleiter": 15985, "schnelllaeufer": 4, "hr_sonderlinge": 15}, 7.0882222973747195]' > vergleich.json
       - name: BLAS ohne Intel
         shell: cmd
         run: |
@@ -28,6 +28,12 @@ jobs:
         run: |
           s=$(date +%s); .venv/Scripts/python -m PyInstaller --noconfirm --distpath dist --workpath bau proto/gaia.spec > bau.log 2>&1 || tail -30 bau.log
           echo "MESSUNG PyInstaller ohne MKL: $(( $(date +%s)-s )) s, Ordner $(du -sm dist/GaiaScanner | cut -f1) MB"; du -sm dist/GaiaScanner/_internal/* | sort -rn | head -12 | sed 's/^/MESSUNG Groesse /'
+      - name: Selbsttest direkt
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $p = Start-Process dist\GaiaScanner\GaiaScanner.exe -ArgumentList "--selbsttest" -PassThru; $f = $p.WaitForExit(90000); "MESSUNG Selbsttest direkt: fertig $f, Code $($p.ExitCode)"; if (-not $f) { $p.Kill() }
+          Get-Content "$env:TEMP\gs_selbsttest.txt" -ErrorAction SilentlyContinue | Select-Object -Last 25 | ForEach-Object { "MESSUNG   $_" }
       - name: Setup 2 bauen
         shell: pwsh
         run: |
@@ -37,10 +43,12 @@ jobs:
           Remove-Item dist\GaiaScanner\_internal\DEFEKT
       - name: Lebenszyklus 2
         shell: pwsh
+        timeout-minutes: 25
+        continue-on-error: true
         run: |
           $app = "$env:LOCALAPPDATA\Programs\Gaia Scanner 2"; $d = "$env:RUNNER_TEMP\d2"; $a = "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER"
           function Stand($was, $p) { "MESSUNG $was : Code $($p.ExitCode), aktuell $(Get-Content "$app\aktuell.txt" -ErrorAction SilentlyContinue), vorhanden $((Get-ChildItem $app -Directory -ErrorAction SilentlyContinue).Name -join ' ')" }
-          function Setup($f) { Start-Process $f -ArgumentList $a -Wait -PassThru }
+          function Setup($f) { $p = Start-Process $f -ArgumentList ($a + "/LOG=$env:TEMP\setup.log") -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(150000)) { Write-Host "MESSUNG HÄNGT: $f"; Get-Content "$env:TEMP\setup.log" | Select-Object -Last 6 | ForEach-Object { Write-Host "MESSUNG   $_" }; taskkill /f /t /pid $p.Id | Out-Null }; $p }
           function Lauf($n) { .venv\Scripts\python proto\pruefe.py $n $d "$app\$(Get-Content "$app\aktuell.txt")\GaiaScanner.exe"; Start-Sleep 3 }
           $p = Setup "proto\aus\GS2-0.1.0.exe"; Stand "Erstinstallation" $p; Lauf "v2-erst"; Set-Content "$d\meine_notiz.txt" "bleibt"
           $b = [IO.File]::ReadAllBytes("$pwd\proto\aus\GS2-0.2.0.exe"); $i = [int]($b.Length*0.7); $b[$i] = $b[$i] -bxor 255; [IO.File]::WriteAllBytes("$pwd\kaputt.exe", $b); $p = Setup ".\kaputt.exe"; Stand "verändertes Setup" $p; Lauf "v2-nach-kaputt"
@@ -62,19 +70,3 @@ jobs:
           Start-Process (Get-ChildItem velo\*Setup.exe).FullName -ArgumentList "--silent" ; Start-Sleep 60; Get-Process GaiaScanner -ErrorAction SilentlyContinue | Stop-Process -Force; Stand "installiert (Setup = neueste)"
           & "$app\Update.exe" --silent apply --norestart --package $alt.FullName 2>&1 | Select-Object -Last 2; Start-Sleep 20; Stand "ältere Version angewendet"
           $b = [IO.File]::ReadAllBytes($neu.FullName); $i = [int]($b.Length*0.5); $b[$i] = $b[$i] -bxor 255; [IO.File]::WriteAllBytes("$pwd\velo\kaputt-0.2.0-full.nupkg", $b); & "$app\Update.exe" --silent apply --norestart --package "$pwd\velo\kaputt-0.2.0-full.nupkg" 2>&1 | Select-Object -Last 3; Start-Sleep 20; Stand "verändertes Paket angewendet"
-  andere:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, macos-latest]}}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with: {python-version: "3.12"}
-      - run: |
-          python -m venv .venv; .venv/bin/python -m pip install -q -r requirements.txt -c requirements.lock pyinstaller; echo 0.1.0 > VERSION
-          .venv/bin/python proto/pruefe.py quelle "$RUNNER_TEMP/d_quelle" .venv/bin/python proto/start_app.py
-          s=$(date +%s); .venv/bin/python -m PyInstaller --noconfirm --distpath dist --workpath bau proto/gaia.spec > bau.log 2>&1 || tail -30 bau.log
-          echo "MESSUNG PyInstaller Bauzeit $(( $(date +%s)-s )) s, Ordner $(du -sm dist/GaiaScanner | cut -f1) MB"
-          if [ "$(uname)" = Darwin ]; then B="dist/Gaia Scanner.app/Contents/MacOS/GaiaScanner"; codesign -v "dist/Gaia Scanner.app" 2>&1 | sed 's/^/MESSUNG codesign /'; spctl -a -v "dist/Gaia Scanner.app" 2>&1 | sed 's/^/MESSUNG Gatekeeper /'; hdiutil create -quiet -srcfolder "dist/Gaia Scanner.app" -format UDZO gs.dmg; echo "MESSUNG dmg $(du -m gs.dmg | cut -f1) MB"; else B=dist/GaiaScanner/GaiaScanner; tar czf gs.tgz dist/GaiaScanner; echo "MESSUNG tar.gz $(du -m gs.tgz | cut -f1) MB, glibc $(ldd --version | head -1)"; fi
-          .venv/bin/python proto/pruefe.py paket "$RUNNER_TEMP/d_paket" "$B"

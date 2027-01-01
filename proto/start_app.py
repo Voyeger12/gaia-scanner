@@ -12,12 +12,15 @@ def datenordner() -> Path:
 def main() -> None:
     multiprocessing.freeze_support(); sys.path.insert(0, str(PROGRAMM)); t = time.time()
     if "--selbsttest" in sys.argv:      # nach der Installation, vor dem Umschalten: 0 = in Ordnung
+        import faulthandler, tempfile, importlib
+        if sys.platform == "win32": import ctypes; ctypes.windll.kernel32.SetErrorMode(0x8007)   # keine Fehlerfenster
+        log = open(Path(tempfile.gettempdir()) / "gs_selbsttest.txt", "w", encoding="utf-8", buffering=1); faulthandler.enable(log); faulthandler.dump_traceback_later(60, exit=True, file=log); ok = False
         try:
-            import ssl, duckdb, sklearn.cluster, scipy.stats, pyarrow, astropy, webapp.server  # noqa: F401,E401
+            for m in ("ssl", "duckdb", "pyarrow", "scipy.stats", "sklearn.cluster", "astropy", "scanner.konfiguration", "scanner.physik", "webapp.server"): importlib.import_module(m); log.write(f"{time.time() - t:.1f} {m}\n")
             from scanner.physik import galpy_mit_c; from scanner.konfiguration import lade_konfiguration
-            lade_konfiguration(PROGRAMM / "konfiguration" / "config.toml"); ok = galpy_mit_c() and not (PROGRAMM / "DEFEKT").exists()
-        except Exception: ok = False
-        sys.exit(0 if ok else 1)
+            lade_konfiguration(PROGRAMM / "konfiguration" / "config.toml"); c = galpy_mit_c(); log.write(f"{time.time() - t:.1f} galpy_c {c}\n"); ok = c and not (PROGRAMM / "DEFEKT").exists()
+        except BaseException as e: log.write(repr(e) + "\n")
+        log.write(f"ok={ok}\n"); log.close(); os._exit(0 if ok else 1)
     d = datenordner(); k = d / "konfiguration"; k.mkdir(parents=True, exist_ok=True); import re
     # Prototyp: Vorgaben je Start neu aus dem Programm; die Trennung Vorgaben/eigene Einstellungen braucht eine Änderung in scanner/konfiguration.py
     vorgabe = (PROGRAMM / "konfiguration" / "config.toml").read_text(encoding="utf-8")

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import sprache
-from . import tresor
+from . import tor, tresor
 from .fehler import _z, DownloadAbgebrochen, ist_netzwerkfehler, ist_sitzung_abgelaufen
 
 log = logging.getLogger(__name__)
@@ -28,9 +28,11 @@ _nur_im_speicher: list[tuple[str, str]] = []      # (Benutzer, Passwort), wenn s
 def _gaia_klasse():
     """Eigene Funktion, damit Tests das Archiv durch einen Ersatz austauschen können."""
     try:
+        tor.schuetze_astroquery()
         from astroquery.gaia import Gaia
     except ImportError as fehler:
         raise SystemExit("Bitte zuerst installieren: pip install astroquery") from fehler
+    tor.pruefe_astroquery(Gaia)
     return Gaia
 
 

@@ -52,7 +52,7 @@ Scheinen sich Regeln zu widersprechen, zählt zuerst ihr Ziel: Gelten sie wirkli
 |---|---|
 | Korrekte Funktion | Fehler werden an der Ursache behoben und durch einen Regressionstest abgesichert. |
 | Wissenschaft und Daten | Werte haben Einheit, Unsicherheit, Quelle und Datenstand. Vergleichswerte stammen aus einer unabhängigen Rechnung oder aus der Literatur. |
-| Sicherheit und Datenschutz | Schon beim Entwurf mitgedacht: Eingaben prüfen, wenig Rechte, keine Geheimnisse im Klartext, Abhängigkeiten auf bekannte Lücken prüfen. Maßstab sind OWASP ASVS 5.0.0 und BSI Grundschutz++ ([SECURITY.md](SECURITY.md#maßstab)). |
+| Sicherheit und Datenschutz | Schon beim Entwurf mitgedacht: Eingaben prüfen, wenig Rechte, keine Geheimnisse im Klartext, Abhängigkeiten auf bekannte Lücken prüfen. Maßstab sind OWASP ASVS 5.0.0 und BSI Grundschutz++ ([SECURITY.md](SECURITY.md#maßstab)). Die Grenzen zwischen den Schichten stehen in der [Sicherheitsarchitektur](docs/sicherheitsarchitektur.md); eine neue Ausnahme braucht eine Begründung im Pull Request. |
 | Robustheit | Fehlende, beschädigte oder gesperrte Dateien, volle Datenträger und Ausfälle fremder Dienste führen zu einer verständlichen Meldung. |
 | Wiederherstellbarkeit | Dateien werden vollständig oder gar nicht ersetzt. Abgebrochene Vorgänge lassen sich fortsetzen. |
 | Reproduzierbarkeit | Wissenschaftliche Ergebnisse lassen sich nachrechnen. Für Auswertungen, Berichte und Exporte gehören dazu Code-Stand, Einstellungen, Paketversionen und Prüfsummen der Daten. Bei einer Zwischenmessung reichen Befehl, Datum und Datenstand. |

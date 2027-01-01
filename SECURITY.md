@@ -12,13 +12,15 @@ Meldungen zum aktuellen Stand von `main`, zur öffentlichen Demo und zu veröffe
 
 ## Wovor die App schützt
 
-Gaia Scanner läuft auf dem eigenen Rechner und hat keine Benutzerverwaltung. Schützenswert sind die Zugangsdaten zum Gaia-Archiv, die Prüfliste mit eigenen Notizen und die Richtigkeit der Ergebnisse.
+Gaia Scanner läuft auf dem eigenen Rechner und hat keine Benutzerverwaltung. Aufbau und Grenzen des ganzen Systems beschreibt die [Sicherheitsarchitektur](docs/sicherheitsarchitektur.md). Schützenswert sind die Zugangsdaten zum Gaia-Archiv, die Prüfliste mit eigenen Notizen und die Richtigkeit der Ergebnisse.
 
 | Angriffsweg | Schutz | Ort |
 |---|---|---|
 | Eine fremde Webseite im selben Browser schickt Anfragen an die App (CSRF, DNS-Rebinding) | Prüfung von `Host`, `Origin` und `Sec-Fetch-Site`, strenge Content-Security-Policy | `webapp/schutz.py` |
 | Jemand kopiert die Zugangsdaten-Datei | Windows: DPAPI; Linux und macOS: Schlüsselbund. Nie im Klartext, nie im Protokoll | `scanner/archiv/tresor.py` |
 | Präparierte Eingaben an die Schnittstelle | geprüfte Typen, Parameter statt Text in Datenbankabfragen, Spaltennamen aus einer festen Liste | `webapp/server.py`, `scanner/katalog.py` |
+| Gestörte oder manipulierte Server: Umleitung, riesige oder gepackte Antworten, endloses Warten | erlaubte Server, nur HTTPS, Grenzen für Größe und Zeit | `scanner/archiv/tor.py` |
+| Eine Bibliothek lädt ungefragt etwas aus dem Internet | Verbindungen außerhalb der Liste werden im ganzen Programm gesperrt | `scanner/netzwache.py` |
 | Schadtext in Antworten fremder Archive | Ausgabe als Text statt HTML, keine Formeln im Export der Prüfliste, keine vorgetäuschten Protokollzeilen | `webapp/frontend/src/format.ts`, `webapp/pruefliste.py`, `scanner/protokoll.py` |
 | Fremde Skripte auf der technischen API-Seite `/docs` | nur mit `--stufe debug` vorhanden, sonst abgeschaltet | `webapp/server.py` |
 | Beschädigte oder unvollständige Daten verfälschen Ergebnisse | jedes Ergebnis nennt seine Datengrundlage | [Datenintegrität](docs/datenintegritaet.md) |
@@ -80,5 +82,7 @@ Bei einer Abweichung die Dateien nicht laden. Prüfsummen allein belegen keine U
 Please use [private reporting](https://github.com/Voyeger12/gaia-scanner/security/advisories/new) or, if unavailable, the [Code of Conduct contact](CODE_OF_CONDUCT.md). German and English are welcome. Include the affected version, environment, impact and minimal steps using synthetic data. Remove credentials and personal information. Coordinate disclosure privately before sharing details publicly. Verify downloads against the SHA-256 values above before extraction.
 
 **Security updates:** Targets for `main`, counted from the day a fix is available: critical 7 days, high 30 days, medium and low 90 days. These are risk-based targets, not a guarantee. Directly exploitable vulnerabilities get immediate protective measures. If a deadline cannot be met, cause, remaining risk and temporary protection are documented. Supported runtimes are Python 3.14 and 3.13. Every push produces a software bill of materials (SBOM) in CycloneDX format.
+
+**Architecture:** Layers, boundaries and all internet connections are described in the [security architecture](docs/security-architecture.md).
 
 **Standards:** Design and review follow OWASP ASVS 5.0.0 (level 2) and BSI Grundschutz++. Every applicable requirement is assessed individually. Not all of them are met yet, and there is no certification.

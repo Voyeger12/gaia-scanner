@@ -411,6 +411,7 @@ GitHub Actions prüft jeden Push auf Windows, macOS und Ubuntu mit Python 3.14, 
 |---|---|
 | [Technische Dokumentation](docs/technik.md) | Datenpipeline, Astrometrie, Detektoren, Rendering, Betrieb |
 | [Engineering-Log](docs/technik.md#engineering-log) | Probleme aus dem Betrieb mit Ursache und Lösung |
+| [Sicherheitsarchitektur](docs/sicherheitsarchitektur.md) | Schichten, Grenzen und Prüfungen des ganzen Systems, alle Internetverbindungen |
 | [Datenintegrität](docs/datenintegritaet.md) | Verhalten bei fehlenden, beschädigten oder ungeprüften Daten |
 | [Entscheidungen](docs/entscheidungen.md) | Richtungsentscheidungen mit Begründung und verworfenen Alternativen |
 | [Mitarbeit](CONTRIBUTING.md) | Zweck, Qualitätsregeln, Freigaben und Arbeitsablauf |

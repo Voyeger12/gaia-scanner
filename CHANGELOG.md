@@ -5,6 +5,9 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 ## Unveröffentlicht
 
 ### Sicherheit
+- Alle Abrufe aus dem Internet laufen durch eine gemeinsame Stelle: nur bekannte Server, nur HTTPS auch nach Umleitungen, feste Grenzen für Größe, Entpacken und Zeit. Das gilt auch für die Anmeldung beim Gaia-Archiv.
+- Keine Bibliothek kann sich mehr unbemerkt mit anderen Servern verbinden.
+- Die [Sicherheitsarchitektur](docs/sicherheitsarchitektur.md) beschreibt Schichten, Grenzen und alle Verbindungen. Tests prüfen sie am gesamten Quelltext.
 - Die technische API-Dokumentation (`/docs`, `/redoc`, `/openapi.json`) lädt Skripte von einem fremden Server. Es gibt sie nur noch mit `--stufe debug`.
 - Der Export der Prüfliste enthält keine ausführbaren Formeln mehr: Notizen und Namen, die mit `=`, `+`, `-` oder `@` beginnen, bekommen ein Hochkomma vorangestellt.
 - Text aus fremden Quellen kann im Protokoll keine eigenen Zeilen vortäuschen, Steuerzeichen werden sichtbar gemacht.
@@ -18,6 +21,7 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 - GitHub prüft alle festgelegten Python-Pakete auf bekannte Lücken und ob die gebauten Dateien genau dem Quelltext entsprechen.
 
 ### Behoben
+- Eine falsche Längenangabe in der Staubkarten-Datei führte beim Laden in eine Endlosschleife.
 - Doppelsterne: Berichtigungen der ESA zu Gaia DR4 übernommen. In der Sonnenumgebung ändern sich 36 Sterne: vertauschte Massen, unhaltbare Begleitermassen und zurückgezogene Bahnen. Markierungen ändern sich erst mit der nächsten Auswertung.
 - 79 Sterne ohne Farbe hatten eine falsche Helligkeit G, im Extremfall um 5,8 Größenklassen. Sie ist nach Angabe der ESA ersetzt.
 - Nach einer abgebrochenen Einrichtung hielt der nächste Start die halbe Python-Umgebung für fertig. Jetzt entsteht die neue daneben und ersetzt die alte erst nach einer Prüfung.

@@ -305,13 +305,12 @@ def test_asymmetrie_vorzeichen():
 
 
 def test_lichtkurve_wird_nur_einmal_geladen(tmp_path, monkeypatch):
-    import requests
+    from scanner.archiv import tor
     aufrufe = []
 
     class Antwort:
         text = kurve().to_csv(index=False)
-        def raise_for_status(self): pass
-    monkeypatch.setattr(requests, "get", lambda *a, **k: aufrufe.append(k["params"]) or Antwort())
+    monkeypatch.setattr(tor, "hole", lambda *a, **k: aufrufe.append(k["params"]) or Antwort())
     a, b = lichtkurve.lade(123, tmp_path), lichtkurve.lade(123, tmp_path)
     assert len(aufrufe) == 1 and aufrufe[0]["ID"] == "Gaia DR4 123" and a.equals(b)
 

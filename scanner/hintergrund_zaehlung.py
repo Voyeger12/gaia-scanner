@@ -65,17 +65,18 @@ def lade_feld(lo: float, b: float, radius: float, versuche: int = 4) -> pd.DataF
     import requests
     from astropy.coordinates import SkyCoord
 
-    from .archiv import IRSA_URL
+    from .archiv import IRSA_URL, tor
     ort = SkyCoord(lo * u.deg, b * u.deg, frame="galactic").icrs
     adql = ("SELECT w2mpro, w3mpro, w4mpro, w3snr, w4snr, cc_flags FROM allwise_p3as_psd WHERE CONTAINS(POINT('ICRS', ra, dec), "
             f"CIRCLE('ICRS', {ort.ra.deg:.6f}, {ort.dec.deg:.6f}, {radius})) = 1 AND w3mpro < 14 AND w3snr > 2 AND w2mpro - w3mpro > 1.5")
     fehler = ""
     for versuch in range(versuche):
         try:
-            antwort = requests.post(IRSA_URL, data={"QUERY": adql, "FORMAT": "csv", "LANG": "ADQL", "REQUEST": "doQuery"}, timeout=(30, 300))
-            if antwort.ok and not antwort.text.lstrip().startswith("<"):
-                return pd.read_csv(io.StringIO(antwort.text), dtype={"cc_flags": str}).assign(l=lo, b=b, flaeche=np.pi * radius ** 2)
-            fehler = antwort.text[:200]
+            text = tor.hole(IRSA_URL, art="POST", hoechstens_mb=1000, pause_s=300, gesamt_s=3600,
+                            data={"QUERY": adql, "FORMAT": "csv", "LANG": "ADQL", "REQUEST": "doQuery"}).text
+            if not text.lstrip().startswith("<"):
+                return pd.read_csv(io.StringIO(text), dtype={"cc_flags": str}).assign(l=lo, b=b, flaeche=np.pi * radius ** 2)
+            fehler = text[:200]
         except requests.RequestException as f:
             fehler = type(f).__name__
         time.sleep(5 * (versuch + 1))

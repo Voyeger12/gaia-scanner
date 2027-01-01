@@ -102,17 +102,15 @@ def main() -> None:
 
     import io
 
-    import requests
     from astropy.table import Table
 
+    from .archiv import tor
     from .konfiguration import STANDARD_KONFIG, lade_konfiguration
     p = argparse.ArgumentParser(description="Gaia-Auswahlfunktion (Cantat-Gaudin et al. 2023) einmal laden")
     p.add_argument("--konfig", default=str(STANDARD_KONFIG))
     a = p.parse_args()
     ziel = Path(lade_konfiguration(a.konfig)["galaxis"]["auswahlfunktion"])
-    antwort = requests.get(URL, timeout=600)
-    antwort.raise_for_status()
-    tab = Table.read(io.BytesIO(antwort.content), format="fits")
+    tab = Table.read(io.BytesIO(tor.hole(URL, hoechstens_mb=200, pause_s=600, gesamt_s=3600).content), format="fits")
     ziel.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(ziel, uniq=np.asarray(tab["UNIQ"], np.int64), m10=np.asarray(tab["M10"], np.float32))
     print(f"Gespeichert: {ziel} ({len(tab)} Zellen)")

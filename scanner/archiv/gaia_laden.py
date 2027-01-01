@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 from .. import sprache
+from . import tor
 from .abfragen import baue_adql_abfrage, baue_doppelstern_abfrage, baue_nss_bahnen_abfrage, baue_pruef_abfragen
 from .anmeldung import _anmeldung, gaia, mit_sitzungs_erneuerung
 from .fehler import _z, ArchivUeberlastet, DownloadAbgebrochen, erklaere_archivfehler, ist_ueberlastet
@@ -27,14 +28,12 @@ DATALINK_URL = "https://gea.esac.esa.int/data-server/data"
 def lade_lichtkurve_text(dr4_id: int, timeout_s: float = 120) -> str:
     """Einzelmessungen EINES Sterns aus Gaia DR4 als CSV-Text (DataLink, ohne Anmeldung; live geprüft 15.12.2026,
     ~20 s je Stern). Auswertung: scanner/lichtkurve.py."""
-    import requests
-    antwort = requests.get(DATALINK_URL, timeout=(30, timeout_s), headers={"User-Agent": "gaia-scanner"}, params={
+    text = tor.hole(DATALINK_URL, hoechstens_mb=50, pause_s=timeout_s, params={
         "ID": f"Gaia DR4 {int(dr4_id)}", "RETRIEVAL_TYPE": "EPOCH_PHOTOMETRY", "RELEASE": "Gaia DR4",
-        "DATA_STRUCTURE": "DATAMODEL_STANDARD", "FORMAT": "csv"})
-    antwort.raise_for_status()
-    if antwort.text.lstrip().startswith("<"):           # Fehlerseite trotz HTTP 200
+        "DATA_STRUCTURE": "DATAMODEL_STANDARD", "FORMAT": "csv"}).text
+    if text.lstrip().startswith("<"):           # Fehlerseite trotz HTTP 200
         raise RuntimeError("Das Archiv hat statt der Lichtkurve eine Fehlerseite geschickt.")
-    return antwort.text
+    return text
 
 
 def finde_dr4_nummer(dr3_id: int, bruecke: str, versuche: int = 4, pause_s: float = 5.0) -> int | None:

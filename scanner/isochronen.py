@@ -120,13 +120,11 @@ def tiefste_hauptreihe(farbe0, min_mh: float = -2.0, isochronen: list[dict] | No
 
 
 def _frage_cmd(**felder: str) -> pd.DataFrame:
-    import requests
-    antwort = requests.post(CMD_URL, data={**FORMULAR, **felder}, timeout=600)
-    antwort.raise_for_status()
-    namen = re.findall(r"output\d+", antwort.text)
+    from .archiv import tor
+    namen = re.findall(r"output\d+", tor.hole(CMD_URL, art="POST", hoechstens_mb=20, pause_s=600, gesamt_s=1800, data={**FORMULAR, **felder}).text)
     if not namen:
         raise RuntimeError("CMD-Dienst hat keine Ausgabedatei geliefert (hat sich das Formular geändert?)")
-    return lies_cmd_ausgabe(requests.get(f"https://stev.oapd.inaf.it/tmp/{namen[0]}.dat", timeout=600).text)
+    return lies_cmd_ausgabe(tor.hole(f"https://stev.oapd.inaf.it/tmp/{namen[0]}.dat", hoechstens_mb=500, pause_s=600, gesamt_s=1800).text)
 
 
 def main() -> None:

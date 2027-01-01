@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from ..physik import bewegung_aus_ziehungen, galaktisch_kartesisch, p_scheibenstern, tempo_gegen_lsr, ziehe_messwerte
+from ..physik import bewegung_aus_ziehungen, galaktisch_kartesisch, p_scheibenstern, stuetzpunkte, tempo_gegen_lsr, ziehe_messwerte
 from .vorbereitung import parallaxenfehler
 
 
@@ -23,8 +23,8 @@ def finde_schnelllaeufer(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     kandidaten = ergebnis[ergebnis["v_lsr_kms"] > konfig["halo_schwelle_kms"]].copy()
     kandidaten["kategorie"] = np.where(
         kandidaten["v_lsr_kms"] > konfig["extrem_schwelle_kms"], "extrem schnell", "Halo-Stern")
-    # Sicherheit je Treffer: Anteil der Monte-Carlo-Ziehungen (Parallaxe, Eigenbewegung, RV mit Fehlern und
-    # Korrelationen), in denen der Stern über der Schwelle bleibt
+    # Sicherheit je Treffer: Anteil der möglichen wahren Werte (Parallaxe, Eigenbewegung, RV mit Fehlern und
+    # Korrelationen), mit denen der Stern über der Schwelle bleibt
     kandidaten["p_schnell"] = schnell_wahrscheinlichkeit(kandidaten, konfig)
     if "rv_fehlmessung" in kandidaten:
         # Nur durch die Radialgeschwindigkeit schnell? Dann muss auch sie stimmen (Restzweifel unter der Grenze in config.toml)
@@ -45,9 +45,12 @@ def finde_schnelllaeufer(df: pd.DataFrame, konfig: dict) -> pd.DataFrame:
     return tabelle
 
 
-def schnell_wahrscheinlichkeit(kandidaten: pd.DataFrame, konfig: dict, n: int = 1000) -> np.ndarray:
-    """Monte-Carlo je Kandidat: In welchem Anteil der Ziehungen liegt das Tempo gegen den LSR über der Schwelle?
-    Ohne Fehlerspalten (ältere Kacheln): NaN. Zählfehler bei n = 1000 Ziehungen höchstens ±1,6 Prozentpunkte."""
+def schnell_wahrscheinlichkeit(kandidaten: pd.DataFrame, konfig: dict, n: int = 1024) -> np.ndarray:
+    """Je Kandidat: Bei welchem Anteil der möglichen wahren Werte liegt das Tempo gegen den LSR über der Schwelle?
+    Gleichmäßige Stützpunkte statt Zufallszahlen (physik.stuetzpunkte). Ohne Fehlerspalten (ältere Kacheln): NaN.
+
+    Grenze: Berücksichtigt sind nur die Messfehler, nicht die Vorauswahl. Langsame Sterne sind viel häufiger als schnelle, darum rutschen
+    mehr über die Schwelle hinauf als hinunter, und mittlere Wahrscheinlichkeiten sind etwas zu hoch (docs/technik.md)."""
     if len(kandidaten) > 2000:                       # in Portionen, sonst reicht der Speicher nicht
         return np.concatenate([schnell_wahrscheinlichkeit(kandidaten.iloc[i:i + 2000], konfig, n) for i in range(0, len(kandidaten), 2000)])
     if not len(kandidaten) or "pmra_error" not in kandidaten.columns:
@@ -63,7 +66,9 @@ def schnell_wahrscheinlichkeit(kandidaten: pd.DataFrame, konfig: dict, n: int = 
     w["distanz_quelle"] = (kandidaten["distanz_quelle"].astype(str).to_numpy() if "distanz_quelle" in kandidaten.columns
                            else np.full(len(kandidaten), "parallaxe"))
     w["parallax_error"] = parallaxenfehler(kandidaten).to_numpy(float) if "parallax_error" in kandidaten.columns else w["parallax_error"]
-    z = ziehe_messwerte(w, n, seed=0)
+    punkte = stuetzpunkte(n)[0]
+    n = len(punkte)
+    z = ziehe_messwerte(w, n, punkte=punkte)
     pos = kandidaten[["x", "y", "z"]].to_numpy(float) if {"x", "y", "z"} <= set(kandidaten.columns) else None
     if pos is None:
         return np.full(len(kandidaten), np.nan)

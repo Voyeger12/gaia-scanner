@@ -35,6 +35,38 @@ def test_ziehungen_haben_die_gemessenen_fehler_und_korrelationen():
     assert z["fehler_bekannt"].all()
 
 
+def test_korrelations_wurzel():
+    w = physik.korrelations_wurzel([0.5, 1.0, 0.99, np.nan], [0.2, 0.0, 0.99, 0.3], [-0.3, 0.0, -0.99, 0.0])
+    k = w @ w.transpose(0, 2, 1)
+    assert np.allclose(k[0], [[1, 0.5, 0.2], [0.5, 1, -0.3], [0.2, -0.3, 1]]) and np.allclose(np.triu(w, 1), 0)
+    assert np.allclose(k[1], [[1, 1, 0], [1, 1, 0], [0, 0, 1]], atol=1e-4)          # genau 1 ist erlaubt
+    # Unmögliche Angaben: eine zulässige Matrix mit vollen Streuungen, Vorzeichen bleiben
+    assert np.allclose(np.diagonal(k, axis1=1, axis2=2), 1) and np.linalg.eigvalsh(k[2]).min() > -1e-12
+    assert np.sign(k[2][[0, 0, 1], [1, 2, 2]]).tolist() == [1, 1, -1] and 0.4 < k[2][0, 1] < 0.6
+    assert np.allclose(k[3], [[1, 0, 0.3], [0, 1, 0], [0.3, 0, 1]])                 # fehlende Angabe: keine Korrelation
+
+
+def test_stuetzpunkte_sind_gleichmaessig_und_je_paar_unabhaengig():
+    eins, zwei = physik.stuetzpunkte(1000), physik.stuetzpunkte(1024, 2)
+    assert eins.shape == (1, 1024, 4) and zwei.shape == (2, 1024, 4) and physik.stuetzpunkte(1000) is eins
+    flach = np.concatenate([zwei[0], zwei[1]], axis=1)
+    assert np.abs(flach.mean(axis=0)).max() < 0.01 and np.abs(np.cov(flach.T) - np.eye(8)).max() < 0.05
+    with pytest.raises(ValueError, match="read-only"):                              # sie werden geteilt
+        eins[0, 0, 0] = 1.0
+
+
+def test_paar_wahrscheinlichkeit_enthaelt_die_fehler_beider_sterne():
+    """Beide gleich ungenau und gleich schnell: Der Unterschied quer streut in jeder Richtung mit √2·σ, also P(Δv ≤ g) = 1 − exp(−g²/4σ²)."""
+    ref = stern(pmra_error=4.0, pmdec_error=4.0, parallax_error=1e-6)
+    ref["richtung"] = _richtung(100.0, 30.0)[0]
+    nachbar = {k: np.repeat(v, 3) for k, v in stern(pmra_error=4.0, pmdec_error=4.0, parallax_error=1e-6).items()}
+    nachbar["richtung"] = np.repeat(_richtung(100.0, 30.0), 3, axis=0)
+    sigma = 4.0 * 4.740470463 * 0.05
+    for grenze in (0.5, 1.5, 3.0):
+        p = physik.mitbewegung_wahrscheinlichkeit(ref, nachbar, grenze, 4096)      # geprüft wird die Formel, nicht die Feinheit der App (1024)
+        assert p == pytest.approx(1 - np.exp(-grenze ** 2 / (4 * sigma ** 2)), abs=0.01) and len(set(p)) == 1
+
+
 def test_ohne_fehlerangaben_keine_streuung_und_nullpunkt_wird_abgezogen():
     w = stern(pmra_error=np.nan, pmdec_error=np.nan, parallax_error=np.nan, parallaxe_nullpunkt=-0.017)
     z = physik.ziehe_messwerte(w, 50)

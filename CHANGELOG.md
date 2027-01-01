@@ -25,6 +25,8 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 - Bei vollem Datenträger lud der Download weiter und verwarf jede Kachel. Er hält jetzt an.
 - Die Online-Demo lud mit der aktuellen Oberfläche keine Sterne.
 - Gleichzeitige Exporte überschritten die Zeitgrenze.
+- Die Wahrscheinlichkeiten von Schnellläufern, Mitbewegern und gebundenen Paaren schwankten von Mal zu Mal, bei Schnellläufern um bis zu 0,08. Sie sind jetzt bei gleichen Daten immer gleich und sechs- bis zehnmal genauer ([Technik](docs/technik.md)).
+- Ein Stern mit widersprüchlichen Messfehler-Korrelationen beeinflusste die Wahrscheinlichkeit anderer Sterne.
 
 ### Geändert
 - Lichtkurven: Die Messfehler enthalten jetzt den Zusatzfehler der ESA. Die Schwelle für „dauernd veränderlich“ ist dafür neu geeicht (2-fach statt 5-fach), Plan und Ergebnis stehen in [docs/eichung_lichtkurven.md](docs/eichung_lichtkurven.md).

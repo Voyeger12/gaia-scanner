@@ -655,6 +655,54 @@ def test_wackelrechnung_fuer_dr3_gegen_die_veroeffentlichte_tabelle():
         assert detektoren.wackel_amplitude_mas([2.0] * 3, [g] * 3, [0.4, 0.0, np.nan]) == pytest.approx([soll * 0.2, soll * fehler, soll * fehler])
 
 
+def _schnelle(tempo, fehler, **weitere) -> pd.DataFrame:
+    """Sterne in 100 pc, deren Tempo (km/s, nach Osten) nur durch die Eigenbewegung unsicher ist: P(> 200 km/s) = Φ((Tempo − 200) / Fehler)."""
+    tempo, fehler = np.broadcast_arrays(np.asarray(tempo, float), np.asarray(fehler, float))
+    ra, dec, je_mas = np.radians(40.0), np.radians(20.0), 4.740470463 * 0.1
+    ost, blick = np.array([-np.sin(ra), np.cos(ra), 0.0]), np.array([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)])
+    from scanner.physik import ICRS_ZU_GALAKTISCH
+    v, r = tempo[:, None] * (ICRS_ZU_GALAKTISCH @ ost), ICRS_ZU_GALAKTISCH @ blick * 100.0
+    return pd.DataFrame({"source_id": np.arange(len(tempo)), "ra": 40.0, "dec": 20.0, "l": np.degrees(np.arctan2(r[1], r[0])) % 360, "b": np.degrees(np.arcsin(r[2] / 100.0)),
+                         "distanz_pc": 100.0, "v_tan_kms": tempo, "parallax": 10.0, "parallax_error": 1e-6, "pmra": tempo / je_mas, "pmdec": 0.0, "pmra_error": fehler / je_mas,
+                         "pmdec_error": 1e-6, "pmra_pmdec_corr": 0.0, "parallax_pmra_corr": 0.0, "parallax_pmdec_corr": 0.0, "radial_velocity": np.nan, "phot_g_mean_mag": 12.0,
+                         "bp_rp": 1.0, "x": r[0], "y": r[1], "z": r[2], "vx": v[:, 0], "vy": v[:, 1], "vz": v[:, 2], **weitere})
+
+
+OHNE_SONNE = {**TEMPO, "sonne_pekuliar_kms": [0.0, 0.0, 0.0]}
+
+
+def test_schnellsicherheit_an_der_schwelle_und_bei_jeder_messunsicherheit():
+    """Genau bekannte Lösung für Sterne knapp über der Schwelle, von sehr genau bis sehr ungenau gemessen."""
+    abstand, fehler = (x.ravel() for x in np.meshgrid([0.001, 0.1, 0.5, 2.0, 5.0, 15.0, 60.0], [0.05, 0.5, 2.0, 7.0, 20.0, 60.0]))
+    p = detektoren.schnell_wahrscheinlichkeit(_schnelle(200.0 + abstand, fehler), OHNE_SONNE)
+    soll = stats.norm.cdf(abstand / fehler) + stats.norm.cdf((-400.0 - abstand) / fehler)          # zweiter Teil: so ungenau, dass auch −200 km/s möglich ist
+    assert np.abs(p - soll).max() < 0.005
+
+
+def test_schnellsicherheit_haengt_nur_vom_eigenen_stern_ab():
+    """Anlass: Jeder Stern zog seine Zufallszahlen nach seiner Zeile. Die Datenbank liefert jedes Mal eine andere Reihenfolge, und bei
+    rund 1180 von 10 303 Sternen änderte sich die Wahrscheinlichkeit von Auswertung zu Auswertung, um bis zu 0,08."""
+    rng = np.random.default_rng(3)
+    df = _schnelle(200.0 + rng.exponential(10.0, 2500), rng.uniform(1.0, 20.0, 2500))               # mehr als eine Portion zu 2000
+    p = pd.Series(detektoren.schnell_wahrscheinlichkeit(df, OHNE_SONNE), index=df["source_id"])
+    gemischt = df.sample(frac=1, random_state=1)
+    assert (pd.Series(detektoren.schnell_wahrscheinlichkeit(gemischt, OHNE_SONNE), index=gemischt["source_id"]).reindex(p.index) == p).all()
+    assert detektoren.schnell_wahrscheinlichkeit(df.iloc[[2345]], OHNE_SONNE)[0] == p[2345]
+    zwilling = pd.concat([df.head(1)] * 3, ignore_index=True)
+    assert len(set(detektoren.schnell_wahrscheinlichkeit(zwilling, OHNE_SONNE))) == 1               # gleiche Messwerte, gleiches Ergebnis
+
+
+def test_widerspruechliche_korrelationen_bleiben_beim_betroffenen_stern():
+    """Anlass: Ein einziger Stern mit unmöglichen Korrelationen schaltete sie für alle bis zu 2000 Sterne seiner Portion ab."""
+    df = _schnelle(np.full(50, 204.0), 5.0, parallax_error=0.3, pmdec_error=30.0, parallax_pmra_corr=0.8)
+    vorher = detektoren.schnell_wahrscheinlichkeit(df, OHNE_SONNE)
+    df.loc[7, ["parallax_pmra_corr", "parallax_pmdec_corr", "pmra_pmdec_corr"]] = [0.99, 0.99, -0.99]
+    nachher = detektoren.schnell_wahrscheinlichkeit(df, OHNE_SONNE)
+    assert (np.delete(nachher, 7) == np.delete(vorher, 7)).all() and 0 < nachher[7] < 1
+    ohne = detektoren.schnell_wahrscheinlichkeit(df.assign(parallax_pmra_corr=0.0), OHNE_SONNE)
+    assert np.abs(np.delete(ohne - vorher, 7)).min() > 0.02                                        # die Korrelation macht hier wirklich etwas aus
+
+
 def test_schnellsicherheit_gegen_die_normalverteilung():
     """Nur die Eigenbewegung ist unsicher, nur in Flugrichtung: P(schneller als 200 km/s) folgt direkt aus der Normalverteilung."""
     from astropy import units as u

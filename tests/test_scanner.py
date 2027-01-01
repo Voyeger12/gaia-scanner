@@ -365,7 +365,7 @@ def test_exoplaneten_ausfall_bricht_nicht_ab(tmp_path, konfig, monkeypatch):
     def kaputt(*a, **kw):
         raise requests.ConnectionError("kein Netz")
 
-    monkeypatch.setattr(requests, "get", kaputt)
+    monkeypatch.setattr(archiv.tor, "hole", kaputt)
     planeten = archiv.lade_exoplaneten(20, konfig["exoplaneten"], tmp_path)
     assert planeten.empty and "dr3_source_id" in planeten.columns
 

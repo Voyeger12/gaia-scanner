@@ -103,29 +103,26 @@ FILTER = {"ks": "2MASS/2MASS.Ks", "w3": "WISE/WISE.W3", "w4": "WISE/WISE.W4"}
 def lade_spektrum(teff: float, logg: float = 5.0, modell: str = "bt-settl-cifist") -> tuple[np.ndarray, np.ndarray]:
     """BT-Settl-Spektrum (Allard et al. 2012) vom SVO-Theorieserver (Standard-SSA-Abfrage), [M/H] = 0.
     Rückgabe: Wellenlänge (Å, aufsteigend, > 0) und Fluss (erg/s/cm²/Å). Zeilen mit Wellenlänge 0 werden verworfen."""
-    import requests
+    from .archiv import tor
     abfrage: dict[str, str | float] = {"model": modell, "REQUEST": "queryData", "teff_min": teff, "teff_max": teff,
                                        "logg_min": logg, "logg_max": logg, "meta_min": 0, "meta_max": 0}
-    antwort = requests.get(SSAP, params=abfrage, timeout=120)
-    antwort.raise_for_status()
+    liste = tor.hole(SSAP, hoechstens_mb=100, pause_s=120, params=abfrage).text
     # je Zeile: Teff, log g, [M/H], [alpha/Fe], …; nur das sonnenähnliche Gemisch (beide 0)
-    zeilen = [(re.findall(r"<TD[^>]*>(?:<!\[CDATA\[)?\s*(-?[\d.]+)", z), re.findall(r"fid=(\d+)", z)) for z in re.findall(r"<TR>(.*?)</TR>", antwort.text, re.S)]
+    zeilen = [(re.findall(r"<TD[^>]*>(?:<!\[CDATA\[)?\s*(-?[\d.]+)", z), re.findall(r"fid=(\d+)", z)) for z in re.findall(r"<TR>(.*?)</TR>", liste, re.S)]
     fid = [f[0] for w, f in zeilen if f and [float(x) for x in w[:4]] == [float(teff), float(logg), 0.0, 0.0]]
     if not fid:
         raise RuntimeError(f"Kein BT-Settl-Spektrum für {teff} K, log g = {logg} gefunden")
     werte: list[tuple[float, float]] = []
     rest = ""
     muster = re.compile(r"<TD>([^<]+)</TD><TD>([^<]+)</TD>")
-    with requests.get(SSAP, params={"model": modell, "fid": fid[0]}, timeout=600, stream=True) as r:
-        r.raise_for_status()
-        for stueck in r.iter_content(1 << 20, decode_unicode=False):
-            text = rest + stueck.decode("utf-8", errors="ignore")
-            ende = text.rfind("</TR>")
-            if ende < 0:
-                rest = text
-                continue
-            werte += [(float(a), float(b)) for a, b in muster.findall(text[:ende])]
-            rest = text[ende:]
+    for stueck in tor.stuecke(SSAP, hoechstens_mb=2000, pause_s=600, gesamt_s=3600, params={"model": modell, "fid": fid[0]}):
+        text = rest + stueck.decode("utf-8", errors="ignore")
+        ende = text.rfind("</TR>")
+        if ende < 0:
+            rest = text
+            continue
+        werte += [(float(a), float(b)) for a, b in muster.findall(text[:ende])]
+        rest = text[ende:]
     lam, fluss = np.array(werte).T
     gut = lam > 0
     reihen = np.argsort(lam[gut])

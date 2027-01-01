@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import tor
 from .fehler import erklaere_archivfehler
 from .gaia_laden import cache_schluessel
 
@@ -17,10 +18,7 @@ log = logging.getLogger(__name__)
 
 def lade_text(url: str, timeout_s: float = 60) -> str:
     """Eine kleine Textdatei laden (Extinktionskurve, Filterkurven). Fehler werden weitergereicht."""
-    import requests
-    antwort = requests.get(url, timeout=(30, timeout_s), headers={"User-Agent": "gaia-scanner"})
-    antwort.raise_for_status()
-    return antwort.text
+    return tor.hole(url, hoechstens_mb=20, pause_s=timeout_s).text
 
 
 IRSA_URL = "https://irsa.ipac.caltech.edu/TAP/sync"
@@ -37,13 +35,15 @@ def frage_irsa(adql: str, hochladen: pd.DataFrame, timeout_s: float = 300, versu
     fehler = ""
     for versuch in range(versuche):
         try:
-            antwort = requests.post(IRSA_URL, data={"QUERY": adql, "FORMAT": "csv", "LANG": "ADQL", "REQUEST": "doQuery",
-                                                    "UPLOAD": "my_table,param:liste"},
-                                    files={"liste": ("liste.xml", puffer.getvalue(), "application/x-votable+xml")}, timeout=(30, timeout_s))
+            text = tor.hole(IRSA_URL, art="POST", hoechstens_mb=1000, pause_s=timeout_s, gesamt_s=3600,
+                            data={"QUERY": adql, "FORMAT": "csv", "LANG": "ADQL", "REQUEST": "doQuery", "UPLOAD": "my_table,param:liste"},
+                            files={"liste": ("liste.xml", puffer.getvalue(), "application/x-votable+xml")}).text
             # Fehler meldet IRSA mit HTTP 200 und einer XML-Antwort
-            if antwort.ok and not antwort.text.lstrip().startswith("<"):
-                return pd.read_csv(StringIO(antwort.text), dtype={"cc_flags": str, "ph_qual": str, "designation": str})
-            fehler = antwort.text[:600] if antwort.ok else f"HTTP {antwort.status_code}"
+            if not text.lstrip().startswith("<"):
+                return pd.read_csv(StringIO(text), dtype={"cc_flags": str, "ph_qual": str, "designation": str})
+            fehler = text[:600]
+        except requests.exceptions.HTTPError as f:
+            fehler = f"HTTP {f.response.status_code}" if f.response is not None else type(f).__name__
         except requests.exceptions.RequestException as f:
             fehler = type(f).__name__
         if versuch + 1 < versuche:
@@ -71,8 +71,6 @@ def lade_exoplaneten(max_distanz_pc: float, konfig_exo: dict,
     Ergebnis enthält zusätzlich 'dr3_source_id' (Zahl) für die exakte Zuordnung.
     Fällt der Dienst aus, kommt eine leere Tabelle zurück – der Scan läuft trotzdem.
     """
-    import requests
-
     adql = (f"SELECT {', '.join(PLANETEN_SPALTEN)} FROM {konfig_exo['tabelle']} "
             f"WHERE sy_dist < {float(max_distanz_pc) * 1.1:.1f}")  # 10 % Puffer am Rand
     datei = Path(cache_ordner) / f"planeten_{cache_schluessel(adql)}.csv"
@@ -82,10 +80,7 @@ def lade_exoplaneten(max_distanz_pc: float, konfig_exo: dict,
         df = pd.read_csv(datei)
     else:
         try:
-            antwort = requests.get(konfig_exo["tap_url"],
-                                   params={"query": adql, "format": "csv"}, timeout=60)
-            antwort.raise_for_status()
-            df = pd.read_csv(StringIO(antwort.text))
+            df = pd.read_csv(StringIO(tor.hole(konfig_exo["tap_url"], hoechstens_mb=100, params={"query": adql, "format": "csv"}).text))
         except Exception as fehler:       # noqa: BLE001 – Dienst gestört: ältere Daten benutzen
             log.warning("Exoplaneten-Katalog nicht erreichbar: %s", fehler)
             if datei.is_file():            # lieber alte Daten als gar keine
@@ -110,17 +105,13 @@ def lade_toi(konfig_tess: dict, cache_ordner: str | Path) -> pd.DataFrame:
     Fällt der Dienst aus, wird ein alter Cache benutzt; ohne Cache -> Fehler (der Aufrufer
     zeigt dann "TESS nicht verfügbar", der Rest der App läuft weiter).
     """
-    import requests
-
     adql = f"SELECT {', '.join(TOI_SPALTEN)} FROM {konfig_tess['tabelle']}"
     datei = Path(cache_ordner) / f"toi_{cache_schluessel(adql)}.csv"
     max_alter_s = float(konfig_tess["cache_max_alter_tage"]) * 86400
     if datei.is_file() and time.time() - datei.stat().st_mtime < max_alter_s:
         return pd.read_csv(datei, dtype={"toi": str})
     try:
-        antwort = requests.get(konfig_tess["tap_url"], params={"query": adql, "format": "csv"}, timeout=60)
-        antwort.raise_for_status()
-        df = pd.read_csv(StringIO(antwort.text), dtype={"toi": str})
+        df = pd.read_csv(StringIO(tor.hole(konfig_tess["tap_url"], hoechstens_mb=100, params={"query": adql, "format": "csv"}).text), dtype={"toi": str})
     except Exception as fehler:
         if datei.is_file():
             log.warning("TESS-Katalog nicht erreichbar (%s) – nutze alten Cache.", fehler)
@@ -151,13 +142,10 @@ def frage_sesame(name: str, konfig_simbad: dict) -> dict | None:
     Rückgabe: Hauptname, Objekttyp, Spektraltyp, Gaia-DR3-Nummer, alle Namen –
     oder None, wenn SIMBAD das Objekt nicht kennt.
     """
-    import requests
     from urllib.parse import quote
 
-    antwort = requests.get(f"{konfig_simbad['sesame_url']}?{quote(name)}",
-                           timeout=float(konfig_simbad["timeout_s"]))
-    antwort.raise_for_status()
-    return parse_sesame(antwort.text)
+    zeit = float(konfig_simbad["timeout_s"])
+    return parse_sesame(tor.hole(f"{konfig_simbad['sesame_url']}?{quote(name)}", hoechstens_mb=5, pause_s=zeit, gesamt_s=3 * zeit).text)
 
 
 def parse_sesame(text: str) -> dict | None:
@@ -209,17 +197,13 @@ def parse_vizier_tsv(text: str) -> pd.DataFrame:
 
 def lade_vizier_spalten(quelle: str, spalten: list[str], spiegel: list[str], timeout_s: float = 900) -> pd.DataFrame:
     """Ganze VizieR-Tabelle, nur die genannten Spalten (Werte als Text). Für große Tabellen
-    (APOGEE: ~730 000 Zeilen) – darum langes Zeitlimit und Download in Stücken."""
-    import requests
-
+    (APOGEE: ~730 000 Zeilen) – darum langes Zeitlimit und eine hohe Größengrenze."""
     parameter = {"-source": quelle, "-out.max": "unlimited", "-out": ",".join(spalten), "-oc.form": "dec"}
     fehler_liste = []
     for url in spiegel:
         try:
-            with requests.get(url, params=parameter, timeout=(30, timeout_s), stream=True) as antwort:
-                antwort.raise_for_status()
-                text = b"".join(antwort.iter_content(1 << 20)).decode("utf-8", errors="replace")
-            df = parse_vizier_tsv(text)
+            inhalt = tor.hole(url, hoechstens_mb=2000, pause_s=timeout_s, gesamt_s=7200, params=parameter).content
+            df = parse_vizier_tsv(inhalt.decode("utf-8", errors="replace"))
             if not df.empty:
                 return df
             fehler_liste.append(f"{url}: leere Antwort")
@@ -230,17 +214,13 @@ def lade_vizier_spalten(quelle: str, spalten: list[str], spiegel: list[str], tim
 
 def lade_vizier_katalog(objekt: dict, spiegel: list[str], timeout_s: float = 120) -> pd.DataFrame:
     """Lädt einen VizieR-Katalog; probiert die Spiegelserver der Reihe nach."""
-    import requests
-
     spalten = [objekt["name"], objekt["entfernung"], *objekt.get("extra", [])]
     parameter = {"-source": objekt["quelle"], "-out.max": "unlimited", "-out": ",".join(spalten),
                  "-out.add": "_Glon,_Glat", "-oc.form": "dec"}
     fehler_liste = []
     for url in spiegel:
         try:
-            antwort = requests.get(url, params=parameter, timeout=timeout_s)
-            antwort.raise_for_status()
-            df = parse_vizier_tsv(antwort.text)
+            df = parse_vizier_tsv(tor.hole(url, hoechstens_mb=200, pause_s=timeout_s, params=parameter).text)
             if not df.empty:
                 return df
             fehler_liste.append(f"{url}: leere Antwort")

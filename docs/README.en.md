@@ -410,6 +410,7 @@ GitHub Actions checks every push on Windows, macOS and Ubuntu with Python 3.14, 
 |---|---|
 | [Technical documentation](technical.md) | data pipeline, astrometry, detectors, rendering, operations |
 | [Engineering log](technical.md#engineering-log) | problems from operation with cause and solution |
+| [Security architecture](security-architecture.md) | layers, boundaries and checks of the whole system, all internet connections |
 | [Data integrity](datenintegritaet.md) (German) | behaviour with missing, damaged or unchecked data |
 | [Decisions](entscheidungen.md) (German) | design decisions with reasons and rejected alternatives |
 | [Contributing](../CONTRIBUTING.md) (German) | purpose, quality rules, approvals and workflow |

@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import math
 
+from . import tor
 
 
 # ---------------------------------------------------------------- 3D-Staubkarte (Edenhofer et al. 2024)
 def _fits_bereich(url: str, von: int, bis: int, timeout_s: float = 120) -> bytes:
     """Nur einen Teil einer großen Datei laden (HTTP-Range) – die Karte hat 3,3 GB, wir brauchen ~750 MB davon."""
-    import requests
-    antwort = requests.get(url, headers={"Range": f"bytes={von}-{bis}"}, timeout=(30, timeout_s))
-    antwort.raise_for_status()
-    return antwort.content
+    anzahl = bis - von + 1
+    inhalt = tor.hole(url, hoechstens_mb=anzahl / tor.MB, pause_s=timeout_s, gesamt_s=3600, headers={"Range": f"bytes={von}-{bis}"}).content
+    if len(inhalt) != anzahl:
+        raise ValueError(f"Staubkarte: {len(inhalt)} statt {anzahl} Byte erhalten")
+    return inhalt
 
 
 def _fits_wert(kopf: bytes, schluessel: str) -> str:
@@ -36,11 +39,12 @@ def _fits_kopf_ende(daten: bytes, start: int) -> int:
 def _fits_teile(url: str) -> dict[str, dict]:
     """Inhaltsverzeichnis einer FITS-Datei über HTTP-Range: je Teil (EXTNAME) Beginn der Daten und Achsenlängen.
     Gelesen werden nur die Köpfe (je ein paar KB), nicht die Daten."""
-    import numpy as np
-    import requests
-    groesse = int(requests.head(url, allow_redirects=True, timeout=60).headers["Content-Length"])
-    teile, pos = {}, 0
+    groesse = int(tor.hole(url, art="HEAD", hoechstens_mb=1, allow_redirects=True).headers["Content-Length"])
+    teile: dict[str, dict] = {}
+    pos = 0
     while pos < groesse:
+        if len(teile) > 50:                            # die echte Karte hat 8 Teile
+            raise ValueError("Staubkarte: zu viele Teile")
         kopf = _fits_bereich(url, pos, min(pos + 28799, groesse - 1))
         ende = _fits_kopf_ende(kopf, 0)
         k = kopf[:ende]
@@ -50,7 +54,9 @@ def _fits_teile(url: str) -> dict[str, dict]:
             name = ""
         naxis = int(_fits_wert(k, "NAXIS"))
         achsen = [int(_fits_wert(k, f"NAXIS{i}")) for i in range(1, naxis + 1)]
-        bytes_daten = abs(int(_fits_wert(k, "BITPIX"))) // 8 * int(np.prod(achsen)) if naxis else 0
+        if min(achsen, default=0) < 0:                 # sonst liefe die Suche rückwärts oder im Kreis
+            raise ValueError(f"Staubkarte: unmögliche Achsenlängen {achsen}")
+        bytes_daten = abs(int(_fits_wert(k, "BITPIX"))) // 8 * math.prod(achsen) if naxis else 0
         teile[name] = {"daten": pos + ende, "achsen": achsen, "kopf": k}
         pos += ende + (bytes_daten + 2879) // 2880 * 2880
     return teile

@@ -22,14 +22,39 @@ Gaia Scanner läuft auf dem eigenen Rechner und hat keine Benutzerverwaltung. Sc
 | Schadtext in Antworten fremder Archive | Ausgabe als Text statt HTML, keine Formeln im Export der Prüfliste, keine vorgetäuschten Protokollzeilen | `webapp/frontend/src/format.ts`, `webapp/pruefliste.py`, `scanner/protokoll.py` |
 | Fremde Skripte auf der technischen API-Seite `/docs` | nur mit `--stufe debug` vorhanden, sonst abgeschaltet | `webapp/server.py` |
 | Beschädigte oder unvollständige Daten verfälschen Ergebnisse | jedes Ergebnis nennt seine Datengrundlage | [Datenintegrität](docs/datenintegritaet.md) |
-| Unsichere oder ausgetauschte Pakete | feste Versionen (`requirements.lock`, `package-lock.json`), Prüfung auf bekannte Lücken bei jedem Pull Request und wöchentlich, GitHub-Aktionen auf feste Commits gesetzt | `.github/` |
+| Ausgetauschte Pakete | feste Versionen mit Prüfsummen für alle Systeme (`uv.lock`, `requirements.txt`, `package-lock.json`); beim Installieren läuft kein fremder Code; GitHub-Aktionen auf feste Commits gesetzt | `einrichten.py`, `.github/` |
+| Bekannte Lücken in Paketen, Python oder OpenSSL | Prüfung bei jedem Pull Request und wöchentlich; die App warnt, wenn Python oder OpenSSL nicht mehr versorgt werden | `.github/paketpruefung.py`, `scanner/laufzeit.py` |
+| Eine abgebrochene Einrichtung hinterlässt eine halbe Umgebung | die neue entsteht daneben und wird erst nach einer Prüfung benutzt | `einrichten.py` |
 | Gebaute Dateien enthalten anderen Code als der Quelltext | automatischer Vergleich bei jedem Pull Request | `.github/workflows/tests.yml` |
 
 **Nicht abgedeckt:**
 
 - Programme, die unter demselben Benutzerkonto laufen, können die App bedienen und das Archiv-Passwort abfragen.
 - Die App ist nicht für den Betrieb im Netzwerk gedacht. Die Einstellung `host` in `konfiguration/config.toml` deshalb auf `127.0.0.1` lassen.
-- Die festen Paketversionen gelten für Python 3.12. Mit anderen Versionen installiert der erste Start die neuesten passenden Pakete.
+- Unter Linux hängt OpenSSL von der Distribution ab. Ob sie ältere Versionen noch versorgt, kann die App nicht erkennen.
+
+## Sicherheitsupdates
+
+Ziele für `main`, gerechnet ab dem Tag, an dem eine Korrektur verfügbar ist:
+
+| Schwere | Beispiel | Ziel |
+|---|---|---|
+| kritisch | wird ausgenutzt, oder fremder Code ohne Zutun | 7 Tage |
+| hoch | betrifft eine Funktion, die Gaia Scanner benutzt | 30 Tage |
+| mittel, niedrig | nur unter besonderen Umständen | 90 Tage |
+
+Betrifft eine Lücke nur Teile eines Pakets, die Gaia Scanner nicht benutzt, steht die Begründung in `.github/paketpruefung.py`. Gaia Scanner ist ein ehrenamtliches Projekt. Die Fristen sind Ziele nach Risiko und keine Garantie.
+
+- **Unmittelbar ausnutzbar:** Schutz kommt sofort, nicht erst zum Fristende, zum Beispiel durch Abschalten der betroffenen Funktion oder eine Warnung an Anwender.
+- **Frist nicht einzuhalten:** Ursache, verbleibendes Risiko und vorübergehender Schutz werden dokumentiert. Was vor einer Korrektur nicht öffentlich sein darf, steht in einem vertraulichen Security Advisory.
+
+Python wird gewechselt, bevor die benutzte Version keine fertigen Installationsdateien mit Korrekturen mehr bekommt.
+
+**Bestandsliste (SBOM):** GitHub erzeugt bei jedem Push eine Liste aller Anwenderpakete (Python und die Bibliotheken der Oberfläche) im Format CycloneDX. Lokal: `python .github/paketlisten.py --sbom gaia-scanner.cdx.json`.
+
+## Maßstab
+
+Grundlage für Entwurf und Prüfung sind der [OWASP Application Security Verification Standard 5.0.0](https://owasp.org/www-project-application-security-verification-standard/) (Stufe 2) und [Grundschutz++](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek) des BSI. Jede zutreffende Anforderung wird einzeln bewertet. Noch sind nicht alle erfüllt, eine Zertifizierung gibt es nicht.
 
 ## Argus-Pakete prüfen
 
@@ -53,3 +78,7 @@ Bei einer Abweichung die Dateien nicht laden. Prüfsummen allein belegen keine U
 ## Private reporting
 
 Please use [private reporting](https://github.com/Voyeger12/gaia-scanner/security/advisories/new) or, if unavailable, the [Code of Conduct contact](CODE_OF_CONDUCT.md). German and English are welcome. Include the affected version, environment, impact and minimal steps using synthetic data. Remove credentials and personal information. Coordinate disclosure privately before sharing details publicly. Verify downloads against the SHA-256 values above before extraction.
+
+**Security updates:** Targets for `main`, counted from the day a fix is available: critical 7 days, high 30 days, medium and low 90 days. These are risk-based targets, not a guarantee. Directly exploitable vulnerabilities get immediate protective measures. If a deadline cannot be met, cause, remaining risk and temporary protection are documented. Supported runtimes are Python 3.14 and 3.13. Every push produces a software bill of materials (SBOM) in CycloneDX format.
+
+**Standards:** Design and review follow OWASP ASVS 5.0.0 (level 2) and BSI Grundschutz++. Every applicable requirement is assessed individually. Not all of them are met yet, and there is no certification.

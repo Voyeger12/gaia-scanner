@@ -20,14 +20,15 @@ import numpy as np
 
 @functools.cache
 def galpy_c_vorbereiten() -> bool:
-    """Windows: galpys mitgelieferte GSL-Bibliothek leitet ihre 108 Rechenfunktionen (cblas_*) an Intels
-    mkl_rt.3.dll weiter, die das galpy-Paket NICHT mitbringt -> Windows-Fehler 126, galpy fällt auf den
-    langsamen Python-Integrator zurück. Das Paket „mkl“ (requirements.txt) liefert die Datei nach
-    <venv>/Library/bin; galpy lädt aber mit einer alten Suchregel, die diesen Ordner nicht kennt. Deshalb hier
-    EINMAL vorab laden – danach findet Windows sie beim Laden von galpy. Muss vor dem ersten galpy-Import laufen.
-    Rückgabe: True, wenn vorgeladen wurde."""
+    """Windows: galpys mitgelieferte GSL-Bibliothek sucht ihre Rechenfunktionen (cblas_*) in Intels mkl_rt.3.dll, die das galpy-Paket
+    NICHT mitbringt -> Windows-Fehler 126, galpy fällt auf den ~30-mal langsameren Python-Integrator zurück. scanner/blas_weiterleitung.py
+    leitet sie an das quelloffene OpenBLAS aus SciPy. Ältere Umgebungen haben noch Intels Paket „mkl“ in <venv>/Library/bin; es gilt, solange
+    die Weiterleitung fehlt. Muss vor dem ersten galpy-Import laufen. Rückgabe: True, wenn vorgeladen wurde."""
     if sys.platform != "win32":
         return False
+    from ..blas_weiterleitung import lade
+    if lade():
+        return True
     import ctypes
     datei = Path(sys.prefix) / "Library" / "bin" / "mkl_rt.3.dll"
     if not datei.is_file():

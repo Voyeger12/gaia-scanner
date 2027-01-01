@@ -1,0 +1,39 @@
+# Pakete von Gaia Scanner. Nach einer Änderung:  uv lock  und danach  python .github/paketlisten.py
+# Daraus entstehen uv.lock, requirements.txt (Anwender) und requirements-dev.txt (Entwicklung), alle mit Prüfsummen.
+[project]
+name = "gaia-scanner"
+version = "0.0.0"                    # noch keine Versionsnummer der App; sie kommt mit dem ersten Release
+description = "Interactive 3D atlas and anomaly search in ESA Gaia data"
+license = "MIT"
+# 3.14: damit wird entwickelt und ausgeliefert. 3.13 wird mitgeprüft. Ältere Versionen bekommen nur noch Quelltext-Korrekturen.
+requires-python = ">=3.13"
+dependencies = [
+    "astroquery>=0.4.7",             # Gaia-Archiv der ESA
+    "astropy>=5.0",
+    "keyring>=24",                   # Archiv-Passwort im Schlüsselbund des Systems (Linux, macOS)
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "matplotlib>=3.7",
+    "requests>=2.28",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "duckdb>=1.0",                   # schnelle Filter-Abfragen auf den Parquet-Dateien
+    "pyarrow>=14",                   # Parquet-Dateien lesen/schreiben
+    "galpy>=1.9",                    # Bahnen in der Milchstraße. Windows: siehe scanner/blas_weiterleitung.py
+    "scipy>=1.11",
+    "scikit-learn>=1.3",
+    "gaiadr3-zeropoint>=0.0.5",
+    "astropy-healpix>=1.0",
+]
+
+[dependency-groups]
+test = ["pytest>=7.0", "httpx>=0.25", "pyyaml>=6.0"]
+pruefung = ["mypy>=1.8", "ruff>=0.5", "coverage>=7.18", "pre-commit>=4.7", "pip-audit>=2.10"]
+daten = ["truststore>=0.9"]          # nur zum Erzeugen von Tabellen (scanner/isochronen.py)
+dev = [{ include-group = "test" }, { include-group = "pruefung" }, { include-group = "daten" }]
+
+[tool.uv]
+package = false
+required-version = ">=0.14"
+no-build = true                      # nur fertige Pakete: Beim Installieren läuft kein fremder Code
+exclude-newer = "7 days"             # Neues liegt eine Woche, bevor wir es übernehmen; Sicherheitsupdates gezielt früher (exclude-newer-package)

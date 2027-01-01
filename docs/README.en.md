@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/badge/Release-Argus_1.0-ff8ad4)](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0)
 [![Licence](https://img.shields.io/badge/Licence-MIT-6b7686)](../LICENSE)
 
-[![Python](https://img.shields.io/badge/Python-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org)
+[![Python](https://img.shields.io/badge/Python_3.14-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org)
 [![PyTorch](https://img.shields.io/badge/PyTorch-171b22?style=flat-square&logo=pytorch&logoColor=EE4C2C)](https://pytorch.org)
 [![NumPy](https://img.shields.io/badge/NumPy-171b22?style=flat-square&logo=numpy&logoColor=4DABCF)](https://numpy.org)
 [![DuckDB](https://img.shields.io/badge/DuckDB-171b22?style=flat-square&logo=duckdb&logoColor=FFF000)](https://duckdb.org)
@@ -25,7 +25,7 @@ Gaia Scanner is research software that searches 3.64 million stars of the solar 
 
 ## Scientific & Engineering Highlights
 
-<img src="bilder/highlights_en.webp" alt="Highlights: 3,641,552 stars analysed. Ten transformers with 917,482 parameters each. 64.9 % recall versus 41.3 % with gradient boosting on nine synthetic tasks. 255,546 stars in the final holdout. ROC-AUC 0.975 on 47 debris discs and 0.909 on 90 cataclysmic variables. About 150 FPS with 4.87 million stars. 500,000 orbits in 73 ms. 688 automated tests." width="100%">
+<img src="bilder/highlights_en.webp" alt="Highlights: 3,641,552 stars analysed. Ten transformers with 917,482 parameters each. 64.9 % recall versus 41.3 % with gradient boosting on nine synthetic tasks. 255,546 stars in the final holdout. ROC-AUC 0.975 on 47 debris discs and 0.909 on 90 cataclysmic variables. About 150 FPS with 4.87 million stars. 500,000 orbits in 73 ms. 824 automated tests." width="100%">
 
 Recall at a reporting budget of 0.1 % per question. What each test does and does not show is explained in [How to read the results](#how-to-read-the-results).
 
@@ -42,11 +42,11 @@ Recall at a reporting budget of 0.1 % per question. What each test does and does
 
 |  |  |
 |---|---|
-| **Data engineering** | [![Python](https://img.shields.io/badge/Python-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org) [![DuckDB](https://img.shields.io/badge/DuckDB-171b22?style=flat-square&logo=duckdb&logoColor=FFF000)](https://duckdb.org) [![Apache Parquet](https://img.shields.io/badge/Apache_Parquet-171b22?style=flat-square&logo=apacheparquet&logoColor=50ABF1)](https://parquet.apache.org) [![pandas](https://img.shields.io/badge/pandas-171b22?style=flat-square&logo=pandas&logoColor=E70488)](https://pandas.pydata.org) [![SQLite](https://img.shields.io/badge/SQLite-171b22?style=flat-square&logo=sqlite&logoColor=4FB3E8)](https://sqlite.org) [![FastAPI](https://img.shields.io/badge/FastAPI-171b22?style=flat-square&logo=fastapi&logoColor=00C7A3)](https://fastapi.tiangolo.com) [![Pydantic](https://img.shields.io/badge/Pydantic-171b22?style=flat-square&logo=pydantic&logoColor=E92063)](https://docs.pydantic.dev) |
+| **Data engineering** | [![Python](https://img.shields.io/badge/Python_3.14-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org) [![DuckDB](https://img.shields.io/badge/DuckDB-171b22?style=flat-square&logo=duckdb&logoColor=FFF000)](https://duckdb.org) [![Apache Parquet](https://img.shields.io/badge/Apache_Parquet-171b22?style=flat-square&logo=apacheparquet&logoColor=50ABF1)](https://parquet.apache.org) [![pandas](https://img.shields.io/badge/pandas-171b22?style=flat-square&logo=pandas&logoColor=E70488)](https://pandas.pydata.org) [![SQLite](https://img.shields.io/badge/SQLite-171b22?style=flat-square&logo=sqlite&logoColor=4FB3E8)](https://sqlite.org) [![FastAPI](https://img.shields.io/badge/FastAPI-171b22?style=flat-square&logo=fastapi&logoColor=00C7A3)](https://fastapi.tiangolo.com) [![Pydantic](https://img.shields.io/badge/Pydantic-171b22?style=flat-square&logo=pydantic&logoColor=E92063)](https://docs.pydantic.dev) |
 | **Machine learning** | [![PyTorch](https://img.shields.io/badge/PyTorch-171b22?style=flat-square&logo=pytorch&logoColor=EE4C2C)](https://pytorch.org) [![AMD ROCm](https://img.shields.io/badge/AMD_ROCm-171b22?style=flat-square&logo=amd&logoColor=ED1C24)](https://rocm.docs.amd.com) [![NumPy](https://img.shields.io/badge/NumPy-171b22?style=flat-square&logo=numpy&logoColor=4DABCF)](https://numpy.org) [![SciPy](https://img.shields.io/badge/SciPy-171b22?style=flat-square&logo=scipy&logoColor=8CAAE6)](https://scipy.org) [![scikit-learn](https://img.shields.io/badge/scikit--learn-171b22?style=flat-square&logo=scikitlearn&logoColor=F7931E)](https://scikit-learn.org) |
 | **Astrophysics** | [![Astropy](https://img.shields.io/badge/Astropy-171b22?style=flat-square)](https://www.astropy.org) [![galpy](https://img.shields.io/badge/galpy-171b22?style=flat-square)](https://www.galpy.org) [![HEALPix](https://img.shields.io/badge/HEALPix-171b22?style=flat-square)](https://healpix.sourceforge.io) [![ESA Gaia DR4](https://img.shields.io/badge/ESA_Gaia_DR4-171b22?style=flat-square)](https://www.cosmos.esa.int/gaia) [![NASA IRSA](https://img.shields.io/badge/NASA_IRSA-171b22?style=flat-square&logo=nasa&logoColor=E03C31)](https://irsa.ipac.caltech.edu) |
 | **Visualization** | [![TypeScript](https://img.shields.io/badge/TypeScript-171b22?style=flat-square&logo=typescript&logoColor=3178C6)](https://www.typescriptlang.org) [![Three.js](https://img.shields.io/badge/Three.js-171b22?style=flat-square&logo=threedotjs&logoColor=FFFFFF)](https://threejs.org) [![WebGL2](https://img.shields.io/badge/WebGL2-171b22?style=flat-square&logo=webgl&logoColor=E8443A)](https://www.khronos.org/webgl/) [![GLSL](https://img.shields.io/badge/GLSL-171b22?style=flat-square&logo=opengl&logoColor=5586A4)](https://www.khronos.org/opengl/) [![Vite](https://img.shields.io/badge/Vite-171b22?style=flat-square&logo=vite&logoColor=9D7BFF)](https://vite.dev) |
-| **Engineering** | [![pytest](https://img.shields.io/badge/pytest-171b22?style=flat-square&logo=pytest&logoColor=0A9EDC)](https://pytest.org) [![Vitest](https://img.shields.io/badge/Vitest-171b22?style=flat-square&logo=vitest&logoColor=A6D13A)](https://vitest.dev) [![mypy](https://img.shields.io/badge/mypy-171b22?style=flat-square)](https://mypy-lang.org) [![Ruff](https://img.shields.io/badge/Ruff-171b22?style=flat-square&logo=ruff&logoColor=D7FF64)](https://docs.astral.sh/ruff/) [![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-171b22?style=flat-square&logo=githubactions&logoColor=2088FF)](https://github.com/features/actions) |
+| **Engineering** | [![pytest](https://img.shields.io/badge/pytest-171b22?style=flat-square&logo=pytest&logoColor=0A9EDC)](https://pytest.org) [![Vitest](https://img.shields.io/badge/Vitest-171b22?style=flat-square&logo=vitest&logoColor=A6D13A)](https://vitest.dev) [![mypy](https://img.shields.io/badge/mypy-171b22?style=flat-square)](https://mypy-lang.org) [![Ruff](https://img.shields.io/badge/Ruff-171b22?style=flat-square&logo=ruff&logoColor=D7FF64)](https://docs.astral.sh/ruff/) [![uv](https://img.shields.io/badge/uv-171b22?style=flat-square&logo=uv&logoColor=DE5FE9)](https://docs.astral.sh/uv/) [![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-171b22?style=flat-square&logo=githubactions&logoColor=2088FF)](https://github.com/features/actions) |
 
 ![Colour–magnitude diagram with 3.5 million stars](bilder/hr_diagramm_en.webp)
 
@@ -261,7 +261,9 @@ Analyses and exports store the commit, package versions, a fingerprint of the se
 | Data unchanged | SHA-256 per file | | `python -m scanner.herkunft --pruefe` |
 | Figures on this page | catalogue and test reports | | `python docs/gestaltung/bauen.py` |
 
-- **Continuous integration:** Ubuntu and Windows with Python 3.10 and 3.12, type checking with mypy, tests and build of the interface
+- **Continuous integration:** Windows, macOS and Ubuntu with Python 3.14, plus 3.13 on Windows and Ubuntu, the same setup users run, type checking with mypy, tests and build of the interface
+- **Dependencies:** pinned versions with SHA-256 checksums for all systems (`uv.lock`), installation without third-party code, software bill of materials (SBOM) in CycloneDX format
+- **Security:** measured against OWASP ASVS 5.0.0 and BSI Grundschutz++, packages and runtime are checked for known vulnerabilities on every pull request and weekly ([security policy](../SECURITY.md))
 - **Mutation testing:** faults planted in copies of the program reveal gaps in test coverage
 - **Data contracts:** columns, types and value ranges are checked at six hand-overs
 - **Model release:** weights, calibration, split and reports versioned with checksums, frozen code as tag `argus-1.0-eingefroren`
@@ -270,7 +272,7 @@ Analyses and exports store the commit, package versions, a fingerprint of the se
 
 ## Quickstart
 
-You need [Python 3.10+](https://www.python.org/downloads/). The interface is included ready-built.
+You need [Python 3.14](https://www.python.org/downloads/) (3.13 works too). The interface is included ready-built. The Python environment takes about 700 MB, plus the catalogues you download.
 
 ```bash
 git clone https://github.com/Voyeger12/gaia-scanner.git
@@ -282,7 +284,7 @@ cd gaia-scanner
 | Windows | double-click `start.bat` |
 | macOS, Linux | `bash start.sh` |
 
-The first start sets up the environment (1–3 minutes) and opens `http://127.0.0.1:8000`.
+The first start sets up the environment (1–5 minutes) and opens `http://127.0.0.1:8000`. If an update changes the packages, the next start takes care of it. Every package is compared with its checksum.
 
 1. **Load the star catalogue:** Galaxy → **Data** tab → **Gaia DR4** → start loading. The sky arrives in 192 tiles, about 3–4 minutes each, resumable at any time. A free [ESA account](https://www.cosmos.esa.int/web/gaia-users/register) gives you your own queue.
 2. **Activate Argus:** unpack [argus-1.0-app.zip](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0) (231 MB) into the `daten/` folder and restart the app.
@@ -296,7 +298,8 @@ Without installation: the **[online demo](https://voyeger12.github.io/gaia-scann
 python -m venv .venv
 # Windows:      .venv\Scripts\activate
 # macOS/Linux:  source .venv/bin/activate
-pip install -r requirements.txt -c requirements.lock   # tested versions for Python 3.12; otherwise omit -c
+python -m pip install --require-hashes --only-binary :all: -r requirements.txt
+python -m scanner.blas_weiterleitung   # Windows: fast orbit code
 python -m webapp --browser
 ```
 
@@ -368,7 +371,8 @@ All thresholds, table names and paths are in `konfiguration/config.toml`.
 <summary><b>Development</b></summary>
 
 ```bash
-pip install -r requirements.txt
+uv sync                         # environment with all tools; without uv see CONTRIBUTING.md
+uv run python -m scanner.blas_weiterleitung   # Windows: fast orbit code
 python -m tests.parallel_lauf   # all tests on all cores, offline (one by one: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # checks the tests with planted faults (~25 min)
@@ -381,7 +385,7 @@ npm run build             # to webapp/static/
 npm run build:demo        # online demo, run python -m webapp.statisch first
 ```
 
-GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12 and builds the interface.
+GitHub Actions checks every push on Windows, macOS and Ubuntu with Python 3.14, plus 3.13 on Windows and Ubuntu, and builds the interface.
 
 </details>
 
@@ -393,8 +397,8 @@ GitHub Actions checks every push on Ubuntu and Windows with Python 3.10 and 3.12
 | Error 429, “archive overloaded” | Resume later or sign in with an ESA account |
 | “Sign-in rejected” | Check the credentials; confirm new accounts by e-mail first |
 | Object catalogues missing | VizieR is unreachable; retried every 10 minutes |
-| `start.bat` aborts | Install Python with “Add to PATH”, delete `.venv`, start again |
-| “Compute orbit” takes about 25 s (Windows) | Run `pip install -r requirements.txt` again (package `mkl`) |
+| `start.bat` aborts | Install Python 3.14 with “Add to PATH”, start again |
+| “Compute orbit” takes about 25 s (Windows) | Run `python -m scanner.blas_weiterleitung` |
 
 </details>
 

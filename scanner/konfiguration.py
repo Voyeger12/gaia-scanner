@@ -7,18 +7,8 @@ der Konfiguration. Alle anderen Module bekommen fertige Werte übergeben.
 from __future__ import annotations
 
 import os
+import tomllib
 from pathlib import Path
-
-try:  # Python 3.11+ hat tomllib eingebaut
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - nur für Python 3.10
-    try:
-        import tomli as tomllib  # type: ignore[no-redef]
-    except ModuleNotFoundError as fehler:
-        raise SystemExit(
-            "Für Python < 3.11 bitte 'pip install tomli' ausführen."
-        ) from fehler
-
 
 ORDNER = Path(__file__).resolve().parents[1] / "konfiguration"
 STANDARD_KONFIG = ORDNER / "config.toml"

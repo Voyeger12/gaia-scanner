@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/badge/Release-Argus_1.0-ff8ad4)](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0)
 [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-6b7686)](LICENSE)
 
-[![Python](https://img.shields.io/badge/Python-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org)
+[![Python](https://img.shields.io/badge/Python_3.14-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org)
 [![PyTorch](https://img.shields.io/badge/PyTorch-171b22?style=flat-square&logo=pytorch&logoColor=EE4C2C)](https://pytorch.org)
 [![NumPy](https://img.shields.io/badge/NumPy-171b22?style=flat-square&logo=numpy&logoColor=4DABCF)](https://numpy.org)
 [![DuckDB](https://img.shields.io/badge/DuckDB-171b22?style=flat-square&logo=duckdb&logoColor=FFF000)](https://duckdb.org)
@@ -25,7 +25,7 @@ Gaia Scanner ist eine Forschungssoftware, die 3,64 Millionen Sterne der Sonnenum
 
 ## Scientific & Engineering Highlights
 
-<img src="docs/bilder/highlights.webp" alt="Highlights: 3 641 552 analysierte Sterne. Zehn Transformer mit je 917 482 Parametern. 64,9 % Recall statt 41,3 % mit Gradient Boosting bei neun synthetischen Aufgaben. 255 546 Sterne im Final Holdout. ROC-AUC 0,975 bei 47 Staubscheiben und 0,909 bei 90 kataklysmischen Veränderlichen. Rund 150 FPS bei 4,87 Millionen Sternen. 500 000 Bahnen in 73 ms. 688 automatisierte Tests." width="100%">
+<img src="docs/bilder/highlights.webp" alt="Highlights: 3 641 552 analysierte Sterne. Zehn Transformer mit je 917 482 Parametern. 64,9 % Recall statt 41,3 % mit Gradient Boosting bei neun synthetischen Aufgaben. 255 546 Sterne im Final Holdout. ROC-AUC 0,975 bei 47 Staubscheiben und 0,909 bei 90 kataklysmischen Veränderlichen. Rund 150 FPS bei 4,87 Millionen Sternen. 500 000 Bahnen in 73 ms. 824 automatisierte Tests." width="100%">
 
 Recall bei einem Meldebudget von 0,1 % je Frage. Was die einzelnen Prüfungen aussagen, steht unter [Wie die Ergebnisse zu lesen sind](#wie-die-ergebnisse-zu-lesen-sind).
 
@@ -42,11 +42,11 @@ Recall bei einem Meldebudget von 0,1 % je Frage. Was die einzelnen Prüfungen au
 
 |  |  |
 |---|---|
-| **Data Engineering** | [![Python](https://img.shields.io/badge/Python-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org) [![DuckDB](https://img.shields.io/badge/DuckDB-171b22?style=flat-square&logo=duckdb&logoColor=FFF000)](https://duckdb.org) [![Apache Parquet](https://img.shields.io/badge/Apache_Parquet-171b22?style=flat-square&logo=apacheparquet&logoColor=50ABF1)](https://parquet.apache.org) [![pandas](https://img.shields.io/badge/pandas-171b22?style=flat-square&logo=pandas&logoColor=E70488)](https://pandas.pydata.org) [![SQLite](https://img.shields.io/badge/SQLite-171b22?style=flat-square&logo=sqlite&logoColor=4FB3E8)](https://sqlite.org) [![FastAPI](https://img.shields.io/badge/FastAPI-171b22?style=flat-square&logo=fastapi&logoColor=00C7A3)](https://fastapi.tiangolo.com) [![Pydantic](https://img.shields.io/badge/Pydantic-171b22?style=flat-square&logo=pydantic&logoColor=E92063)](https://docs.pydantic.dev) |
+| **Data Engineering** | [![Python](https://img.shields.io/badge/Python_3.14-171b22?style=flat-square&logo=python&logoColor=4B8BBE)](https://www.python.org) [![DuckDB](https://img.shields.io/badge/DuckDB-171b22?style=flat-square&logo=duckdb&logoColor=FFF000)](https://duckdb.org) [![Apache Parquet](https://img.shields.io/badge/Apache_Parquet-171b22?style=flat-square&logo=apacheparquet&logoColor=50ABF1)](https://parquet.apache.org) [![pandas](https://img.shields.io/badge/pandas-171b22?style=flat-square&logo=pandas&logoColor=E70488)](https://pandas.pydata.org) [![SQLite](https://img.shields.io/badge/SQLite-171b22?style=flat-square&logo=sqlite&logoColor=4FB3E8)](https://sqlite.org) [![FastAPI](https://img.shields.io/badge/FastAPI-171b22?style=flat-square&logo=fastapi&logoColor=00C7A3)](https://fastapi.tiangolo.com) [![Pydantic](https://img.shields.io/badge/Pydantic-171b22?style=flat-square&logo=pydantic&logoColor=E92063)](https://docs.pydantic.dev) |
 | **Machine Learning** | [![PyTorch](https://img.shields.io/badge/PyTorch-171b22?style=flat-square&logo=pytorch&logoColor=EE4C2C)](https://pytorch.org) [![AMD ROCm](https://img.shields.io/badge/AMD_ROCm-171b22?style=flat-square&logo=amd&logoColor=ED1C24)](https://rocm.docs.amd.com) [![NumPy](https://img.shields.io/badge/NumPy-171b22?style=flat-square&logo=numpy&logoColor=4DABCF)](https://numpy.org) [![SciPy](https://img.shields.io/badge/SciPy-171b22?style=flat-square&logo=scipy&logoColor=8CAAE6)](https://scipy.org) [![scikit-learn](https://img.shields.io/badge/scikit--learn-171b22?style=flat-square&logo=scikitlearn&logoColor=F7931E)](https://scikit-learn.org) |
 | **Astrophysik** | [![Astropy](https://img.shields.io/badge/Astropy-171b22?style=flat-square)](https://www.astropy.org) [![galpy](https://img.shields.io/badge/galpy-171b22?style=flat-square)](https://www.galpy.org) [![HEALPix](https://img.shields.io/badge/HEALPix-171b22?style=flat-square)](https://healpix.sourceforge.io) [![ESA Gaia DR4](https://img.shields.io/badge/ESA_Gaia_DR4-171b22?style=flat-square)](https://www.cosmos.esa.int/gaia) [![NASA IRSA](https://img.shields.io/badge/NASA_IRSA-171b22?style=flat-square&logo=nasa&logoColor=E03C31)](https://irsa.ipac.caltech.edu) |
 | **Visualisierung** | [![TypeScript](https://img.shields.io/badge/TypeScript-171b22?style=flat-square&logo=typescript&logoColor=3178C6)](https://www.typescriptlang.org) [![Three.js](https://img.shields.io/badge/Three.js-171b22?style=flat-square&logo=threedotjs&logoColor=FFFFFF)](https://threejs.org) [![WebGL2](https://img.shields.io/badge/WebGL2-171b22?style=flat-square&logo=webgl&logoColor=E8443A)](https://www.khronos.org/webgl/) [![GLSL](https://img.shields.io/badge/GLSL-171b22?style=flat-square&logo=opengl&logoColor=5586A4)](https://www.khronos.org/opengl/) [![Vite](https://img.shields.io/badge/Vite-171b22?style=flat-square&logo=vite&logoColor=9D7BFF)](https://vite.dev) |
-| **Engineering** | [![pytest](https://img.shields.io/badge/pytest-171b22?style=flat-square&logo=pytest&logoColor=0A9EDC)](https://pytest.org) [![Vitest](https://img.shields.io/badge/Vitest-171b22?style=flat-square&logo=vitest&logoColor=A6D13A)](https://vitest.dev) [![mypy](https://img.shields.io/badge/mypy-171b22?style=flat-square)](https://mypy-lang.org) [![Ruff](https://img.shields.io/badge/Ruff-171b22?style=flat-square&logo=ruff&logoColor=D7FF64)](https://docs.astral.sh/ruff/) [![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-171b22?style=flat-square&logo=githubactions&logoColor=2088FF)](https://github.com/features/actions) |
+| **Engineering** | [![pytest](https://img.shields.io/badge/pytest-171b22?style=flat-square&logo=pytest&logoColor=0A9EDC)](https://pytest.org) [![Vitest](https://img.shields.io/badge/Vitest-171b22?style=flat-square&logo=vitest&logoColor=A6D13A)](https://vitest.dev) [![mypy](https://img.shields.io/badge/mypy-171b22?style=flat-square)](https://mypy-lang.org) [![Ruff](https://img.shields.io/badge/Ruff-171b22?style=flat-square&logo=ruff&logoColor=D7FF64)](https://docs.astral.sh/ruff/) [![uv](https://img.shields.io/badge/uv-171b22?style=flat-square&logo=uv&logoColor=DE5FE9)](https://docs.astral.sh/uv/) [![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-171b22?style=flat-square&logo=githubactions&logoColor=2088FF)](https://github.com/features/actions) |
 
 ![Farben-Helligkeits-Diagramm mit 3,5 Millionen Sternen](docs/bilder/hr_diagramm.webp)
 
@@ -261,7 +261,9 @@ Auswertungen und Exporte speichern Commit, Paketversionen, einen Fingerabdruck d
 | Daten unverändert | SHA-256 je Datei | | `python -m scanner.herkunft --pruefe` |
 | Grafiken dieser Seite | Katalog und Prüfberichte | | `python docs/gestaltung/bauen.py` |
 
-- **Continuous Integration:** Ubuntu und Windows mit Python 3.10 und 3.12, Typprüfung mit mypy, Tests und Build der Oberfläche
+- **Continuous Integration:** Windows, macOS und Ubuntu mit Python 3.14, dazu 3.13 auf Windows und Ubuntu, Einrichtung wie beim Anwender, Typprüfung mit mypy, Tests und Build der Oberfläche
+- **Abhängigkeiten:** feste Versionen mit SHA-256-Prüfsummen für alle Systeme (`uv.lock`), Installation ohne fremden Code, Bestandsliste (SBOM) im Format CycloneDX
+- **Sicherheit:** Maßstab sind OWASP ASVS 5.0.0 und BSI Grundschutz++, Pakete und Laufzeit werden bei jedem Pull Request und wöchentlich auf bekannte Lücken geprüft ([Sicherheitsrichtlinie](SECURITY.md))
 - **Mutation Testing:** eingebaute Fehler in Kopien des Programms zeigen Lücken in der Testabdeckung
 - **Datenverträge:** Spalten, Typen und Wertebereiche werden an sechs Übergaben geprüft
 - **Modell-Release:** Gewichte, Kalibrierung, Aufteilung und Berichte versioniert mit Prüfsummen, eingefrorener Code als Tag `argus-1.0-eingefroren`
@@ -270,7 +272,7 @@ Auswertungen und Exporte speichern Commit, Paketversionen, einen Fingerabdruck d
 
 ## Quickstart
 
-Voraussetzung ist [Python 3.10+](https://www.python.org/downloads/). Die Oberfläche liegt gebaut bei.
+Voraussetzung ist [Python 3.14](https://www.python.org/downloads/) (3.13 geht auch). Die Oberfläche liegt gebaut bei. Die Python-Umgebung belegt rund 700 MB, dazu kommen die geladenen Kataloge.
 
 ```bash
 git clone https://github.com/Voyeger12/gaia-scanner.git
@@ -282,7 +284,7 @@ cd gaia-scanner
 | Windows | Doppelklick auf `start.bat` |
 | macOS, Linux | `bash start.sh` |
 
-Der erste Start richtet die Umgebung ein (1–3 Minuten) und öffnet `http://127.0.0.1:8000`.
+Der erste Start richtet die Umgebung ein (1–5 Minuten) und öffnet `http://127.0.0.1:8000`. Ändern sich die Pakete durch ein Update, macht der nächste Start das von selbst. Jedes Paket wird mit seiner Prüfsumme verglichen.
 
 1. **Sternkatalog laden:** Galaxis → Reiter **Daten** → **Gaia DR4** → Laden starten. Der Himmel kommt in 192 Kacheln, rund 3–4 Minuten je Kachel, jederzeit fortsetzbar. Ein kostenloses [ESA-Konto](https://www.cosmos.esa.int/web/gaia-users/register) gibt eine eigene Warteschlange.
 2. **Argus aktivieren:** [argus-1.0-app.zip](https://github.com/Voyeger12/gaia-scanner/releases/tag/argus-1.0) (231 MB) in den Ordner `daten/` entpacken und die App neu starten.
@@ -296,7 +298,8 @@ Ohne Installation: **[Online-Demo](https://voyeger12.github.io/gaia-scanner/demo
 python -m venv .venv
 # Windows:      .venv\Scripts\activate
 # macOS/Linux:  source .venv/bin/activate
-pip install -r requirements.txt -c requirements.lock   # geprüfte Versionen für Python 3.12; sonst ohne -c
+python -m pip install --require-hashes --only-binary :all: -r requirements.txt
+python -m scanner.blas_weiterleitung   # Windows: schneller Bahnteil
 python -m webapp --browser
 ```
 
@@ -369,7 +372,8 @@ Alle Schwellen, Tabellennamen und Pfade stehen in `konfiguration/config.toml`.
 <summary><b>Entwicklung</b></summary>
 
 ```bash
-pip install -r requirements.txt
+uv sync                         # Umgebung mit allen Werkzeugen; ohne uv siehe CONTRIBUTING.md
+uv run python -m scanner.blas_weiterleitung   # Windows: schneller Bahnteil
 python -m tests.parallel_lauf   # alle Tests auf allen Kernen, ohne Internet (einzeln: python -m pytest)
 python -m mypy
 python -m tests.mutationspruefung   # prüft die Tests mit eingebauten Fehlern (~25 min)
@@ -382,7 +386,7 @@ npm run build             # nach webapp/static/
 npm run build:demo        # Online-Demo, vorher python -m webapp.statisch
 ```
 
-GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12 und baut die Oberfläche.
+GitHub Actions prüft jeden Push auf Windows, macOS und Ubuntu mit Python 3.14, dazu 3.13 auf Windows und Ubuntu, und baut die Oberfläche.
 
 </details>
 
@@ -394,8 +398,8 @@ GitHub Actions prüft jeden Push auf Ubuntu und Windows mit Python 3.10 und 3.12
 | Fehler 429, „Archiv überlastet“ | Später fortsetzen oder mit ESA-Konto anmelden |
 | „Anmeldung abgelehnt“ | Zugangsdaten prüfen; neue Konten zuerst per E-Mail bestätigen |
 | Objektkataloge fehlen | VizieR ist nicht erreichbar; neuer Versuch alle 10 Minuten |
-| `start.bat` bricht ab | Python mit „Add to PATH“ installieren, `.venv` löschen, neu starten |
-| „Bahn berechnen“ dauert rund 25 s (Windows) | `pip install -r requirements.txt` erneut ausführen (Paket `mkl`) |
+| `start.bat` bricht ab | Python 3.14 mit „Add to PATH“ installieren, neu starten |
+| „Bahn berechnen“ dauert rund 25 s (Windows) | `python -m scanner.blas_weiterleitung` ausführen |
 
 </details>
 

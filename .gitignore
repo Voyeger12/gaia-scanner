@@ -20,6 +20,8 @@ ergebnisse_*/
 # Python
 .venv/
 .venv-ki/
+.venv-neu/
+.venv-alt/
 venv/
 __pycache__/
 *.pyc

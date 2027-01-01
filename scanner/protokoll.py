@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import logging
 import platform
+import ssl
 import sys
 import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+log = logging.getLogger(__name__)
 PROJEKT = Path(__file__).resolve().parents[1]
 DATEI = PROJEKT / "daten" / "protokoll" / "gaia-scanner.log"
 STUFEN = ("debug", "info", "warning", "error")
@@ -63,7 +65,7 @@ def einrichten(stufe: str = "info", datei: Path | None = None) -> Path | None:
         h._gaia_scanner = True  # type: ignore[attr-defined]
         wurzel.addHandler(h)
     _fange_abstuerze()
-    logging.getLogger(__name__).info("Start: Python %s, %s %s, Protokollstufe %s", platform.python_version(), platform.system(), platform.release(), stufe)
+    log.info("Start: Python %s, %s, %s %s, Protokollstufe %s", platform.python_version(), ssl.OPENSSL_VERSION, platform.system(), platform.release(), stufe)
     return ziel
 
 

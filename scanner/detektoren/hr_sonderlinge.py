@@ -113,7 +113,7 @@ def _einsam_oder_verdunkelt(df: pd.DataFrame, konfig: dict, auswahl: dict) -> pd
     ergebnis.loc[rand & selten & ~dunkel, "hr_grund"] = "rand"
     ergebnis["ks_abweichung_mag"], ks_z = infrarot_farbe(ergebnis, konfig)
     paar = (ks_z > float(konfig["paar_ks_sigma"])) & (ergebnis["ks_abweichung_mag"].to_numpy(float) > float(konfig["paar_ks_min_mag"]))
-    ergebnis["hr_erklaerung"] = pd.array(np.where(~dunkel, None, np.where(paar, "zwergenpaar", np.where(np.isfinite(ks_z), "farbe_normal", "ohne_ks"))), dtype="string")
+    ergebnis["hr_erklaerung"] = pd.array(np.where(~dunkel, None, np.where(paar, "zwergenpaar", np.where(np.isfinite(ks_z), "farbe_normal", "ohne_ks"))), dtype="string")  # type: ignore[call-overload]
 
     kandidaten = ergebnis[selten | dunkel].copy()
     # Richtung: über oder unter dem Normalwert seiner Farbe (hr_z; Weiße Zwerge haben keinen -> "Weißer Zwerg")

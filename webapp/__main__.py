@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import sys
 
-if sys.version_info < (3, 10):   # vor allen anderen Importen prüfen -> verständliche Meldung
-    sys.exit(f"Gaia Scanner braucht Python 3.10 oder neuer (gefunden: {sys.version.split()[0]}).")
+if sys.version_info < (3, 13):   # vor allen anderen Importen prüfen -> verständliche Meldung
+    sys.exit(f"Gaia Scanner braucht Python 3.13 oder neuer (gefunden: {sys.version.split()[0]}).")
 
 import argparse
 import threading
@@ -23,7 +23,7 @@ from pathlib import Path
 PROJEKT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJEKT))   # damit 'scanner' gefunden wird, egal von wo gestartet
 
-from scanner import protokoll  # noqa: E402
+from scanner import laufzeit, protokoll  # noqa: E402
 from scanner.konfiguration import lade_konfiguration  # noqa: E402
 
 
@@ -40,6 +40,9 @@ def main() -> None:
     args = parser.parse_args()
 
     datei = protokoll.einrichten(args.stufe)
+    for hinweis in laufzeit.hinweise():
+        print(f"\n  Achtung: {hinweis} Bitte Python erneuern: https://www.python.org/downloads/")
+        protokoll.log.warning(hinweis)
     web = lade_konfiguration(args.config)["webapp"]
     port = args.port or int(web["port"])
     adresse = f"http://{web['host']}:{port}"

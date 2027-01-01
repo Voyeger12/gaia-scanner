@@ -8,7 +8,9 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 - Die technische API-Dokumentation (`/docs`, `/redoc`, `/openapi.json`) lädt Skripte von einem fremden Server. Es gibt sie nur noch mit `--stufe debug`.
 - Der Export der Prüfliste enthält keine ausführbaren Formeln mehr: Notizen und Namen, die mit `=`, `+`, `-` oder `@` beginnen, bekommen ein Hochkomma vorangestellt.
 - Text aus fremden Quellen kann im Protokoll keine eigenen Zeilen vortäuschen, Steuerzeichen werden sichtbar gemacht.
-- Der erste Start installiert mit Python 3.12 genau die geprüften Paketversionen und bevorzugt diese Python-Version, wenn sie vorhanden ist.
+- Gaia Scanner läuft mit Python 3.14 (3.13 geht auch) und einem OpenSSL, das Sicherheitsupdates bekommt. **Ältere Python-Versionen werden nicht mehr unterstützt.** Die App warnt, wenn Python oder OpenSSL nicht mehr versorgt werden.
+- Jedes Paket muss unter Windows, macOS und Linux zu seiner Prüfsumme passen. Beim Installieren läuft kein fremder Code.
+- [SECURITY.md](SECURITY.md) nennt Ziele für Sicherheitsupdates, GitHub erzeugt eine Bestandsliste (SBOM).
 - [SECURITY.md](SECURITY.md) beschreibt Angriffswege, Schutz und Grenzen.
 - Das Passwort für das Gaia-Archiv wird nie mehr im Klartext gespeichert: Windows verschlüsselt es (DPAPI), unter Linux und macOS liegt es im Schlüsselbund des Systems. Eine vorhandene Klartextdatei wird nach der nächsten erfolgreichen Anmeldung umgestellt.
 - Ungültige Anfragen werden mit 422 beantwortet und die Eingabe nicht mehr zurückgeschickt.
@@ -18,7 +20,8 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 ### Behoben
 - Doppelsterne: Berichtigungen der ESA zu Gaia DR4 übernommen. In der Sonnenumgebung ändern sich 36 Sterne: vertauschte Massen, unhaltbare Begleitermassen und zurückgezogene Bahnen. Markierungen ändern sich erst mit der nächsten Auswertung.
 - 79 Sterne ohne Farbe hatten eine falsche Helligkeit G, im Extremfall um 5,8 Größenklassen. Sie ist nach Angabe der ESA ersetzt.
-- Nach einer abgebrochenen Einrichtung hielt der nächste Start die halbe Python-Umgebung für fertig. Sie wird jetzt entfernt und neu angelegt.
+- Nach einer abgebrochenen Einrichtung hielt der nächste Start die halbe Python-Umgebung für fertig. Jetzt entsteht die neue daneben und ersetzt die alte erst nach einer Prüfung.
+- Nach einem Update fehlten neue Pakete, weil nur der allererste Start sie installierte. Jeder Start gleicht sie jetzt ab.
 - Unter Windows konnte das Lesen einer Kachel scheitern, während ein Download sie ersetzte.
 - Eine einzige beschädigte Datei ließ Karte und Status leer. Sie wird jetzt ausgelassen, und jedes betroffene Ergebnis nennt die Lücke.
 - Ein ausgefallener Detektor stand im Bericht als „0 Treffer“. Dort steht jetzt „ausgefallen“.
@@ -29,6 +32,8 @@ Alle nennenswerten Änderungen an Gaia Scanner. Aufbau nach [Keep a Changelog](h
 - Ein Stern mit widersprüchlichen Messfehler-Korrelationen beeinflusste die Wahrscheinlichkeit anderer Sterne.
 
 ### Geändert
+- Windows: Schnelle Bahnen brauchen Intels MKL nicht mehr, sondern nutzen das quelloffene OpenBLAS aus SciPy. Das spart rund 600 MB.
+- Entwicklerwerkzeuge werden nicht mehr bei Anwendern installiert.
 - Lichtkurven: Die Messfehler enthalten jetzt den Zusatzfehler der ESA. Die Schwelle für „dauernd veränderlich“ ist dafür neu geeicht (2-fach statt 5-fach), Plan und Ergebnis stehen in [docs/eichung_lichtkurven.md](docs/eichung_lichtkurven.md).
 - Abstand der Sonne zum Milchstraßenzentrum: 8275 pc (GRAVITY Collaboration 2021) statt 8178 pc.
 - Three.js 0.188, Vite 8.4.6, TypeScript 7.1.2.

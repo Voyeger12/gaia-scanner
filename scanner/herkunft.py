@@ -6,7 +6,6 @@ Kein Netzwerk; git wird nur lokal gefragt (fehlt git, steht "unbekannt" da).
 
     python -m scanner.herkunft               Prüfsumme des Katalogs und der Zusatzdaten zeigen und merken
     python -m scanner.herkunft --pruefe      alles neu lesen: Ist eine Datei seit dem letzten Mal beschädigt worden?
-    python -m scanner.herkunft --lockdatei   requirements.lock aus den installierten Paketen schreiben
 """
 
 from __future__ import annotations
@@ -147,41 +146,6 @@ def daten_stand(konfig: dict, alles_neu: bool = False) -> dict:
     return {"stand": gesamt[:16], "dateien": len(neu), "bytes": sum(d["bytes"] for d in neu.values()), "beschaedigt": beschaedigt}
 
 
-# ------------------------------------------------------------------ Lockfile
-def lockdatei_text(anforderungen: Path = PROJEKT / "requirements.txt") -> str:
-    """Genaue Versionen aller direkt und indirekt benötigten Pakete. Bewusst nicht "pip freeze": Das schreibt bei
-    lokal installierten Paketen den persönlichen Dateipfad mit hinein und listet auch, was gar nicht gebraucht wird."""
-    from importlib.metadata import PackageNotFoundError, distribution
-    from packaging.requirements import InvalidRequirement, Requirement
-
-    offen = [(Requirement(text), frozenset({""})) for zeile in anforderungen.read_text(encoding="utf-8").splitlines()
-             if (text := zeile.split("#")[0].strip())]
-    gefunden: dict[str, str] = {}
-    erledigt = set()
-    while offen:
-        r, extras = offen.pop()
-        if r.marker and not any(r.marker.evaluate({"extra": e}) for e in extras):
-            continue
-        name = re.sub(r"[-_.]+", "-", r.name).lower()
-        if (name, frozenset(r.extras)) in erledigt:
-            continue
-        erledigt.add((name, frozenset(r.extras)))
-        try:
-            paket = distribution(r.name)
-        except PackageNotFoundError:
-            continue
-        gefunden[name] = paket.version
-        for text in paket.requires or []:
-            try:
-                offen.append((Requirement(text), frozenset({"", *r.extras})))
-            except InvalidRequirement:
-                continue
-    return ("# Genaue Paketversionen, mit denen die Ergebnisse entstanden sind (erzeugt: python -m scanner.herkunft --lockdatei).\n"
-            "# Benutzen:  pip install -r requirements.txt -c requirements.lock      (Python 3.12)\n"
-            "# Als constraints-Datei legt sie nur Versionen fest; Windows-Pakete wie mkl werden unter Linux nicht installiert.\n"
-            + "".join(f"{n}=={v}\n" for n, v in sorted(gefunden.items())))
-
-
 def herkunft(konfig: dict, daten: dict | None = None, katalog_ordner: str | Path | None = None) -> dict:
     """Alles zusammen für ein Ergebnis. daten: z. B. Kachelzahlen, Sternzahl, Staubquelle (Pfade ohne
     persönliche Teile, siehe ohne_persoenliches). katalog_ordner: falls nicht der aus der Konfiguration (DR4, Demo)."""
@@ -198,12 +162,7 @@ def main() -> int:
     from .konfiguration import STANDARD_KONFIG, lade_konfiguration
     p.add_argument("--konfig", default=str(STANDARD_KONFIG))
     p.add_argument("--pruefe", action="store_true", help="alle Dateien neu lesen und mit den gemerkten Prüfsummen vergleichen")
-    p.add_argument("--lockdatei", action="store_true", help="requirements.lock schreiben")
     a = p.parse_args()
-    if a.lockdatei:
-        (PROJEKT / "requirements.lock").write_text(lockdatei_text(), encoding="utf-8", newline="\n")
-        print("requirements.lock geschrieben.")
-        return 0
     from .katalog import release_ordner
     k = lade_konfiguration(a.konfig)
     s = daten_stand({"galaxis": {**k["galaxis"], "katalog_ordner": str(release_ordner(k["galaxis"]["katalog_ordner"]))}}, alles_neu=a.pruefe)

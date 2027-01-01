@@ -94,6 +94,13 @@ def test_wache_gilt_in_jedem_programmteil_und_in_rechenprozessen():
         assert lauf.stdout.strip().endswith("ok"), (m, lauf.stderr[-600:])
 
 
+def test_liste_erlaubter_server_wird_nirgends_erweitert():
+    """Einzige Ausnahme: die Laufzeitprüfung auf GitHub fragt python.org. Anwender führen sie nicht aus."""
+    def erweitert(text: str) -> bool:
+        return bool(re.search(r"ERLAUBT\s*(?:\[[^\]]*\]\s*=[^=]|=[^=]|\|=|\.(?:update|setdefault|clear|pop))", text))
+    assert {name(d) for d in dateien(*ANWENDUNG, ".github", "docs") if erweitert(d.read_text(encoding="utf-8"))} == {"scanner/netzwache.py", ".github/laufzeitpruefung.py"}
+
+
 # ---------------------------------------------------------------- Tresor
 def test_nur_die_anmeldung_erreicht_zugangsdaten():
     assert nutzer("keyring") == {"scanner/archiv/tresor.py"} and nutzer("getpass") == {"scanner/archiv/anmeldung.py"}

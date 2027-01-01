@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scanner import laufzeit
+from scanner import laufzeit, netzwache
 
 ZEITPLAN = "https://peps.python.org/api/release-cycle.json"
 VORLAUF = timedelta(days=90)             # so früh soll der Wechsel auffallen
@@ -34,6 +34,7 @@ def bewerte(zeitplan: dict, ziel: str, heute: date) -> list[str]:
 
 
 if __name__ == "__main__":
+    netzwache.ERLAUBT["peps.python.org"] = "Versorgungszeiträume von Python, nur für diese Prüfung auf GitHub"
     with urllib.request.urlopen(ZEITPLAN, timeout=30) as antwort:
         plan = json.load(antwort)
     ziel = (Path(__file__).resolve().parents[1] / ".python-version").read_text(encoding="utf-8").strip()
